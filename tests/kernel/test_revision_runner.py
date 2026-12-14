@@ -14,7 +14,12 @@ from tests.fixtures.revision_chain import FORMATS, formats_through, write_chain
 
 from visionset.kernel.adapters import revisions
 from visionset.kernel.adapters._tables import MetaRow
-from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_chain, upgrade
+from visionset.kernel.adapters.revision_runner import (
+    RevisionChain,
+    packaged_chain,
+    stamp_baseline,
+    upgrade,
+)
 
 _UNSTAMPED: list[int] = []
 
@@ -303,3 +308,56 @@ def test_an_empty_meta_table_on_a_fresh_file_is_stamped(tmp_path: Path) -> None:
         connection.commit()
     assert _committed(engine) == (["t2"], [FORMATS["t2"]], True)
     engine.dispose()
+
+
+def test_a_baseline_stamp_records_the_base_revision_and_its_format_and_runs_nothing(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO _visionset_meta VALUES (1, 7)"))
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        assert stamp_baseline(connection, _chain(tmp_path)) == "t1"
+        assert _markers(connection) == (["t1"], [FORMATS["t1"]])
+        assert not inspect(connection).has_table("widget")
+        connection.rollback()
+    assert _committed(engine) == (None, [7], False)
+
+
+def test_a_file_that_records_a_revision_is_never_restamped(engine: Engine, tmp_path: Path) -> None:
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        upgrade(connection, _chain(tmp_path))
+        connection.commit()
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="never restamped"):
+            stamp_baseline(connection, _chain(tmp_path))
+        connection.rollback()
+    assert _committed(engine) == (["t2"], [FORMATS["t2"]], True)
+
+
+@pytest.mark.parametrize("rows", [[], [(1, 7), (2, 8)], [(2, 7)]], ids=["none", "two", "not-1"])
+def test_a_baseline_stamp_needs_the_one_format_row(
+    engine: Engine, tmp_path: Path, rows: list[tuple[int, int]]
+) -> None:
+    with engine.begin() as connection:
+        for row in rows:
+            connection.execute(
+                text("INSERT INTO _visionset_meta VALUES (:id, :f)"),
+                dict(zip(("id", "f"), row, strict=True)),
+            )
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="not the one row"):
+            stamp_baseline(connection, _chain(tmp_path))
+        assert not inspect(connection).has_table("alembic_version")
+        connection.rollback()
+
+
+def test_a_baseline_stamp_without_the_callers_begin_is_refused(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.connect() as connection, pytest.raises(RuntimeError, match="BEGIN"):
+        stamp_baseline(connection, _chain(tmp_path))
+    assert _committed(engine) == (None, _UNSTAMPED, False)
