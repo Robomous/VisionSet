@@ -616,6 +616,29 @@ The `wheel` job installs the built wheel and runs `tests/packaging`, which inclu
 `test_installed_revision_chain.py`: the installed package's chain is upgraded from an empty file,
 its revision files are checked against the manifest and its schema against `_tables`.
 
+### Verifying released workspaces and recovery
+
+The v0.1.0 and v0.2.0 fixtures are populated workspaces: assets, annotations, a published
+release and its blobs. Each is upgraded to the head and judged by what is left on disk, read with
+the standard library: both version markers (the Alembic stamp and `format_version`), every row the
+upgrade was not meant to change, every blob's hash, and the schema's constraints (DDL, foreign
+keys and indexes) against a workspace `init` created.
+
+```sh
+# the kernel matrix: upgrade, fresh creation, repeated open, write, restore, interrupted upgrade
+uv run pytest tests/kernel/test_workspace_upgrade.py tests/kernel/test_workspace_activation.py -q
+
+# the installed wheel: the same invariants through the packaged interpreter, opt-in
+uv build --wheel --out-dir dist
+VISIONSET_WHEEL=dist/visionset-*.whl uv run pytest tests/packaging/test_installed_released_workspaces.py -q
+```
+
+The kernel matrix fails an upgrade at the backup, a legacy step, the baseline stamp, the
+`alembic_version` write, the `format_version` write and the schema check. After each, the
+original rows, blobs and markers are intact, a backup that restores exists where one was due, and
+a retry upgrades once. The wheel test checks that a second open takes no further backup and that
+the backup restores the released workspace, rows and blobs equal, before upgrading it again.
+
 ### What the tests still guard
 
 `tests/kernel/test_migrations.py` kept the machinery and dropped the per-generation cases.
