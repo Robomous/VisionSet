@@ -118,8 +118,10 @@ manifest says which build wrote it:
 
 ### From 0.1.0
 
-Stop the server, install the new version, and open the workspace once. The six migrations after
-0.1.0's generation 31 run after the rehearsal and the pre-migration backup:
+Stop the server, install the new version, and open the workspace once. Migrations 32 to 40
+after 0.1.0's generation 31 run after the rehearsal and the pre-migration backup, then the bridge
+stamps the baseline revision and every revision above it runs. Migrations 38 to 40 are described
+under [From 0.2.0](#from-020). Migrations 32 to 37:
 
 - **32** deletes an annotation whose geometry holds a NaN or infinite number, with its track
   observation, and drops a non-finite attribute value or default. Nothing is repaired. A workspace
@@ -193,9 +195,11 @@ by a later VisionSet, which opening it needs, or by one whose generations were n
 which no build will open
 ```
 
-The file is byte-for-byte unchanged and no backup is taken. A new build refuses a workspace that
-names a revision it does not ship, at a format it knows, with `WORKSPACE_SCHEMA_MISMATCH`, and one
-whose markers disagree the same way. Either way the remedy is to open it with the VisionSet that
+The refusal writes nothing and takes no backup; a file left in WAL mode by an unclean shutdown may
+still have its log read and checkpointed, which is SQLite's doing, not an upgrade. A new build
+refuses a workspace that names a revision it does not ship, at a format it knows, with
+`WORKSPACE_SCHEMA_MISMATCH`; the same code covers a stamp above the legacy range with no revision
+recorded, and a revision whose format is not the stored one (the two markers disagree). Either way the remedy is to open it with the VisionSet that
 wrote it or a later one, or to restore a backup taken before the migration, as above.
 
 ## When open refuses
@@ -209,8 +213,8 @@ carries ([api.md](api.md#the-5xx-contract)).
 | Code | What it means | What to do |
 | --- | --- | --- |
 | `WORKSPACE_FORMAT_TOO_NEW` | A later VisionSet wrote it, or one that numbered its generations differently. The file is unchanged and no backup is taken. | Install the version that wrote it, or a later one; an older build refuses a migrated workspace this way ([details](#opening-a-migrated-workspace-with-an-older-visionset)). If the message says the numbering differs, no build will open it. |
-| `WORKSPACE_SCHEMA_MISMATCH` | The schema is not the one its stamp names: a migration found a table or column missing, a 0.0.1b1 or 0.0.1b2 workspace holds tables or columns those builds did not write (or lacks ones they did), the conversion could not carry it intact, the stored revision is one this build does not ship, or the two markers disagree. Refused during the rehearsal, before any backup. | Keep using the build that wrote it, or create a new workspace and import the data again. The message names the difference. |
-| `WORKSPACE_CORRUPT` | The database is not readable, carries no VisionSet schema, does not hold exactly one workspace row, fails its quick check or a foreign key (a 0.0.1b1 or 0.0.1b2 file), or `blobs/` or `exports/` holds a symbolic link the backup will not follow. | See [A damaged workspace](#a-damaged-workspace). For a symbolic link, replace it with the files it points at. |
+| `WORKSPACE_SCHEMA_MISMATCH` | The schema is not the one its stamp names: a migration found a table or column missing, a 0.0.1b1 or 0.0.1b2 workspace holds tables or columns those builds did not write (or lacks ones they did), the conversion could not carry it intact, the stored revision is one this build does not ship, a stamp above the legacy range has no revision recorded, or the revision and the stamp disagree. Refused during the rehearsal, before any backup. | Keep using the build that wrote it, or create a new workspace and import the data again. The message names the difference. |
+| `WORKSPACE_CORRUPT` | The database is not readable, carries no VisionSet schema (no tables, or tables but no `_visionset_meta`), `_visionset_meta` is not exactly one row with an integer `format_version`, more than one revision is recorded, it does not hold exactly one workspace row, fails its quick check or a foreign key (a 0.0.1b1 or 0.0.1b2 file), or `blobs/` or `exports/` holds a symbolic link the backup will not follow. | See [A damaged workspace](#a-damaged-workspace). For a symbolic link, replace it with the files it points at. |
 | `WORKSPACE_BUSY` | Another process held the database past the 5 s busy timeout while it was being copied for the rehearsal or the backup; or, for a workspace that needs upgrading, anything else had it open, or it changed while it was being opened. Nothing was written. | Stop the other process - a server, a long CLI command, another program holding the file - and open again. |
 | `WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE` | The rehearsal's temporary directory, or `backups/`, has no room or refuses writes. The message names which. | See [A full disk](#a-full-disk) and [A refused write](#a-refused-write). |
 | `BACKUP_DESTINATION_REFUSED` | `backups/` is a file, or the backup's directory already exists. | Move the file named `backups` aside and open again. |

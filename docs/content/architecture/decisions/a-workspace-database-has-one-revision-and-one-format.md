@@ -439,7 +439,7 @@ implementation beyond the contract above; each issue may meet a clause another w
     ledger. The manifest's `format_version` is the head's format.
 - **#1864**: the transactional-DDL capability as a condition for any future engine.
 - **#1868**: the persistence page, which said there was no Alembic, rewritten once the cutover
-  landed; the `migrations.py` module docstring still says so and is left to follow.
+  landed, and the `migrations.py` module docstring with it.
 
 ## What this forbids
 
