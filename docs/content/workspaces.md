@@ -362,12 +362,13 @@ remedy.
 
 ## `format_version` lives in one place
 
-The database stamp in `_visionset_meta` is the sole authority. There is no sidecar marker
-file, and the reason is the same one that rules out alembic (see
-[persistence.md](persistence.md)): a second copy of one fact is a second thing to keep in
-sync by hand, and a migration interrupted between the two would leave `open` guessing which
-to believe. The database file *is* the marker; the version lives inside the thing it
-describes.
+The database is the sole authority. `_visionset_meta.format_version` says which generation of the
+schema a file holds, and `alembic_version` says which revision; both live inside the file they
+describe and are written in the one transaction that changes the schema. There is no sidecar marker
+file, because a second copy of one fact is a second thing to keep in sync by hand, and a
+migration interrupted between the two would leave `open` guessing which to believe. A file whose
+two markers disagree is refused, not guessed at (see
+[the states](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md#the-states)).
 
 If a marker is ever wanted for ergonomics - say, for a `visionset` command that walks up
 parent directories the way `git` does - the constraint to preserve is that it must be

@@ -68,7 +68,11 @@ reference showing it.
 
 A workspace written by one release opens in every later one: migrations run forward, on open,
 after a backup of the file. There is **no downgrade**: a workspace a newer build has
-migrated is refused by an older one with `WorkspaceFormatTooNew`. See
+migrated is refused by an older one with `WorkspaceFormatTooNew`
+([what that looks like](recovery.md#opening-a-migrated-workspace-with-an-older-visionset)). The way
+back is the pre-migration backup ([rolling an upgrade back](recovery.md#rolling-an-upgrade-back)).
+SQLite is the only supported database in 0.3.0
+([SQLite boundary](architecture/backend/sqlite-boundary.md)). See
 [persistence.md](persistence.md#migrations-and-format_version).
 
 ## How the snapshots enforce this

@@ -90,13 +90,20 @@ older one, it:
 4. **migrates it in place**, in one transaction.
 
 If any of these fails, the workspace is left at its old generation, unchanged. A failed migration
-leaves its backup behind, and the next open takes another before it tries again. The
-older VisionSet cannot open a migrated workspace. Pre-migration backups are never deleted
+leaves its backup behind, and the next open takes another before it tries again. An older
+VisionSet [refuses a migrated workspace](#opening-a-migrated-workspace-with-an-older-visionset).
+Pre-migration backups are never deleted
 automatically; delete one yourself once you no longer need to go back. Because its blobs are hard
 links, it shares the workspace's disk: for a copy elsewhere, run `visionset workspace backup` after
 installing the new version and before anything opens the workspace.
 
-Workspaces written by 0.0.1b1 to 0.0.1b6 and by 0.1.0 are tested to upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). The stamp in a backup's name and
+A workspace carries two markers, and the upgrade writes both in its one transaction:
+`format_version` (in `_visionset_meta`), which every build reads, and the Alembic revision
+(`alembic_version`), which a workspace written before the Alembic baseline does not have until it is
+upgraded. The upgrade is drawn in [persistence.md](persistence.md#the-upgrade-start-to-finish).
+Only SQLite is supported as the database.
+
+Workspaces written by 0.0.1b1 to 0.0.1b6, by 0.1.0 and by 0.2.0 are tested to upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). The stamp in a backup's name and
 manifest says which build wrote it:
 
 | Written by | `format_version` |
@@ -136,6 +143,20 @@ Release manifests do not carry the model record, so migrations 33 and 34 move no
 restore the pre-migration backup and install the build that wrote it, as below; `0.1.0` is
 `python -m pip install "visionset==0.1.0"`.
 
+### From 0.2.0
+
+Stop the server, install the new version, and open the workspace once. A workspace written by 0.2.0
+is stamped format 37 and has no `alembic_version` table. After the rehearsal and the pre-migration
+backup, migrations 38 to 40 run, then the bridge stamps the baseline revision, then every revision
+above it:
+
+- **38** adds how a label accepted from a proposal was derived; existing labels read as not recorded.
+- **39** adds the table that describes stored embeddings; nothing is backfilled.
+- **40** adds the table that holds a class's example bank; nothing is backfilled.
+
+The backup is named `pre-migration-v37-to-v<head>-...`, where `<head>` is the new build's format.
+To go back, restore it and install 0.2.0 as below.
+
 ### Rolling an upgrade back
 
 The way back is the pre-migration backup. Work done after the upgrade is not in it.
@@ -151,8 +172,31 @@ python -m pip install --pre "visionset==0.0.1b4"
 cd ~/datasets/road-signs-v20 && visionset server
 ```
 
+The restored workspace holds exactly the markers it had before the upgrade: the old
+`format_version` and, for a workspace written before the Alembic baseline, no `alembic_version`
+table. The build that wrote it opens it as it is, and the new build upgrades it again on its next
+open, after another backup. The backup's name and manifest carry the old `format_version`; the
+manifest's `visionset_version` is the build that took the backup, so choose the release to install
+from the table above, not from that field.
+
 Keep the migrated workspace until the restored one is confirmed to work. Opening the restored
 directory with the new version again migrates it again, after another backup.
+
+### Opening a migrated workspace with an older VisionSet
+
+There is no downgrade, and an older build does not try one. It reads `format_version`, finds it
+newer than it understands, and refuses with `WORKSPACE_FORMAT_TOO_NEW` before writing anything:
+
+```text
+workspace format_version 41 is newer than this VisionSet understands (max 37); it was written either
+by a later VisionSet, which opening it needs, or by one whose generations were numbered differently,
+which no build will open
+```
+
+The file is byte-for-byte unchanged and no backup is taken. A new build refuses a workspace that
+names a revision it does not ship, at a format it knows, with `WORKSPACE_SCHEMA_MISMATCH`, and one
+whose markers disagree the same way. Either way the remedy is to open it with the VisionSet that
+wrote it or a later one, or to restore a backup taken before the migration, as above.
 
 ## When open refuses
 
@@ -164,8 +208,8 @@ carries ([api.md](api.md#the-5xx-contract)).
 
 | Code | What it means | What to do |
 | --- | --- | --- |
-| `WORKSPACE_FORMAT_TOO_NEW` | A later VisionSet wrote it, or one that numbered its generations differently. The file is unchanged and no backup is taken. | Install the version that wrote it, or a later one. If the message says the numbering differs, no build will open it. |
-| `WORKSPACE_SCHEMA_MISMATCH` | The schema is not the one its stamp names: a migration found a table or column missing, a 0.0.1b1 or 0.0.1b2 workspace holds tables or columns those builds did not write (or lacks ones they did), or the conversion could not carry it intact. Refused during the rehearsal, before any backup. | Keep using the build that wrote it, or create a new workspace and import the data again. The message names the difference. |
+| `WORKSPACE_FORMAT_TOO_NEW` | A later VisionSet wrote it, or one that numbered its generations differently. The file is unchanged and no backup is taken. | Install the version that wrote it, or a later one; an older build refuses a migrated workspace this way ([details](#opening-a-migrated-workspace-with-an-older-visionset)). If the message says the numbering differs, no build will open it. |
+| `WORKSPACE_SCHEMA_MISMATCH` | The schema is not the one its stamp names: a migration found a table or column missing, a 0.0.1b1 or 0.0.1b2 workspace holds tables or columns those builds did not write (or lacks ones they did), the conversion could not carry it intact, the stored revision is one this build does not ship, or the two markers disagree. Refused during the rehearsal, before any backup. | Keep using the build that wrote it, or create a new workspace and import the data again. The message names the difference. |
 | `WORKSPACE_CORRUPT` | The database is not readable, carries no VisionSet schema, does not hold exactly one workspace row, fails its quick check or a foreign key (a 0.0.1b1 or 0.0.1b2 file), or `blobs/` or `exports/` holds a symbolic link the backup will not follow. | See [A damaged workspace](#a-damaged-workspace). For a symbolic link, replace it with the files it points at. |
 | `WORKSPACE_BUSY` | Another process held the database past the 5 s busy timeout while it was being copied for the rehearsal or the backup; or, for a workspace that needs upgrading, anything else had it open, or it changed while it was being opened. Nothing was written. | Stop the other process - a server, a long CLI command, another program holding the file - and open again. |
 | `WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE` | The rehearsal's temporary directory, or `backups/`, has no room or refuses writes. The message names which. | See [A full disk](#a-full-disk) and [A refused write](#a-refused-write). |
