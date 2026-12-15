@@ -478,6 +478,8 @@ jobs:
           version: "0.12.3"
 
       - name: No model weights in a built frontend package
+        env:
+          VISIONSET_REQUIRE_BUILT_PACKAGES: "1"
         run: uvx --with pytest pytest -p no:cacheprovider tests/architecture/test_no_bundled_weights.py
 
       - name: Lint

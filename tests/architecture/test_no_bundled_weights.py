@@ -4,10 +4,15 @@ The wheel test refuses a weight file inside a built wheel, but only when a wheel
 reads the index, so a weight file that is merely staged fails the unit suite before it can
 reach a build, in whatever directory it was put. It also reads every file an npm package of
 `frontend/` could pack: what its `files` names, walked whole, so a weight a build copies into
-`dist/` fails where the packages were built. Standard library only, so it runs with no install.
+`dist/` fails where the packages were built. Before a build there is no `dist/`, so that run
+covers only the files a package ships from its source tree. With
+`VISIONSET_REQUIRE_BUILT_PACKAGES=1` every `files` entry must exist, so a run after the build
+cannot pass by finding nothing.
+Standard library only, so it runs with no install.
 """
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -18,6 +23,7 @@ from tests.packaging._wheel import WEIGHT_SUFFIXES
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PUBLISH_NPM = REPO_ROOT / ".github/workflows/publish-npm.yml"
+REQUIRE_BUILT_ENV = "VISIONSET_REQUIRE_BUILT_PACKAGES"
 
 #: What npm packs whatever `files` says.
 ALWAYS_PACKED = re.compile(r"^(package\.json|(readme|license|licence)(\..*)?)$", re.IGNORECASE)
@@ -97,3 +103,27 @@ def test_a_weight_anywhere_under_a_packed_directory_is_found(tmp_path: Path) -> 
     assert listed == ["README.md", "dist/index.js", "dist/models/Encoder.ONNX"]
     assert [one for one in listed if is_weight(one)] == ["dist/models/Encoder.ONNX"]
     assert "src/decoder.onnx" in packable(tmp_path, {})
+
+
+def unbuilt(root: Path, manifest: dict[str, Any]) -> list[str]:
+    """The ``files`` entries that match nothing on disk under ``root``."""
+    return [pattern for pattern in manifest.get("files", ()) if not any(root.glob(pattern))]
+
+
+@pytest.mark.parametrize(
+    "name", sorted(name for name, (_, found) in frontend_packages().items() if "files" in found)
+)
+def test_a_required_build_finds_every_packed_entry_on_disk(name: str) -> None:
+    if os.environ.get(REQUIRE_BUILT_ENV) != "1":
+        pytest.skip(f"{REQUIRE_BUILT_ENV}=1 is set only where the packages were built")
+    root, manifest = frontend_packages()[name]
+    assert not unbuilt(root, manifest), f"{name} is not built, so its weight check read nothing"
+
+
+def test_a_package_whose_dist_is_missing_is_unbuilt(tmp_path: Path) -> None:
+    (tmp_path / "THIRD-PARTY-NOTICES.md").write_text("notices")
+    manifest = {"files": ["dist", "THIRD-PARTY-NOTICES.md"]}
+    assert unbuilt(tmp_path, manifest) == ["dist"]
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist/index.js").write_text("export {}")
+    assert unbuilt(tmp_path, manifest) == []
