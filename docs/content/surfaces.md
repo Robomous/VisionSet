@@ -185,6 +185,51 @@ answer. The differences are transport only.
   propose and stores all or none.
 - **Not on the CLI or MCP.** Refreshing a run after a keyframe correction stays SDK-only.
 
+The same workflow from a terminal, with `VISIONSET_WORKSPACE` naming the workspace. `video` is a
+connection whose model opens a sequence session, and the variables are the ids of the
+[SDK example](annotations.md#example-propose-review-and-accept-on-the-sdk).
+`tests/docs/test_executable_examples.py` runs this block, and the MCP one below, against a
+synthetic clip with a stand-in model.
+
+<!-- runnable-example: sequence-cli -->
+```bash
+visionset sequence propose "$JOB_ID" --connection video --source "$SOURCE_ID" \
+  --start "$START" --end "$END" --seed "$OCCURRENCE_ID:$ANNOTATION_ID" \
+  --direction forward --json > run.json
+visionset sequence review "$JOB_ID" run.json  # writes nothing
+visionset sequence accept "$JOB_ID" run.json --json > accepted.json  # all or none
+```
+
+`sequence show JOB_ID RUN_ID` reads the run again by the `id` in `run.json`, and
+`sequence cancel JOB_ID RUN_ID` stops it from another terminal. A refusal exits 1, and with
+`--json` prints `{"error": {"code", ...}}`; `PROPOSAL_STALE` from `accept` means propose again.
+
+From an MCP client: `session` is a connected client session of the `mcp` Python SDK, for example
+one talking to `visionset mcp` over stdio, and the other names are the same ids.
+
+<!-- runnable-example: sequence-mcp -->
+```python
+arguments = {
+    "job_id": job_id,
+    "connection": "video",
+    "source_id": source_id,
+    "start": start,
+    "end": end,
+    "seeds": [{"occurrence_id": seed_occurrence_id, "annotation_id": seed_annotation_id}],
+    "direction": "forward",
+}
+run = (await session.call_tool("propose_sequence", arguments)).structured_content
+selection = {
+    "job_id": job_id,
+    "origin": run["proposals"]["origin"],
+    "proposals": run["proposals"]["proposals"],
+}
+review = (await session.call_tool("review_sequence_proposals", selection)).structured_content
+statuses = [proposal["status"] for proposal in review["proposals"]]  # writes nothing
+accepted = (await session.call_tool("accept_sequence_proposals", selection)).structured_content
+assert "error" not in accepted  # a refusal is {"error": {"code", ...}}, never isError
+```
+
 ## Support tiers
 
 Each sequence and curation capability below is in one of three tiers on each surface. These are the
