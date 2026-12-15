@@ -75,7 +75,7 @@ from visionset.kernel.errors import (
     ProjectNotFound,
     WorkspaceCorrupt,
 )
-from visionset.kernel.ports import EmbeddingProvider, UnitOfWork
+from visionset.kernel.ports import BlobStore, EmbeddingProvider, UnitOfWork
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _NO_BATCH = UUID(int=0)
@@ -299,24 +299,7 @@ class EmbeddingService:
             descriptor = next((e for e in uow.embeddings.for_asset(asset.id) if e.key == key), None)
         if descriptor is None:
             raise EmbeddingNotFound(f"asset {asset_id} holds no embedding under key {key}")
-        subject = f"the embedding {key} of asset {asset_id} ({descriptor.content_hash})"
-        try:
-            with self._workspace.blob_store.get(descriptor.content_hash) as stream:
-                data = stream.read()
-        except FileNotFoundError as exc:
-            raise WorkspaceCorrupt(f"{subject} is not in the blob store") from exc
-        if sha256_hex(data) != descriptor.content_hash:
-            raise WorkspaceCorrupt(f"{subject} no longer matches its content hash")
-        try:
-            vector = decode_embedding(data)
-        except EmbeddingInvalid as exc:
-            raise WorkspaceCorrupt(f"{subject} does not decode: {exc}") from exc
-        if vector.dimension != descriptor.dimension:
-            raise WorkspaceCorrupt(
-                f"{subject} has dimension {vector.dimension}, and its descriptor says "
-                f"{descriptor.dimension}"
-            )
-        return vector
+        return read_stored(self._workspace.blob_store, descriptor)
 
     def _plan(
         self,
@@ -564,6 +547,35 @@ def _region(
         asset.content_hash, annotation.id, occurrence_id, annotation.geometry, model, extraction
     )
     return RegionTarget(key, annotation.id, occurrence_id, annotation.geometry, crop)
+
+
+def read_stored(blobs: BlobStore, descriptor: StoredEmbedding) -> EmbeddingVector:
+    """The vector ``descriptor`` names, checked against its hash and its dimension.
+
+    Raises:
+        WorkspaceCorrupt: the blob is gone, no longer hashes to its name, or does not
+            decode to the dimension the descriptor records.
+    """
+    subject = (
+        f"the embedding {descriptor.key} of asset {descriptor.asset_id} ({descriptor.content_hash})"
+    )
+    try:
+        with blobs.get(descriptor.content_hash) as stream:
+            data = stream.read()
+    except FileNotFoundError as exc:
+        raise WorkspaceCorrupt(f"{subject} is not in the blob store") from exc
+    if sha256_hex(data) != descriptor.content_hash:
+        raise WorkspaceCorrupt(f"{subject} no longer matches its content hash")
+    try:
+        vector = decode_embedding(data)
+    except EmbeddingInvalid as exc:
+        raise WorkspaceCorrupt(f"{subject} does not decode: {exc}") from exc
+    if vector.dimension != descriptor.dimension:
+        raise WorkspaceCorrupt(
+            f"{subject} has dimension {vector.dimension}, and its descriptor says "
+            f"{descriptor.dimension}"
+        )
+    return vector
 
 
 def current_regions(

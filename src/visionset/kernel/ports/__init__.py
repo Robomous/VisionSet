@@ -57,6 +57,7 @@ from visionset.kernel.ports.progress_reporter import ProgressReporter
 from visionset.kernel.ports.provider import CachedSetUp, Provider, Runner, WeightsSource
 from visionset.kernel.ports.sequence_segmenter import SequenceSegmenter, SequenceSession
 from visionset.kernel.ports.text_recognizer import TextRecognizer
+from visionset.kernel.ports.vector_index import VectorIndex, VectorIndexBuilder
 from visionset.kernel.ports.video_decoder import (
     DecodedFrame,
     DecoderIdentity,
@@ -109,6 +110,8 @@ __all__ = [
     "SequenceSession",
     "TextRecognizer",
     "UnitOfWork",
+    "VectorIndex",
+    "VectorIndexBuilder",
     "DecodedFrame",
     "DecoderIdentity",
     "FrameRequest",
