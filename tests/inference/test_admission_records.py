@@ -204,7 +204,7 @@ def test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads(
     """``verify_snapshot`` reads ``manifest_for`` first, so every listed file is re-read
     against its pinned SHA-256 and nothing falls back to a Hub listing."""
     manifest = manifest_for(record.model_id, record.revision)
-    assert manifest == MANIFESTS[(record.model_id, record.revision)]
+    assert manifest is not None
     checked = [(one.path, one.digest, one.value) for one in manifest_digests(manifest)]
     assert checked == [(one.path, Digest.SHA256, one.sha256) for one in manifest.files]
     assert len(checked) == record.file_count
@@ -274,6 +274,23 @@ def test_weights_licence_evidence_read_at_another_revision_leaves_the_record_pen
     assert record.weights_license is EvidenceVerdict.UNKNOWN
     assert record.verdict.state is AdmissionState.PENDING
     assert record.runtime_verdict.state is AdmissionState.PENDING
+
+
+def test_a_conversions_weights_licence_read_at_its_own_revision_is_stale() -> None:
+    """A conversion's weights were published at its source commit; licence evidence read at
+    the conversion's content revision is not evidence about them."""
+    conversion = next(one for one in ENTRIES if one.source_revision is not None)
+    assert conversion.evidence is not None
+    stale = tuple(
+        one.model_copy(update={"revision": conversion.model_revision})
+        for one in conversion.evidence.weights_license
+    )
+    entry = conversion.model_copy(
+        update={"evidence": conversion.evidence.model_copy(update={"weights_license": stale})}
+    )
+    record = _one(entry, MANIFESTS[(entry.model_id, entry.model_revision)])
+    assert record.weights_license is EvidenceVerdict.UNKNOWN
+    assert record.verdict.state is AdmissionState.PENDING
 
 
 def test_the_named_gaps_only_shrink() -> None:

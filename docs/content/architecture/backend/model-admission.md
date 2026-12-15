@@ -169,9 +169,12 @@ is recorded as permitted, with no licence. It describes how VisionSet distribute
 reading of whether the publisher's terms let anyone redistribute the weights; nothing records that
 per checkpoint. The exception is `robomous/rtmpose-m-coco-256x192`. This project serves that ONNX
 conversion from its own model host, so its axis records Apache-2.0 section 4 as read at the mmpose
-commit. The browser model `robomous/efficient-sam-ti` is served from the same host. Its axis is
-unknown, because redistribution rests on a weights licence the source does not state, and it is
-pending. No release artifact carries weights: the no-bundled-weights tests refuse a weight suffix in
+commit. That Apache-2.0 is the repository's declared licence, taken to cover the checkpoints
+OpenMMLab publishes from it; no licence text specific to the checkpoint was found. The browser
+model `robomous/efficient-sam-ti` is served from the same host. Its evidence declines the same
+inference, and does not read its source repository's Apache-2.0 as the weights' licence, so its
+axis is unknown, because redistribution rests on a weights licence the source does not state, and
+it is pending. No release artifact carries weights: the no-bundled-weights tests refuse a weight suffix in
 the repository, in a wheel and in an npm package. Shipping weights inside one would need each
 checkpoint's redistribution terms read first, and these records do not hold them.
 
@@ -925,7 +928,7 @@ Each rule below is held by a test, so a change that weakens one fails a build ra
 | A Hub checkpoint is fetched and loaded as safetensors only, and a pickle-only one is refused before anything is downloaded; an ONNX conversion is held by its pinned manifest instead | `tests/inference/test_safetensors_only.py`, `test_curated_admission.py` |
 | Runtime licence evidence names the versions that are locked, so a dependency bump forces a re-read | `test_runtime_licence_evidence_names_the_versions_that_are_locked` |
 | Every admitted curated entry's [admission record](admission-record.md) has a manifest, every file pinned by SHA-256, only `safetensors` or `onnx` weights beside `json`, `txt` and `model` data files, and a non-zero weight footprint; every question its family declares is one its manifest offers, and the list of named exceptions is empty and may only shrink; a runtime with no recorded run is stated as having no evidence, never assumed to pass. The [audit contract](admission-record.md#the-audit-contract) lists each assertion and the refusal tests behind it | `tests/inference/test_admission_records.py` |
-| No model weights are bundled: no tracked file, no file a `frontend/` npm package could pack, and nothing in a wheel has a checkpoint suffix, whatever the case of the name. The suffix list includes every format a download skips as weights except `.tar`. The tracked-file and npm checks run on every pull request; the npm check runs again after the frontend build, where each package's `dist/` exists | `tests/architecture/test_no_bundled_weights.py` and `tests/packaging/test_wheel.py` (`WEIGHT_SUFFIXES`) |
+| No model weights are bundled: no tracked file, no file a `frontend/` npm package could pack, and nothing in a wheel has a checkpoint suffix, whatever the case of the name. The suffix list includes every format a download skips as weights except `.tar`. The test runs on every pull request, before anything is built, so there the npm check reads only what a package ships from its source tree; it runs again after the frontend build, where every package's `files` entry must exist, so each `dist/` is read | `tests/architecture/test_no_bundled_weights.py` and `tests/packaging/test_wheel.py` (`WEIGHT_SUFFIXES`) |
 
 The [admission record](admission-record.md) lists, per curated checkpoint and runtime, what the
 evidence and the manifest already state; it is derived, and the evidence is still stored per
@@ -939,15 +942,19 @@ the fields do not exist.
 runtime, and nothing refuses a load or a run in advance for lack of it. Weight bytes leave out
 activations, the processor's tensors and the runtime's own overhead. What exists instead:
 
-- **Allocation failures are translated.** A failure while loading or running is answered as
-  `InferenceOutOfMemory`, with a remedy that says whether host or device memory ran out. On the
-  torch drivers this is `inference/_memory.py`: SAM, SAM 2.1 propagation, Grounding DINO, RF-DETR
-  and D-FINE, SigLIP 2, OWL, UperNet and TIPSv2 DPT, and any other failure is raised as it was.
-  RTMPose runs on ONNX Runtime and recognises that runtime's allocation messages itself, without
-  telling host memory from device memory.
-- **Bounds by count, not bytes** (`inference/cache.py`). A process keeps at most two loaded models,
-  and a SAM model keeps eight image embeddings. RTMPose runs at most 16 person crops per call, and
-  the SigLIP 2 embedder holds at most 16,000,000 decoded pixels before a forward pass.
+- **Allocation failures are translated.** On the torch drivers, a failure while loading or
+  running is answered as `InferenceOutOfMemory`, with a remedy that says whether host or device
+  memory ran out, and any other failure is raised as it was. This is `inference/_memory.py`: SAM,
+  SAM 2.1 propagation, Grounding DINO, RF-DETR and D-FINE, SigLIP 2, OWL, UperNet and TIPSv2 DPT.
+  RTMPose runs on ONNX Runtime. Only an allocation failure while running the graph is
+  `InferenceOutOfMemory`, recognised from that runtime's messages without telling host memory from
+  device memory; a failure while loading the graph is `InferenceConnectionNotRunnable`.
+- **Bounds by count, not bytes.** The shared provider pool keeps at most two loaded models
+  (`inference/cache.py`), and a SAM model keeps eight image embeddings. The curated SigLIP 2
+  embedder behind dataset embeddings and analytics is outside that pool: it keeps one model of its own per
+  device, beside the two. RTMPose runs at most 16 person crops per call. The embedder runs a
+  forward pass once 16 images or 16,000,000 decoded pixels are held, so a single larger image is
+  held whole.
 - **The [SAM 2.1 propagation budget](#sam-21-mask-propagation).** It is device and host memory
   measured on recorded runs, not a check made before a run.
 - **The export budget** (`ExportBudget`: 100,000 files and 64 GiB per export that runs a recipe).

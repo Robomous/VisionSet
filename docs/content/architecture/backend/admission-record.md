@@ -78,7 +78,7 @@ also tested with an input that has to be refused.
 | The revision cannot move: a whole 40-character commit for a checkpoint; for an ONNX conversion, the content revision of its files, converted from a whole commit | `test_an_admitted_record_is_pinned_to_a_revision_that_cannot_move` |
 | The weights licence is declared, every licence the evidence names is permissive, and the axis verdict is permitted | `test_an_admitted_record_names_the_permissive_weights_licence_it_rests_on`, `test_an_admitted_record_rests_on_pinned_trusted_weights` |
 | Every file is pinned by SHA-256, and those digests are exactly what the integrity check re-reads, so nothing falls back to a Hub listing | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads` |
-| Trusted formats only. The formats the record calls untrusted are the ones a download skips and a manifest refuses, and are on the no-bundled-weights list | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_no_layer_trusts_a_format_that_can_run_code`, `test_every_format_a_download_skips_as_weights_is_never_bundled` |
+| Trusted formats only. The pickle formats the record names are ones a download skips and a manifest refuses, and are on the no-bundled-weights list, as is every weight format a download skips but `.tar` | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_no_layer_trusts_a_format_that_can_run_code`, `test_every_format_a_download_skips_as_weights_is_never_bundled` |
 | A runtime is `recorded` only where the manifest records a run, and is otherwise at least pending | `test_a_runtime_without_a_recorded_run_is_never_admitted_on_it` |
 | Every question the family declares is offered. A schema-prompted run resolves only offered questions and refuses the rest | `test_an_admitted_entry_declares_only_what_its_manifest_offers`, `test_a_schema_prompted_run_resolves_only_what_the_manifest_offers` |
 
@@ -105,7 +105,10 @@ These tests feed in what has to be refused:
 Refused means what the [policy](model-admission.md#curating-offering-and-running-are-three-things)
 says. A checkpoint that is not admitted is never offered as curated, never the form's default,
 and is disabled in the New model dialog when denied. A manifest that claims `curated` for one is
-refused, and a damaged snapshot does not load. A connection somebody configured still runs.
+refused, and a snapshot with a recorded damage verdict does not load. Damage is found by an
+integrity check, not at load: a Hub checkpoint is not re-hashed against its manifest when it is
+downloaded or loaded, while a curated ONNX conversion is hashed as it is fetched. A connection
+somebody configured still runs.
 
 Run the contract with:
 

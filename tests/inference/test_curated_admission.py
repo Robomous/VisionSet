@@ -180,6 +180,29 @@ def test_the_published_redistribution_evidence_names_exactly_what_is_recorded() 
     assert len(read) == 1, "the section says 'every server-side curated entry but one'"
 
 
+_WORDS = {2: "two", 8: "eight"}
+
+
+def test_the_published_memory_bounds_are_the_constants_in_code() -> None:
+    from visionset.inference import cache, rtmpose_provider, siglip_embedder
+    from visionset.kernel.domain import export_budget
+
+    section = DOCS.read_text()
+    section = section[section.index("**No memory budget per checkpoint.**") :].split("\n## ", 1)[0]
+    text = " ".join(section.split())
+    stated = [
+        f"at most {_WORDS[cache.DEFAULT_PROVIDER_CAPACITY]} loaded models",
+        f"keeps {_WORDS[cache.DEFAULT_EMBEDDING_CAPACITY]} image embeddings",
+        f"at most {rtmpose_provider.CROPS_PER_RUN} person crops",
+        f"once {siglip_embedder.IMAGE_BATCH} images or "
+        f"{siglip_embedder.PIXEL_BUDGET:,} decoded pixels",
+        f"{export_budget.DEFAULT_EXPORT_MAX_FILES:,} files and "
+        f"{export_budget.DEFAULT_EXPORT_MAX_BYTES // 1024**3} GiB",
+    ]
+    for one in stated:
+        assert one in text, f"{DOCS.name} no longer states {one!r}"
+
+
 def locked_versions(name: str) -> set[str]:
     packages = tomllib.loads(LOCK.read_text())["package"]
     return {package["version"] for package in packages if package["name"] == name}
