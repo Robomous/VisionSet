@@ -2157,6 +2157,38 @@ class EmbeddingSubsetReport(TypedDict):
 
 
 @closed
+class SimilarityScope(TypedDict):
+    kind: str
+    id: str
+
+
+@closed
+class SimilarityHitRow(TypedDict):
+    key: str
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    score: float
+
+
+@closed
+class SimilaritySearch(TypedDict):
+    identity: str
+    version: int
+    metric: str
+    score: str
+    model: EmbeddingModelIdentity
+    extraction: RegionExtractionRule | None
+    subject_kind: str
+    scope: SimilarityScope
+    evidence_revision: str
+    size: int
+    considered: int
+    hits: list[SimilarityHitRow]
+    next_cursor: str | None
+
+
+@closed
 class EmbeddingEvidence(TypedDict):
     version: int
     subject_id: str

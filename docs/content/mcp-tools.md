@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-131 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+132 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -71,6 +71,7 @@ error envelope, and the three gate words.
 | `get_embedding_outliers` | `project`, `kind`?, `method`?, `k`?, `max_lof`?, `max_knn_distance`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | List the dataset's stored vectors that are unlike their neighbours, under the curated model. |
 | `get_embedding_representativeness` | `project`, `kind`?, `k`?, `clusters`?, `min_group_size`?, `coverage_radius`?, `seed`?, `group_by`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Score how unique and representative stored vectors are, under the curated model. |
 | `get_embedding_subset` | `project`, `budget`, `kind`?, `method`?, `seed`?, `min_per_class`?, `max_per_class`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Recommend `budget` diverse stored vectors under the curated model, as a preview. |
+| `search_similar` | `project`, `asset_id`?, `annotation_id`?, `occurrence_id`?, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `exclude_self`?, `limit`?, `cursor`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Find the dataset images, or regions, nearest one asset or region already embedded. |
 | `list_asset_annotations` | `job_id`, `asset_id` | List the annotations already written on one asset of a job. |
 | `add_annotations` | `job_id`, `annotations` | Write new annotations into a job. All succeed together or none are written. |
 | `update_annotations` | `job_id`, `annotations` | Replace existing annotations wholesale. All succeed together or none are written. |

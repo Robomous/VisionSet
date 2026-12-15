@@ -1,38 +1,45 @@
-"""Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844) and their
-outliers (#1776), their representativeness (#1775) and their diverse subsets (#1777).
+"""Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844), their
+outliers (#1776), their representativeness (#1775), their diverse subsets (#1777) and similarity
+search (#1771).
 
-Embedding whole images, embedding the regions of confirmed assets, and listing what an asset
-carries, with the same stand-in for the SigLIP 2 driver on every surface. A region's key holds
-its annotation's id, which differs per workspace, so an outcome says whether it has a key and
-never what it is.
+Embedding whole images, embedding the regions of confirmed assets, listing what an asset
+carries, and searching by an embedded asset or region, with the same stand-in for the SigLIP 2
+driver on every surface. A region's key holds its annotation's id, which differs per workspace,
+so an outcome says whether it has a key and never what it is; for the same reason a region
+search's scores and order differ per workspace, and its hits are compared as a set.
 """
 
 from __future__ import annotations
 
 import json
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 from tests.fixtures.embeddings import MODEL, FakeEmbedder, session_of
 from tests.surfaces._scenario import ALL, NO_CLI, Scenario
-from tests.surfaces._surfaces import PROJECT, Outcome, ok, plain
-from tests.surfaces._world import World
+from tests.surfaces._surfaces import PROJECT, Outcome, ok, plain, refused
+from tests.surfaces._world import TAG, World
 from tests.surfaces.families.sources import ref
 
 from visionset import wire
 from visionset.kernel.domain import (
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
     EmbeddingSubject,
     EmbeddingSubjectKind,
     OutlierParameters,
     RegionExtraction,
     RepresentativenessParameters,
+    SimilarityQuery,
     SubsetParameters,
 )
 from visionset.kernel.services import (
     EmbeddingService,
     ProjectService,
     QualityService,
+    VectorIndexService,
     WorkspaceService,
 )
 
@@ -54,6 +61,7 @@ def serve_embedder(monkeypatch: pytest.MonkeyPatch, *, missing_weights: bool = F
         monkeypatch.setattr(f"{module}.workspace_embedder", lambda ws: fake)
         monkeypatch.setattr(f"{module}.embedding_session", session)
     monkeypatch.setattr("visionset.cli.datasets.workspace_embedder", lambda ws: fake)
+    monkeypatch.setattr("visionset.cli.embed.workspace_embedder", lambda ws: fake)
     monkeypatch.setattr("visionset.cli.embed.SiglipEmbedder", lambda read, **options: fake)
 
 
@@ -70,6 +78,21 @@ def _embedded(world: World, *, regions: bool = False, assets: bool = False) -> N
                 MODEL,
                 fake,
             )
+
+
+def with_everything_embedded(world: World) -> None:
+    """Every asset whole and every confirmed region, each asset's label named ``label-<i>``."""
+    fake = FakeEmbedder()
+    with WorkspaceService.open(world.root) as workspace:
+        service = EmbeddingService(workspace)
+        service.embed_confirmed(world.project_id, MODEL, fake, batch_id=world.batch_id)
+        service.embed(
+            world.project_id, [EmbeddingSubject.of_asset(one) for one in world.assets], MODEL, fake
+        )
+        with workspace.unit_of_work() as uow:
+            for index, asset_id in enumerate(world.assets):
+                (label,) = uow.annotations.list(asset_id)
+                world.named[f"label-{index}"] = label.id
 
 
 def with_embedded_assets(world: World) -> None:
@@ -174,6 +197,47 @@ def _subset(surface: Any, value: dict[str, Any]) -> Outcome:
         picked=[pick["rank"] for pick in value["picks"]],
         measured=[one["name"] for one in (value["quality"] or {}, *value["baselines"]) if one],
     )
+
+
+def _searched(surface: Any, value: dict[str, Any]) -> Outcome:
+    region = value["subject_kind"] == "region"
+    dropped = {"identity", "evidence_revision", "next_cursor", "hits"}
+    hits = [
+        surface._scrub(
+            {k: v for k, v in one.items() if k not in {"key", "score", "annotation_id"}}
+            | {"annotation_id": one["annotation_id"] is not None}
+            if region
+            else one
+        )
+        for one in value["hits"]
+    ]
+    return ok(
+        **surface._scrub({k: v for k, v in value.items() if k not in dropped}),
+        identity=len(value["identity"]),
+        paged=value["next_cursor"] is not None,
+        hits=sorted(hits, key=lambda one: json.dumps(one, sort_keys=True)) if region else hits,
+    )
+
+
+def _validation(outcome: Outcome) -> Outcome:
+    """A shape refusal compared by its code: each surface words the fields its own way."""
+    found = outcome.get("refused")
+    if found is not None and found["code"] == "VALIDATION_ERROR":
+        return refused("VALIDATION_ERROR", None)
+    return outcome
+
+
+def _subject(world: World, subject: str) -> dict[str, str | None]:
+    """``asset-<i>``, ``label-<i>``, ``unknown`` for an asset nobody holds, ``both`` or ``none``."""
+    if subject == "none":
+        return {"asset_id": None, "annotation_id": None}
+    if subject == "both":
+        return {"asset_id": str(world.assets[0]), "annotation_id": str(world.named["label-0"])}
+    kind, _, index = subject.partition("-")
+    if kind == "label":
+        return {"asset_id": None, "annotation_id": str(world.named[subject])}
+    asset = ref(world, "unknown" if kind == "unknown" else int(index))
+    return {"asset_id": str(asset), "annotation_id": None}
 
 
 def with_a_moved_region(world: World) -> None:
@@ -289,6 +353,41 @@ class SdkVerbs:
 
         return self._try(act)
 
+    def embed_search(
+        self: Any,
+        subject: str = "asset-0",
+        release: bool = False,
+        classes: list[str] | None = None,
+        splits: list[str] | None = None,
+        exclude_self: bool = True,
+        limit: int = 50,
+        cursor: str | None = None,
+        project: str = "known",
+        min_side: int = 32,
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            try:
+                query = SimilarityQuery.checked(
+                    **{k: v and UUID(v) for k, v in _subject(self.world, subject).items()},
+                    scope=AnalyticsScopeRef(
+                        kind=AnalyticsScopeKind.RELEASE, id=self.world.release_id
+                    )
+                    if release
+                    else None,
+                    filters={"classes": classes or [], "splits": splits or []},
+                    exclude_self=exclude_self,
+                    extraction={"min_side": min_side},
+                    limit=limit,
+                    cursor=cursor,
+                )
+            except ValidationError:
+                return refused("VALIDATION_ERROR", None)
+            project_id = uuid4() if project == "unknown" else self.world.project_id
+            found = VectorIndexService(ws).search(project_id, query, MODEL)
+            return _searched(self, plain(wire.similarity_search(found)))
+
+        return _validation(self._try(act))
+
 
 class RestVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -359,6 +458,36 @@ class RestVerbs:
             params["min_per_class"] = min_per_class
         response = self.client.get(f"/datasets/{self.world.dataset_id}/subset", params=params)
         return self._fold(self._answer(response, 200), lambda value: _subset(self, value))
+
+    def embed_search(
+        self: Any,
+        subject: str = "asset-0",
+        release: bool = False,
+        classes: list[str] | None = None,
+        splits: list[str] | None = None,
+        exclude_self: bool = True,
+        limit: int = 50,
+        cursor: str | None = None,
+        project: str = "known",
+        min_side: int = 32,
+    ) -> Outcome:
+        body: dict[str, Any] = {
+            k: v for k, v in _subject(self.world, subject).items() if v is not None
+        }
+        body |= {
+            "filters": {"classes": classes or [], "splits": splits or []},
+            "exclude_self": exclude_self,
+            "limit": limit,
+            "cursor": cursor,
+            "min_side": min_side,
+        }
+        if release:
+            body["release_id"] = str(self.world.release_id)
+        project_id = uuid4() if project == "unknown" else self.world.project_id
+        response = self.client.post(f"/projects/{project_id}/embeddings/search", json=body)
+        return _validation(
+            self._fold(self._answer(response, 200), lambda value: _searched(self, value))
+        )
 
 
 class CliVerbs:
@@ -440,6 +569,33 @@ class CliVerbs:
             *extra,
         )
         return self._fold(code, body, lambda value: _subset(self, value))
+
+    def embed_search(
+        self: Any,
+        subject: str = "asset-0",
+        release: bool = False,
+        classes: list[str] | None = None,
+        splits: list[str] | None = None,
+        exclude_self: bool = True,
+        limit: int = 50,
+        cursor: str | None = None,
+        project: str = "known",
+        min_side: int = 32,
+    ) -> Outcome:
+        named = _subject(self.world, subject)
+        flags = [
+            *(["--asset", named["asset_id"]] if named["asset_id"] else []),
+            *(["--annotation", named["annotation_id"]] if named["annotation_id"] else []),
+            *(["--release", TAG] if release else []),
+            *(f"--class={one}" for one in classes or []),
+            *(f"--split={one}" for one in splits or []),
+            *([] if exclude_self else ["--include-self"]),
+            *([] if cursor is None else ["--cursor", cursor]),
+            *("--limit", str(limit), "--min-side", str(min_side)),
+        ]
+        named_project = "no-such-project" if project == "unknown" else PROJECT
+        code, body = self._run("embed", "search", "--project", named_project, *flags)
+        return _validation(self._fold(code, body, lambda value: _searched(self, value)))
 
 
 class McpVerbs:
@@ -525,6 +681,35 @@ class McpVerbs:
             budget=budget,
             kind=kind,
             **extra,
+        )
+
+    def embed_search(
+        self: Any,
+        subject: str = "asset-0",
+        release: bool = False,
+        classes: list[str] | None = None,
+        splits: list[str] | None = None,
+        exclude_self: bool = True,
+        limit: int = 50,
+        cursor: str | None = None,
+        project: str = "known",
+        min_side: int = 32,
+    ) -> Outcome:
+        named = {k: v for k, v in _subject(self.world, subject).items() if v is not None}
+        return _validation(
+            self._fold(
+                "search_similar",
+                lambda value: _searched(self, value),
+                project="no-such-project" if project == "unknown" else PROJECT,
+                min_side=min_side,
+                **named,
+                **({"tag": TAG} if release else {}),
+                classes=classes or [],
+                splits=splits or [],
+                exclude_self=exclude_self,
+                limit=limit,
+                **({} if cursor is None else {"cursor": cursor}),
+            )
         )
 
 
@@ -816,5 +1001,149 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=with_every_asset_embedded,
         refusal="INVALID_SUBSET_PARAMETERS",
+    ),
+    Scenario(
+        "embed-search-by-asset",
+        "promoted",
+        "embed_search",
+        {},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"subject_kind": "asset", "considered": 2, "size": 3, "paged": False},
+    ),
+    Scenario(
+        "embed-search-keeping-the-subject",
+        "promoted",
+        "embed_search",
+        {"exclude_self": False},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"considered": 3, "hits.0.asset_id": "<asset-0>"},
+    ),
+    Scenario(
+        "embed-search-one-page",
+        "promoted",
+        "embed_search",
+        {"limit": 1},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"considered": 2, "paged": True},
+    ),
+    Scenario(
+        "embed-search-by-region",
+        "promoted",
+        "embed_search",
+        {"subject": "label-1"},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"subject_kind": "region", "considered": 2, "extraction.square": True},
+    ),
+    Scenario(
+        "embed-search-a-class-no-candidate-holds",
+        "promoted",
+        "embed_search",
+        {"classes": ["lane"]},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"considered": 0, "hits": []},
+    ),
+    Scenario(
+        "embed-search-a-release-by-asset",
+        "released",
+        "embed_search",
+        {"release": True},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"scope.kind": "release", "scope.id": "<release>", "considered": 2},
+    ),
+    Scenario(
+        "embed-search-a-release-by-region",
+        "released",
+        "embed_search",
+        {"subject": "label-0", "release": True},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="EMBEDDING_INVALID",
+    ),
+    Scenario(
+        "embed-search-splits-of-the-trunk",
+        "promoted",
+        "embed_search",
+        {"splits": ["train"]},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="EMBEDDING_INVALID",
+    ),
+    Scenario(
+        "embed-search-naming-asset-and-annotation",
+        "promoted",
+        "embed_search",
+        {"subject": "both"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="EMBEDDING_INVALID",
+    ),
+    Scenario(
+        "embed-search-without-a-vector",
+        "promoted",
+        "embed_search",
+        {"subject": "asset-1"},
+        ALL,
+        prepare=with_embedded_assets,
+        refusal="EMBEDDING_NOT_FOUND",
+    ),
+    Scenario(
+        "embed-search-unknown-asset",
+        "promoted",
+        "embed_search",
+        {"subject": "unknown-asset"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="ASSET_NOT_FOUND",
+    ),
+    Scenario(
+        "embed-search-a-cursor-of-nothing",
+        "promoted",
+        "embed_search",
+        {"cursor": "garbage"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="ANALYTICS_TOKEN_INVALID",
+    ),
+    Scenario(
+        "embed-search-unknown-project-naming-no-subject",
+        "promoted",
+        "embed_search",
+        {"project": "unknown", "subject": "none"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="EMBEDDING_INVALID",
+    ),
+    Scenario(
+        "embed-search-unknown-project-with-limit-zero",
+        "promoted",
+        "embed_search",
+        {"project": "unknown", "limit": 0},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="VALIDATION_ERROR",
+    ),
+    Scenario(
+        "embed-search-unknown-project-with-min-side-zero",
+        "promoted",
+        "embed_search",
+        {"project": "unknown", "min_side": 0},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="VALIDATION_ERROR",
+    ),
+    Scenario(
+        "embed-search-unknown-project",
+        "promoted",
+        "embed_search",
+        {"project": "unknown"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="PROJECT_NOT_FOUND",
     ),
 )

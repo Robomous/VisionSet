@@ -852,6 +852,15 @@ export const checkSequenceOutcome: Check<Schemas["SequenceOutcome"]> =
 export const checkSequenceRunOut: Check<Schemas["SequenceRunOut"]> =
   /*#__PURE__*/ object({ "done": [true, either([isInteger, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "id": [true, isString], "outcome": [true, either([checkSequenceOutcome, isNull] as const)], "proposals": [true, either([checkPropagationProposalSetOut, isNull] as const)], "state": [true, checkBackgroundJobState], "total": [true, either([isInteger, isNull] as const)], "unanswered": [true, isInteger] } as const);
 
+export const checkSimilarityHitOut: Check<Schemas["SimilarityHitOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "score": [true, isNumber] } as const);
+
+export const checkSimilarityScopeOut: Check<Schemas["SimilarityScopeOut"]> =
+  /*#__PURE__*/ object({ "id": [true, isString], "kind": [true, checkAnalyticsScopeKind] } as const);
+
+export const checkSimilaritySearchOut: Check<Schemas["SimilaritySearchOut"]> =
+  /*#__PURE__*/ object({ "considered": [true, isInteger], "evidence_revision": [true, isString], "extraction": [true, either([checkRegionExtractionOut, isNull] as const)], "hits": [true, arrayOf(checkSimilarityHitOut)], "identity": [true, isString], "metric": [true, isString], "model": [true, checkEmbeddingModelOut], "next_cursor": [true, either([isString, isNull] as const)], "scope": [true, checkSimilarityScopeOut], "score": [true, isString], "size": [true, isInteger], "subject_kind": [true, isString], "version": [true, isInteger] } as const);
+
 export const checkSourceCalibrationOut: Check<Schemas["SourceCalibrationOut"]> =
   /*#__PURE__*/ object({ "calibration": [true, either([checkCalibrationOut, isNull] as const)], "source_id": [true, isString] } as const);
 
@@ -1115,6 +1124,7 @@ export const checkRepinBatch = checkBatchOut;
 export const checkResumeIngest = checkIngestJobOut;
 export const checkReviewSequenceProposals = checkSequenceReviewOut;
 export const checkSaveSchemaDraft = checkSchemaDraftOut;
+export const checkSearchSimilar = checkSimilaritySearchOut;
 export const checkSetAssetCalibration = checkAssetCalibrationOut;
 export const checkSetAssetDepth = checkDepthAttachmentOut;
 export const checkSetAssetProgress = checkAssetProgressOut;

@@ -188,6 +188,7 @@ from visionset.kernel.domain import (
     SchemaDraft,
     SchemaPublication,
     ServedCapability,
+    SimilarityResult,
     Source,
     SourceOverlap,
     SplitAssignment,
@@ -2912,4 +2913,40 @@ def embedding_evidence(value: EmbeddingEvidence) -> shapes.EmbeddingEvidence:
         ],
         "stale_total": value.stale_total,
         "truncated": value.truncated,
+    }
+
+
+def similarity_search(value: SimilarityResult) -> shapes.SimilaritySearch:
+    """One page of the dataset images or regions nearest a subject already embedded."""
+    rule = value.extraction
+    return {
+        "identity": value.identity,
+        "version": value.version,
+        "metric": value.metric.value,
+        "score": value.score,
+        "model": embedding_model(value.model),
+        "extraction": None
+        if rule is None
+        else {
+            "context_margin": rule.context_margin,
+            "min_side": rule.min_side,
+            "square": rule.square,
+            "mask_outside": rule.mask_outside,
+        },
+        "subject_kind": value.subject_kind.value,
+        "scope": {"kind": value.scope.kind.value, "id": str(value.scope.id)},
+        "evidence_revision": value.evidence_revision,
+        "size": value.size,
+        "considered": value.considered,
+        "hits": [
+            {
+                "key": hit.key,
+                "asset_id": str(hit.asset_id),
+                "annotation_id": None if hit.annotation_id is None else str(hit.annotation_id),
+                "occurrence_id": None if hit.occurrence_id is None else str(hit.occurrence_id),
+                "score": hit.score,
+            }
+            for hit in value.hits
+        ],
+        "next_cursor": value.next_cursor,
     }
