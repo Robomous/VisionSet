@@ -112,8 +112,8 @@ def analytics_query(
         typer.Option(
             "--group-by",
             help="The bucket dimension: class, geometry_kind, split, width, height, "
-            "aspect_ratio, issue, split_pair or similarity, as `metrics` lists per metric; its "
-            "first when omitted.",
+            "aspect_ratio, issue, split_pair, similarity or provenance, as `metrics` lists per "
+            "metric; its first when omitted.",
         ),
     ] = None,
     bins: Annotated[
@@ -210,6 +210,7 @@ def _print_result(result: AnalyticsResult) -> None:
             typer.echo(f"embedding model: {model.model_id} at {model.revision}")
     if result.reason is not None:
         typer.echo(f"note: {result.reason}")
+    group = result.group_by.value.upper() if result.group_by is not None else "KEY"
     if result.histogram is not None:
         edges = result.histogram.edges
         last = len(edges) - 2
@@ -226,8 +227,15 @@ def _print_result(result: AnalyticsResult) -> None:
                 for one in result.buckets
             ],
         )
+    elif any(one.facet is not None for one in result.buckets):
+        table(
+            (group, "FACET", "VALUE", "ASSETS"),
+            [
+                [one.key, one.facet or "-", str(one.value), str(one.assets)]
+                for one in result.buckets
+            ],
+        )
     else:
-        group = result.group_by.value.upper() if result.group_by is not None else "KEY"
         table(
             (group, "VALUE", "ASSETS"),
             [[one.key, str(one.value), str(one.assets)] for one in result.buckets],

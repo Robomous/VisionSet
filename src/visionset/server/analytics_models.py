@@ -114,6 +114,8 @@ class AnalyticsDenominatorOut(BaseModel):
 
 
 class AnalyticsCoverageOut(BaseModel):
+    """Assets for most metrics; annotations, model labels or vectors where a metric says so."""
+
     total: int
     measured: int
     missing: int
@@ -141,11 +143,14 @@ class SelectionRefOut(BaseModel):
 
 
 class AnalyticsBucketOut(BaseModel):
+    """`facet` is a metric's second key: a review state, or a review-queue reason; else null."""
+
     key: str
     value: int | float
     assets: int
     per_asset: float | None
     selection: SelectionRefOut
+    facet: str | None
 
 
 class AnalyticsResultOut(BaseModel):

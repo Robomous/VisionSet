@@ -108,10 +108,22 @@
         "type": "object"
       },
       "AnalyticsBucketOut": {
+        "description": "`facet` is a metric's second key: a review state, or a review-queue reason; else null.",
         "properties": {
           "assets": {
             "title": "Assets",
             "type": "integer"
+          },
+          "facet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facet"
           },
           "key": {
             "title": "Key",
@@ -148,12 +160,14 @@
           "value",
           "assets",
           "per_asset",
-          "selection"
+          "selection",
+          "facet"
         ],
         "title": "AnalyticsBucketOut",
         "type": "object"
       },
       "AnalyticsCoverageOut": {
+        "description": "Assets for most metrics; annotations, model labels or vectors where a metric says so.",
         "properties": {
           "measured": {
             "title": "Measured",
@@ -260,7 +274,8 @@
           "aspect_ratio",
           "issue",
           "split_pair",
-          "similarity"
+          "similarity",
+          "provenance"
         ],
         "title": "AnalyticsGroupBy",
         "type": "string"
@@ -305,7 +320,12 @@
           "object_count_histogram",
           "spatial_distribution",
           "review_status_breakdown",
-          "reviewed_negatives"
+          "reviewed_negatives",
+          "label_verification",
+          "confidence_distribution",
+          "review_queue",
+          "class_confusion",
+          "precision_recall"
         ],
         "title": "AnalyticsMetric",
         "type": "string"

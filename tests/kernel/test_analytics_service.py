@@ -56,7 +56,6 @@ from visionset.kernel.services import (
     ReleaseService,
     SourceService,
 )
-from visionset.kernel.services.analytics_service import CATALOGUE
 
 CLASS_COUNTS = AnalyticsMetric.CLASS_COUNTS
 
@@ -286,7 +285,18 @@ def test_a_split_query_without_folds_is_unavailable_not_an_error(tmp_path: Path)
         assert result.reason and result.buckets == () and result.selection is None
 
 
-@pytest.mark.parametrize("metric", [info.name for info in CATALOGUE if not info.available])
+@pytest.mark.parametrize(
+    "metric",
+    [
+        AnalyticsMetric.GEOMETRY_DISTRIBUTION,
+        AnalyticsMetric.DISAGREEMENT,
+        AnalyticsMetric.COMPARISON,
+        AnalyticsMetric.CLASS_CONFUSION,
+        AnalyticsMetric.PRECISION_RECALL,
+        AnalyticsMetric.REVIEW_STATUS_BREAKDOWN,
+        AnalyticsMetric.REVIEWED_NEGATIVES,
+    ],
+)
 def test_unserved_metrics_are_unavailable_with_a_reason(
     tmp_path: Path, metric: AnalyticsMetric
 ) -> None:

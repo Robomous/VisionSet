@@ -31,6 +31,7 @@ from visionset.kernel.domain import (
     AnalyticsResult,
     AnalyticsScope,
     AnalyticsStatus,
+    Annotation,
     BboxGeometry,
     Geometry,
     GeometryType,
@@ -60,6 +61,16 @@ class LabelEvidence(Protocol):
     def geometry_kind(self) -> str: ...
     @property
     def geometry(self) -> Geometry: ...
+    @property
+    def provenance(self) -> str: ...
+    @property
+    def confidence(self) -> float | None: ...
+    #: Whether a person judged the label; ``None`` where the scope does not record it.
+    @property
+    def reviewed(self) -> bool | None: ...
+    #: The live label, where the scope has one.
+    @property
+    def source(self) -> Annotation | None: ...
 
 
 class MemberEvidence(Protocol):
@@ -80,13 +91,15 @@ class MemberEvidence(Protocol):
 @dataclass(frozen=True)
 class Measured:
     keys: tuple[str, ...]
-    values: Mapping[str, int]
+    values: Mapping[str, int | float]
     assets: Mapping[str, frozenset[UUID]]
     denominators: tuple[AnalyticsDenominator, ...]
     coverage: AnalyticsCoverage
     reason: str | None = None
     per_asset: Mapping[str, float | None] = field(default_factory=dict)
     histogram: AnalyticsHistogram | None = None
+    #: A key's bucket ``key`` and ``facet`` when they are not the key itself and null.
+    faceted: Mapping[str, tuple[str, str]] = field(default_factory=dict)
 
     def everything(self) -> frozenset[UUID]:
         return frozenset[UUID]().union(*self.assets.values())
@@ -428,11 +441,12 @@ def answer(
         provenance=provenance,
         buckets=tuple(
             AnalyticsBucket(
-                key=key,
+                key=measured.faceted[key][0] if key in measured.faceted else key,
                 value=measured.values[key],
                 assets=len(measured.assets[key]),
                 per_asset=measured.per_asset.get(key),
                 selection=selection(key, len(measured.assets[key])),
+                facet=measured.faceted[key][1] if key in measured.faceted else None,
             )
             for key in page
         ),

@@ -73,6 +73,11 @@ class AnalyticsMetric(StrEnum):
     SPATIAL_DISTRIBUTION = "spatial_distribution"
     REVIEW_STATUS_BREAKDOWN = "review_status_breakdown"
     REVIEWED_NEGATIVES = "reviewed_negatives"
+    LABEL_VERIFICATION = "label_verification"
+    CONFIDENCE_DISTRIBUTION = "confidence_distribution"
+    REVIEW_QUEUE = "review_queue"
+    CLASS_CONFUSION = "class_confusion"
+    PRECISION_RECALL = "precision_recall"
 
 
 class AnalyticsGroupBy(StrEnum):
@@ -87,6 +92,7 @@ class AnalyticsGroupBy(StrEnum):
     ISSUE = "issue"
     SPLIT_PAIR = "split_pair"
     SIMILARITY = "similarity"
+    PROVENANCE = "provenance"
 
 
 class AnalyticsMode(StrEnum):
@@ -196,14 +202,15 @@ class AnalyticsDenominator(BaseModel):
 
 
 class AnalyticsCoverage(BaseModel):
-    """Of what a metric considered, in its unit: how many were measured, missing or stale.
+    """Of what a metric considered: how many were measured, missing or stale.
 
-    That is the scope's assets, except for a metric whose unit is annotations and that can
-    fail to place one, such as `spatial_distribution`, where it counts annotations.
-    ``total`` is every asset in the scope, whatever the filters. ``measured`` is every asset
-    for a metric read from labels, folds or content hashes; for ``quality_issue_counts`` it is
-    the images decoded among the assets the filters keep, and ``missing`` the images there
-    whose media is missing or does not decode.
+    It counts assets for most metrics, annotations for `spatial_distribution`, model labels for
+    `confidence_distribution`, and vectors for `diversity` and for `split_leakage` with a model,
+    whatever the metric's `unit` says.
+    Where it counts assets, ``total`` is every asset in the scope, whatever the filters.
+    ``measured`` is every asset for a metric read from labels, folds or content hashes; for
+    ``quality_issue_counts`` it is the images decoded among the assets the filters keep, and
+    ``missing`` the images there whose media is missing or does not decode.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -243,6 +250,8 @@ class SelectionRef(BaseModel):
 
 
 class AnalyticsBucket(BaseModel):
+    """One bucket. ``facet`` is a second key a metric splits buckets by, null when it has none."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: str
@@ -251,6 +260,7 @@ class AnalyticsBucket(BaseModel):
     #: ``value`` per asset of the population the metric's documentation names, when it has one.
     per_asset: float | None = None
     selection: SelectionRef
+    facet: str | None = None
 
 
 class AnalyticsResult(BaseModel):
