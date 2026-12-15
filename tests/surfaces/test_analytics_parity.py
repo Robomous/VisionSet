@@ -23,9 +23,12 @@ from tests.surfaces import _world as world_
 from tests.surfaces._scenario import ALL
 from tests.surfaces.families.analytics import (
     REVIEW_IDS,
+    composed,
     relabel,
+    reviewed,
     seeded,
     seeded_with_another_dataset,
+    seeded_with_vectors,
     store_review_labels,
 )
 from tests.surfaces.test_cross_surface_parity import _surface
@@ -115,6 +118,174 @@ def test_the_same_query_reads_identically_through_every_surface(
     assert pages["sdk"][0]["body"]["total"] >= reference["selection"]["assets"]
     for name, found in pages.items():
         assert found == pages["sdk"], f"{name} resolves differently from sdk"
+
+
+_LOW, _LANE_MODEL, _UNSCORED, _IMPORTED = (str(REVIEW_IDS[k]) for k in REVIEW_IDS)
+
+#: Which assets each bucket holds, worked out by hand from the world's docstring: an int is
+#: ``world.assets[i]``, a name one of `seeded_with_vectors`' chosen assets. ``None`` keys the
+#: selection for everything counted. The buckets of one query hold different assets wherever the
+#: world allows it, so a bucket answering another's assets fails.
+DRILLED: list[tuple[Any, str, dict[str, Any], dict[Any, set[Any]]]] = [
+    (
+        composed,
+        "dataset",
+        {"metric": "class_counts", "group_by": "geometry_kind"},
+        {("bbox", None): {0, 1}, ("classification_tag", None): {0}, ("polygon", None): {0, 1}},
+    ),
+    (
+        composed,
+        "dataset",
+        {"metric": "object_count_histogram"},
+        {("0", None): {2}, ("2", None): {1}, ("3", None): {0}, None: {0, 1, 2}},
+    ),
+    (
+        composed,
+        "dataset",
+        {"metric": "image_dimensions", "bins": 2},
+        {("0", None): {0}, ("1", None): {1}, None: {0, 1}},
+    ),
+    (
+        composed,
+        "dataset",
+        {"metric": "spatial_distribution", "bins": 8},
+        {
+            ("0,0", None): {1},
+            ("0,1", None): {1},
+            ("1,1", None): {0},
+            ("1,2", None): {0},
+            None: {0, 1},
+        },
+    ),
+    (
+        composed,
+        "release",
+        {"metric": "split_breakdown"},
+        {("train", None): {0, 1, 2}, ("val", None): set(), ("test", None): set()},
+    ),
+    (
+        seeded_with_vectors,
+        "dataset",
+        {"metric": "diversity", "embedding_model": "curated"},
+        {
+            ("near_duplicate", None): {"near", "near-too"},
+            ("singleton", None): {"apart"},
+            None: {"near", "near-too", "apart"},
+        },
+    ),
+    (
+        seeded_with_vectors,
+        "release",
+        {"metric": "split_leakage", "embedding_model": "curated"},
+        {("similar:train:test", None): {"near", "near-too"}, None: {"near", "near-too"}},
+    ),
+    (
+        reviewed,
+        "dataset",
+        {"metric": "label_verification"},
+        {
+            ("lane", "unreviewed"): {1},
+            ("lane", "verified"): {0, 1},
+            ("sign", "unreviewed"): {0, 2},
+            ("sign", "verified"): {0, 1, 2},
+        },
+    ),
+    (
+        reviewed,
+        "dataset",
+        {"metric": "label_verification", "group_by": "provenance"},
+        {
+            ("human", "verified"): {0, 1, 2},
+            ("import", "verified"): {2},
+            ("model", "unreviewed"): {0, 1, 2},
+        },
+    ),
+    (
+        reviewed,
+        "dataset",
+        {"metric": "confidence_distribution", "bins": 4},
+        {("0", None): set(), ("1", None): {0}, ("2", None): set(), ("3", None): {1}, None: {0, 1}},
+    ),
+    (
+        reviewed,
+        "dataset",
+        {"metric": "review_queue"},
+        {
+            (_UNSCORED, "duplicate"): {2},
+            (_IMPORTED, "duplicate"): {2},
+            (_LOW, "low_confidence"): {0},
+            (_UNSCORED, "unreviewed_model"): {2},
+            (_LANE_MODEL, "unreviewed_model"): {1},
+            None: {0, 1, 2},
+        },
+    ),
+]
+
+#: Metrics whose bucket `value` counts the assets it resolves to.
+_VALUE_IS_ASSETS = {"image_dimensions", "object_count_histogram"}
+
+
+def _chosen(made: world_.World) -> dict[Any, str]:
+    named: dict[Any, str] = {i: str(one) for i, one in enumerate(made.assets)}
+    if made.release_id is not None:
+        with WorkspaceService.open(made.root) as workspace:
+            cut = ReleaseService(workspace).assignment(made.release_id)
+        if cut.test:
+            near, near_too = str(cut.train[0]), str(cut.test[0])
+            (apart,) = set(named.values()) - {near, near_too}
+            named |= {"near": near, "near-too": near_too, "apart": apart}
+    return named
+
+
+@pytest.mark.parametrize(
+    ("prepare", "scope", "knobs", "expected"),
+    DRILLED,
+    ids=[f"{p.__name__}-{s}-{'-'.join(map(str, k.values()))}" for p, s, k, _ in DRILLED],
+)
+def test_every_bucket_resolves_to_the_assets_it_counted_on_every_surface(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    prepare: Any,
+    scope: str,
+    knobs: dict[str, Any],
+    expected: dict[Any, set[Any]],
+) -> None:
+    made = world_.build(tmp_path / "ws", "promoted")
+    prepare(made)
+    named = _chosen(made)
+    wanted = {key: {(named[one], None) for one in assets} for key, assets in expected.items()}
+
+    def resolved(surface: Any, token: str) -> set[tuple[str, Any]]:
+        page = surface._a_occurrences(token, None, None)["body"]
+        assert len(page["items"]) == page["total"], page
+        return {(ref["asset_id"], ref["occurrence_id"]) for ref in page["items"]}
+
+    def drill(surface: Any) -> dict[Any, set[tuple[str, Any]]]:
+        body = _body(surface._a_query(scope, knobs))
+        assert body["status"] == "available", body
+        assert body["next_cursor"] is None
+        found = {}
+        for one in body["buckets"]:
+            refs = resolved(surface, one["selection"]["token"])
+            assert one["assets"] == len(refs), (one, refs)
+            if knobs["metric"] in _VALUE_IS_ASSETS:
+                assert one["value"] == len(refs), (one, refs)
+            found[(one["key"], one["facet"])] = refs
+        if None in wanted:
+            assert body["selection"] is not None
+            found[None] = resolved(surface, body["selection"]["token"])
+            assert body["selection"]["assets"] == len(found[None])
+        return found
+
+    with ExitStack() as stack:
+        answers = {}
+        for name in ALL:
+            scratch = tmp_path / name
+            scratch.mkdir()
+            answers[name] = drill(_surface(name, made, scratch, stack, monkeypatch))
+
+    for name, found in answers.items():
+        assert found == wanted, name
 
 
 def test_the_next_page_reads_identically_through_every_surface(

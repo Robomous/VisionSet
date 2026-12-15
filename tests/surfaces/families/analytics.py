@@ -743,6 +743,7 @@ _TOO_MANY = [f"c{i}" for i in range(ANALYTICS_MAX_FILTER_CLASSES + 1)]
 
 
 def _query(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
+    expected = knobs.pop("expected", {})
     return Scenario(
         name,
         "promoted",
@@ -750,8 +751,27 @@ def _query(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
         {**_COUNTS, **knobs},
         ALL,
         refusal=refusal,
+        expected=expected,
         prepare=seeded_with_another_dataset if knobs.get("cursor") == "other" else seeded,
     )
+
+
+#: `seeded` by hand: a `sign` box on each of the three assets, a `lane` polygon on the first two.
+_SEEDED_COUNTS: Final = {
+    "status": "available",
+    "rows": [["lane", 2, 2], ["sign", 3, 3]],
+    "denominator": {"name": "annotations", "value": 5},
+    "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+    "everything.assets": 3,
+    "cursor": None,
+}
+#: `seeded_with_vectors` by hand: one asset per fold holds a near-duplicate vector (cosine
+#: 0.99 / sqrt(0.99**2 + 0.05**2) > 0.95), the third an orthogonal one.
+_ONE_PAIR_AND_A_SINGLETON: Final = {
+    "rows": [["near_duplicate", 1, 2], ["singleton", 1, 1]],
+    "denominator.value": 3,
+    "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+}
 
 
 def _composed(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
@@ -1155,11 +1175,25 @@ SCENARIOS: tuple[Scenario, ...] = (
         ("cli", "mcp"),
         prepare=seeded,
     ),
-    _query("analytics-class-counts"),
-    _query("analytics-by-geometry-kind", group_by="geometry_kind"),
-    _query("analytics-filtered", classes=["lane"], geometry_kinds=["polygon"]),
-    _query("analytics-first-page", limit=1),
-    _query("analytics-next-page", limit=1, cursor="next"),
+    _query("analytics-class-counts", expected=_SEEDED_COUNTS),
+    _query(
+        "analytics-by-geometry-kind",
+        group_by="geometry_kind",
+        expected={"rows": [["bbox", 3, 3], ["polygon", 2, 2]], "denominator.value": 5},
+    ),
+    _query(
+        "analytics-filtered",
+        classes=["lane"],
+        geometry_kinds=["polygon"],
+        expected={"rows": [["lane", 2, 2]], "denominator.value": 2, "everything.assets": 2},
+    ),
+    _query("analytics-first-page", limit=1, expected={"rows": [["lane", 2, 2]]}),
+    _query(
+        "analytics-next-page",
+        limit=1,
+        cursor="next",
+        expected={"rows": [["sign", 3, 3]], "cursor": None},
+    ),
     _query("analytics-unavailable-metric", metric="disagreement"),
     _query("analytics-diversity-needs-a-model", metric="diversity"),
     _query(
@@ -1183,10 +1217,10 @@ SCENARIOS: tuple[Scenario, ...] = (
     _query("analytics-unknown-mode", "VALIDATION_ERROR", mode="guess"),
     _query("analytics-too-few-bins", "VALIDATION_ERROR", bins=1),
     _query("analytics-too-many-bins", "VALIDATION_ERROR", bins=65),
-    _query("analytics-most-bins", bins=64),
+    _query("analytics-most-bins", bins=64, expected=_SEEDED_COUNTS),
     _query("analytics-zero-limit", "VALIDATION_ERROR", limit=0),
     _query("analytics-limit-over-the-cap", "VALIDATION_ERROR", limit=201),
-    _query("analytics-limit-at-the-cap", limit=200),
+    _query("analytics-limit-at-the-cap", limit=200, expected=_SEEDED_COUNTS),
     _query("analytics-too-many-classes", "VALIDATION_ERROR", classes=_TOO_MANY),
     _query("analytics-overlong-class", "VALIDATION_ERROR", classes=["x" * (NAME_MAX_LENGTH + 1)]),
     Scenario(
@@ -1195,6 +1229,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_query_release",
         {**_COUNTS, "group_by": "split"},
         ALL,
+        expected={"rows": [["train", 3, 3]], "denominator.value": 3, "everything.assets": 3},
         prepare=seeded,
     ),
     Scenario(
@@ -1203,6 +1238,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_query_release",
         {"metric": "split_leakage"},
         ALL,
+        expected={"status": "available", "rows": [], "denominator.value": 3},
         prepare=seeded,
     ),
     Scenario(
@@ -1219,6 +1255,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_query",
         {"metric": "diversity", "embedding_model": "curated"},
         ALL,
+        expected=_ONE_PAIR_AND_A_SINGLETON,
         prepare=seeded_with_vectors,
     ),
     Scenario(
@@ -1227,6 +1264,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_query_release",
         {"metric": "diversity", "embedding_model": "curated"},
         ALL,
+        expected=_ONE_PAIR_AND_A_SINGLETON,
         prepare=seeded_with_vectors,
     ),
     Scenario(
@@ -1235,6 +1273,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_query_release",
         {"metric": "split_leakage", "embedding_model": "curated"},
         ALL,
+        expected={"rows": [["similar:train:test", 1, 2]], "denominator.value": 3},
         prepare=seeded_with_vectors,
     ),
     Scenario(
@@ -1251,6 +1290,10 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_occurrences",
         {},
         ALL,
+        expected={
+            "total": 3,
+            "items": [{"asset_id": f"<asset-{i}>", "occurrence_id": None} for i in range(3)],
+        },
         prepare=seeded,
     ),
     Scenario(
@@ -1259,6 +1302,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_occurrences",
         {"token": "bucket", "limit": 1, "offset": 1},
         ALL,
+        expected={"total": 3, "items": [{"asset_id": "<asset>", "occurrence_id": None}]},
         prepare=seeded,
     ),
     Scenario(
@@ -1267,6 +1311,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_occurrences",
         {"scope": "release"},
         ALL,
+        expected={"total": 3},
         prepare=seeded,
     ),
     *(
