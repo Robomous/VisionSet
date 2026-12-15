@@ -32,8 +32,8 @@ OPT_IN_HINT = (
 
 #: Every format a model checkpoint ships in. VisionSet bundles no weights: the user fetches them
 #: under the admission policy, so none of these belongs in the repository's sources or the wheel.
-#: `.bin` and `.npz` also name point-cloud and array data: a real scan committed under one of
-#: them is a decision for review, not a reason to narrow this list.
+#: `.bin`, `.npy`, `.npz` and `.pb` also name point-cloud, array and protobuf data: a real file
+#: committed under one of them is a decision for review, not a reason to narrow this list.
 WEIGHT_SUFFIXES = (
     ".safetensors",
     ".bin",
@@ -41,12 +41,20 @@ WEIGHT_SUFFIXES = (
     ".pth",
     ".pt",
     ".onnx",
+    ".onnx_data",
+    ".onnx.data",
     ".gguf",
     ".npz",
+    ".npy",
     ".h5",
+    ".hdf5",
+    ".keras",
+    ".pb",
     ".pkl",
     ".pickle",
+    ".joblib",
     ".msgpack",
+    ".ot",
     ".engine",
     ".tflite",
     ".mlmodel",
