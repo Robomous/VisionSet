@@ -824,3 +824,64 @@ test("a seeded shared cache marks the cached models on the page and in the picke
   await expect(list.getByTestId("model-option-facebook/sam2.1-hiera-tiny").getByTestId("model-cache")).toHaveCount(0);
   await expect(list.getByText(/ready/i)).toHaveCount(0);
 });
+
+test("a long model list is searched and narrowed to a task, and the model picked there is created", async ({ page }) => {
+  // The shipped ladder with the offers each family declares: seven models, two tasks, and SAM 3
+  // serving both — so a search and a Task dropdown are offered, and Detect shows SAM 3 once.
+  const segment: Wire["OfferOut"] = { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" };
+  const detect: Wire["OfferOut"] = { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" };
+  const offers: Record<string, Wire["OfferOut"][]> = {
+    "grounding-dino": [detect],
+    sam2_video: [segment],
+    sam3_video: [segment, detect],
+  };
+  const catalog: Wire["ProviderPage"] = {
+    ...PROVIDERS,
+    items: PROVIDERS.items.map((item) => ({ ...item, families: Object.fromEntries(Object.entries(item.families)), offers })),
+  };
+  await serveApi(page, () => connection("not_set_up", null));
+  await page.route("**/api/inference/providers*", (route) => route.fulfill({ status: 200, json: catalog }));
+  const created: unknown[] = [];
+  await page.route("**/api/inference/connections", async (route, request) => {
+    if (request.method() !== "POST") return route.fallback();
+    created.push(JSON.parse(request.postData() ?? "{}"));
+    return route.fulfill({ status: 201, json: connection("not_set_up", null) });
+  });
+  await openModels(page);
+
+  await page.getByTestId("new-connection").click();
+  const list = page.getByTestId("connection-model");
+  await expect(list).toBeVisible();
+  await expect(list.getByRole("radio", { checked: true }).first()).toHaveAttribute(
+    "data-testid",
+    "model-option-facebook/sam2.1-hiera-base-plus",
+  );
+
+  await page.getByTestId("model-search").fill("sam3");
+  await expect(page.getByTestId("model-count")).toHaveText("1 of 7 models");
+  await expect(list.getByTestId("model-option-facebook/sam3")).toHaveCount(2);
+  await expect(page.getByTestId("model-hidden")).toContainText("facebook/sam2.1-hiera-base-plus");
+
+  await page.getByTestId("model-task").click();
+  await page.getByRole("option", { name: "Detect" }).click();
+  await expect(list.getByTestId("model-option-facebook/sam3")).toHaveCount(1);
+  await expect(list.getByText("Detect — describe in text")).toBeVisible();
+  await expect(list.getByText("Segment — click to mask")).toHaveCount(0);
+  await expect(list.getByTestId("model-option-custom")).toBeVisible();
+
+  await list.getByTestId("model-option-facebook/sam3").click();
+  await expect(page.getByTestId("model-hidden")).toHaveCount(0);
+  await expect(page.getByTestId("connection-name")).toHaveValue("sam3");
+
+  await page.getByTestId("model-search").press("Escape");
+  await expect(page.getByTestId("model-search")).toHaveValue("");
+  await expect(page.getByTestId("connection-dialog")).toBeVisible();
+
+  await page.getByTestId("connection-submit").click();
+  await expect.poll(() => created.length).toBe(1);
+  expect(created[0]).toMatchObject({
+    model_id: "facebook/sam3",
+    model_revision: "3c879f39826c281e95690f02c7821c4de09afae7",
+    provider_id: "sam",
+  });
+});
