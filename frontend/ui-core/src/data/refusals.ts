@@ -218,6 +218,12 @@ export const REFUSAL_PROSE: Record<string, string> = {
   RELEASE_HAS_DELETED_LABELS:
     "Some assets in this dataset lost all their labels in an open batch, so a release now would ship them as reviewed negatives. Finish the batch to confirm the deletion, label them again, or remove them from the dataset.",
 
+  // Analytics. A selection names the evidence it was measured over; the remedy for
+  // the first is always to measure again.
+  ANALYTICS_SELECTION_STALE: "The dataset changed since this was measured — measure again to see what it holds now.",
+  ANALYTICS_TOKEN_INVALID: "This selection can no longer be read — measure again.",
+  ANALYTICS_SCOPE_UNSUPPORTED: "Analytics cannot measure this kind of view yet.",
+
   // Pre-processing recipes. The two 409s arrive on an export, where the
   // remedy is a different release or a different recipe; the kernel's own
   // sentences for the name pair carry a project id, which a person cannot use.

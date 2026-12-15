@@ -1,0 +1,155 @@
+/**
+ * Dataset analytics, read through the generated client (`docs/content/analytics.md`).
+ *
+ * Every route here only reads, a query's `POST` included: its filters are a
+ * document. The keys sit under the scope they measure — `["datasets", id,
+ * "analytics", …]` and `["releases", id, "analytics", …]` — so a change to the
+ * trunk that invalidates `["datasets", id]` reaches them too.
+ *
+ * A query's body is part of its key, and the body is what the person changes
+ * while the view is open; `keepPreviousData` holds the last answer on screen
+ * while the next is read, so the view is never unmounted by a key it moved
+ * (`ui-capabilities`, *One structural trap*).
+ */
+
+import { keepPreviousData, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
+
+import { useApiClient } from "../data/VisionSetDataProvider";
+import { unwrap } from "../data/errors";
+import type { components } from "../generated/api";
+import {
+  checkGetAsset,
+  checkListAnalyticsMetrics,
+  checkListSelectionOccurrences,
+  checkQueryDatasetAnalytics,
+  checkQueryReleaseAnalytics,
+} from "../generated/checks";
+
+export type AnalyticsMetric = components["schemas"]["AnalyticsMetric"];
+export type AnalyticsGroupBy = components["schemas"]["AnalyticsGroupBy"];
+export type AnalyticsMetricInfo = components["schemas"]["AnalyticsMetricInfoOut"];
+export type AnalyticsMetricPage = components["schemas"]["AnalyticsMetricPage"];
+export type AnalyticsQueryBody = components["schemas"]["AnalyticsQueryBody"];
+export type AnalyticsResult = components["schemas"]["AnalyticsResultOut"];
+export type AnalyticsBucket = components["schemas"]["AnalyticsBucketOut"];
+export type OccurrenceRef = components["schemas"]["OccurrenceRefOut"];
+export type OccurrenceRefPage = components["schemas"]["OccurrenceRefPage"];
+export type ProjectAsset = components["schemas"]["AssetOut"];
+
+/** What a query measures over: the trunk as it stands, or one release's frozen contents. */
+export type AnalyticsScope = { readonly kind: "dataset"; readonly id: string } | { readonly kind: "release"; readonly id: string };
+
+/** `ANALYTICS_MAX_LIMIT`: the most occurrences one selection page returns. */
+export const SELECTION_MAX_LIMIT = 200;
+/** A bucket larger than this many pages is not walked to say whether it holds an asset. */
+const MEMBERSHIP_MAX_PAGES = 5;
+
+export const analyticsKeys = {
+  metrics: (datasetId: string) => ["datasets", datasetId, "analytics", "metrics"] as const,
+  all: (scope: AnalyticsScope) => [scope.kind === "dataset" ? "datasets" : "releases", scope.id, "analytics"] as const,
+  query: (scope: AnalyticsScope, body: AnalyticsQueryBody) => [...analyticsKeys.all(scope), "query", body] as const,
+  occurrences: (token: string, limit: number, offset: number) => ["analytics", "selections", token, limit, offset] as const,
+  members: (token: string) => ["analytics", "selections", token, "members"] as const,
+  asset: (projectId: string, assetId: string) => ["projects", projectId, "asset", assetId] as const,
+};
+
+/** The catalogue: each metric's unit, groupings, and whether this build computes it. */
+export function useAnalyticsMetrics(datasetId: string | undefined): UseQueryResult<AnalyticsMetricPage, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: analyticsKeys.metrics(datasetId ?? "none"),
+    enabled: datasetId !== undefined,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/datasets/{dataset_id}/analytics/metrics", { params: { path: { dataset_id: datasetId ?? "" } } }),
+        checkListAnalyticsMetrics,
+      ),
+  });
+}
+
+/** One metric over one scope. An unserved metric is a result with `status=unavailable`, never an error. */
+export function useAnalyticsQuery(scope: AnalyticsScope | undefined, body: AnalyticsQueryBody): UseQueryResult<AnalyticsResult, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: scope === undefined ? ["analytics", "none"] : analyticsKeys.query(scope, body),
+    enabled: scope !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      if (scope === undefined) throw new Error("no scope");
+      if (scope.kind === "dataset") {
+        return unwrap(
+          await client.POST("/datasets/{dataset_id}/analytics/query", { params: { path: { dataset_id: scope.id } }, body }),
+          checkQueryDatasetAnalytics,
+        );
+      }
+      return unwrap(
+        await client.POST("/releases/{release_id}/analytics/query", { params: { path: { release_id: scope.id } }, body }),
+        checkQueryReleaseAnalytics,
+      );
+    },
+  });
+}
+
+async function selectionPage(client: ReturnType<typeof useApiClient>, token: string, limit: number, offset: number): Promise<OccurrenceRefPage> {
+  return unwrap(
+    await client.GET("/analytics/selections/{token}/occurrences", { params: { path: { token }, query: { limit, offset } } }),
+    checkListSelectionOccurrences,
+  );
+}
+
+/** One page of the occurrences behind a selection token, by asset then occurrence id. */
+export function useSelectionOccurrences(token: string | null, limit: number, offset: number): UseQueryResult<OccurrenceRefPage, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: analyticsKeys.occurrences(token ?? "none", limit, offset),
+    enabled: token !== null,
+    placeholderData: keepPreviousData,
+    // A stale token is answered 409 every time; asking again cannot help.
+    retry: false,
+    queryFn: () => selectionPage(client, token ?? "", limit, offset),
+  });
+}
+
+/** The assets a bucket's token resolves to, or `null` past the pages walked for it. */
+export interface BucketMembers {
+  readonly assets: ReadonlySet<string> | null;
+}
+
+/**
+ * Which assets each token resolves to, read only while `enabled` — the gallery
+ * asks once something is picked in it. A token is deterministic for its
+ * evidence revision, so an answer is kept for as long as the token is.
+ */
+export function useBucketMembers(tokens: readonly string[], enabled: boolean): readonly UseQueryResult<BucketMembers, Error>[] {
+  const client = useApiClient();
+  return useQueries({
+    queries: tokens.map((token) => ({
+      queryKey: analyticsKeys.members(token),
+      enabled,
+      retry: false,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async (): Promise<BucketMembers> => {
+        const assets = new Set<string>();
+        for (let page = 0; page < MEMBERSHIP_MAX_PAGES; page++) {
+          const answer = await selectionPage(client, token, SELECTION_MAX_LIMIT, page * SELECTION_MAX_LIMIT);
+          for (const one of answer.items) assets.add(one.asset_id);
+          if ((page + 1) * SELECTION_MAX_LIMIT >= answer.total) return { assets };
+        }
+        return { assets: null };
+      },
+    })),
+  });
+}
+
+/** One ingested asset, for a tile that knows only its id. */
+export function useProjectAsset(projectId: string, assetId: string): UseQueryResult<ProjectAsset, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: analyticsKeys.asset(projectId, assetId),
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/projects/{project_id}/assets/{asset_id}", { params: { path: { project_id: projectId, asset_id: assetId } } }),
+        checkGetAsset,
+      ),
+  });
+}

@@ -2258,6 +2258,7 @@ export function useRemoveDatasetAsset(datasetId: string) {
       void queries.invalidateQueries({ queryKey: datasetKeys.stats(datasetId) });
       void queries.invalidateQueries({ queryKey: datasetKeys.changes(datasetId) });
       void queries.invalidateQueries({ queryKey: datasetKeys.quality(datasetId) });
+      void queries.invalidateQueries({ queryKey: ["datasets", datasetId, "analytics"] });
       void queries.invalidateQueries({ queryKey: ["batches"] });
     },
   });

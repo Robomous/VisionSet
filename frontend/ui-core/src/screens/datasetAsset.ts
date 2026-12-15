@@ -6,7 +6,7 @@
 import type { DatasetAsset } from "./queries";
 
 /** The frame number when there is one, and a short content hash when there is not. */
-export function trunkAssetLabel(asset: DatasetAsset): string {
+export function trunkAssetLabel(asset: Pick<DatasetAsset, "frame_index" | "content_hash">): string {
   return asset.frame_index == null ? asset.content_hash.slice(0, 12) : `frame ${asset.frame_index}`;
 }
 

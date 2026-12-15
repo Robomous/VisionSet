@@ -26,21 +26,25 @@
  * in a release's Export section (`dataset/RecipeChoice.tsx`), each write in its
  * own dialog — never shelved beside the versions.
  *
- * ## What `tab` still means
+ * ## Images or Analytics
  *
- * The host holds the four names so no host has to change; every one opens the
- * working copy.
+ * The wall shows the open version's images, or the same version measured
+ * (`dataset/analytics/AnalyticsView.tsx`). Which one is component state — the
+ * host's `tab`, `analytics` or any other name — never a path segment or a query
+ * parameter. A version with no assets has nothing to measure, so Analytics is
+ * withheld with its reason beside the switch, not hidden.
  */
 
-import { PackagePlus } from "lucide-react";
+import { ChartColumn, ImageIcon, PackagePlus } from "lucide-react";
 import { useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
 import { refusalProse } from "../data/refusals";
 import { Button, cn } from "@robomous/ui-core";
 import { formatCount } from "../lib/format";
-import { ErrorState } from "../patterns/AsyncStates";
+import { ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { PageStatus } from "../patterns/PageStatus";
+import { Segmented } from "../patterns/Segmented";
 import { SectionActions } from "../patterns/SectionActions";
 import { PublishDialog } from "./dataset/dialogs";
 import { ExportForm } from "./dataset/ExportForm";
@@ -49,16 +53,17 @@ import { VersionFacts } from "./dataset/VersionFacts";
 import { VersionKpis } from "./dataset/VersionKpis";
 import { VersionNav } from "./dataset/VersionNav";
 import { VersionView } from "./dataset/VersionView";
+import { AnalyticsView } from "./dataset/analytics/AnalyticsView";
 import type { QualitySection } from "./dataset/Quality";
 import type { DatasetTab } from "./dataset/tabs";
-import { WORKING, datasetVersions } from "./dataset/versions";
+import { WORKING, datasetVersions, type DatasetVersion } from "./dataset/versions";
 import { useDatasetStats, useProjectDataset, useReleases } from "./queries";
 
 export type { DatasetTab };
 
 export interface DatasetScreenProps {
   readonly projectId: string;
-  /** Kept for hosts that hold it; every view opens on the working copy. */
+  /** `analytics` opens the Analytics view; any other name, the images. */
   readonly tab?: string;
   readonly onTabChange?: (tab: DatasetTab) => void;
   /** Opens another section of the project, where a quality finding is acted on. */
@@ -83,7 +88,15 @@ const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border 
  */
 const WORK_ROW = "grid min-h-0 flex-1 gap-px bg-border/70 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-4";
 
-export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps): JSX.Element {
+type WallView = "images" | "analytics";
+
+/** Why a version cannot be measured, or `null` while it can — or while its count is still loading. */
+function analyticsWithheld(version: DatasetVersion, statsLoaded: boolean): string | null {
+  if (version.release !== null) return version.release.asset_count === 0 ? "This release holds no assets to measure." : null;
+  return statsLoaded && version.images === 0 ? "Nothing to measure yet — add a batch to the dataset first." : null;
+}
+
+export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection }: DatasetScreenProps): JSX.Element {
   const dataset = useProjectDataset(projectId);
   const stats = useDatasetStats(dataset.data?.id);
   const releases = useReleases(dataset.data?.id);
@@ -94,6 +107,33 @@ export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps):
   const version = versions.find((one) => one.id === opened) ?? versions[0];
   const latestTag = versions[1]?.release?.tag ?? null;
   const release = version.release;
+  const [heldView, setHeldView] = useState<WallView>(tab === "analytics" ? "analytics" : "images");
+  const asked: WallView = onTabChange === undefined ? heldView : tab === "analytics" ? "analytics" : "images";
+  const withheld = analyticsWithheld(version, stats.data !== undefined);
+  const view: WallView = withheld === null ? asked : "images";
+  function show(next: WallView): void {
+    if (onTabChange === undefined) setHeldView(next);
+    else onTabChange(next === "analytics" ? "analytics" : "overview");
+  }
+  const switcher = (
+    <div className="flex shrink-0 items-center gap-2">
+      {withheld !== null && (
+        <span className="text-xs text-muted-foreground" data-testid="analytics-withheld">
+          {withheld}
+        </span>
+      )}
+      <Segmented<WallView>
+        label="Show"
+        value={view}
+        onChange={show}
+        testId="dataset-view"
+        options={[
+          { value: "images", label: "Images", icon: ImageIcon, testId: "dataset-view-images" },
+          { value: "analytics", label: "Analytics", icon: ChartColumn, disabled: withheld !== null, testId: "dataset-view-analytics" },
+        ]}
+      />
+    </div>
+  );
 
   // One tree for every version: the release's export form wraps its facts
   // alone, so opening another version never re-mounts the rail or the wall and
@@ -145,7 +185,13 @@ export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps):
               {footer}
             </VersionNav>
             <div className="flex min-h-0 min-w-0 flex-col bg-background lg:flex-row xl:col-span-3">
-              <VersionView key={version.id} projectId={projectId} datasetId={dataset.data?.id} version={version} latestTag={latestTag} />
+              {view === "analytics" && release === null && stats.data === undefined ? (
+                <LoadingState rows={6} label="Loading the dataset" className="flex-1 p-4 md:p-6" />
+              ) : view === "analytics" ? (
+                <AnalyticsView key={version.id} projectId={projectId} datasetId={dataset.data?.id} version={version} classes={stats.data?.classes.map((one) => one.label_class) ?? []} switcher={switcher} />
+              ) : (
+                <VersionView key={version.id} projectId={projectId} datasetId={dataset.data?.id} version={version} latestTag={latestTag} switcher={switcher} />
+              )}
             </div>
           </div>
         </div>
