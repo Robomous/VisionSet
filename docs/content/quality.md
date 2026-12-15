@@ -898,6 +898,112 @@ each class its proportional share (largest remainders, ties by class name). Each
   is then 0. Read the quality report's `DUPLICATE_CONTENT` first.
 - **Only as good as the embedding model**, and the browser does not show it.
 
+## Similarity search
+
+Similarity search ranks a dataset's images, or regions, by how near their stored embeddings are to
+one asset or region that is already embedded. It is read-only: it runs no model, reads no weights,
+uploads nothing and changes no annotation, embedding or other row. It is the query surface of
+[the exact vector index](architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings.md).
+
+```python
+from visionset.kernel.domain import SimilarityQuery, SimilaritySubject
+from visionset.kernel.services import VectorIndexService
+
+query = SimilarityQuery(subject=SimilaritySubject(asset_id=asset.id), limit=20)
+page = VectorIndexService(workspace).search(project.id, query, model)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `VectorIndexService.search(project_id, SimilarityQuery, model)` |
+| REST | `POST /projects/{id}/embeddings/search` with `asset_id` or `annotation_id` (and `occurrence_id`), `release_id`, `filters`, `exclude_self`, `limit`, `cursor` and the four region-rule fields |
+| CLI | `visionset embed search -p PROJECT --asset ID \| --annotation ID [--occurrence ID] [--release TAG] [--class C] [--geometry G] [--split S] [--include-self] [--limit N] [--cursor C] [--context-margin F] [--min-side N] [--no-square] [--mask-outside] [--json]` |
+| MCP | `search_similar(project, asset_id? \| annotation_id?, occurrence_id?, tag?, classes?, geometry_kinds?, splits?, exclude_self?, limit?, cursor?, ...)` |
+
+The SDK searches the vectors of the `EmbeddingModel` it is given; REST, the CLI and MCP search the
+vectors of the curated SigLIP 2 model, whose identity is known without loading its weights.
+
+### The subject
+
+A search names its subject **by reference only**: an asset of the project, or an annotation of
+it, whose own **current** stored vector under the model is the query vector. A vector is current
+as [embedding evidence](#embedding-evidence) judges it. A subject with no current vector, never
+embedded or stale, is `EMBEDDING_NOT_FOUND`: embed it first. An image or crop that is not in the
+project cannot be a subject; running the model on outside bytes is a separate decision.
+
+The search is **same-kind**: an asset subject is compared with whole-image vectors, and an
+annotation subject with region vectors under the region rule given (the four parameters of
+embedding, with its defaults). There is no cross-kind search. `occurrence_id`, when given, is a
+check that the annotation is observed at that frame occurrence now; another is `EMBEDDING_INVALID`,
+and so is an annotation with no region of pixels, such as a classification tag. The subject need
+not be in the scope it searches.
+
+### Candidates, filters and scores
+
+The candidates are the scope's: the project's dataset trunk by default, or a release's images
+(`release_id`, `--release TAG`, `tag`). Filters take the analytics filter shape and are applied
+**before ranking**, so a filtered-out vector never appears and never takes a place on a page:
+
+| Filter | Asset search | Region search |
+| --- | --- | --- |
+| `classes`, `geometry_kinds` | the image holds at least one label the filter admits | the region's own annotation is of that class and kind |
+| `splits` | the image is in one of those folds; a release published with a split recipe only | refused |
+
+`exclude_self` (default true; `--include-self` turns it off on the CLI) drops the subject's own
+asset from an asset search and the subject's own vector from a region search.
+
+A **region search over a release is refused** with `EMBEDDING_INVALID`: the index holds the
+regions of the project's current annotations, and a release's labels are a frozen copy that may
+differ, so a region hit could not be said to belong to the release. Search a release by asset, or
+search the dataset's regions. A split filter over the dataset's trunk, or over a release published
+without a split recipe, is `EMBEDDING_INVALID`, as analytics reports such a scope as having no
+folds: folds exist only on a release published with a split recipe, and since a region search over
+a release is refused, filter by split in an asset search of such a release.
+
+The **score** is the cosine of the two stored `float32` vectors in `[-1, 1]`; **higher is
+closer**, and 1 is the same direction. It is exact: search is the exact scan, so it is its own
+oracle and no approximate-index recall applies. **Ties** fall by asset id, annotation id and
+occurrence id ascending, an absent id first, then the embedding key, so arrival order never
+decides. A region observed at two frame occurrences of one image is two hits, each naming its
+`occurrence_id`.
+
+### What a result carries
+
+`identity` and `version` of the index that ranked (`VECTOR_INDEX_VERSION`, 1), `metric`
+(`cosine`), `score` (a one-line statement of the score's meaning), `model`, `extraction` (the
+region rule, null for an asset search), `subject_kind`, `scope` and its `evidence_revision`, then
+`size` (current vectors indexed; the index is built for the call from current vectors only, so a
+stale vector is never in it), `considered` (those the scope, filters and `exclude_self` let
+through), `hits` (each with `key`, `asset_id`, `annotation_id`, `occurrence_id` and `score`, best
+first) and `next_cursor`.
+
+### Pages and cursors
+
+`limit` is 1 to 200, default 50; a value outside is `VALIDATION_ERROR`. A page reaching rank
+1,000 carries no cursor: a search pages to depth 1,000 and no further. A cursor is bound to the
+subject, scope, filters, `exclude_self`, region rule, model and `limit`; one used with anything
+else, malformed or altered, is `ANALYTICS_TOKEN_INVALID`. Filters are compared as sets, so naming
+the same classes in another order, or one twice, keeps a cursor valid. It is also bound to the index identity
+and the scope's evidence revision when it was issued, so a vector embedded or removed, or a label
+whose class, geometry or review changed, makes it `ANALYTICS_SELECTION_STALE`: search again. The
+pages of one search, read with unchanged evidence, concatenate to the one big page.
+
+### Intended limits
+
+- **By reference only.** No search by an uploaded or arbitrary image, and no query by a vector.
+- **Same-kind only.** No asset-to-region or region-to-asset search.
+- **No region search over a release.** Search a release's images by asset.
+- **The index is built for every call.** Nothing is cached and no hidden state is kept: each
+  search reads every current vector of the model, ranks and drops the index. On one machine
+  ([performance](performance.md#similarity-search)) a search took about 0.4 s at 1,000 asset vectors
+  and about 4 s at 10,000 (medians) over a trunk whose images carry one box each; a trunk with more
+  labels per image pays more, as the scope's evidence reads one annotation list per member and
+  judges every label against the filters. 100,000 was not measured through the service, and a
+  region search was not measured. The cost grows linearly with the project's vectors and the scope's
+  members, whatever `limit` asks for.
+- **Depth 1,000.** Pages stop at rank 1,000.
+- **Exact only.** No approximate index; a later one would be measured against this search.
+
 ## Evaluation protocol
 
 The diagnostics were evaluated on deterministic synthetic data with known labels, at their

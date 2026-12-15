@@ -3,9 +3,10 @@
 Status: **accepted** ([#1770](https://github.com/Robomous/VisionSet/issues/1770), part of
 [#1723](https://github.com/Robomous/VisionSet/issues/1723)). The kernel half is in force: the
 domain (`vector_index.py`), the `VectorIndex` port, the in-memory adapter and
-`VectorIndexService`, which is not exported from `visionset.kernel.services` yet. No REST route,
-CLI command or MCP tool serves it; the query surface is
-[#1771](https://github.com/Robomous/VisionSet/issues/1771).
+`VectorIndexService`. Its one served operation is
+[similarity search](../../quality.md#similarity-search)
+([#1771](https://github.com/Robomous/VisionSet/issues/1771)): `VectorIndexService.search` over
+REST, the CLI and MCP, which builds an index for each call and ranks by this rule.
 
 Finding the stored vectors nearest to a vector is answered by scoring every one of them. No
 approximate nearest-neighbour (ANN) index is shipped, and none is a dependency.
