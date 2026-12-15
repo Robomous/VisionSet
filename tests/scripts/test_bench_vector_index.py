@@ -49,6 +49,7 @@ def test_the_service_is_built_and_queried_over_a_real_workspace(tmp_path: Path) 
 
     assert (row["vectors"], row["dimension"]) == (30, DIMENSION)
     assert {"service_build_s", "service_query_p50_ms", "service_query_p95_ms"} <= set(row)
+    assert {"search_p50_ms", "search_p95_ms"} <= set(row)
 
 
 def test_a_run_leaves_nothing_in_its_work_directory(tmp_path: Path) -> None:

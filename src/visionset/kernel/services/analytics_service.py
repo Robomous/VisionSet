@@ -17,8 +17,6 @@ it was minted.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -53,11 +51,8 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
-    Annotation,
-    AnnotationJob,
     ComparisonSideRef,
     EmbeddingVector,
-    Geometry,
     OccurrencePage,
     OccurrenceRef,
     OverlapPart,
@@ -65,9 +60,6 @@ from visionset.kernel.domain import (
     SelectionPayload,
     SelectionRef,
     StoredEmbedding,
-    annotation_revision,
-    decode_token,
-    encode_token,
     overlap_token,
     read_overlap,
     read_selection,
@@ -75,10 +67,8 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import (
     AnalyticsComparisonRefused,
-    AnalyticsScopeUnsupported,
     AnalyticsSelectionStale,
     AnalyticsTokenInvalid,
-    NoSplitRecipe,
 )
 from visionset.kernel.services import _analytics_review as review
 from visionset.kernel.services._analytics_comparison import (
@@ -96,9 +86,22 @@ from visionset.kernel.services._analytics_curation import (
     measure_curation,
     reads_vectors,
 )
-from visionset.kernel.services.dataset_service import DatasetService, assets_of
+from visionset.kernel.services._scope_evidence import (
+    NO_SPLITS,
+    Evidence,
+    Member,
+    Reads,
+    ScopeEvidence,
+    check_cursor,
+    needs_folds,
+    read_cursor,
+    refuse_reserved,
+)
+from visionset.kernel.services._scope_evidence import bound as bound_of
+from visionset.kernel.services._scope_evidence import cursor as cursor_of
+from visionset.kernel.services.dataset_service import DatasetService
 from visionset.kernel.services.embedding_service import EmbeddingService
-from visionset.kernel.services.quality_service import QualityService, _judged
+from visionset.kernel.services.quality_service import QualityService
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.workspace_service import WorkspaceService
@@ -186,7 +189,6 @@ _INFO: Final[Mapping[AnalyticsMetric, AnalyticsMetricInfo]] = {
     info.name: info for info in CATALOGUE
 }
 _ALGORITHM_VERSION: Final = 1
-_NO_SPLITS = "the scope has no split folds; query a release published with a split recipe"
 _TOO_LONG = (
     "the comparison's tokens nest each side's selection token and would exceed "
     f"{ANALYTICS_MAX_TOKEN_LENGTH} characters"
@@ -198,47 +200,6 @@ _SIDE_TOO_DEEP = (
 )
 #: The length of each scope kind's evidence revision: a release's id, a trunk's digest.
 _REVISION_LENGTH: Final = {AnalyticsScopeKind.RELEASE: 36, AnalyticsScopeKind.DATASET: 64}
-
-
-_Line = tuple[str, str, str, float | None, bool | None]
-
-
-@dataclass(frozen=True)
-class _Label:
-    label_class: str
-    geometry_kind: str
-    geometry: Geometry
-    provenance: str
-    confidence: float | None
-    #: Whether a person judged it; ``None`` over a release, which does not record it.
-    reviewed: bool | None = None
-    #: The live label, over a dataset only.
-    source: Annotation | None = None
-
-
-@dataclass(frozen=True)
-class _Member:
-    asset_id: UUID
-    labels: tuple[_Label, ...]
-    fold: str | None
-    width: int | None
-    height: int | None
-    content_hash: str
-    modality: str
-
-
-@dataclass(frozen=True)
-class _Evidence:
-    revision: str
-    members: tuple[_Member, ...]
-    has_folds: bool
-    project_id: UUID
-    #: A release's frozen schema; ``None`` for a trunk, whose schema is read when compared.
-    schema_version: int | None = None
-    classes: tuple[str, ...] = ()
-
-
-_Reads = dict[AnalyticsScopeRef, _Evidence]
 
 
 MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {**COMPOSITION, **review.MEASURES}
@@ -261,6 +222,7 @@ class AnalyticsService:
         self._quality = QualityService(workspace)
         self._embeddings = EmbeddingService(workspace)
         self._schemas = SchemaService(workspace)
+        self._scopes = ScopeEvidence(workspace)
 
     def list_metrics(self, scope: AnalyticsScopeRef) -> tuple[AnalyticsMetricInfo, ...]:
         """Every metric in the catalogue, served or not, for a scope that exists.
@@ -270,7 +232,7 @@ class AnalyticsService:
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.
         """
-        _refuse_reserved(scope.kind)
+        refuse_reserved(scope.kind)
         if scope.kind is AnalyticsScopeKind.DATASET:
             self._datasets.get(scope.id)
         else:
@@ -298,13 +260,13 @@ class AnalyticsService:
             WorkspaceCorrupt: a member names a missing asset, a manifest is unreadable, or a
                 stored vector's blob is gone or does not match its descriptor.
         """
-        _refuse_reserved(query.scope.kind)
+        refuse_reserved(query.scope.kind)
         return self._answer(query, self._evidence(query.scope))
 
     def _answer(
         self,
         query: AnalyticsQuery,
-        evidence: _Evidence,
+        evidence: Evidence,
         within: str | None = None,
         *,
         paged: bool = True,
@@ -321,10 +283,10 @@ class AnalyticsService:
         model = query.embedding_model if compares_vectors(group_by) else None
         params = query.params_hash(group_by, curation_algorithm(group_by, model))
         bound = _bound(query, params)
-        cursor = _read_cursor(query.cursor, bound)
+        cursor = read_cursor(query.cursor, bound)
         after = None if cursor is None else cursor[0]
         if model is None:
-            _check_cursor(cursor, evidence.revision)
+            check_cursor(cursor, evidence.revision)
 
         def unavailable(reason: str, revision: str = evidence.revision) -> AnalyticsResult:
             return AnalyticsResult(
@@ -340,8 +302,8 @@ class AnalyticsService:
             return unavailable(info.reason or _NOT_YET)
         if query.group_by is not None and query.group_by not in info.group_by:
             return unavailable(f"{query.metric} cannot be grouped by {query.group_by}")
-        if _needs_folds(group_by, query.filters) and not evidence.has_folds:
-            return unavailable(_NO_SPLITS)
+        if needs_folds(group_by, query.filters) and not evidence.has_folds:
+            return unavailable(NO_SPLITS)
         if refusal := curation_refusal(group_by, query.mode, model):
             return unavailable(refusal)
         if refusal := review.unanswerable(query.metric, scope.kind):
@@ -380,7 +342,7 @@ class AnalyticsService:
                 after=after,
                 limit=limit,
                 selection=selection,
-                cursor=lambda last: _cursor(last, bound, evidence.revision),
+                cursor=lambda last: cursor_of(last, bound, evidence.revision),
             )
         curated = measure_curation(
             self._quality,
@@ -402,7 +364,7 @@ class AnalyticsService:
         else:
             counts, assets = curated.counts, curated.assets
         if model is not None:
-            _check_cursor(cursor, revision)
+            check_cursor(cursor, revision)
         keys = sorted(counts)
         remaining = [key for key in keys if after is None or key > after]
         page = remaining[:limit]
@@ -442,7 +404,7 @@ class AnalyticsService:
                 )
                 for key in page
             ),
-            next_cursor=_cursor(page[-1], bound, revision) if more else None,
+            next_cursor=cursor_of(page[-1], bound, revision) if more else None,
             selection=selection(None, len(everything)),
         )
 
@@ -515,7 +477,7 @@ class AnalyticsService:
                 stored vector's blob is gone or does not match its descriptor.
         """
         self._admit(query)
-        reads: _Reads = {}
+        reads: Reads = {}
         sides = [self._side(side, reads) for side in (query.baseline, query.proposed)]
         (base_scope, base, base_within), (prop_scope, prop, prop_within) = sides
         knobs = query.model_dump(exclude={"baseline", "proposed", "project"})
@@ -568,7 +530,7 @@ class AnalyticsService:
             ):
                 raise AnalyticsTokenInvalid(_SIDE_TOO_DEEP)
             scope = _scope_of(side)
-            _refuse_reserved(scope.kind)
+            refuse_reserved(scope.kind)
             scopes.append(scope)
         projects = {self._project_of(scope) for scope in scopes}
         if len(projects) > 1:
@@ -613,16 +575,16 @@ class AnalyticsService:
         return self._datasets.get(self._releases.get(scope.id).dataset_id).project_id
 
     def _side(
-        self, side: AnalyticsComparisonSide, reads: _Reads
-    ) -> tuple[AnalyticsScopeRef, _Evidence, str | None]:
+        self, side: AnalyticsComparisonSide, reads: Reads
+    ) -> tuple[AnalyticsScopeRef, Evidence, str | None]:
         if side.scope is not None:
-            _refuse_reserved(side.scope.kind)
+            refuse_reserved(side.scope.kind)
             return side.scope, self._read(side.scope, reads), None
         assert side.selection is not None
         scope, chosen = self._selected(side.selection, reads)
         return scope, _narrow(self._read(scope, reads), chosen), side.selection
 
-    def _facts(self, evidence: _Evidence) -> SideFacts:
+    def _facts(self, evidence: Evidence) -> SideFacts:
         if evidence.schema_version is not None:
             return SideFacts(evidence.schema_version, evidence.classes, evidence.has_folds)
         with self._workspace.unit_of_work() as uow:
@@ -633,14 +595,10 @@ class AnalyticsService:
             schema.version, tuple(sorted(one.name for one in schema.classes)), evidence.has_folds
         )
 
-    def _read(self, scope: AnalyticsScopeRef, reads: _Reads) -> _Evidence:
-        """One evidence read per scope per call, so every token in it sees the same revision."""
-        found = reads.get(scope)
-        if found is None:
-            found = reads[scope] = self._evidence(scope)
-        return found
+    def _read(self, scope: AnalyticsScopeRef, reads: Reads) -> Evidence:
+        return self._scopes.read(scope, reads)
 
-    def _selected(self, token: str, reads: _Reads) -> tuple[AnalyticsScopeRef, set[UUID]]:
+    def _selected(self, token: str, reads: Reads) -> tuple[AnalyticsScopeRef, set[UUID]]:
         """The scope a token names and the exact assets it resolves to."""
         overlap = read_overlap(token)
         if overlap is not None:
@@ -650,7 +608,7 @@ class AnalyticsService:
         payload = read_selection(token)
         if payload is None:
             raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
-        _refuse_reserved(payload.kind)
+        refuse_reserved(payload.kind)
         info = _INFO[payload.metric]
         group_by = payload.group_by
         answerable = group_by in info.group_by if info.group_by else group_by is None
@@ -658,7 +616,7 @@ class AnalyticsService:
             raise AnalyticsTokenInvalid("the selection token names no answerable metric grouping")
         scope = AnalyticsScopeRef(kind=payload.kind, id=payload.id)
         evidence = self._read(scope, reads)
-        if _needs_folds(group_by, payload.filters) and not evidence.has_folds:
+        if needs_folds(group_by, payload.filters) and not evidence.has_folds:
             raise AnalyticsTokenInvalid("the selection token names splits its scope does not have")
         if curation_refusal(group_by, AnalyticsMode.COMPUTE, payload.embedding_model):
             raise AnalyticsTokenInvalid("the selection token names no embedding model to compare")
@@ -702,10 +660,10 @@ class AnalyticsService:
         return scope, set(assets.get(payload.bucket, ()))
 
     def _population(
-        self, side: ComparisonSideRef, reads: _Reads
+        self, side: ComparisonSideRef, reads: Reads
     ) -> tuple[AnalyticsScopeRef, set[UUID]]:
         """Every asset of one comparison side: its scope's members, narrowed by its token."""
-        _refuse_reserved(side.kind)
+        refuse_reserved(side.kind)
         scope = AnalyticsScopeRef(kind=side.kind, id=side.id)
         evidence = self._read(scope, reads)
         if evidence.revision != side.revision:
@@ -717,112 +675,15 @@ class AnalyticsService:
         return scope, {member.asset_id for member in evidence.members}
 
     def _within(
-        self, scope: AnalyticsScopeRef, evidence: _Evidence, within: str, reads: _Reads
-    ) -> _Evidence:
+        self, scope: AnalyticsScopeRef, evidence: Evidence, within: str, reads: Reads
+    ) -> Evidence:
         named, chosen = self._selected(within, reads)
         if named != scope:
             raise AnalyticsTokenInvalid("the selection token is narrowed by another scope's")
         return _narrow(evidence, chosen)
 
-    def _evidence(self, scope: AnalyticsScopeRef) -> _Evidence:
-        if scope.kind is AnalyticsScopeKind.DATASET:
-            return self._dataset_evidence(scope.id)
-        return self._release_evidence(scope.id)
-
-    def _dataset_evidence(self, dataset_id: UUID) -> _Evidence:
-        members: list[_Member] = []
-        lines: list[tuple[str, str, list[int | str | None], list[_Line]]] = []
-        jobs: dict[UUID, AnnotationJob | None] = {}
-        with self._workspace.unit_of_work() as uow:
-            dataset = self._datasets.require_dataset(uow, dataset_id)
-            for asset in assets_of(uow, dataset):
-                found = uow.annotations.list(asset.id)
-                labels = tuple(
-                    _Label(
-                        a.label_class,
-                        str(a.geometry.type),
-                        a.geometry,
-                        a.provenance,
-                        a.confidence,
-                        reviewed=_judged(uow, a, asset.id, jobs),
-                        source=a,
-                    )
-                    for a in found
-                )
-                members.append(
-                    _Member(
-                        asset_id=asset.id,
-                        labels=labels,
-                        fold=None,
-                        width=asset.width,
-                        height=asset.height,
-                        content_hash=asset.content_hash,
-                        modality=asset.modality,
-                    )
-                )
-                lines.append(
-                    (
-                        str(asset.id),
-                        asset.content_hash,
-                        [asset.width, asset.height, asset.modality],
-                        sorted(
-                            (
-                                (str(one.id), annotation_revision(one))
-                                + (one.provenance, one.confidence, label.reviewed)
-                                for one, label in zip(found, labels, strict=True)
-                            ),
-                            key=lambda line: line[0],
-                        ),
-                    )
-                )
-        document = {"dataset": str(dataset.id), "members": sorted(lines, key=lambda line: line[0])}
-        revision = hashlib.sha256(
-            json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        return _Evidence(
-            revision=revision,
-            members=tuple(members),
-            has_folds=False,
-            project_id=dataset.project_id,
-        )
-
-    def _release_evidence(self, release_id: UUID) -> _Evidence:
-        release = self._releases.get(release_id)
-        manifest = self._releases.manifest(release.id)
-        folds: dict[UUID, str] = {}
-        has_folds = True
-        try:
-            assignment = self._releases.assignment(release.id)
-        except NoSplitRecipe:
-            has_folds = False
-        else:
-            for fold in ("train", "val", "test"):
-                folds.update(dict.fromkeys(getattr(assignment, fold), fold))
-        members = tuple(
-            _Member(
-                asset_id=asset.asset_id,
-                labels=tuple(
-                    _Label(
-                        a.label_class, str(a.geometry.type), a.geometry, a.provenance, a.confidence
-                    )
-                    for a in asset.annotations
-                ),
-                fold=folds.get(asset.asset_id),
-                width=asset.width,
-                height=asset.height,
-                content_hash=asset.content_hash,
-                modality=asset.modality,
-            )
-            for asset in manifest.assets
-        )
-        return _Evidence(
-            revision=str(release.id),
-            members=members,
-            has_folds=has_folds,
-            project_id=self._datasets.get(release.dataset_id).project_id,
-            schema_version=manifest.schema_version,
-            classes=tuple(sorted(one.name for one in manifest.classes)),
-        )
+    def _evidence(self, scope: AnalyticsScopeRef) -> Evidence:
+        return self._scopes.of(scope)
 
     def _vectors(self, project_id: UUID) -> _StoredVectors:
         return _StoredVectors(self._workspace, self._embeddings, project_id)
@@ -862,16 +723,7 @@ class _StoredVectors:
         return self.embeddings.read(self.project_id, asset_id, key)
 
 
-def _needs_folds(group_by: AnalyticsGroupBy | None, filters: AnalyticsFilters) -> bool:
-    return group_by in (AnalyticsGroupBy.SPLIT, AnalyticsGroupBy.SPLIT_PAIR) or bool(filters.splits)
-
-
-def _refuse_reserved(kind: AnalyticsScopeKind) -> None:
-    if kind is AnalyticsScopeKind.VIEW:
-        raise AnalyticsScopeUnsupported("the 'view' analytics scope is reserved and not served yet")
-
-
-def _narrow(evidence: _Evidence, chosen: set[UUID]) -> _Evidence:
+def _narrow(evidence: Evidence, chosen: set[UUID]) -> Evidence:
     return replace(
         evidence, members=tuple(one for one in evidence.members if one.asset_id in chosen)
     )
@@ -912,7 +764,7 @@ def _minted(token: str) -> str:
 
 
 def _tally(
-    members: Iterable[_Member], filters: AnalyticsFilters, group_by: AnalyticsGroupBy | None
+    members: Iterable[Member], filters: AnalyticsFilters, group_by: AnalyticsGroupBy | None
 ) -> tuple[dict[str, int], dict[str, set[UUID]]]:
     classes = set(filters.classes)
     kinds = {str(kind) for kind in filters.geometry_kinds}
@@ -939,36 +791,11 @@ def _tally(
 
 
 def _bound(query: AnalyticsQuery, params: str) -> str:
-    return encode_token(
+    return bound_of(
         {
             "kind": str(query.scope.kind),
             "id": str(query.scope.id),
             "metric": str(query.metric),
             "p": params,
         }
-    ).rpartition(".")[2]
-
-
-def _cursor(after: str, params: str, revision: str) -> str:
-    return encode_token({"after": after, "params": params, "revision": revision})
-
-
-def _read_cursor(cursor: str | None, params: str) -> tuple[str, str] | None:
-    """The cursor's ``(after, revision)``, refusing one malformed or minted for other parameters."""
-    if cursor is None:
-        return None
-    document = decode_token(cursor)
-    if (
-        not isinstance(document, dict)
-        or set(document) != {"after", "params", "revision"}
-        or not isinstance(document["after"], str)
-        or not isinstance(document["revision"], str)
-        or document["params"] != params
-    ):
-        raise AnalyticsTokenInvalid("the cursor is malformed or belongs to another query")
-    return document["after"], document["revision"]
-
-
-def _check_cursor(cursor: tuple[str, str] | None, revision: str) -> None:
-    if cursor is not None and cursor[1] != revision:
-        raise AnalyticsSelectionStale("the scope's evidence changed since this cursor was issued")
+    )

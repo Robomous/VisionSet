@@ -1031,6 +1031,15 @@ from visionset.kernel.domain.settings import (
     TrackingStatus,
     WorkspaceSettings,
 )
+from visionset.kernel.domain.similarity_search import (
+    SIMILARITY_DEFAULT_LIMIT,
+    SIMILARITY_MAX_DEPTH,
+    SIMILARITY_MAX_LIMIT,
+    SIMILARITY_SCORE,
+    SimilarityQuery,
+    SimilarityResult,
+    SimilaritySubject,
+)
 from visionset.kernel.domain.source import (
     DIRECTORY_KINDS,
     IMPORTED_SEQUENCE_KINDS,
@@ -2140,6 +2149,13 @@ __all__ = [
     "SchemaDraft",
     "SchemaProvenance",
     "validate_schema_annotation",
+    "SIMILARITY_DEFAULT_LIMIT",
+    "SIMILARITY_MAX_DEPTH",
+    "SIMILARITY_MAX_LIMIT",
+    "SIMILARITY_SCORE",
+    "SimilarityQuery",
+    "SimilarityResult",
+    "SimilaritySubject",
     "SingleJob",
     "Source",
     "SourceKind",

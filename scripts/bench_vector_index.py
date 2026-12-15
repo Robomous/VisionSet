@@ -8,9 +8,11 @@ peak RSS is its own, drives the kernel's own code over them: the checked blob re
 vector, and no workspace. For ``--service-sizes`` a second child per size makes a real
 workspace of that many assets with stored vectors (not timed) and times
 ``VectorIndexService.build`` and ``VectorIndexService.query``, which reads the project's
-current keys on every call. No media is involved. The first in-memory query is a stored
-vector, and the run stops unless it finds itself first. No approximate index is evaluated:
-none is importable without a new dependency.
+current keys on every call, then labels each asset with one box and promotes the assets into
+the dataset (not timed) and times ``VectorIndexService.search``, which builds its index on
+every call. No media is involved.
+The first in-memory query is a stored vector, and the run stops unless it finds itself
+first. No approximate index is evaluated: none is importable without a new dependency.
 
 Usage:
     uv run python scripts/bench_vector_index.py
@@ -210,6 +212,8 @@ def measure_service(
         EmbeddingModel,
         EmbeddingSubject,
         EmbeddingVector,
+        SimilarityQuery,
+        SimilaritySubject,
     )
     from visionset.kernel.services import EmbeddingService, ProjectService, WorkspaceService
     from visionset.kernel.services.vector_index_service import VectorIndexService
@@ -253,6 +257,17 @@ def measure_service(
             walls_ms.append((time.perf_counter() - started) * 1000)
             if len(found.hits) != min(k, count) or found.stale:
                 raise SystemExit(f"a service query answered {len(found.hits)} hits")
+        started = time.perf_counter()
+        _promote(opened, project.id, ids)
+        setup_s += time.perf_counter() - started
+        search_ms = []
+        for n in range(queries):
+            query = SimilarityQuery(subject=SimilaritySubject(asset_id=ids[n % count]), limit=k)
+            started = time.perf_counter()
+            searched = service.search(project.id, query, model)
+            search_ms.append((time.perf_counter() - started) * 1000)
+            if len(searched.hits) != min(k, count - 1) or searched.considered != count - 1:
+                raise SystemExit(f"a search answered {len(searched.hits)} hits")
     finally:
         opened.close()
     return {
@@ -262,8 +277,54 @@ def measure_service(
         "service_build_s": round(build_s, 3),
         "service_query_p50_ms": round(statistics.median(walls_ms), 3),
         "service_query_p95_ms": round(_percentile(walls_ms, 0.95), 3),
+        "search_p50_ms": round(statistics.median(search_ms), 3),
+        "search_p95_ms": round(_percentile(search_ms, 0.95), 3),
         "peak_rss_bytes": _rss_bytes("VmHWM"),
     }
+
+
+def _promote(workspace: Any, project_id: UUID, asset_ids: list[UUID]) -> None:
+    from visionset.kernel.domain import (
+        Annotation,
+        AssetProgress,
+        BboxGeometry,
+        GeometryType,
+        LabelClass,
+    )
+    from visionset.kernel.services import (
+        AnnotationService,
+        BatchService,
+        DatasetService,
+        JobService,
+        SchemaService,
+    )
+
+    SchemaService(workspace).create_version(
+        project_id, [LabelClass(name="thing", geometries=(GeometryType.BBOX,))]
+    )
+    batches, jobs = BatchService(workspace), JobService(workspace)
+    batch = batches.create(project_id, "bench", asset_ids)
+    batches.approve(batch.id)
+    batches.start(batch.id)
+    (job,) = batches.jobs(batch.id)
+    jobs.start(job.id)
+    AnnotationService(workspace).add(
+        job.id,
+        [
+            Annotation(
+                asset_id=asset_id,
+                label_class="thing",
+                schema_version=1,
+                geometry=BboxGeometry(x=1.0, y=1.0, width=8.0, height=8.0),
+                provenance="human",
+            )
+            for asset_id in asset_ids
+        ],
+    )
+    for asset_id in asset_ids:
+        jobs.mark(job.id, asset_id, AssetProgress.ANNOTATED)
+    batches.finish(batch.id)
+    DatasetService(workspace).promote(batch.id)
 
 
 def child_main(
@@ -362,13 +423,14 @@ def markdown(report: dict[str, Any]) -> str:
         lines += [
             "",
             "| Vectors | Dim | Service build s | Service query p50 ms | Service query p95 ms "
-            "| Peak RSS MiB |",
-            "| ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| Search p50 ms | Search p95 ms | Peak RSS MiB |",
+            "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
         for row in report["service_rows"]:
             lines.append(
                 f"| {row['vectors']:,} | {row['dimension']} | {row['service_build_s']:.3f} | "
                 f"{row['service_query_p50_ms']:.1f} | {row['service_query_p95_ms']:.1f} | "
+                f"{row['search_p50_ms']:.1f} | {row['search_p95_ms']:.1f} | "
                 f"{_mib(row['peak_rss_bytes'])} |"
             )
     return "\n".join(lines) + "\n"
@@ -406,7 +468,8 @@ def run(
         print(
             f"{count:>8,} service build {row['service_build_s']:.2f}s "
             f"query p50 {row['service_query_p50_ms']:.1f}ms "
-            f"p95 {row['service_query_p95_ms']:.1f}ms (setup {row['setup_s']:.1f}s)",
+            f"p95 {row['service_query_p95_ms']:.1f}ms search p50 {row['search_p50_ms']:.1f}ms "
+            f"p95 {row['search_p95_ms']:.1f}ms (setup {row['setup_s']:.1f}s)",
             flush=True,
         )
         service_rows.append(row)

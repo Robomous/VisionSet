@@ -82,6 +82,12 @@ _EMBEDDING_READS_STAY_IN_PROCESS = (
     "that serves descriptors only"
 )
 
+_VECTOR_INDEX_STAYS_IN_PROCESS = (
+    "an index is an in-process value with no wire form; the surfaces search, building one per call"
+)
+
+_SEARCH_NO_ADAPTER_YET = "no REST, CLI or MCP surface searches by similarity yet (#1771)"
+
 _EXAMPLE_BANK_NO_ADAPTER_YET = "no REST, CLI or MCP surface carries class example banks yet (#1748)"
 
 _EXAMPLE_SUGGESTION_NO_ADAPTER_YET = (
@@ -385,6 +391,14 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         transaction="add_imported_in",
         orchestration="delete_with_annotations",
         lookup="seeds",
+    ),
+    "VectorIndexService": _service(
+        only={
+            "build": _VECTOR_INDEX_STAYS_IN_PROCESS,
+            "query": _VECTOR_INDEX_STAYS_IN_PROCESS,
+            "rebuild": _VECTOR_INDEX_STAYS_IN_PROCESS,
+            "search": _SEARCH_NO_ADAPTER_YET,
+        },
     ),
     "VideoImportService": _service(
         {
