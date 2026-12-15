@@ -44,6 +44,9 @@ confidence, and their ranking quality is
 real detector.
 Which sequence and curation capabilities each surface carries, and which are experimental or
 unavailable, is the [support tiers](surfaces.md#support-tiers) table.
+Dataset analytics have no browser view, read the whole dataset or release on every call, decode
+at most 1,000 images and compare at most 500 embedding vectors per query; see the
+[analytics bounds](surfaces.md#analytics-bounds).
 
 ## Labels
 
