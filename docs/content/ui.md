@@ -744,7 +744,26 @@ rest of its facts, so the bar draws nothing for a release. The export's form (`E
 render prop) wraps the release's facts alone: a folded Export keeps its body — and its job —
 mounted, and opening another version never re-mounts the column or the wall. `DatasetScreen` still takes
 `tab`/`onTabChange` like every other screen, so no host has to change; every name opens the
-working copy.
+working copy, and `analytics` turns its wall to the Analytics view.
+
+**Analytics measures the open version beside the occurrences behind each number**
+(`screens/dataset/analytics/`, over the routes in [Dataset analytics](analytics.md)). A switch
+at the end of the wall's band moves between *Images* and *Analytics*; where it sits is
+[navigation.md](ui/navigation.md#inside-a-project)'s. The view's band carries the shared filter
+(class, shape, and split on a release published with one), a line under it names the filters
+applied as removable chips and says, in a polite live region, what is selected and how many assets
+it holds, with *Clear selection* and *Reset*. One metric is chosen at a time, and its grouping where
+the catalogue lists more than one; a metric this build cannot compute stays in the list, disabled
+with its reason. Its answer is a list of bars, a listbox the arrows walk and Enter selects, with its
+status as a chip, its coverage, what it counts out of, the algorithm and the evidence revision. A
+selected bar fills the gallery beside it with the occurrences its selection token resolves to, and
+with no bar selected the gallery holds everything the answer counted; an occurrence picked in the
+gallery marks the bars whose tokens hold its asset, read from the server, never derived. An
+answer the server cannot give says why in a sentence (*Labels per split cannot be measured here*),
+a stale one offers *Measure again*, and a selection the dataset has moved past says so in words and
+measures again. Analytics only read: the one action offered is the working copy's *Remove from
+dataset* on the picked asset, the wall's own dialog and service. No other review action has a
+service that takes an analytics selection, so none is offered.
 
 **A recipe is chosen, written and edited where it is used: in a release's export.** A recipe
 is a named project resource — no state, no `allowed_actions`, every write unconditional
