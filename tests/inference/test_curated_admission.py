@@ -155,6 +155,31 @@ def test_the_published_verdicts_are_the_derived_ones() -> None:
     assert published == derived, f"the verdict table in {DOCS.name} disagrees with the evidence"
 
 
+def test_the_published_redistribution_evidence_names_exactly_what_is_recorded() -> None:
+    """Every other server entry records only that the user fetches the weights, which is
+    no reading of the publisher's redistribution terms."""
+    read: set[str] = set()
+    for entry in ENTRIES:
+        if entry.evidence is None or entry.evidence.redistribution == (
+            evidence.FETCHED_BY_THE_USER,
+        ):
+            continue
+        assert (
+            axis_verdicts(entry.evidence, revision=entry.model_revision)["redistribution"]
+            is EvidenceVerdict.PERMITTED
+        )
+        assert all(one.license for one in entry.evidence.redistribution), entry.model_id
+        read.add(entry.model_id)
+    browser = {manifest.model_id for manifest in browser_manifests().values()}
+    text = DOCS.read_text()
+    section = text[text.index("### Redistribution: what the axis records today") :]
+    section = section.split("\n## ", 1)[0]
+    known = {entry.model_id for entry in ENTRIES} | browser
+    named = {one for one in re.findall(r"`([^`]+)`", section) if one in known}
+    assert named == read | browser
+    assert len(read) == 1, "the section says 'every server-side curated entry but one'"
+
+
 def locked_versions(name: str) -> set[str]:
     packages = tomllib.loads(LOCK.read_text())["package"]
     return {package["version"] for package in packages if package["name"] == name}

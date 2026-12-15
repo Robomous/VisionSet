@@ -66,6 +66,64 @@ and holds this paragraph to them: a closed gap left in the list fails it, and so
 SAM 3 is denied and has no manifest, because the Hub withholds its gated files' digests; its record
 says so, and no rule above is relaxed for it.
 
+## The audit contract
+
+An enabled pair is an admitted server-side curated checkpoint on a runtime a form offers. Every
+one has a record, and these tests hold each record and each refusal behind it. Each refusal is
+also tested with an input that has to be refused.
+
+| What is asserted | Held by |
+| --- | --- |
+| One record per entry and runtime, and the catalog is not empty | `test_every_entry_has_one_record_per_offered_runtime` |
+| The revision cannot move: a whole 40-character commit for a checkpoint; for an ONNX conversion, the content revision of its files, converted from a whole commit | `test_an_admitted_record_is_pinned_to_a_revision_that_cannot_move` |
+| The weights licence is declared, every licence the evidence names is permissive, and the axis verdict is permitted | `test_an_admitted_record_names_the_permissive_weights_licence_it_rests_on`, `test_an_admitted_record_rests_on_pinned_trusted_weights` |
+| Every file is pinned by SHA-256, and those digests are exactly what the integrity check re-reads, so nothing falls back to a Hub listing | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads` |
+| Trusted formats only. The formats the record calls untrusted are the ones a download skips and a manifest refuses, and are on the no-bundled-weights list | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_no_layer_trusts_a_format_that_can_run_code`, `test_every_format_a_download_skips_as_weights_is_never_bundled` |
+| A runtime is `recorded` only where the manifest records a run, and is otherwise at least pending | `test_a_runtime_without_a_recorded_run_is_never_admitted_on_it` |
+| Every question the family declares is offered. A schema-prompted run resolves only offered questions and refuses the rest | `test_an_admitted_entry_declares_only_what_its_manifest_offers`, `test_a_schema_prompted_run_resolves_only_what_the_manifest_offers` |
+
+These tests feed in what has to be refused:
+
+- **A restricted or stale licence.** A non-commercial weights licence recorded as `permitted` is
+  still denied, on a runtime with a recorded run too
+  (`test_a_restricted_weights_licence_is_denied_even_on_a_runtime_with_a_recorded_run`). Licence
+  evidence read at another revision leaves the checkpoint pending
+  (`test_weights_licence_evidence_read_at_another_revision_leaves_the_record_pending`).
+- **Pickle and other untrusted files.** Each one is a finding (`test_a_pickle_format_is_a_finding`,
+  `test_an_untrusted_format_that_is_not_pickle_is_a_finding`). The manifest model refuses to list
+  one, and a download refuses a revision with no safetensors weights before fetching anything
+  (`tests/kernel/test_artifact_manifest.py`, `tests/inference/test_safetensors_only.py`).
+- **Unverified weights.** A checkpoint's file whose bytes differ from the manifest's SHA-256 is
+  damaged, a config file included, where the Hub gives only a git object id. A listed file that
+  is absent is incomplete. A file the manifest does not list is neither read nor counted. The
+  manifest wins over a digest record that disagrees (`tests/inference/test_backend_manifests.py`).
+  The Hub-listing path a revision without a manifest takes, and a file the Hub will not digest,
+  are covered in `tests/inference/test_integrity.py`.
+- **An unsupported capability.** A schema-prompted question the manifest does not offer raises
+  `UnsupportedTask` or `UnsupportedPrompt`.
+
+Refused means what the [policy](model-admission.md#curating-offering-and-running-are-three-things)
+says. A checkpoint that is not admitted is never offered as curated, never the form's default,
+and is disabled in the New model dialog when denied. A manifest that claims `curated` for one is
+refused, and a damaged snapshot does not load. A connection somebody configured still runs.
+
+Run the contract with:
+
+```sh
+uv run pytest tests/inference/test_admission_records.py tests/inference/test_curated_admission.py \
+  tests/inference/test_backend_manifests.py tests/inference/test_integrity.py \
+  tests/inference/test_safetensors_only.py tests/kernel/test_admission.py \
+  tests/kernel/test_artifact_manifest.py tests/architecture/test_no_bundled_weights.py
+```
+
+To add a model, record its evidence on every axis in `inference/evidence.py`, with the weights
+licence read at the pinned commit. Add the curated entry on its driver, pinned to a whole commit,
+and its manifest under `inference/checkpoint_manifests/`, with every file's size and SHA-256. Add
+`offers` only for questions run on its real weights, and `runtimes` only where that run was
+recorded. Then run the tests above. They fail until the entry is admitted and its family declares
+only what its manifest offers. They also fail until this page's table and the
+[verdict table](model-admission.md#verdicts-recorded-today) carry its row.
+
 ## Box and click-to-box evidence
 
 **Recorded run, 2026-12-14.** `segment` from `box_suggest` and `detect` from `point_suggest` were

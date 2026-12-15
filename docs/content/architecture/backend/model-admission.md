@@ -160,6 +160,21 @@ a maintainer's matter. Read on 2026-12-03 in the installed metadata, it is permi
 except for three licences the policy does not name: `tqdm` (`MPL-2.0 AND MIT`, a file-level
 copyleft), `typing-extensions` (`PSF-2.0`) and `regex` (`Apache-2.0 AND CNRI-Python`).
 
+### Redistribution: what the axis records today
+
+For every server-side curated entry but one, the `redistribution` axis records
+the same item, `FETCHED_BY_THE_USER` in `inference/evidence.py`. It says that VisionSet bundles and
+redistributes no weights, and that a user fetches them from the publisher at the pinned commit. It
+is recorded as permitted, with no licence. It describes how VisionSet distributes, and it is not a
+reading of whether the publisher's terms let anyone redistribute the weights; nothing records that
+per checkpoint. The exception is `robomous/rtmpose-m-coco-256x192`. This project serves that ONNX
+conversion from its own model host, so its axis records Apache-2.0 section 4 as read at the mmpose
+commit. The browser model `robomous/efficient-sam-ti` is served from the same host. Its axis is
+unknown, because redistribution rests on a weights licence the source does not state, and it is
+pending. No release artifact carries weights: the no-bundled-weights tests refuse a weight suffix in
+the repository, in a wheel and in an npm package. Shipping weights inside one would need each
+checkpoint's redistribution terms read first, and these records do not hold them.
+
 ## Curating, offering and running are three things
 
 Curated entries are still declared by the driver that runs them, as `CuratedModel` on its
@@ -909,8 +924,8 @@ Each rule below is held by a test, so a change that weakens one fails a build ra
 | Integrity rests on a manifest: an entry whose files have no pinned size and SHA-256 cannot be admitted | `test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it` |
 | A Hub checkpoint is fetched and loaded as safetensors only, and a pickle-only one is refused before anything is downloaded; an ONNX conversion is held by its pinned manifest instead | `tests/inference/test_safetensors_only.py`, `test_curated_admission.py` |
 | Runtime licence evidence names the versions that are locked, so a dependency bump forces a re-read | `test_runtime_licence_evidence_names_the_versions_that_are_locked` |
-| Every admitted curated entry's [admission record](admission-record.md) has a manifest, every file pinned by SHA-256, only `safetensors` or `onnx` weights beside `json`, `txt` and `model` data files, and a non-zero weight footprint; every question its family declares is one its manifest offers, but for a named list of SAM entries that only shrinks; a runtime with no recorded run is stated as having no evidence, never assumed to pass | `tests/inference/test_admission_records.py` |
-| No model weights are bundled: no tracked file has a checkpoint suffix, and no wheel contains one, whatever the case of the name. The first runs on every pull request | `tests/architecture/test_no_bundled_weights.py` and `tests/packaging/test_wheel.py` (`WEIGHT_SUFFIXES`) |
+| Every admitted curated entry's [admission record](admission-record.md) has a manifest, every file pinned by SHA-256, only `safetensors` or `onnx` weights beside `json`, `txt` and `model` data files, and a non-zero weight footprint; every question its family declares is one its manifest offers, and the list of named exceptions is empty and may only shrink; a runtime with no recorded run is stated as having no evidence, never assumed to pass. The [audit contract](admission-record.md#the-audit-contract) lists each assertion and the refusal tests behind it | `tests/inference/test_admission_records.py` |
+| No model weights are bundled: no tracked file, no file a `frontend/` npm package could pack, and nothing in a wheel has a checkpoint suffix, whatever the case of the name. The suffix list includes every format a download skips as weights except `.tar`. The tracked-file and npm checks run on every pull request; the npm check runs again after the frontend build, where each package's `dist/` exists | `tests/architecture/test_no_bundled_weights.py` and `tests/packaging/test_wheel.py` (`WEIGHT_SUFFIXES`) |
 
 The [admission record](admission-record.md) lists, per curated checkpoint and runtime, what the
 evidence and the manifest already state; it is derived, and the evidence is still stored per
@@ -919,6 +934,24 @@ runtime can do. A manifest's `runtimes` says where its offers were verified on r
 carries no latency or memory measurement, and the record's weight bytes are the manifest's listed
 sizes, not a measurement. The budget and the figures are not rules a test can hold today, because
 the fields do not exist.
+
+**No memory budget per checkpoint.** Nothing states how much memory a checkpoint needs on a
+runtime, and nothing refuses a load or a run in advance for lack of it. Weight bytes leave out
+activations, the processor's tensors and the runtime's own overhead. What exists instead:
+
+- **Allocation failures are translated.** A failure while loading or running is answered as
+  `InferenceOutOfMemory`, with a remedy that says whether host or device memory ran out. On the
+  torch drivers this is `inference/_memory.py`: SAM, SAM 2.1 propagation, Grounding DINO, RF-DETR
+  and D-FINE, SigLIP 2, OWL, UperNet and TIPSv2 DPT, and any other failure is raised as it was.
+  RTMPose runs on ONNX Runtime and recognises that runtime's allocation messages itself, without
+  telling host memory from device memory.
+- **Bounds by count, not bytes** (`inference/cache.py`). A process keeps at most two loaded models,
+  and a SAM model keeps eight image embeddings. RTMPose runs at most 16 person crops per call, and
+  the SigLIP 2 embedder holds at most 16,000,000 decoded pixels before a forward pass.
+- **The [SAM 2.1 propagation budget](#sam-21-mask-propagation).** It is device and host memory
+  measured on recorded runs, not a check made before a run.
+- **The export budget** (`ExportBudget`: 100,000 files and 64 GiB per export that runs a recipe).
+  It bounds what an export writes to disk, not the memory a model uses.
 
 ## Related
 
