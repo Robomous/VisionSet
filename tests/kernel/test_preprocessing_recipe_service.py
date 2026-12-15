@@ -202,13 +202,14 @@ def test_migration_seventeen_adds_the_table_to_an_older_file(tmp_path: Path) -> 
     from sqlalchemy import inspect, text
 
     from visionset.kernel.adapters._tables import META_TABLE
-    from visionset.kernel.adapters.migrations import FORMAT_VERSION
+    from visionset.kernel.adapters.revisions import FORMATS
     from visionset.kernel.adapters.sqlite_metadata_store import SqliteMetadataStore
 
     path = tmp_path / "old.db"
     store = SqliteMetadataStore(path)
     store.initialize()
     with store.engine.begin() as connection:
+        connection.execute(text("DROP TABLE alembic_version"))
         connection.execute(text("DROP TABLE preprocessing_recipes"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 16"))
     store.close()
@@ -217,7 +218,7 @@ def test_migration_seventeen_adds_the_table_to_an_older_file(tmp_path: Path) -> 
     reopened.initialize()
     with reopened.engine.connect() as connection:
         assert "preprocessing_recipes" in inspect(connection).get_table_names()
-    assert reopened.format_version == FORMAT_VERSION
+    assert reopened.format_version == FORMATS[-1][1]
     reopened.close()
 
 

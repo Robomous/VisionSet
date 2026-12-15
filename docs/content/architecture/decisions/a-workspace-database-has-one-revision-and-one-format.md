@@ -412,6 +412,33 @@ implementation beyond the contract above; each issue may meet a clause another w
   - `init` requiring a table-less file under the lock, and a refused `init` removing nothing;
   - optionally, the revision id recorded in the backup manifest beside the format;
   - Alembic logs `Context impl SQLiteImpl.` at `INFO`; keep it out of CLI output.
+  - **as implemented:** the open point is met with what SQLite and the operating system already
+    hold, and no lock file. (1) The workspace directory is locked with `flock(LOCK_EX | LOCK_NB)`
+    from the writer exclusion until `COMMIT`; it conflicts with a second upgrader and with the
+    shared directory reservations exports take, creates nothing, and is released by the kernel
+    when the process dies. (2) Every connection to a WAL database keeps a shared lock on the file
+    while it is open, idle or not and whichever build opened it, so a connection in exclusive
+    locking mode that cannot read the file within the busy timeout means another opener: that is
+    `WORKSPACE_BUSY`. An open workspace keeps one idle connection for its lifetime so it is seen.
+    (3) The upgrade transaction itself runs in exclusive locking mode, so a WAL connection that
+    opened the file between the check and `BEGIN IMMEDIATE` is refused too, but only once it has
+    read the file: until then it holds no lock. (4) The markers are re-read under the exclusion
+    and under the write lock; the `workspace`-row count is not among them, and a change to it
+    after classification is caught by the row check `open` makes once the upgrade returns.
+    (5) `init` holds the directory with the same lock until it returns or has undone its work, so
+    a second `init` is `WORKSPACE_BUSY`; `initialize()` in its create-only mode refuses any file
+    but a table-less one `WORKSPACE_ALREADY_EXISTS`, and a failed one removes the file only if it
+    made it and, under the file's exclusive lock, finds it still table-less or holding the
+    schema it committed, so where the directory lock is skipped a creator that won the write
+    lock after a rollback keeps its schema. Failure modes: a crash releases both kinds of lock, and the rolled-back
+    transaction leaves both markers as they were; a rollback-journal file holds no lock while
+    idle, so an opener between statements on a file not yet switched to WAL is not seen; on
+    Windows (no `flock`) and where a network file system refuses the lock, the directory lock is
+    skipped with a warning and only SQLite's locking remains, which a network file system does
+    not make reliable;
+  - the revision id is not recorded in the backup manifest: the manifest forbids unknown fields,
+    so adding one means a manifest version, and the record keeps the revision id private to the
+    ledger. The manifest's `format_version` is the head's format.
 - **#1864**: the transactional-DDL capability as a condition for any future engine.
 - **#1868**: the `migrations.py` module docstring and the persistence page, which say there is no
   Alembic, rewritten once the cutover lands.

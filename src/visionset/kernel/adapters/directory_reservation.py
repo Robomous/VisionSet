@@ -100,6 +100,24 @@ def reserve(directory: Path) -> DirectoryReservation:
     return held
 
 
+def hold_alone(directory: Path) -> DirectoryReservation:
+    """Lock ``directory`` exclusively without waiting, and none of its ancestors.
+
+    Conflicts with a reservation of the directory or of anything inside it, whose
+    ancestors are held shared, and with another hold of it. Unheld, with a warning,
+    where the platform or file system cannot lock a directory.
+
+    Raises:
+        DirectoryInUse: another holder has it, or a reservation inside it.
+        OSError: it cannot be opened, or is not a directory.
+    """
+    if fcntl is None:  # pragma: no cover - Windows
+        _logger.warning("cannot lock %s: this platform has no directory locks", directory)
+        return DirectoryReservation([])
+    fd = _locked(directory, exclusive=True)
+    return DirectoryReservation([] if fd is None else [fd])
+
+
 def _locked(directory: Path, *, exclusive: bool) -> int | None:
     fd = os.open(directory, _DIRECTORY_FLAGS)
     try:

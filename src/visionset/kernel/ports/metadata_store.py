@@ -990,20 +990,36 @@ class MetadataStore(Protocol):
         """
         ...
 
-    def initialize(self) -> None:
-        """Create or migrate the storage schema. Idempotent.
+    def initialize(self, *, creating: bool = False) -> None:
+        """Create or upgrade the storage schema, in one transaction. Idempotent.
 
-        Raises ``WorkspaceFormatTooNew`` if the stored ``format_version`` is
-        ahead of this build: migrations only ever run forward. Raises
-        ``WorkspaceCorrupt`` if the backing store is not readable.
+        Raises ``WorkspaceFormatTooNew`` if the store was written by a later build:
+        upgrades only ever run forward. Raises ``WorkspaceCorrupt`` or
+        ``WorkspaceSchemaMismatch`` for a store this build cannot account for, before
+        anything is written, and ``WorkspaceBusy`` if another opener holds it or it
+        changed since :meth:`check_upgrade` classified it. On an empty store,
+        ``WorkspaceAlreadyExists`` if someone else gave it a schema first, as is any store
+        but an empty one when ``creating``. A ``creating`` call that fails removes a store
+        it made, unless another creator's schema is in it by then; it never removes one
+        that existed before it.
         """
         ...
 
-    def check_upgrade(self) -> None:
-        """Raise what ``initialize`` would raise for this store, changing nothing.
+    def check_upgrade(self, *, workspace_row: bool = False) -> bool:
+        """Raise what ``initialize`` would refuse, changing nothing; ``True`` if it upgrades.
 
-        Lets a caller refuse a file it cannot upgrade before writing anything
-        else on its behalf, such as a pre-migration backup.
+        Lets a caller refuse a store it cannot upgrade before writing anything else on
+        its behalf, such as a pre-migration backup. ``workspace_row`` also refuses a
+        store whose ``workspace`` table holds other than one row.
+        """
+        ...
+
+    def writer_exclusion(self) -> AbstractContextManager[None]:
+        """Hold the store against every other opener from here to the upgrade's commit.
+
+        Raises ``WorkspaceBusy`` when another process or handle has the store open, or
+        its markers changed since :meth:`check_upgrade`, and ``WorkspaceNotWritable`` when
+        the store's directory cannot be opened to hold it.
         """
         ...
 

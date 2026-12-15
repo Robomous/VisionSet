@@ -7,6 +7,8 @@ refuse where something already is, put the resolved root alone on stdout, and
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -31,6 +33,32 @@ def test_it_makes_a_workspace_a_later_command_can_open(tmp_path: Path) -> None:
     result = runner.invoke(app, ["init", str(tmp_path / "ws")])
     assert result.exit_code == 0, result.output
     WorkspaceService.open(tmp_path / "ws").close()
+
+
+_INIT_WITH_INFO_LOGGING = """
+import logging, sys
+logging.basicConfig(level=logging.INFO)
+from visionset.cli.main import app
+sys.argv = ["visionset", "init", sys.argv[1]]
+app()
+"""
+
+
+def test_alembic_bookkeeping_stays_out_of_the_output_even_with_info_logging(
+    tmp_path: Path,
+) -> None:
+    """A host that logs at INFO, as the MCP server and the job workers do, sees none of it."""
+    result = subprocess.run(
+        [sys.executable, "-c", _INIT_WITH_INFO_LOGGING, str(tmp_path / "ws")],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Created workspace" in result.stderr
+    assert "alembic.runtime.migration" not in result.stdout + result.stderr
+    assert "Context impl" not in result.stdout + result.stderr
 
 
 def test_the_resolved_root_is_the_only_thing_on_stdout(tmp_path: Path) -> None:

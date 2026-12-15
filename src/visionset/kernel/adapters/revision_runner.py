@@ -9,8 +9,11 @@ no ``env.py`` and no engine of Alembic's own.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 from importlib.resources.abc import Traversable
@@ -35,12 +38,39 @@ _META_TABLE = (
 )
 
 
+#: Set while this module drives Alembic, whose progress lines are its own bookkeeping.
+_RUNNING: ContextVar[bool] = ContextVar("visionset_revisions_running", default=False)
+
+
+class _QuietWhileRunning(logging.Filter):
+    """Drop Alembic's INFO lines emitted by this module's runs, and no one else's."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno > logging.INFO or not _RUNNING.get()
+
+
+logging.getLogger("alembic.runtime.migration").addFilter(_QuietWhileRunning())
+
+
+@contextmanager
+def _quiet() -> Iterator[None]:
+    token = _RUNNING.set(True)
+    try:
+        yield
+    finally:
+        _RUNNING.reset(token)
+
+
 @dataclass(frozen=True)
 class RevisionChain:
     """A directory of revision files and the format each revision maps to."""
 
     directory: Traversable
     formats: Mapping[str, int]
+
+    @property
+    def head_format(self) -> int:
+        return max(self.formats.values())
 
 
 def packaged_chain() -> RevisionChain:
@@ -78,7 +108,8 @@ def upgrade(connection: Connection, chain: RevisionChain) -> str | None:
 
     driver.set_authorizer(authorize)
     try:
-        head = _run(connection, chain, root)
+        with _quiet():
+            head = _run(connection, chain, root)
     except Exception as exc:
         if denied:
             raise _refusal(denied) from exc
@@ -117,7 +148,8 @@ def stamp_baseline(connection: Connection, chain: RevisionChain) -> str:
         if len(bases) != 1 or bases[0] not in chain.formats:
             raise RuntimeError(f"the chain's base revisions {bases} are not one with a format")
         (base,) = bases
-        MigrationContext.configure(connection, opts={"script": script}).stamp(script, base)
+        with _quiet():
+            MigrationContext.configure(connection, opts={"script": script}).stamp(script, base)
     connection.exec_driver_sql(
         "UPDATE _visionset_meta SET format_version = ? WHERE id = 1", (chain.formats[base],)
     )

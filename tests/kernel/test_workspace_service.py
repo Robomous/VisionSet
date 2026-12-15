@@ -18,7 +18,7 @@ from visionset.kernel import (
     WorkspaceSchemaMismatch,
 )
 from visionset.kernel.adapters import SqliteMetadataStore
-from visionset.kernel.adapters.migrations import FORMAT_VERSION
+from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BACKUP_MANIFEST_FILENAME, Project, Workspace
 from visionset.kernel.ports import BlobStore, MetadataStore, UnitOfWork
 from visionset.kernel.services import (
@@ -28,6 +28,8 @@ from visionset.kernel.services import (
     WorkspaceService,
     resolve_workspace_root,
 )
+
+HEAD_FORMAT = FORMATS[-1][1]
 
 
 def _init(tmp_path: Path, name: str = "ws") -> WorkspaceService:
@@ -85,7 +87,7 @@ def test_init_creates_a_versioned_workspace_in_a_new_directory_tree(tmp_path: Pa
     with WorkspaceService.init(root) as workspace:
         assert (root / DB_FILENAME).is_file()
         assert (root / BLOBS_DIRNAME).is_dir()
-        assert workspace.format_version == FORMAT_VERSION
+        assert workspace.format_version == HEAD_FORMAT
         assert workspace.workspace.name == "road-signs"
         with workspace.unit_of_work() as uow:
             assert [row.id for row in uow.workspaces.list()] == [workspace.workspace_id]
@@ -111,7 +113,7 @@ def test_init_into_an_existing_empty_directory_succeeds(tmp_path: Path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
     workspace = WorkspaceService.init(root)
-    assert workspace.format_version == FORMAT_VERSION
+    assert workspace.format_version == HEAD_FORMAT
     workspace.close()
 
 
@@ -120,7 +122,7 @@ def test_init_works_in_a_directory_whose_name_contains_url_punctuation(tmp_path:
     root = tmp_path / "we#ird?ws"
     workspace = WorkspaceService.init(root)
     assert (root / DB_FILENAME).is_file()
-    assert workspace.format_version == FORMAT_VERSION
+    assert workspace.format_version == HEAD_FORMAT
     assert sorted(p.name for p in tmp_path.iterdir()) == ["we#ird?ws"]
     workspace.close()
 
@@ -239,11 +241,11 @@ def test_open_uses_the_path_it_was_opened_from_after_the_workspace_moved(tmp_pat
 def test_open_migrates_a_workspace_written_by_an_older_build(tmp_path: Path) -> None:
     _init(tmp_path).close()
     root = tmp_path / "ws"
-    _sql(root, "drop index if exists uq_project_workspace_name")
+    _sql(root, "drop table alembic_version")
     _sql(root, "update _visionset_meta set format_version = 1")
 
     workspace = WorkspaceService.open(root)
-    assert workspace.format_version == FORMAT_VERSION
+    assert workspace.format_version == HEAD_FORMAT
     workspace.close()
 
 
@@ -251,7 +253,7 @@ def test_reopening_an_up_to_date_workspace_changes_nothing(tmp_path: Path) -> No
     _init(tmp_path).close()
     for _ in range(3):
         workspace = WorkspaceService.open(tmp_path / "ws")
-        assert workspace.format_version == FORMAT_VERSION
+        assert workspace.format_version == HEAD_FORMAT
         workspace.close()
 
 

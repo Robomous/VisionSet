@@ -401,15 +401,20 @@ release that a user's workspace can outlive.
 ### The backup before a migration
 
 Without a downgrade path, the way back from a migration is a copy of the file from before it.
-`WorkspaceService.open` takes one: when the stored version is lower than `FORMAT_VERSION` - an
-upgrade, not a fresh file and not a current one - it writes a backup into
-`backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` **before** `initialize()` runs, reading the
-stamp the same way the too-new refusal does, without migrating.
+`WorkspaceService.open` takes one: when the file is behind the head - an upgrade, not a fresh file
+and not a current one - it writes a backup into
+`backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` **before** `initialize()` runs, under
+the writer exclusion (`MetadataStore.writer_exclusion()`), which refuses `WorkspaceBusy` while
+anything else has the workspace open and re-reads the markers it classified. What that exclusion
+can and cannot see is under
+[Concurrency, plainly](workspaces.md#concurrency-plainly).
 
 **The migration is rehearsed before the backup.** `MetadataStore.check_upgrade()` copies the
 database and its write-ahead log, under a read lock and the store's busy timeout, into a
 temporary directory outside the workspace (`visionset-upgrade-check-*` in the system's temporary
-directory), runs `initialize()` on the copy and deletes it. Whatever the real migration would
+directory), runs `initialize()` on the copy and deletes it. A file the markers already refuse -
+too new, inconsistent, or without exactly one `workspace` row - is refused by
+`check_upgrade()` before that, from one read-only snapshot. Whatever the real migration would
 raise - `WorkspaceSchemaMismatch`, `WorkspaceCorrupt` for a damaged 0.0.1b1 or 0.0.1b2 file,
 `WorkspaceBusy` - is raised there, so a workspace this build cannot upgrade is refused before
 anything is written to it, and retrying such an open never fills `backups/`. The copy needs room
@@ -432,29 +437,30 @@ generation, untouched, rather than upgraded without a way back. These backups ar
 automatically. To go back, `visionset workspace restore` the backup into a fresh directory and open
 it with the build that wrote it.
 
-`initialize()` reads the version stamped in `_visionset_meta` and runs whatever is
-missing:
+`initialize()` classifies the file from both markers - `alembic_version` and `_visionset_meta` -
+in one read-only snapshot, and only then writes:
 
-| Stored | What happens |
+| The file | What happens |
 | --- | --- |
-| absent | every migration runs; the file is stamped at `FORMAT_VERSION` |
-| equal to `FORMAT_VERSION` | nothing - `initialize()` is idempotent |
-| lower | the pending migrations run in one transaction, after a 0.0.1b1 or 0.0.1b2 file is converted; the file is restamped |
-| lower, and a migration finds a table or declared column missing | `WorkspaceSchemaMismatch` naming the migration and what is missing; the transaction rolls back and the file keeps its old stamp |
-| higher | `WorkspaceFormatTooNew` - migrations only run forward |
+| table-less | WAL; then one transaction under `BEGIN IMMEDIATE` that requires the file still table-less (else `WorkspaceAlreadyExists`), creates every revision from the baseline and stamps both markers |
+| at the head | the schema is compared with the head's, read-only; then WAL - nothing else is written, `initialize()` is idempotent |
+| behind the head | WAL; then one transaction under `BEGIN IMMEDIATE` in exclusive locking mode: the markers read again, the pending legacy steps after a 0.0.1b1 or 0.0.1b2 file is converted, the bridge that stamps the baseline revision, the revisions above it, the schema compared with the head's, `COMMIT` |
+| behind, and a legacy step finds a table or declared column missing | `WorkspaceSchemaMismatch` naming the step and what is missing; the transaction rolls back and the file keeps both of its old markers |
+| markers different from the ones `check_upgrade()` classified, or another connection holding the file | `WorkspaceBusy`, nothing written; markers already at the head under the lock commit nothing and open |
+| refused by its markers | `WorkspaceFormatTooNew`, `WorkspaceSchemaMismatch` or `WorkspaceCorrupt` before any write - upgrades only run forward |
 | not a readable database | `WorkspaceCorrupt` |
-| held by another writer past the timeout | `WorkspaceBusy` |
 
-`initialize()` also switches the file to WAL, for the reason given under
-[Connection posture](#connection-posture).
+WAL is set outside the transaction because SQLite refuses to change the journal mode inside one;
+the reason for WAL is under [Connection posture](#connection-posture). Alembic's own `INFO`
+bookkeeping is silenced while these transactions run, so it never reaches a surface's output.
 
 ### The stamp is a claim, and it is checked
 
 Every row of that table rests on one rule: **a schema change arrives with a version to go
 with it.** Nothing enforces the rule, so a column added to `_tables.py` without a migration
 beside it leaves every already-stamped workspace short of it while the stamp still reads
-current — which means the second row above, "nothing", is also what a file that missed a
-column gets. `create_all` will not repair it: it creates missing
+current — which means the second row above, "nothing", would also be what a file that
+missed a column gets. `create_all` will not repair it: it creates missing
 *tables*, leaves an existing one exactly as it found it, and in any case only runs while
 something is pending, which on an already-stamped file is nothing. The file opens as
 current and the first statement naming the absent column fails inside a request.
@@ -463,17 +469,19 @@ That happened ([#277](https://github.com/Robomous/VisionSet/issues/277)): a work
 missing `source.display_name` opened cleanly and answered **500 `WORKSPACE_CORRUPT`** -
 opaque, from three unrelated routes, with the cause only in the server's log.
 
-So after the migrations, `initialize()` compares the reflected schema against
-`Base.metadata` and raises **`WorkspaceSchemaMismatch`** naming the first missing table or
-column. Three things about it are deliberate:
+So `initialize()` compares the reflected schema against `Base.metadata` and raises
+**`WorkspaceSchemaMismatch`** naming the first missing table or column. Three things about it
+are deliberate:
 
 - **Only *missing* is a mismatch.** A file holding more than `_tables` declares was written
   by a later build; nothing here selects a column it does not name, so the extra one is
   inert, and the version stamp is what is supposed to catch that direction anyway.
 - **It is not a `WorkspaceCorrupt`.** Nothing is damaged - this is a valid database of a
   different generation, and "corrupt" sends the reader to look at their disk.
-- **It runs on its own connection, after the migrations commit.** Inside that transaction a
-  raise would roll back the schema a fresh file had just been given.
+- **It runs where a refusal writes nothing.** At the head it runs read-only, before the
+  journal mode is set. On a file being created or upgraded it runs inside the transaction,
+  before `COMMIT`, so a gap rolls back both markers with the schema change instead of leaving
+  a file stamped at the head without the head's tables.
 
 It runs on every open, fresh ones included, which is what makes a disagreement between
 reflection and `_tables` fail one named test rather than every workspace this build creates.
@@ -485,10 +493,10 @@ workspace already stamped at a version never runs it again. Every schema change 
 an Alembic revision after the baseline revision, which maps to format 41 and builds exactly the
 schema the frozen chain ends at; the decision record
 [A workspace database has one revision and one format](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md)
-is the contract. The revision chain ships with the package, but opening a workspace still runs
-only the legacy chain: wiring the revisions into `initialize()` comes in later issues of the
-epic [#1858](https://github.com/Robomous/VisionSet/issues/1858). `FORMAT_VERSION` is derived
-from the list, so it cannot drift.
+is the contract. Opening a workspace behind the head runs whatever legacy steps are pending, the
+bridge that stamps the baseline revision, and the revisions above it, in one transaction; a new
+workspace runs the revisions alone. `FORMAT_VERSION` - L, the frozen chain's last format, not the
+head's - is derived from the list, so it cannot drift.
 
 The legacy migrations build their schema from `_legacy_tables`, a frozen copy of what
 `_tables` declared at format 40, never from `_tables` itself; a test pins the DDL that copy

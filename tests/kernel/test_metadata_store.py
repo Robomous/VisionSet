@@ -28,7 +28,7 @@ from visionset.kernel import (
     WorkspaceNotWritable,
 )
 from visionset.kernel.adapters import SqliteMetadataStore, sqlite_metadata_store
-from visionset.kernel.adapters.migrations import FORMAT_VERSION
+from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
@@ -71,6 +71,8 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.domain import geometry as geometry_module
 from visionset.kernel.ports import UNINITIALIZED, UnitOfWork
+
+HEAD_FORMAT = FORMATS[-1][1]
 
 
 def _store(tmp_path: Path, name: str = "visionset.db") -> SqliteMetadataStore:
@@ -262,7 +264,7 @@ def test_format_version_is_zero_until_initialized(tmp_path: Path) -> None:
     store = SqliteMetadataStore(tmp_path / "visionset.db")
     assert store.format_version == UNINITIALIZED
     store.initialize()
-    assert store.format_version == FORMAT_VERSION
+    assert store.format_version == HEAD_FORMAT
     store.close()
 
 
@@ -270,7 +272,7 @@ def test_a_reopened_workspace_reports_the_same_format_version(tmp_path: Path) ->
     _store(tmp_path).close()
     reopened = SqliteMetadataStore(tmp_path / "visionset.db")
     reopened.initialize()
-    assert reopened.format_version == FORMAT_VERSION
+    assert reopened.format_version == HEAD_FORMAT
     reopened.close()
 
 

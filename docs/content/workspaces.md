@@ -151,7 +151,9 @@ place.
 | `visionset.db` present | `WorkspaceAlreadyExists` |
 | directory is not empty | `WorkspaceNotEmpty`, naming up to three entries it found |
 | path missing | created, with parents |
-| all clear | `blobs/` → database → `initialize()` → one `workspace` row |
+| another VisionSet holds the directory, such as a second `init` of it | `WorkspaceBusy`, and nothing is written; the directory is locked exclusively from here until `init` returns or has undone its work |
+| all clear | database → `initialize()` → `blobs/` → one `workspace` row |
+| the database has tables when `initialize()` classifies it, or gained them before it took the write lock | `WorkspaceAlreadyExists`, and nothing is removed: the file is the other creator's |
 
 The already-a-workspace check runs *before* the emptiness check on purpose: a workspace
 directory is also non-empty, and "open it instead" is the useful message.
@@ -163,9 +165,18 @@ rather than passing a path; `visionset init` settled the neighbouring question t
 way, and [At a terminal](#at-a-terminal) below has it — with no path it means *here*, never
 the resolver's answer, because the resolver walks upward and `init` must not.
 
-If anything fails midway, `init` removes what it created and nothing else: the whole
-directory if `init` made it, otherwise just the database and `blobs/`. "Fails safely" means
-a directory that already held something is never touched.
+`initialize()` creates the schema in one transaction under `BEGIN IMMEDIATE`, once that
+transaction has seen the file still table-less. If `initialize()` fails, it removes the
+database only if it made the file itself and, under the file's exclusive lock, finds it still
+table-less or holding the schema it just committed: another init waiting for the write lock
+may have given the file its own schema once this one rolled back. If anything fails after
+`initialize()` returns, `init` removes what it created and nothing else: the whole directory
+if `init` made it, otherwise just the database and `blobs/`. A directory `init` made and left
+empty is removed either way. "Fails safely" means a directory that already held something is
+never touched, and neither is a database someone else gave a schema.
+
+A new workspace carries both markers - the baseline revision in `alembic_version` and the
+head's `format_version` - and the same schema an upgraded one ends up with.
 
 ### `open` - the decision table
 
@@ -177,11 +188,13 @@ a directory that already held something is never touched.
 | `blobs` exists but is not a directory | `WorkspaceCorrupt` |
 | the database is not readable as SQLite | `WorkspaceCorrupt` |
 | `format_version` is `UNINITIALIZED` | `WorkspaceCorrupt` - "carries no VisionSet schema" |
-| stored version > `FORMAT_VERSION` | `WorkspaceFormatTooNew`, and no backup is taken |
-| stored version < `FORMAT_VERSION` | rehearsed on a copy, backed up into `backups/`, then migrated forward in place, restamped and opened |
-| the rehearsal refuses | what the migration would have raised, before any backup is written: `WorkspaceSchemaMismatch` (the schema is not the one the stamp names, including a 0.0.1b1 or 0.0.1b2 file whose tables differ from what those builds wrote), `WorkspaceCorrupt` (such a file fails its quick check or a foreign key), `WorkspaceBusy` (the copy waited out the busy timeout), or `WorkspaceDiskFull` / `WorkspaceNotWritable` naming the temporary directory |
+| the markers refuse it - see [the states](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md#the-states) | `WorkspaceCorrupt` (several marker rows, or `workspace` rows ≠ 1 - "expected exactly one"), `WorkspaceFormatTooNew` (a format or revision newer than this build), or `WorkspaceSchemaMismatch` (markers that disagree); nothing is written, and no backup is taken |
+| at the head, its tables differ from the head's | `WorkspaceSchemaMismatch`, before the journal mode is set, so the file is not written |
+| at the head | opened; the only write is the journal mode, and no lock beyond SQLite's own is taken |
+| behind the head | rehearsed on a copy, then the writer exclusion, a backup into `backups/`, and the upgrade in one transaction; opened |
+| the rehearsal refuses | what the upgrade would have raised, before any backup is written: `WorkspaceSchemaMismatch` (the schema is not the one the stamp names, including a 0.0.1b1 or 0.0.1b2 file whose tables differ from what those builds wrote), `WorkspaceCorrupt` (such a file fails its quick check or a foreign key), `WorkspaceBusy` (the copy waited out the busy timeout), or `WorkspaceDiskFull` / `WorkspaceNotWritable` naming the temporary directory |
+| another VisionSet holds the workspace directory, another connection has the database open, or the markers changed since they were classified | `WorkspaceBusy`, before the backup and before any write: an upgrade runs only while nothing else has the workspace open |
 | that backup fails | its own error, saying the backup before the migration failed, and nothing is migrated: `WorkspaceDiskFull`, `WorkspaceNotWritable`, `WorkspaceBusy`, `WorkspaceCorrupt` (an unreadable database, or a symbolic link under `blobs/` or `exports/`), `BackupVerificationFailed` (the snapshot fails its quick check) or `BackupDestinationRefused` |
-| `workspace` rows ≠ 1 | `WorkspaceCorrupt` - "expected exactly one" |
 | `blobs/` missing | recreated; not an error |
 
 Two orderings in that table are load-bearing:
@@ -196,10 +209,10 @@ Two orderings in that table are load-bearing:
 A missing `blobs/` is repaired rather than rejected: zip archives and git both drop empty
 directories, so its absence says nothing about the workspace's health.
 
-**Older workspaces are migrated, not refused** — that is what the migration list is for. It
-holds twenty-seven entries today: the baseline, and twenty-six that have changed a column, a table
-or an index since. A workspace stamped below `FORMAT_VERSION` is first rehearsed and backed up, then runs whatever is pending
-and is restamped, in place and on the way in. See
+**Older workspaces are migrated, not refused** — that is what the frozen legacy list and the
+revision chain are for. A workspace behind the head is first rehearsed and backed up, then runs
+whatever is pending - legacy steps, the bridge that stamps the baseline revision, and the
+revisions above it - in place and on the way in. See
 [persistence.md](persistence.md#migrations-and-format_version) for the list itself and for the
 rules a new entry has to satisfy. An in-place upgrade leaves a workspace the older build can no
 longer open, so `open` keeps the old generation in
@@ -212,7 +225,9 @@ A fresh `init` and a workspace that is already current take no backup.
 ### What `open` writes, and in what order
 
 Every write `open` makes to an older workspace comes after every check that could refuse it, and
-the migration itself is one transaction:
+the upgrade itself is one transaction. The order is the one
+[A workspace database has one revision and one format](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md#the-order-of-a-write)
+fixes:
 
 ```mermaid
 sequenceDiagram
@@ -224,28 +239,37 @@ sequenceDiagram
 
     C->>O: open(path)
     O->>O: layout checks, creating nothing
-    O->>D: read format_version (a read, no write)
-    alt stamped newer than this build
-        O-->>C: WorkspaceFormatTooNew, file unchanged
-    else stamped older than this build
+    O->>D: classify both markers from one read-only snapshot
+    alt refused (too new, inconsistent, not one workspace row)
+        O-->>C: the refusal, file unchanged
+    else at the head
+        O->>D: compare the schema with the head's, still read-only
+        O->>D: PRAGMA journal_mode = WAL, the only write
+    else behind the head
         O->>T: copy the database and its WAL under a read lock
-        T->>T: run the migration on the copy, then delete it
+        T->>T: run the upgrade on the copy, then delete it
         Note over O,T: a refusal here is raised and nothing in the workspace was written
+        O->>D: writer exclusion: lock the directory, require no other connection, re-read the markers
+        Note over O,D: anything else holding the workspace is WorkspaceBusy, and nothing was written
         O->>B: build a hidden staging directory: database snapshot, linked blobs and exports, manifest last
         B->>B: rename it to pre-migration-v(old)-to-v(new)-(time)-(suffix)
         Note over O,B: if the backup fails it is raised and the workspace stays at its old generation
+        O->>D: PRAGMA journal_mode = WAL, the first write to the file
+        O->>D: BEGIN IMMEDIATE in exclusive locking mode, re-read the markers
+        O->>D: legacy steps, bridge, revisions, schema compared with the head's, COMMIT
+        O->>O: release the writer exclusion
     end
-    O->>D: initialize: read the stamp again and refuse a newer one
-    O->>D: PRAGMA journal_mode = WAL, the first write to the file
-    O->>D: BEGIN, convert a 0.0.1b1 or 0.0.1b2 file, run pending migrations, check the conversion, stamp, COMMIT
-    O->>D: compare the schema with what this build declares, on its own connection
     O->>D: read the one workspace row
     O-->>C: an open WorkspaceService
 ```
 
-A failure inside the migration transaction rolls the whole generation back, and the
-pre-migration backup is still there. What to do with each refusal is in
+A failure inside the upgrade transaction rolls the whole generation back, both markers with
+it, and the pre-migration backup is still there; the next open repeats the rehearsal and takes
+another backup before trying again. What to do with each refusal is in
 [Recovering a workspace](recovery.md#when-open-refuses).
+
+How the writer exclusion tells that something else has the workspace open, and where it cannot,
+is in [Concurrency, plainly](#concurrency-plainly).
 
 ### `root` is authoritative, `root_dir` is advisory
 
@@ -398,8 +422,8 @@ than the index, so nothing slips through.
 
 ## Concurrency, plainly
 
-One SQLite file in **WAL mode**, a **5 s `busy_timeout`** on every connection, no cross-process
-lock, one engine per open `WorkspaceService`.
+One SQLite file in **WAL mode**, a **5 s `busy_timeout`** on every connection, one engine per
+open `WorkspaceService`, and a cross-process lock only while a workspace is being upgraded.
 
 **Guaranteed, under any number of processes:** a workspace can never contain two `project`
 rows whose names are equal under ASCII case folding. That holds because the guarantee is an
@@ -439,6 +463,30 @@ variant, so an immediate transaction would take the write lock for *every* read 
 exactly the concurrency WAL was adopted for. It stays off unless the unit of work grows a
 read-only form. An advisory lock file, which would turn "single-writer by convention" into
 enforcement, is still open.
+
+**An upgrade is the exception: it runs alone.** Opening a workspace behind the head is refused
+`WorkspaceBusy`, before the backup and before any write, while anything else has it open. Three
+things say so:
+
+- the workspace directory is locked exclusively, without waiting, for the whole upgrade, so a
+  second VisionSet upgrading the same workspace, or one holding an export reservation inside it,
+  is refused. The lock creates no file and is released by the operating system when the process
+  ends, however it ends;
+- SQLite itself is asked whether any other connection has the database open: every connection to
+  a WAL database keeps a shared lock on the file for as long as it is open, idle or not and
+  whichever build opened it, so a connection that cannot take an exclusive lock within the busy
+  timeout has company. An open `WorkspaceService` keeps one idle connection for its whole life for
+  this reason;
+- the upgrade transaction runs in exclusive locking mode, so a connection to the WAL database
+  opened while the backup was being taken, and that has read it since, is refused too; one that
+  has not read it yet holds no lock and is not seen. The markers are read again under the lock.
+
+The limits are SQLite's and the platform's. A database still in rollback-journal mode keeps no
+lock while idle, so an older build holding one open between statements is not seen - every
+VisionSet build switches a workspace to WAL when it opens it. On Windows there is no directory
+lock, and on a network file system the lock may not be granted; both are logged and the upgrade
+relies on SQLite's locking alone, which a network file system does not make reliable either. A
+workspace belongs on a local disk.
 
 ### One server per workspace
 

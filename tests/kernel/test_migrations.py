@@ -16,6 +16,8 @@ pressure is how that class of bug gets back in.
 """
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
 from uuid import UUID, uuid4
@@ -27,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from visionset.kernel.adapters import SqliteMetadataStore, migrations
 from visionset.kernel.adapters._tables import META_TABLE, Base
 from visionset.kernel.adapters.migrations import FORMAT_VERSION, MIGRATIONS
+from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
@@ -41,6 +44,9 @@ from visionset.kernel.errors import (
     WorkspaceFormatTooNew,
     WorkspaceSchemaMismatch,
 )
+
+#: The format this build writes: its newest revision's.
+HEAD_FORMAT: Final = FORMATS[-1][1]
 
 #: Every uniqueness rule the store carries as a real index, and what makes each
 #: one recognizable in ``sqlite_master``. A service-level rule with nothing
@@ -87,11 +93,26 @@ def _unique_index_columns(store: SqliteMetadataStore, table: str) -> set[tuple[s
 
 def _schema(store: SqliteMetadataStore) -> set[str]:
     """Every ``CREATE`` statement SQLite has on file, normalized to a set."""
-    with store.engine.connect() as connection:
-        rows = connection.execute(
-            text("select sql from sqlite_master where sql is not null")
-        ).scalars()
-        return {" ".join(sql.split()) for sql in rows}
+    try:
+        with store.engine.connect() as connection:
+            rows = connection.execute(
+                text("select sql from sqlite_master where sql is not null")
+            ).scalars()
+            return {" ".join(sql.split()) for sql in rows}
+    finally:
+        # An idle connection left open is another opener, which an upgrade refuses.
+        store.engine.dispose()
+
+
+@contextmanager
+def _writing(path: Path) -> Iterator[Connection]:
+    """One transaction on a store closed afterwards, so it is not left open beside an upgrade."""
+    store = SqliteMetadataStore(path)
+    try:
+        with store.engine.begin() as connection:
+            yield connection
+    finally:
+        store.close()
 
 
 def test_format_version_is_derived_from_the_last_migration() -> None:
@@ -117,7 +138,7 @@ def test_a_fresh_database_is_created_at_the_current_generation(tmp_path: Path) -
     """
     store = SqliteMetadataStore(tmp_path / "visionset.db")
     store.initialize()
-    assert store.format_version == FORMAT_VERSION
+    assert store.format_version == HEAD_FORMAT
     assert len(MIGRATIONS) == FORMAT_VERSION
     store.close()
 
@@ -249,6 +270,7 @@ def _at_generation_one(path: Path) -> None:
                 " coalesce(json_extract(video, '$.extraction_fps'), 0))"
             )
         )
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 1"))
     store.close()
 
@@ -271,7 +293,7 @@ def test_a_fresh_database_and_a_migrated_one_have_the_same_schema(tmp_path: Path
     _at_generation_one(old)
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert _schema(migrated) == expected
     migrated.close()
 
@@ -280,7 +302,7 @@ def test_a_project_written_before_the_column_reads_back_without_a_date(tmp_path:
     """Migration 14 backfills nothing: nothing on disk says when an old project was made."""
     old = tmp_path / "old.db"
     _at_generation_one(old)
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
         connection.execute(text("insert into workspace (id, name) values ('w', 'ws')"))
         connection.execute(
             text("insert into project (id, workspace_id, name) values ('p', 'w', 'signs')")
@@ -302,7 +324,7 @@ def test_a_connection_written_before_the_column_is_given_the_origin_its_kind_imp
     hub, and an http one points at an endpoint somebody stood up."""
     old = tmp_path / "old.db"
     _at_generation_one(old)
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
         connection.execute(
             text(
                 "insert into inference_connection (id, name, connection_type, model_id,"
@@ -367,7 +389,7 @@ def test_a_failure_report_written_before_the_counts_were_retired_still_reads(
     )
     old = tmp_path / "old.db"
     _at_generation_one(old)
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
         connection.execute(text("insert into workspace (id, name) values ('w', 'ws')"))
         connection.execute(
             text("insert into project (id, workspace_id, name) values ('p', 'w', 'clips')")
@@ -425,6 +447,7 @@ def test_a_generation_20_file_gains_calibration_and_keeps_its_rows(tmp_path: Pat
         connection.execute(text("ALTER TABLE source DROP COLUMN frame"))
         connection.execute(text("ALTER TABLE asset DROP COLUMN point_cloud"))
         connection.execute(text("ALTER TABLE asset DROP COLUMN group_label"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 20"))
         connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
         connection.execute(
@@ -448,7 +471,7 @@ def test_a_generation_20_file_gains_calibration_and_keeps_its_rows(tmp_path: Pat
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[20].name == "calibration"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -475,6 +498,7 @@ def test_a_generation_21_file_gains_point_clouds_and_keeps_its_rows(tmp_path: Pa
         connection.execute(text("ALTER TABLE source DROP COLUMN frame"))
         connection.execute(text("ALTER TABLE asset DROP COLUMN point_cloud"))
         connection.execute(text("ALTER TABLE asset DROP COLUMN group_label"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 21"))
         connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
         connection.execute(
@@ -498,7 +522,7 @@ def test_a_generation_21_file_gains_point_clouds_and_keeps_its_rows(tmp_path: Pa
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[21].name == "point_clouds"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -523,6 +547,7 @@ def test_a_generation_22_file_gains_group_labels_and_keeps_its_rows(tmp_path: Pa
     ids = {"w": workspace_id.hex, "p": project_id.hex, "a": asset_id.hex}
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE asset DROP COLUMN group_label"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 22"))
         connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
         connection.execute(
@@ -539,7 +564,7 @@ def test_a_generation_22_file_gains_group_labels_and_keeps_its_rows(tmp_path: Pa
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[22].name == "group_labels"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -564,6 +589,7 @@ def test_a_generation_26_file_gains_ingest_group_labels_and_keeps_its_rows(
     ids = {"w": workspace_id.hex, "p": project_id.hex, "s": source_id.hex, "j": job_id.hex}
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE ingest_job DROP COLUMN group_label"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 26"))
         connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
         connection.execute(
@@ -587,7 +613,7 @@ def test_a_generation_26_file_gains_ingest_group_labels_and_keeps_its_rows(
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[26].name == "ingest_group_labels"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -611,6 +637,7 @@ def test_a_generation_27_file_gains_video_import_group_labels_and_keeps_its_rows
     ids = {k: uuid4().hex for k in ("w", "p", "s", "v")}
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE video_import DROP COLUMN group_label"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 27"))
         connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
         connection.execute(
@@ -636,7 +663,7 @@ def test_a_generation_27_file_gains_video_import_group_labels_and_keeps_its_rows
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[27].name == "video_import_group_labels"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -662,6 +689,7 @@ def test_a_generation_28_file_gains_the_release_consent_count_and_reads_it_as_ze
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
         connection.execute(text("ALTER TABLE release DROP COLUMN excluded_estimated_depth_count"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 28"))
         connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
         connection.execute(
@@ -683,7 +711,7 @@ def test_a_generation_28_file_gains_the_release_consent_count_and_reads_it_as_ze
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[28].name == "release_unreviewed_consent"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -707,6 +735,7 @@ def test_a_generation_29_job_row_gains_began_labeled_as_no_evidence(tmp_path: Pa
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN bulk_confirmed"))
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN began_labeled"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 29"))
         for statement in (
             "insert into workspace (id, name) values (:w, 'ws')",
@@ -727,7 +756,7 @@ def test_a_generation_29_job_row_gains_began_labeled_as_no_evidence(tmp_path: Pa
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[29].name == "job_asset_began_labeled"
     assert _schema(migrated) == expected
     with migrated.engine.connect() as connection:
@@ -754,6 +783,7 @@ def test_a_generation_30_job_row_gains_bulk_confirmed_as_a_move_on_the_one_frame
     ids = {k: uuid4().hex for k in ("w", "p", "a", "b", "g", "j")}
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN bulk_confirmed"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 30"))
         for statement in (
             "insert into workspace (id, name) values (:w, 'ws')",
@@ -773,7 +803,7 @@ def test_a_generation_30_job_row_gains_bulk_confirmed_as_a_move_on_the_one_frame
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[30].name == "job_asset_bulk_confirmed"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -836,6 +866,7 @@ def test_a_generation_31_file_sheds_the_non_finite_values_it_can_no_longer_read(
     with store.unit_of_work() as uow:
         uow.annotations.add_many(labels)
     with store.engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 31"))
         connection.execute(text("update annotation set geometry = replace(geometry, '3.0', 'NaN')"))
         connection.execute(
@@ -848,7 +879,7 @@ def test_a_generation_31_file_sheds_the_non_finite_values_it_can_no_longer_read(
 
     migrated = SqliteMetadataStore(tmp_path / "old.db")
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[31].name == "non_finite_values"
     with migrated.unit_of_work() as uow:
         assert uow.annotations.get(labels[0].id) is None
@@ -879,6 +910,7 @@ def test_a_generation_32_model_label_keeps_what_it_said_and_records_no_inference
         connection.execute(text("ALTER TABLE annotation DROP COLUMN derivation"))
         connection.execute(text("ALTER TABLE annotation DROP COLUMN inference_id"))
         connection.execute(text("DROP TABLE inference_provenance"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 32"))
         for statement in (
             "insert into workspace (id, name) values (:w, 'ws')",
@@ -922,7 +954,7 @@ def test_the_reshaped_source_index_still_refuses_a_duplicate_origin(tmp_path: Pa
     )
     old = tmp_path / "old.db"
     _at_generation_one(old)
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
         connection.execute(text("insert into workspace (id, name) values ('w', 'ws')"))
         connection.execute(
             text("insert into project (id, workspace_id, name) values ('p', 'w', 'clips')")
@@ -961,7 +993,7 @@ def test_the_scale_term_forks_the_migrated_index(tmp_path: Path) -> None:
     scaled = whole[:-1] + ', "scale_percent": 50}'
     old = tmp_path / "old.db"
     _at_generation_one(old)
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
         connection.execute(text("insert into workspace (id, name) values ('w', 'ws')"))
         connection.execute(
             text("insert into project (id, workspace_id, name) values ('p', 'w', 'clips')")
@@ -1013,7 +1045,7 @@ def test_running_every_migration_again_changes_nothing(tmp_path: Path) -> None:
             migration.upgrade(connection)
 
     assert _schema(store) == before
-    assert store.format_version == FORMAT_VERSION
+    assert store.format_version == HEAD_FORMAT
     store.close()
 
 
@@ -1108,7 +1140,7 @@ def test_a_file_missing_a_column_this_build_declares_is_refused_by_name(tmp_path
     store.close()
 
     reopened = SqliteMetadataStore(db)
-    assert reopened.format_version == FORMAT_VERSION
+    assert reopened.format_version == HEAD_FORMAT
     with pytest.raises(WorkspaceSchemaMismatch) as refusal:
         reopened.initialize()
     reopened.close()
@@ -1177,7 +1209,7 @@ def test_a_file_stamped_ahead_is_refused_for_being_ahead_and_not_for_its_schema(
     with store.engine.begin() as connection:
         connection.execute(
             text("update _visionset_meta set format_version = :ahead"),
-            {"ahead": FORMAT_VERSION + 1},
+            {"ahead": HEAD_FORMAT + 1},
         )
         connection.execute(text("alter table source drop column display_name"))
     store.close()
@@ -1212,7 +1244,7 @@ def test_a_fresh_file_is_not_refused_by_the_check_that_guards_the_stale_one(
     store = SqliteMetadataStore(tmp_path / "visionset.db")
     store.initialize()
     store.initialize()
-    assert store.format_version == FORMAT_VERSION
+    assert store.format_version == HEAD_FORMAT
     store.close()
 
 
@@ -1310,6 +1342,7 @@ def test_a_second_run_does_not_overwrite_an_attribution_already_there(tmp_path: 
     store.initialize()
     with store.engine.begin() as connection:
         connection.execute(text("update annotation set job_id = 'chosen' where id = 'n'"))
+        connection.execute(text("DROP TABLE alembic_version"))
         connection.execute(text(f"update {META_TABLE} set format_version = 1"))
     store.close()
 
@@ -1404,6 +1437,7 @@ def _at_generation_eighteen(path: Path) -> None:
     with store.engine.begin() as connection:
         connection.execute(text("DROP TABLE video_import_frame"))
         connection.execute(text("DROP TABLE video_import"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 18"))
     store.close()
 
@@ -1419,7 +1453,7 @@ def test_a_generation_eighteen_file_gains_the_video_import_tables(tmp_path: Path
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     with migrated.engine.connect() as connection:
         tables = set(inspect(connection).get_table_names())
     assert {"video_import", "video_import_frame"} <= tables
@@ -1541,6 +1575,7 @@ def _at_generation_twenty_three(path: Path) -> SqliteMetadataStore:
         connection.execute(text("DROP TABLE track_observation"))
         connection.execute(text("DROP TABLE track"))
         connection.execute(text("DROP TABLE frame_occurrence"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 23"))
     return store
 
@@ -1620,7 +1655,7 @@ def test_a_generation_23_file_backfills_one_occurrence_per_first_seen_frame(
 
     migrated = SqliteMetadataStore(tmp_path / "old.db")
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[23].name == "frame_occurrences"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -1717,6 +1752,7 @@ def test_a_generation_24_file_gains_empty_track_tables_and_keeps_its_occurrences
     with store.engine.begin() as connection:
         connection.execute(text("DROP TABLE track_observation"))
         connection.execute(text("DROP TABLE track"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 24"))
         connection.execute(text("insert into workspace (id, name) values ('w', 'ws')"))
         connection.execute(
@@ -1732,7 +1768,7 @@ def test_a_generation_24_file_gains_empty_track_tables_and_keeps_its_occurrences
 
     migrated = SqliteMetadataStore(tmp_path / "old.db")
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[24].name == "tracks"
     assert _schema(migrated) == expected
     assert ("source_id", "external_id") in _unique_index_columns(migrated, "track")
@@ -1769,6 +1805,7 @@ def _at_generation_twenty_five(path: Path) -> SqliteMetadataStore:
         for index in indexes:
             connection.execute(text(index))
         Base.metadata.tables["track_observation"].create(connection)
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 25"))
     return store
 
@@ -1819,7 +1856,7 @@ def test_a_generation_25_file_allows_unknown_timing_and_keeps_every_row(tmp_path
 
     migrated = SqliteMetadataStore(tmp_path / "old.db")
     migrated.initialize()
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert MIGRATIONS[25].name == "unknown_frame_timing"
     assert _schema(migrated) == expected
     with migrated.unit_of_work() as uow:
@@ -1879,11 +1916,13 @@ def test_migration_26_failing_after_its_drops_rolls_back_whole(
         raise RuntimeError(f"simulated failure restoring {name}")
 
     monkeypatch.setattr(migrations, "_restore", failing)
+    failed = SqliteMetadataStore(tmp_path / "old.db")
     with pytest.raises(RuntimeError, match="simulated failure"):
-        SqliteMetadataStore(tmp_path / "old.db").initialize()
+        failed.initialize()
+    failed.close()
     monkeypatch.undo()
 
-    with SqliteMetadataStore(tmp_path / "old.db").engine.connect() as connection:
+    with _writing(tmp_path / "old.db") as connection:
         stamped = connection.execute(text(f"select format_version from {META_TABLE}")).scalar_one()
         counted = [
             connection.execute(text(f"select count(*) from {name}")).scalar_one()
@@ -1894,7 +1933,7 @@ def test_migration_26_failing_after_its_drops_rolls_back_whole(
 
     retried = SqliteMetadataStore(tmp_path / "old.db")
     retried.initialize()
-    assert retried.format_version == FORMAT_VERSION
+    assert retried.format_version == HEAD_FORMAT
     with retried.unit_of_work() as uow:
         assert [o.timestamp for o in uow.frame_occurrences.list(clip)] == [0.5]
         assert uow.track_observations.list(track.id) == [observation]
@@ -1910,6 +1949,7 @@ def test_a_generation_33_record_reads_back_as_a_single_model_after_migration_34(
     store.initialize()
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE inference_provenance DROP COLUMN components"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 33"))
         connection.execute(
             text(
@@ -1941,6 +1981,7 @@ def test_a_generation_37_label_reads_back_with_no_derivation_after_migration_38(
     ids = {k: uuid4().hex for k in ("w", "p", "a", "n")}
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE annotation DROP COLUMN derivation"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 37"))
         for statement in (
             "insert into workspace (id, name) values (:w, 'ws')",
@@ -1957,7 +1998,7 @@ def test_a_generation_37_label_reads_back_with_no_derivation_after_migration_38(
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
     assert MIGRATIONS[37].name == "annotation_derivation"
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     with migrated.unit_of_work() as uow:
         (label,) = uow.annotations.list(UUID(ids["a"]))
     assert (label.provenance, label.derivation) == ("human", None)
@@ -1984,6 +2025,7 @@ def test_migration_35_keeps_one_live_pre_label_run_per_job_and_then_refuses_a_se
     store.initialize()
     with store.engine.begin() as connection:
         connection.execute(text("DROP INDEX uq_job_live_pre_label"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 34"))
         _live_pre_label(connection, "q-old", "job-a", "queued", "2026-01-01T00:00:00+00:00")
         _live_pre_label(connection, "r-new", "job-a", "running", "2026-01-02T00:00:00+00:00")
@@ -2016,6 +2058,7 @@ def _at_generation_thirty_five(path: Path) -> None:
     store.initialize()
     with store.engine.begin() as connection:
         connection.execute(text("DROP TABLE asset_depth"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 35"))
     store.close()
 
@@ -2038,13 +2081,14 @@ def test_a_generation_35_file_gains_an_empty_depth_table_that_matches_a_fresh_on
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
     assert MIGRATIONS[35].name == "asset_depth"
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert _schema(migrated) == expected
     with migrated.engine.connect() as connection:
         assert connection.execute(text("select count(*) from asset_depth")).scalar_one() == 0
     migrated.close()
 
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 35"))
     again = SqliteMetadataStore(old)
     again.initialize()
@@ -2088,13 +2132,14 @@ def test_a_generation_36_file_records_each_depth_map_origin_from_its_source(
                 ),
                 {"a": assets[name], "h": "d" * 64, "s": source},
             )
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 36"))
     store.close()
 
     migrated = SqliteMetadataStore(old)
     migrated.initialize()
     assert MIGRATIONS[36].name == "depth_origin"
-    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.format_version == HEAD_FORMAT
     assert _schema(migrated) == expected
     with migrated.engine.connect() as connection:
         found = {
@@ -2115,6 +2160,7 @@ def test_a_generation_36_file_records_each_depth_map_origin_from_its_source(
             text("update asset_depth set origin = 'measured' where asset_id = :a"),
             {"a": assets["lidar"]},
         )
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 36"))
     migrated.close()
 
@@ -2153,6 +2199,7 @@ def test_a_generation_38_file_gains_an_empty_embedding_table_and_keeps_its_rows(
             {"a": asset_id, "h": "d" * 64},
         )
         connection.execute(text("DROP TABLE asset_embedding"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 37"))
     store.close()
 
@@ -2160,7 +2207,7 @@ def test_a_generation_38_file_gains_an_empty_embedding_table_and_keeps_its_rows(
     migrated.initialize()
     assert MIGRATIONS[38].name == "asset_embedding"
     assert FORMAT_VERSION == 40
-    assert migrated.format_version == 40
+    assert migrated.format_version == HEAD_FORMAT
     assert _schema(migrated) == expected
     with migrated.engine.connect() as connection:
         assert connection.execute(text("select count(*) from asset_embedding")).scalar_one() == 0
@@ -2168,7 +2215,8 @@ def test_a_generation_38_file_gains_an_empty_embedding_table_and_keeps_its_rows(
     assert kept == asset_id
     migrated.close()
 
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 37"))
     again = SqliteMetadataStore(old)
     again.initialize()
@@ -2200,6 +2248,7 @@ def test_a_generation_39_file_gains_an_empty_example_bank_table_and_keeps_its_ro
             {"k": "k" * 64, "a": asset_id, "r": "a" * 40, "h": "d" * 64},
         )
         connection.execute(text("DROP TABLE class_example_bank_entry"))
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 39"))
     store.close()
 
@@ -2207,7 +2256,7 @@ def test_a_generation_39_file_gains_an_empty_example_bank_table_and_keeps_its_ro
     migrated.initialize()
     assert MIGRATIONS[39].name == "class_example_bank_entry"
     assert FORMAT_VERSION == 40
-    assert migrated.format_version == 40
+    assert migrated.format_version == HEAD_FORMAT
     assert _schema(migrated) == expected
     with migrated.engine.connect() as connection:
         count = connection.execute(text("select count(*) from class_example_bank_entry"))
@@ -2216,7 +2265,8 @@ def test_a_generation_39_file_gains_an_empty_example_bank_table_and_keeps_its_ro
     assert kept == asset_id
     migrated.close()
 
-    with SqliteMetadataStore(old).engine.begin() as connection:
+    with _writing(old) as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 39"))
     again = SqliteMetadataStore(old)
     again.initialize()

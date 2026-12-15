@@ -13,7 +13,7 @@ from tests.cli._flow import RENDERING, ingested_batch, ok, run, runner, workspac
 from visionset.cli.main import app
 from visionset.kernel.adapters import SqliteDatabaseArchive
 from visionset.kernel.adapters._tables import META_TABLE
-from visionset.kernel.adapters.migrations import FORMAT_VERSION
+from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BACKUP_MANIFEST_FILENAME
 from visionset.kernel.services import BACKUPS_DIRNAME, WORKSPACE_ENV_VAR, WorkspaceService
 
@@ -52,7 +52,7 @@ def test_backup_json_is_the_summary(root: Path, tmp_path: Path) -> None:
     result = run(root, "workspace", "backup", str(tmp_path / "backup"), "--json")
     assert result.exit_code == 0, result.output
     document = json.loads(result.stdout)
-    assert document["format_version"] == FORMAT_VERSION
+    assert document["format_version"] == FORMATS[-1][1]
     assert document["files"] == len(
         json.loads((tmp_path / "backup" / BACKUP_MANIFEST_FILENAME).read_text())["files"]
     )

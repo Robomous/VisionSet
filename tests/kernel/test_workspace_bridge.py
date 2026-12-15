@@ -15,9 +15,9 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection, create_engine, event
 from sqlalchemy.exc import SAWarning
+from tests.fixtures.legacy_workspace import legacy_at_l
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 
-from visionset.kernel.adapters import SqliteMetadataStore
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as L
 from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_chain, upgrade
 from visionset.kernel.adapters.revisions import FORMATS
@@ -80,12 +80,7 @@ def _with_workspace_row(path: Path) -> Path:
 
 
 def _legacy_at_l(path: Path) -> Path:
-    store = SqliteMetadataStore(path)
-    try:
-        store.initialize()
-    finally:
-        store.close()
-    return _with_workspace_row(path)
+    return _with_workspace_row(legacy_at_l(path))
 
 
 def _managed(path: Path) -> Path:
