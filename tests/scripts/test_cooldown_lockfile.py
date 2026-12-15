@@ -22,6 +22,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
@@ -345,7 +346,14 @@ def stubbed(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     return project, state, env
 
 
+def _default_sigint() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def _wrapped(project: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    # A run launched in the background of a non-interactive shell inherits SIGINT as ignored,
+    # and bash cannot trap a signal that was ignored on entry, so the interruption tests
+    # would exit 0 instead of 130.
     return subprocess.run(
         ["bash", str(COOLDOWN), *args],
         cwd=project,
@@ -353,6 +361,7 @@ def _wrapped(project: Path, env: dict[str, str], *args: str) -> subprocess.Compl
         capture_output=True,
         text=True,
         check=False,
+        preexec_fn=_default_sigint,
     )
 
 
@@ -601,6 +610,19 @@ def test_an_interrupted_first_pass_changes_nothing(stubbed) -> None:
     assert (state / "count").read_text().strip() == "1", "the second pass ran anyway"
     assert (project / "uv.lock").read_text() == before_lock
     assert (project / "pyproject.toml").read_text() == before_manifest
+
+
+def test_an_interruption_is_trapped_when_the_runner_ignores_sigint(stubbed) -> None:
+    project, state, env = stubbed
+    (state / "pass1.lock").write_text(_baseline_plus(ARRIVED))
+    (state / "interrupt1").write_text("")
+
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        done = _wrapped(project, env, "uv", "add", "arrived")
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    assert done.returncode == 130, done.stderr
 
 
 def test_an_interruption_during_the_snapshot_changes_nothing(stubbed) -> None:
