@@ -175,6 +175,7 @@ from visionset.inference.providers import (
     resident,
     resolve,
 )
+from visionset.inference.readiness import ready_connection
 from visionset.inference.recognition import recognition_admission_of, without_unadmitted_recognition
 from visionset.inference.registry import (
     GROUP,
@@ -191,6 +192,7 @@ from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrProvider, 
 from visionset.inference.rtmpose_provider import RtmPoseEstimator, RtmPoseProvider
 from visionset.inference.sam_provider import LocalSamProvider, SamProvider
 from visionset.inference.sequence import propagate_sequence, require_sequence_segmenter
+from visionset.inference.sequence_run import keyframe_propose_request, record_sequence_run
 from visionset.inference.siglip_embedder import (
     SiglipEmbedder,
     embedding_session,
@@ -393,6 +395,9 @@ __all__ = [
     "propose_pose_pipeline",
     "propagate_sequence",
     "SequenceLabeling",
+    "ready_connection",
+    "keyframe_propose_request",
+    "record_sequence_run",
     "propose_propagation",
     "refresh_propagation",
     "require_sequence_segmenter",

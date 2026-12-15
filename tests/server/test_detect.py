@@ -15,6 +15,7 @@ from tests.server._api import api_client
 from tests.server._flow import project_with_schema
 from tests.server._jobs import InlineDispatcher
 
+import visionset.inference.readiness as readiness_module
 from visionset.inference import detections as detections_module
 from visionset.inference import runtime
 from visionset.inference import weights as weights_module
@@ -31,7 +32,6 @@ from visionset.kernel.domain import (
     ServedFamily,
 )
 from visionset.kernel.errors import LocalInferenceUnavailable
-from visionset.server.routes import _prelabel as prelabel_routes
 from visionset.server.routes import inference as inference_routes
 
 TEXT_DETECT_FAMILY = next(
@@ -79,7 +79,7 @@ class Pool:
 @pytest.fixture(autouse=True)
 def _setup_is_faked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
-    monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
+    monkeypatch.setattr(readiness_module, "require_local_inference", lambda: None)
     monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
     monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(
@@ -254,7 +254,7 @@ def test_a_local_model_without_the_runtime_is_refused(
     def missing() -> None:
         raise LocalInferenceUnavailable("install the extra")
 
-    monkeypatch.setattr(prelabel_routes, "require_local_inference", missing)
+    monkeypatch.setattr(readiness_module, "require_local_inference", missing)
 
     response = ask(client, project_id=project, asset_id=str(uuid4()), connection_id=connection)
 

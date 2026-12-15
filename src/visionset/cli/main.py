@@ -34,6 +34,7 @@ from visionset.cli.projects import project_app
 from visionset.cli.proposals import inference_accept, inference_plan, inference_propose
 from visionset.cli.releases import release_app
 from visionset.cli.schemas import schema_app
+from visionset.cli.sequences import sequence_app
 from visionset.cli.server import server
 from visionset.cli.settings import settings
 from visionset.cli.sources import source_app
@@ -114,6 +115,7 @@ app.add_typer(job_app, name="job")
 app.add_typer(background_job_app, name="background-job")
 app.add_typer(annotation_app, name="annotation")
 app.add_typer(track_app, name="track")
+app.add_typer(sequence_app, name="sequence")
 app.add_typer(dataset_app, name="dataset")
 app.add_typer(release_app, name="release")
 app.add_typer(analytics_app, name="analytics")

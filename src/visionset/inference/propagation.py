@@ -17,11 +17,13 @@ from typing import Any
 from uuid import UUID
 
 from visionset.inference.providers import ProviderPool, resident
+from visionset.inference.readiness import ready_connection
 from visionset.inference.sequence import propagate_sequence, require_sequence_segmenter
 from visionset.kernel.domain import (
     SEQUENCE_PROPOSAL_JOB_TYPE,
     SEQUENCE_PROPOSALS_RESULT_KEY,
     AcceptSequenceRequest,
+    BackgroundJob,
     InferenceConnection,
     Keyframe,
     OccurrencePrediction,
@@ -173,16 +175,19 @@ class SequenceLabeling:
         """``request`` validated and planned as :meth:`propose` would, without running anything.
 
         A caller that queues the run refuses here what the run would refuse before it
-        builds a runner.
+        builds a runner, and a connection that is not set up to run here.
 
         Raises:
             InvalidSequenceRequest: ``request`` is not a valid ``ProposeSequenceRequest``.
             InferenceConnectionNotFound: no such connection.
+            Every refusal of :func:`~visionset.inference.readiness.ready_connection`.
             ProposalStale: a seed changed since it was read, or the connection records
                 another driver than ``runtime``.
             Every refusal of ``PropagationService.plan``.
         """
-        return self._planned(request)[0]
+        asked = sequence_request(ProposeSequenceRequest, request)
+        ready_connection(self._workspace, asked.connection_id)
+        return self._planned(asked)[0]
 
     def run(self, job_id: UUID, run_id: UUID) -> SequenceRun:
         """Where the queued propose run ``run_id`` of ``job_id`` stands; nothing is written.
@@ -190,13 +195,7 @@ class SequenceLabeling:
         Raises:
             BackgroundJobNotFound: ``run_id`` is not a propose run of this job.
         """
-        row = self._workspace.job_queue.get(run_id)
-        if (
-            row is None
-            or row.type != SEQUENCE_PROPOSAL_JOB_TYPE
-            or row.payload.get("job_id") != str(job_id)
-        ):
-            raise BackgroundJobNotFound(f"no sequence propose run {run_id} of job {job_id}")
+        row = self._row(job_id, run_id)
         found = row.result.get(SEQUENCE_PROPOSALS_RESULT_KEY)
         return SequenceRun(
             id=row.id,
@@ -209,6 +208,31 @@ class SequenceLabeling:
             error_code=row.error_code,
             result=None if found is None else SequenceProposalResult.model_validate(found),
         )
+
+    def cancel(self, job_id: UUID, run_id: UUID) -> SequenceRun:
+        """Ask the propose run ``run_id`` of ``job_id`` to stop; where it stands afterwards.
+
+        The queue's own cancel, as ``POST /background-jobs/{id}/cancel`` asks it: a
+        queued run is cancelled outright, a running one - queued or run inline, in
+        any process - stops at its next answer and keeps the answered frames'
+        proposals, and a settled one is left as it is. Nothing is written to the dataset.
+
+        Raises:
+            BackgroundJobNotFound: ``run_id`` is not a propose run of this job.
+        """
+        self._row(job_id, run_id)
+        self._workspace.job_queue.request_cancel(run_id)
+        return self.run(job_id, run_id)
+
+    def _row(self, job_id: UUID, run_id: UUID) -> BackgroundJob:
+        row = self._workspace.job_queue.get(run_id)
+        if (
+            row is None
+            or row.type != SEQUENCE_PROPOSAL_JOB_TYPE
+            or row.payload.get("job_id") != str(job_id)
+        ):
+            raise BackgroundJobNotFound(f"no sequence propose run {run_id} of job {job_id}")
+        return row
 
     def refresh(
         self,

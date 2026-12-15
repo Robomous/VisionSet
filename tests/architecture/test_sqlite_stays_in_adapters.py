@@ -49,6 +49,7 @@ KNOWN_LEAKS: dict[str, tuple[str, frozenset[str]]] = {
                 "jobs/_worker.py",
                 "jobs/prelabel.py",
                 "inference/prelabel_run.py",
+                "inference/sequence_run.py",
                 "inference/tracking_run.py",
             }
         ),

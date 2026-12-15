@@ -14,27 +14,20 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from visionset.inference import (
-    STUB_MODEL_ID,
     PreLabelParameters,
     capabilities_of,
     named_prompt,
     named_task,
-    not_set_up_message,
+    ready_connection,
     unsupported_prompt_message,
-    with_families,
 )
-from visionset.inference import require as require_local_inference
-from visionset.inference.runtime import admit
 from visionset.kernel.domain import (
-    ConnectionSetupState,
-    ConnectionType,
     GeometryType,
     InferenceConnection,
     LabelPolicy,
     ModelCapability,
 )
-from visionset.kernel.errors import InferenceConnectionNotSetUp, UnsupportedPrompt
-from visionset.kernel.services import InferenceConnectionService
+from visionset.kernel.errors import UnsupportedPrompt
 from visionset.server.dependencies import WorkspaceDep
 
 
@@ -100,30 +93,4 @@ def text_detect_connection(workspace: WorkspaceDep, connection_id: UUID) -> Infe
     connection = ready_connection(workspace, connection_id)
     if ModelCapability.TEXT_DETECT not in capabilities_of(connection.model_family):
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
-    return connection
-
-
-def ready_connection(workspace: WorkspaceDep, connection_id: UUID) -> InferenceConnection:
-    """The connection, once it is known to be set up here — :func:`text_detect_connection`
-    without the question of what it answers.
-
-    Raises:
-        InferenceConnectionNotFound: no such connection.
-        InferenceConnectionNotSetUp: its weights are not here, or its endpoint
-            has not been asked what it answers.
-        LocalInferenceUnavailable: a local connection on a machine without the
-            optional runtime.
-        UnsupportedPlatform: no inference runtime is published for this platform.
-        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
-        BrokenRuntimeDependency: a runtime package is missing or will not import.
-        InferenceSecurityRestricted: the installed runtime carries a model-loading advisory.
-        InferenceDeviceUnavailable: a local connection whose device is not here.
-    """
-    connection = InferenceConnectionService(workspace).get(connection_id)
-    (connection,) = with_families(workspace, [connection])
-    if connection.connection_type is ConnectionType.LOCAL and connection.model_id != STUB_MODEL_ID:
-        require_local_inference()
-        admit(connection)
-    if connection.setup_state is not ConnectionSetupState.READY or not connection.model_family:
-        raise InferenceConnectionNotSetUp(not_set_up_message(connection))
     return connection

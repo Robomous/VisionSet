@@ -81,6 +81,10 @@ SHIPPED = {
     "propose_tracks",
     "get_track_proposals",
     "accept_track_proposals",
+    "propose_sequence",
+    "get_sequence_run",
+    "review_sequence_proposals",
+    "accept_sequence_proposals",
     "create_track",
     "start_track",
     "observe_track",
@@ -219,10 +223,16 @@ def test_all_advertised_tools_document_themselves_and_their_parameters() -> None
 
 @pytest.mark.parametrize(
     "name",
-    ["pre_label_batch", "pre_label_project", "pre_label_job", "download_connection_weights"],
+    [
+        "pre_label_batch",
+        "pre_label_project",
+        "pre_label_job",
+        "download_connection_weights",
+        "propose_sequence",
+    ],
 )
 def test_the_progress_context_is_injected_never_published(name: str) -> None:
-    # These four take MCPServer's `Context` to send progress. It is the SDK's to
+    # These take MCPServer's `Context` to send progress. It is the SDK's to
     # fill, so a client must never see it as an argument it could pass.
     tool = tool_schemas()[name]
     assert "ctx" not in tool.input_schema.get("properties", {})

@@ -15,6 +15,7 @@ from tests.surfaces import _world as world_
 from tests.surfaces._scenario import ALL, NO_MCP, Scenario
 from tests.surfaces._surfaces import Outcome, ok, plain, scrub
 
+import visionset.inference.readiness as readiness_module
 from visionset import wire
 from visionset.inference import PreLabelParameters, prepare_connection
 from visionset.inference import prelabel as prelabel_module
@@ -42,7 +43,6 @@ from visionset.kernel.services import (
     WorkspaceService,
 )
 from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
-from visionset.server.routes import _prelabel as prelabel_routes
 
 SUMMARY = ("id", "batch_id", "state", "assignee", "asset_count", "allowed_actions", "pre_label_run")
 DETAIL = (*SUMMARY, "batch_state", "schema_version", "progress")
@@ -219,7 +219,7 @@ class _Pool:
 def _runtime() -> Iterator[None]:
     with ExitStack() as stack:
         stack.enter_context(patch.object(prelabel_module, "resident", lambda: _Pool()))
-        stack.enter_context(patch.object(prelabel_routes, "require_local_inference", lambda: None))
+        stack.enter_context(patch.object(readiness_module, "require_local_inference", lambda: None))
         yield
 
 

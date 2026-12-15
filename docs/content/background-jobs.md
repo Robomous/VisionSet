@@ -34,7 +34,7 @@ handling for one GIL.
 | `assets.backfill_thumbnails` | `visionset/jobs/thumbnails.py` | `POST /projects/{id}/thumbnail-backfill-jobs` |
 | `annotation.pre_label` | `visionset/jobs/prelabel.py` | `POST /jobs/{id}/pre-label`, `POST /batches/{id}/pre-label`, `POST /projects/{id}/batches/pre-label` (one row per job) |
 | `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals`; MCP `propose_tracks` writes the same row inline |
-| `annotation.sequence_proposal` | `visionset/jobs/sequence_proposal.py` | `POST /jobs/{id}/sequence-proposals`; a cancelled run keeps the answered frames' proposals |
+| `annotation.sequence_proposal` | `visionset/jobs/sequence_proposal.py` | `POST /jobs/{id}/sequence-proposals`; CLI `sequence propose` and MCP `propose_sequence` write the same row inline; a cancelled run keeps the answered frames' proposals |
 
 Several operations can report progress for minutes. A weight download may be
 gigabytes, an integrity check reads every byte of them, and pre-labeling is one
@@ -52,6 +52,10 @@ and a crash leaves a row that says whose it was. MCP `propose_tracks` and CLI `t
 same way, so `get_track_proposals`, `track proposals` and `GET /jobs/{id}/track-proposals/{run_id}` read its
 proposals after the call; a row whose process ended without settling it is reported as never
 going to propose anything.
+CLI `sequence propose` and MCP `propose_sequence` record their sequence propose run the same
+way, after every refusal made before the run; `sequence show`, `get_sequence_run` and
+`GET /jobs/{id}/sequence-proposals/{run_id}` read it, and a cancel request on the row, from
+`sequence cancel` or `POST /background-jobs/{id}/cancel`, stops it at its next frame.
 
 ### Inline exports
 

@@ -22,6 +22,7 @@ from tests.server._api import api_client
 from tests.server._flow import batch_from_ingest, project_with_schema
 from tests.server._jobs import InlineDispatcher, ManualDispatcher
 
+import visionset.inference.readiness as readiness_module
 from visionset.inference import PreLabelOutcome
 from visionset.inference import prelabel_run as prelabel_run_module
 from visionset.inference import providers as providers_module
@@ -39,7 +40,6 @@ from visionset.kernel.domain import (
     ModelCapability,
 )
 from visionset.kernel.services import WorkspaceService
-from visionset.server.routes import _prelabel as prelabel_routes
 from visionset.server.routes import inference as inference_routes
 
 #: A plain box class with no required attribute, so it is exactly what
@@ -102,7 +102,7 @@ def _local_setup_is_faked(monkeypatch: pytest.MonkeyPatch) -> None:
     anybody commits to a download.
     """
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
-    monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
+    monkeypatch.setattr(readiness_module, "require_local_inference", lambda: None)
     monkeypatch.setattr(providers_module, "require", lambda: None)
     monkeypatch.setattr(providers_module, "family_of", lambda connection: connection.model_family)
     monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
@@ -382,7 +382,7 @@ def test_asking_twice_joins_the_run_already_in_flight(
     with api_client(tmp_path / "ws", dispatcher=manual) as client:
         manual.bind(client.app.state.workspace_handle)
         monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
-        monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
+        monkeypatch.setattr(readiness_module, "require_local_inference", lambda: None)
         monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
         monkeypatch.setattr(weights_module, "require", lambda: None)
         monkeypatch.setattr(
@@ -970,7 +970,7 @@ def test_an_http_connection_that_answers_words_is_not_gated_on_the_local_runtime
     def _never() -> None:
         raise AssertionError("the local runtime must not be demanded for an http connection")
 
-    monkeypatch.setattr(prelabel_routes, "require_local_inference", _never)
+    monkeypatch.setattr(readiness_module, "require_local_inference", _never)
     with serving_endpoint(capability="text_detect") as endpoint:
         made = client.post(
             "/inference/connections",

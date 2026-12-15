@@ -45,6 +45,7 @@ from visionset.mcp import projects as mcp_projects
 from visionset.mcp import schemas as mcp_schemas
 from visionset.mcp.main import DESTRUCTIVE_TOOLS, build_server
 from visionset.wire import analytics as wire_analytics
+from visionset.wire import sequence as wire_sequence
 from visionset.wire import shapes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -474,6 +475,11 @@ CLI_JSON: dict[str, Any] = {
     "schema list": shapes.Page[shapes.SchemaVersion],
     "schema preview": shapes.SchemaChangePreview,
     "schema show": shapes.SchemaVersion,
+    "sequence accept": shapes.ProposalAcceptance,
+    "sequence cancel": wire_sequence.SequenceRunShape,
+    "sequence propose": wire_sequence.SequenceRunShape,
+    "sequence review": wire_sequence.SequenceReview,
+    "sequence show": wire_sequence.SequenceRunShape,
     "settings": shapes.WorkspaceSettings,
     "source list": shapes.Page[shapes.Source],
     "source show": shapes.Source,

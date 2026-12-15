@@ -17,6 +17,7 @@ from tests.server._api import served_app
 from tests.server._jobs import ManualDispatcher
 from tests.surfaces._world import World, _open, build
 
+import visionset.inference.readiness as readiness_module
 from visionset.inference import PreLabelParameters, prepare_connection
 from visionset.inference import prelabel as prelabel_module
 from visionset.kernel.domain import (
@@ -34,7 +35,6 @@ from visionset.kernel.domain import (
     pre_label_job_payload,
 )
 from visionset.kernel.services import SchemaService, TokenService, WorkspaceService
-from visionset.server.routes import _prelabel as prelabel_routes
 
 CONFLICT = "PRE_LABEL_RUN_CONFLICT"
 Outcome = tuple[str | None, str | None]
@@ -145,7 +145,7 @@ class _Pool:
 @pytest.fixture()
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(prelabel_module, "resident", lambda: _Pool())
-    monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
+    monkeypatch.setattr(readiness_module, "require_local_inference", lambda: None)
     built = build(tmp_path / "ws", "project")
     assert built.project_id is not None
     with WorkspaceService.open(built.root) as workspace:
