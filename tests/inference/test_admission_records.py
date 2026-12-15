@@ -58,26 +58,15 @@ FAMILIES = {
 RECORDS = admission_records(ENTRIES, MANIFESTS, FAMILIES)
 ADMITTED = [record for record in RECORDS if record.verdict.state is AdmissionState.ADMITTED]
 
-SAM_UNVERIFIED: frozenset[OfferKey] = frozenset(
-    {(Task.DETECT, ModelCapability.POINT_SUGGEST), (Task.SEGMENT, ModelCapability.BOX_SUGGEST)}
-)
-UNVERIFIED = {
-    model_id: SAM_UNVERIFIED
-    for model_id in (
-        "Zigeng/SlimSAM-uniform-77",
-        "facebook/sam2.1-hiera-tiny",
-        "facebook/sam2.1-hiera-small",
-        "facebook/sam2.1-hiera-base-plus",
-        "facebook/sam2.1-hiera-large",
-    )
-}
+UNVERIFIED: dict[str, frozenset[OfferKey]] = {}
 """Admitted entries whose family declares a question their manifest does not offer.
 
-Their family declares a box for a click and an outline for a box; their manifests
-offer only an outline for a click. Suggest answers the click and checks no
-declaration, and a pipeline's segmenter stage is matched against the family, not
-the manifest, so both are served unverified. Closing a gap fails the catalog case
-until the entry is removed here; adding one fails the ceiling case.
+Empty since the five SAM checkpoints' box and click-to-box prompts were verified on
+their pinned weights (``test_sam_prompts_real.py``). Suggest answers a click and
+checks no declaration, and a pipeline's segmenter stage is matched against the
+family, not the manifest, so a gap named here is served unverified. Closing a gap
+fails the catalog case until the entry is removed here; adding one fails the
+ceiling case.
 """
 
 
@@ -180,24 +169,14 @@ def test_a_run_asking_for_nothing_in_particular_resolves_only_what_the_manifest_
 
 
 def test_the_named_gaps_only_shrink() -> None:
-    ceiling = {
-        "Zigeng/SlimSAM-uniform-77": SAM_UNVERIFIED,
-        "facebook/sam2.1-hiera-tiny": SAM_UNVERIFIED,
-        "facebook/sam2.1-hiera-small": SAM_UNVERIFIED,
-        "facebook/sam2.1-hiera-base-plus": SAM_UNVERIFIED,
-        "facebook/sam2.1-hiera-large": SAM_UNVERIFIED,
-    }
-    assert {
-        (Task.DETECT, ModelCapability.POINT_SUGGEST),
-        (Task.SEGMENT, ModelCapability.BOX_SUGGEST),
-    } == SAM_UNVERIFIED
+    ceiling: dict[str, frozenset[OfferKey]] = {}
     for model_id, gaps in UNVERIFIED.items():
         assert gaps <= ceiling.get(model_id, frozenset()), (
             f"{model_id}: a named capability gap is only ever removed, never added"
         )
 
 
-_COUNT = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six"}
+_COUNT = {0: "No", 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six"}
 
 
 def test_the_published_gap_paragraph_names_exactly_the_named_gaps() -> None:
