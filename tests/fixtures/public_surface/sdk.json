@@ -1,5 +1,8 @@
 {
   "error_classes": {
+    "AnalyticsComparisonRefused": [
+      "VisionSetError"
+    ],
     "AnalyticsScopeUnsupported": [
       "VisionSetError"
     ],
@@ -631,6 +634,7 @@
     }
   },
   "error_codes": {
+    "AnalyticsComparisonRefused": "ANALYTICS_COMPARISON_REFUSED",
     "AnalyticsScopeUnsupported": "ANALYTICS_SCOPE_UNSUPPORTED",
     "AnalyticsSelectionStale": "ANALYTICS_SELECTION_STALE",
     "AnalyticsTokenInvalid": "ANALYTICS_TOKEN_INVALID",
@@ -868,6 +872,7 @@
         "returns": "None"
       },
       "members": {
+        "compare": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsComparisonQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsComparison"},
         "list_metrics": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsScopeRef", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}], "returns": "tuple[AnalyticsMetricInfo, ...]"},
         "query": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsResult"},
         "resolve_selection": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "OccurrencePage"}

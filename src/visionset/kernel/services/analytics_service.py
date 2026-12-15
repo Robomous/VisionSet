@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
@@ -31,7 +32,12 @@ from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
     ANALYTICS_MAX_LIMIT,
+    ANALYTICS_MAX_SELECTION_DEPTH,
+    ANALYTICS_MAX_TOKEN_LENGTH,
     AnalyticsBucket,
+    AnalyticsComparison,
+    AnalyticsComparisonQuery,
+    AnalyticsComparisonSide,
     AnalyticsCoverage,
     AnalyticsDenominator,
     AnalyticsFilters,
@@ -39,6 +45,7 @@ from visionset.kernel.domain import (
     AnalyticsMetric,
     AnalyticsMetricInfo,
     AnalyticsMode,
+    AnalyticsOverlap,
     AnalyticsProvenance,
     AnalyticsQuery,
     AnalyticsResult,
@@ -48,26 +55,37 @@ from visionset.kernel.domain import (
     AnalyticsStatus,
     Annotation,
     AnnotationJob,
+    ComparisonSideRef,
     EmbeddingVector,
     Geometry,
     OccurrencePage,
     OccurrenceRef,
+    OverlapPart,
+    OverlapPayload,
     SelectionPayload,
     SelectionRef,
     StoredEmbedding,
     annotation_revision,
     decode_token,
     encode_token,
+    overlap_token,
+    read_overlap,
     read_selection,
     selection_token,
 )
 from visionset.kernel.errors import (
+    AnalyticsComparisonRefused,
     AnalyticsScopeUnsupported,
     AnalyticsSelectionStale,
     AnalyticsTokenInvalid,
     NoSplitRecipe,
 )
 from visionset.kernel.services import _analytics_review as review
+from visionset.kernel.services._analytics_comparison import (
+    SideFacts,
+    deltas,
+    incompatibilities,
+)
 from visionset.kernel.services._analytics_composition import MEASURES as COMPOSITION
 from visionset.kernel.services._analytics_composition import Measure, answer
 from visionset.kernel.services._analytics_curation import (
@@ -82,6 +100,7 @@ from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.embedding_service import EmbeddingService
 from visionset.kernel.services.quality_service import QualityService, _judged
 from visionset.kernel.services.release_service import ReleaseService
+from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _NOT_YET = "not computed by this build yet"
@@ -168,6 +187,17 @@ _INFO: Final[Mapping[AnalyticsMetric, AnalyticsMetricInfo]] = {
 }
 _ALGORITHM_VERSION: Final = 1
 _NO_SPLITS = "the scope has no split folds; query a release published with a split recipe"
+_TOO_LONG = (
+    "the comparison's tokens nest each side's selection token and would exceed "
+    f"{ANALYTICS_MAX_TOKEN_LENGTH} characters"
+)
+_TOO_DEEP = f"the selection token nests more than {ANALYTICS_MAX_SELECTION_DEPTH} tokens"
+_SIDE_TOO_DEEP = (
+    f"a comparison side's selection token may nest at most {ANALYTICS_MAX_SELECTION_DEPTH - 1} "
+    "tokens, so the tokens the comparison nests it in still resolve"
+)
+#: The length of each scope kind's evidence revision: a release's id, a trunk's digest.
+_REVISION_LENGTH: Final = {AnalyticsScopeKind.RELEASE: 36, AnalyticsScopeKind.DATASET: 64}
 
 
 _Line = tuple[str, str, str, float | None, bool | None]
@@ -203,6 +233,12 @@ class _Evidence:
     members: tuple[_Member, ...]
     has_folds: bool
     project_id: UUID
+    #: A release's frozen schema; ``None`` for a trunk, whose schema is read when compared.
+    schema_version: int | None = None
+    classes: tuple[str, ...] = ()
+
+
+_Reads = dict[AnalyticsScopeRef, _Evidence]
 
 
 MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {**COMPOSITION, **review.MEASURES}
@@ -224,6 +260,7 @@ class AnalyticsService:
         self._releases = ReleaseService(workspace)
         self._quality = QualityService(workspace)
         self._embeddings = EmbeddingService(workspace)
+        self._schemas = SchemaService(workspace)
 
     def list_metrics(self, scope: AnalyticsScopeRef) -> tuple[AnalyticsMetricInfo, ...]:
         """Every metric in the catalogue, served or not, for a scope that exists.
@@ -262,7 +299,17 @@ class AnalyticsService:
                 stored vector's blob is gone or does not match its descriptor.
         """
         _refuse_reserved(query.scope.kind)
-        evidence = self._evidence(query.scope)
+        return self._answer(query, self._evidence(query.scope))
+
+    def _answer(
+        self,
+        query: AnalyticsQuery,
+        evidence: _Evidence,
+        within: str | None = None,
+        *,
+        paged: bool = True,
+    ) -> AnalyticsResult:
+        limit = query.limit if paged else sys.maxsize
         scope = AnalyticsScope(
             kind=query.scope.kind,
             id=query.scope.id,
@@ -315,8 +362,9 @@ class AnalyticsService:
                 algorithm=curation_digest(group_by, model),
                 embedding_model=model,
                 vectors=compared if reads_vectors(group_by, bucket) else None,
+                within=within,
             )
-            return SelectionRef(token=selection_token(payload), assets=asset_count)
+            return SelectionRef(token=_minted(selection_token(payload)), assets=asset_count)
 
         measure = MEASURES.get(query.metric)
         if measure is not None:
@@ -330,7 +378,7 @@ class AnalyticsService:
                     algorithm=str(query.metric), version=_ALGORITHM_VERSION, params_hash=params
                 ),
                 after=after,
-                limit=query.limit,
+                limit=limit,
                 selection=selection,
                 cursor=lambda last: _cursor(last, bound, evidence.revision),
             )
@@ -357,7 +405,7 @@ class AnalyticsService:
             _check_cursor(cursor, revision)
         keys = sorted(counts)
         remaining = [key for key in keys if after is None or key > after]
-        page = remaining[: query.limit]
+        page = remaining[:limit]
         more = len(remaining) > len(page)
 
         everything = set[UUID]().union(*assets.values())
@@ -407,7 +455,8 @@ class AnalyticsService:
         asset with none appears once with ``occurrence_id`` null.
 
         Raises:
-            AnalyticsTokenInvalid: the token is malformed, too long, altered, or names a
+            AnalyticsTokenInvalid: the token is malformed, too long, altered, nests more than
+                ``ANALYTICS_MAX_SELECTION_DEPTH`` tokens, or names a
                 metric, grouping or filter its scope cannot answer, such as a signal bucket
                 over more images than ``ANALYTICS_MAX_DECODED_IMAGES``, a vector bucket over
                 more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, or a
@@ -423,6 +472,181 @@ class AnalyticsService:
                 stored vector's blob is gone or does not match its descriptor.
         """
         window = _Window(limit=limit, offset=offset)
+        _nesting(token)
+        _, chosen = self._selected(token, {})
+        refs = sorted(
+            self._occurrences(chosen),
+            key=lambda ref: (str(ref.asset_id), str(ref.occurrence_id or "")),
+        )
+        return OccurrencePage(
+            items=tuple(refs[window.offset : window.offset + window.limit]), total=len(refs)
+        )
+
+    def compare(self, query: AnalyticsComparisonQuery) -> AnalyticsComparison:
+        """Measure one metric over two sides, and say whether and how the answers differ.
+
+        A side is a scope or a selection token; a token narrows its own scope to the assets it
+        resolves to, and a stale or invalid one fails the whole call. Each side is then answered
+        by :meth:`query` unchanged, with every bucket and no cursor, so its bounds, such as
+        ``ANALYTICS_MAX_DECODED_IMAGES`` and ``ANALYTICS_MAX_COMPARED_VECTORS``, apply per side.
+        Sides that differ in schema, classes, folds, provenance, denominators or histogram
+        edges, that are not both available, or that measured less than their whole scope, are
+        reported as incompatibilities and every delta is withheld. The tokens a side mints
+        resolve within that side.
+
+        The scopes, projects, nesting and the length of the overlap tokens are judged from the
+        tokens alone, before anything is measured. A bucket token is judged by its shortest
+        possible form there too, and exactly once it is minted.
+
+        Raises:
+            AnalyticsComparisonRefused: the two sides belong to different projects, or not to
+                the ``project`` the query names.
+            AnalyticsScopeUnsupported: a side, or a token's scope, is a ``view``.
+            AnalyticsTokenInvalid: a side's token is malformed, too long, altered, nests
+                ``ANALYTICS_MAX_SELECTION_DEPTH`` tokens or more, or names what its scope cannot
+                answer, or a token the comparison mints would exceed
+                ``ANALYTICS_MAX_TOKEN_LENGTH``.
+            AnalyticsSelectionStale: a side's token was minted at another evidence revision,
+                thresholds, algorithm version or set of stored vectors.
+            DatasetNotFound: no such dataset in this workspace.
+            ReleaseNotFound: no such release in this workspace.
+            EmbeddingNotFound: a vector listed for a member was removed before it was read.
+            WorkspaceCorrupt: a member names a missing asset, a manifest is unreadable, or a
+                stored vector's blob is gone or does not match its descriptor.
+        """
+        self._admit(query)
+        reads: _Reads = {}
+        sides = [self._side(side, reads) for side in (query.baseline, query.proposed)]
+        (base_scope, base, base_within), (prop_scope, prop, prop_within) = sides
+        knobs = query.model_dump(exclude={"baseline", "proposed", "project"})
+        baseline = self._answer(
+            AnalyticsQuery(scope=base_scope, **knobs), base, base_within, paged=False
+        )
+        proposed = self._answer(
+            AnalyticsQuery(scope=prop_scope, **knobs), prop, prop_within, paged=False
+        )
+        refused = incompatibilities(baseline, proposed, self._facts(base), self._facts(prop))
+        mine = ComparisonSideRef(
+            kind=base_scope.kind, id=base_scope.id, revision=base.revision, within=base_within
+        )
+        theirs = ComparisonSideRef(
+            kind=prop_scope.kind, id=prop_scope.id, revision=prop.revision, within=prop_within
+        )
+        held = {member.asset_id for member in base.members}
+        other = {member.asset_id for member in prop.members}
+
+        def part(kind: OverlapPart, side: ComparisonSideRef, against: ComparisonSideRef) -> str:
+            payload = OverlapPayload(overlap=kind, side=side, other=against)
+            return _minted(overlap_token(payload))
+
+        return AnalyticsComparison(
+            metric=query.metric,
+            baseline=baseline,
+            proposed=proposed,
+            compatible=not refused,
+            incompatibilities=refused,
+            deltas=deltas(baseline, proposed, compatible=not refused),
+            overlap=AnalyticsOverlap(
+                shared=SelectionRef(
+                    token=part(OverlapPart.SHARED, mine, theirs), assets=len(held & other)
+                ),
+                only_baseline=SelectionRef(
+                    token=part(OverlapPart.ONLY, mine, theirs), assets=len(held - other)
+                ),
+                only_proposed=SelectionRef(
+                    token=part(OverlapPart.ONLY, theirs, mine), assets=len(other - held)
+                ),
+            ),
+        )
+
+    def _admit(self, query: AnalyticsComparisonQuery) -> None:
+        """Refuse what the sides' tokens and scopes alone condemn, before anything is measured."""
+        scopes = []
+        for side in (query.baseline, query.proposed):
+            if side.selection is not None and _nesting(side.selection) >= (
+                ANALYTICS_MAX_SELECTION_DEPTH
+            ):
+                raise AnalyticsTokenInvalid(_SIDE_TOO_DEEP)
+            scope = _scope_of(side)
+            _refuse_reserved(scope.kind)
+            scopes.append(scope)
+        projects = {self._project_of(scope) for scope in scopes}
+        if len(projects) > 1:
+            raise AnalyticsComparisonRefused(
+                "the two sides belong to different projects; compare sides of one project"
+            )
+        if query.project is not None and projects != {query.project}:
+            raise AnalyticsComparisonRefused(
+                "the sides belong to another project than the one named"
+            )
+        refs = [
+            ComparisonSideRef(
+                kind=scope.kind,
+                id=scope.id,
+                revision="0" * _REVISION_LENGTH[scope.kind],
+                within=side.selection,
+            )
+            for scope, side in zip(scopes, (query.baseline, query.proposed), strict=True)
+        ]
+        shortest = [
+            overlap_token(OverlapPayload(overlap=OverlapPart.SHARED, side=refs[0], other=refs[1]))
+        ]
+        for ref in refs:
+            if ref.within is not None:
+                payload = SelectionPayload(
+                    kind=ref.kind,
+                    id=ref.id,
+                    revision=ref.revision,
+                    metric=query.metric,
+                    group_by=None,
+                    bucket=None,
+                    filters=query.filters,
+                    within=ref.within,
+                )
+                shortest.append(selection_token(payload))
+        for token in shortest:
+            _minted(token)
+
+    def _project_of(self, scope: AnalyticsScopeRef) -> UUID:
+        if scope.kind is AnalyticsScopeKind.DATASET:
+            return self._datasets.get(scope.id).project_id
+        return self._datasets.get(self._releases.get(scope.id).dataset_id).project_id
+
+    def _side(
+        self, side: AnalyticsComparisonSide, reads: _Reads
+    ) -> tuple[AnalyticsScopeRef, _Evidence, str | None]:
+        if side.scope is not None:
+            _refuse_reserved(side.scope.kind)
+            return side.scope, self._read(side.scope, reads), None
+        assert side.selection is not None
+        scope, chosen = self._selected(side.selection, reads)
+        return scope, _narrow(self._read(scope, reads), chosen), side.selection
+
+    def _facts(self, evidence: _Evidence) -> SideFacts:
+        if evidence.schema_version is not None:
+            return SideFacts(evidence.schema_version, evidence.classes, evidence.has_folds)
+        with self._workspace.unit_of_work() as uow:
+            schema = self._schemas.active(uow, evidence.project_id)
+        if schema is None:
+            return SideFacts(None, (), evidence.has_folds)
+        return SideFacts(
+            schema.version, tuple(sorted(one.name for one in schema.classes)), evidence.has_folds
+        )
+
+    def _read(self, scope: AnalyticsScopeRef, reads: _Reads) -> _Evidence:
+        """One evidence read per scope per call, so every token in it sees the same revision."""
+        found = reads.get(scope)
+        if found is None:
+            found = reads[scope] = self._evidence(scope)
+        return found
+
+    def _selected(self, token: str, reads: _Reads) -> tuple[AnalyticsScopeRef, set[UUID]]:
+        """The scope a token names and the exact assets it resolves to."""
+        overlap = read_overlap(token)
+        if overlap is not None:
+            scope, held = self._population(overlap.side, reads)
+            _, other = self._population(overlap.other, reads)
+            return scope, held & other if overlap.overlap is OverlapPart.SHARED else held - other
         payload = read_selection(token)
         if payload is None:
             raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
@@ -433,7 +657,7 @@ class AnalyticsService:
         if not info.available or not answerable or review.unanswerable(info.name, payload.kind):
             raise AnalyticsTokenInvalid("the selection token names no answerable metric grouping")
         scope = AnalyticsScopeRef(kind=payload.kind, id=payload.id)
-        evidence = self._evidence(scope)
+        evidence = self._read(scope, reads)
         if _needs_folds(group_by, payload.filters) and not evidence.has_folds:
             raise AnalyticsTokenInvalid("the selection token names splits its scope does not have")
         if curation_refusal(group_by, AnalyticsMode.COMPUTE, payload.embedding_model):
@@ -447,6 +671,8 @@ class AnalyticsService:
                 "the metric's thresholds or algorithm changed since this selection was made; "
                 "query again"
             )
+        if payload.within is not None:
+            evidence = self._within(scope, evidence, payload.within, reads)
         measure = MEASURES.get(payload.metric)
         curated = measure_curation(
             self._quality,
@@ -472,16 +698,31 @@ class AnalyticsService:
         else:
             _, assets = _tally(evidence.members, payload.filters, group_by)
         if payload.bucket is None:
-            chosen = set[UUID]().union(*assets.values())
-        else:
-            chosen = set(assets.get(payload.bucket, ()))
-        refs = sorted(
-            self._occurrences(chosen),
-            key=lambda ref: (str(ref.asset_id), str(ref.occurrence_id or "")),
-        )
-        return OccurrencePage(
-            items=tuple(refs[window.offset : window.offset + window.limit]), total=len(refs)
-        )
+            return scope, set[UUID]().union(*assets.values())
+        return scope, set(assets.get(payload.bucket, ()))
+
+    def _population(
+        self, side: ComparisonSideRef, reads: _Reads
+    ) -> tuple[AnalyticsScopeRef, set[UUID]]:
+        """Every asset of one comparison side: its scope's members, narrowed by its token."""
+        _refuse_reserved(side.kind)
+        scope = AnalyticsScopeRef(kind=side.kind, id=side.id)
+        evidence = self._read(scope, reads)
+        if evidence.revision != side.revision:
+            raise AnalyticsSelectionStale(
+                f"the {side.kind}'s evidence changed since this comparison was made; compare again"
+            )
+        if side.within is not None:
+            evidence = self._within(scope, evidence, side.within, reads)
+        return scope, {member.asset_id for member in evidence.members}
+
+    def _within(
+        self, scope: AnalyticsScopeRef, evidence: _Evidence, within: str, reads: _Reads
+    ) -> _Evidence:
+        named, chosen = self._selected(within, reads)
+        if named != scope:
+            raise AnalyticsTokenInvalid("the selection token is narrowed by another scope's")
+        return _narrow(evidence, chosen)
 
     def _evidence(self, scope: AnalyticsScopeRef) -> _Evidence:
         if scope.kind is AnalyticsScopeKind.DATASET:
@@ -579,6 +820,8 @@ class AnalyticsService:
             members=members,
             has_folds=has_folds,
             project_id=self._datasets.get(release.dataset_id).project_id,
+            schema_version=manifest.schema_version,
+            classes=tuple(sorted(one.name for one in manifest.classes)),
         )
 
     def _vectors(self, project_id: UUID) -> _StoredVectors:
@@ -626,6 +869,46 @@ def _needs_folds(group_by: AnalyticsGroupBy | None, filters: AnalyticsFilters) -
 def _refuse_reserved(kind: AnalyticsScopeKind) -> None:
     if kind is AnalyticsScopeKind.VIEW:
         raise AnalyticsScopeUnsupported("the 'view' analytics scope is reserved and not served yet")
+
+
+def _narrow(evidence: _Evidence, chosen: set[UUID]) -> _Evidence:
+    return replace(
+        evidence, members=tuple(one for one in evidence.members if one.asset_id in chosen)
+    )
+
+
+def _scope_of(side: AnalyticsComparisonSide) -> AnalyticsScopeRef:
+    if side.scope is not None:
+        return side.scope
+    assert side.selection is not None
+    overlap = read_overlap(side.selection)
+    if overlap is not None:
+        return AnalyticsScopeRef(kind=overlap.side.kind, id=overlap.side.id)
+    payload = read_selection(side.selection)
+    if payload is None:
+        raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
+    return AnalyticsScopeRef(kind=payload.kind, id=payload.id)
+
+
+def _nesting(token: str, depth: int = 1) -> int:
+    """How many tokens ``token`` nests, itself included, judged without reading any evidence."""
+    if depth > ANALYTICS_MAX_SELECTION_DEPTH:
+        raise AnalyticsTokenInvalid(_TOO_DEEP)
+    overlap = read_overlap(token)
+    if overlap is not None:
+        inner = [one.within for one in (overlap.side, overlap.other) if one.within is not None]
+    else:
+        payload = read_selection(token)
+        if payload is None:
+            raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
+        inner = [] if payload.within is None else [payload.within]
+    return max((_nesting(one, depth + 1) for one in inner), default=depth)
+
+
+def _minted(token: str) -> str:
+    if len(token) > ANALYTICS_MAX_TOKEN_LENGTH:
+        raise AnalyticsTokenInvalid(_TOO_LONG)
+    return token
 
 
 def _tally(

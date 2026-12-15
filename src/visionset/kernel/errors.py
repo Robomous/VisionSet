@@ -1060,6 +1060,13 @@ class AnalyticsTokenInvalid(VisionSetError):
     """An analytics selection token or cursor is malformed, tampered with, or not this query's."""
 
 
+class AnalyticsComparisonRefused(VisionSetError):
+    """The two sides of an analytics comparison belong to different projects.
+
+    Each side is measured within its own project; compare sides of one project.
+    """
+
+
 class AnalyticsSelectionStale(VisionSetError):
     """A selection token was minted at another evidence revision than its scope holds now.
 
