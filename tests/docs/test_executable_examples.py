@@ -5,7 +5,8 @@ here, as written, with the names its prose says it assumes bound to a synthetic 
 workspace and a stand-in sequence model. Python runs as a module body, and may ``await`` at the
 top level when its prose gives it an MCP client ``session``. Bash runs one ``visionset`` command
 per line through the CLI, in a scratch directory, with ``$NAME`` replaced from its setup and
-``> FILE`` capturing standard output; every command must exit 0. Each name has one setup below,
+``> FILE`` capturing standard output, and the workspace named only by
+``VISIONSET_WORKSPACE``; every command must exit 0. Each name has one setup below,
 and every marker must have one: a marker without a setup, or a setup no page uses any more,
 fails.
 """
@@ -27,7 +28,7 @@ import anyio
 import pytest
 from fastapi.testclient import TestClient
 from mcp.client import Client
-from tests.cli._flow import ok, run
+from tests.cli._flow import ok, runner
 from tests.docs._fences import REPO, Fence, extract_fences, tracked_markdown
 from tests.fixtures.tracks import track_world
 from tests.inference.test_propagation import Pool
@@ -35,6 +36,7 @@ from tests.server._api import api_workspace, served_app
 from tests.server._jobs import InlineDispatcher
 
 import visionset.inference.propagation as propagation_module
+from visionset.cli.main import app
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
 from visionset.kernel.domain import ConnectionType
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
@@ -196,7 +198,7 @@ def run_bash(fence: Fence, names: dict[str, Any]) -> None:
             at = tokens.index(">")
             tokens, target = tokens[:at], tokens[at + 1]
         assert tokens[0] == "visionset", f"{fence.where}: only visionset commands run: {line!r}"
-        result = run(names["root"], *tokens[1:])
+        result = runner.invoke(app, tokens[1:])
         assert result.exit_code == 0, f"{fence.where}: {line!r} exited {result.exit_code}"
         if target is not None:
             (names["folder"] / target).write_text(result.stdout, encoding="utf-8")

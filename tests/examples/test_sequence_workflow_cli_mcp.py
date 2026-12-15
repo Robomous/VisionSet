@@ -66,7 +66,7 @@ class Surface:
                 *("--seed", f"{self.world.occurrences[3]}:{self.world.spare[3]}"),
                 *("--direction", "forward", "--json"),
             )
-            return _answer(result)
+            return _answer(result, proposed=True)
         return _structured(
             call(
                 "propose_sequence",
@@ -112,11 +112,10 @@ class Surface:
         )
 
 
-def _answer(result: Any) -> dict[str, Any]:
-    assert result.exit_code in (0, 1), result.output
+def _answer(result: Any, *, proposed: bool = False) -> dict[str, Any]:
     answered: dict[str, Any] = json.loads(result.stdout)
-    if "error" in answered:
-        assert result.exit_code == 1, result.output
+    refused = "error" in answered or (proposed and answered["state"] == "cancelled")
+    assert result.exit_code == (1 if refused else 0), result.output
     return answered
 
 
