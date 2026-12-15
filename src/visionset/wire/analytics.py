@@ -110,6 +110,41 @@ class AnalyticsResult(TypedDict):
 
 
 @closed
+class AnalyticsIncompatibility(TypedDict):
+    field: str
+    baseline: str | None
+    proposed: str | None
+
+
+@closed
+class AnalyticsDelta(TypedDict):
+    key: str
+    facet: str | None
+    baseline: int | float | None
+    proposed: int | float | None
+    delta: int | float | None
+
+
+@closed
+class AnalyticsOverlap(TypedDict):
+    shared: SelectionRef
+    only_baseline: SelectionRef
+    only_proposed: SelectionRef
+
+
+@closed
+class AnalyticsComparison(TypedDict):
+    schema_version: int
+    metric: str
+    baseline: AnalyticsResult
+    proposed: AnalyticsResult
+    compatible: bool
+    incompatibilities: list[AnalyticsIncompatibility]
+    deltas: list[AnalyticsDelta]
+    overlap: AnalyticsOverlap
+
+
+@closed
 class OccurrenceRef(TypedDict):
     asset_id: str
     occurrence_id: str | None
@@ -218,6 +253,37 @@ def result(value: domain.AnalyticsResult) -> AnalyticsResult:
         else {"edges": list(histogram.edges), "counts": list(histogram.counts)},
         "next_cursor": value.next_cursor,
         "selection": None if value.selection is None else selection_ref(value.selection),
+    }
+
+
+def comparison(value: domain.AnalyticsComparison) -> AnalyticsComparison:
+    """Both sides' answers, whether they compare, the bucket deltas, and the asset overlap."""
+    overlap = value.overlap
+    return {
+        "schema_version": value.schema_version,
+        "metric": value.metric.value,
+        "baseline": result(value.baseline),
+        "proposed": result(value.proposed),
+        "compatible": value.compatible,
+        "incompatibilities": [
+            {"field": one.field, "baseline": one.baseline, "proposed": one.proposed}
+            for one in value.incompatibilities
+        ],
+        "deltas": [
+            {
+                "key": one.key,
+                "facet": one.facet,
+                "baseline": one.baseline,
+                "proposed": one.proposed,
+                "delta": one.delta,
+            }
+            for one in value.deltas
+        ],
+        "overlap": {
+            "shared": selection_ref(overlap.shared),
+            "only_baseline": selection_ref(overlap.only_baseline),
+            "only_proposed": selection_ref(overlap.only_proposed),
+        },
     }
 
 

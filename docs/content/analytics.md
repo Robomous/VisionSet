@@ -14,10 +14,11 @@ Analytics only read. A query never writes, never runs a model, and never changes
 | `GET /datasets/{dataset_id}/analytics/metrics` | The metric catalogue: unit, groupings, and whether this build computes each metric |
 | `POST /datasets/{dataset_id}/analytics/query` | One metric over the dataset's trunk |
 | `POST /releases/{release_id}/analytics/query` | One metric over a release's frozen contents |
+| `POST /analytics/compare` | One metric over two sides of a project, and how they differ |
 | `GET /analytics/selections/{token}/occurrences` | The occurrences behind a selection token, paged with `limit` and `offset` |
 
 A query is a `POST` because its filters are a document. It is still read-only. The SDK is
-`AnalyticsService` (`list_metrics`, `query`, `resolve_selection`).
+`AnalyticsService` (`list_metrics`, `query`, `compare`, `resolve_selection`).
 
 ## CLI and MCP
 
@@ -30,6 +31,7 @@ visionset analytics metrics --project road-signs
 visionset analytics query --project road-signs --metric class_counts --group-by geometry_kind
 visionset analytics query --project road-signs --release v1 --metric class_counts --split train
 visionset analytics query --project road-signs --metric diversity --model curated
+visionset analytics compare --project road-signs --metric class_counts --baseline-release v1
 visionset analytics occurrences TOKEN --limit 20 --offset 20
 ```
 
@@ -39,7 +41,8 @@ counted and the next cursor. An unavailable
 metric prints its reason and exits 0. `analytics metrics` also takes `--release`, and
 `list_analytics_metrics` a `tag`; REST has no catalogue route for a release.
 
-The MCP tools are `list_analytics_metrics`, `query_analytics` and `list_selection_occurrences`.
+The MCP tools are `list_analytics_metrics`, `query_analytics`, `compare_analytics` and
+`list_selection_occurrences`.
 A refusal is the usual `{"error": {"code", "message", "retry_with", "hint"}}` result with
 `isError` false.
 
@@ -304,6 +307,87 @@ read. Reading the queue changes nothing: it never accepts, edits or deletes a la
 `class_confusion` and `precision_recall` compare labels with predictions. VisionSet stores no
 predictions for a dataset or a release; they come only from an explicit evaluation that names
 a job and supplies them. These metrics always answer `unavailable` with that reason.
+## Comparing two sides
+
+`POST /analytics/compare` (`AnalyticsService.compare`, `analytics compare`, `compare_analytics`)
+measures one metric over a `baseline` and a `proposed` side and says how they differ. It only
+reads. A side is exactly one of:
+
+- a `scope`: a dataset's trunk or a release, by id (on the CLI and MCP, a side with no release tag
+  and no selection is the project's trunk);
+- a `selection`: any selection token, including one a comparison minted. The side is the token's
+  own scope narrowed to the assets the token resolves to, read exactly as
+  `GET /analytics/selections/{token}/occurrences` reads it.
+
+Both sides share the `metric`, `filters`, `group_by`, `bins`, `mode` and `embedding_model`. There is
+no `limit` or `cursor`: each side's result carries every bucket.
+
+```json
+{
+  "baseline": {"scope": {"kind": "release", "id": "…"}},
+  "proposed": {"selection": "eyJ…"},
+  "metric": "class_counts"
+}
+```
+
+The answer carries:
+
+- `baseline` and `proposed`: each side's result, exactly what a query over that side answers, with
+  every bucket and `next_cursor` null. Over a selection side, `coverage.total` and every count are
+  the narrowed assets, and each token it carries resolves within that side.
+- `compatible`, and `incompatibilities`: every reason the two results cannot be read bucket for
+  bucket, each a `field` with the `baseline` and `proposed` value rendered as text. They are
+  `metric` (for `review_queue`, whose values rank labels for review rather than count anything,
+  so no delta between two queues means something), `status` (either side not `available`), `schema_version` and `classes` (the release's frozen
+  schema, or the project's active one for a trunk), `folds` (split folds on one side only),
+  `provenance.params_hash`, `provenance.version`, `provenance.thresholds`,
+  `provenance.embedding_model`, `denominators` (their names), `histogram.edges`, and `coverage`
+  (`measured/total`, when either side measured less than its whole scope). `compatible` is true
+  exactly when the list is empty. `field` is plain text, not an enum: a later build may add one.
+- `deltas`: one row per bucket `key` and `facet` on either side (the facet is null for a metric
+  without one, and a review state for `label_verification`), keys that are whole numbers first in
+  numeric order and the rest by text, then by facet. A row has the `baseline` and `proposed` values, null on a side
+  without that key, and `delta`, proposed minus baseline. `delta` is null when a side lacks the
+  key, and on every row when the sides are not compatible. A missing key is not read as zero.
+- `overlap`: `shared`, `only_baseline` and `only_proposed`, each a selection with its asset count
+  and a token, by asset id over each side's whole membership (its scope, narrowed by its token),
+  whatever the filters. Resolve them at the occurrences route; `shared` and `only_baseline` are
+  minted against the baseline, `only_proposed` against the proposed side.
+
+Nothing is reconciled. Histograms with different edges are not re-binned, two schemas are not
+mapped onto each other, and a missing bucket is not filled in: the difference is reported and the
+deltas are withheld.
+
+On the CLI and MCP the sides must belong to the project named by `--project` or `project`, even
+when both are selections: an unknown project is `PROJECT_NOT_FOUND`, and sides of another project
+are `ANALYTICS_COMPARISON_REFUSED`. REST takes no project; its sides need only share one.
+
+**Limits.** `ANALYTICS_MAX_DECODED_IMAGES` and `ANALYTICS_MAX_COMPARED_VECTORS` bound each
+measurement, not the call. Answering a side is one measurement, and resolving a selection side's
+token is one more for every selection token it nests, overlap tokens excepted, which measure
+nothing themselves. A selection token nests at most 3 tokens (`ANALYTICS_MAX_SELECTION_DEPTH`),
+itself included, and a comparison side's token at most 2, so the tokens the comparison mints
+around it still resolve. A comparison therefore measures at most 6 times: with `mode=compute`,
+`quality_issue_counts` and two selection sides that each nest a signal-bucket token, up to 6,000
+images are decoded, or 3,000 vectors compared under the vector bound. Resolving a token at the
+occurrences route measures at most 4 times. A side over a bound is `unavailable`, which is then an
+incompatibility. Each side reads its whole scope as a query does.
+
+The tokens a comparison mints nest its sides' tokens, so each nesting grows a token by a third, and
+an overlap token carries both. Before anything is measured, a comparison is refused as
+`ANALYTICS_TOKEN_INVALID` when a side's token nests too deeply, or when an overlap token, or the
+shortest bucket token a side could mint, would exceed 8192 characters. A bucket token longer than
+that shortest form, by its bucket key and the digests it carries, is refused only once it is
+minted, after measuring.
+
+| Refusal | When |
+| --- | --- |
+| 422 `ANALYTICS_COMPARISON_REFUSED` | The two sides belong to different projects, or not to the project the CLI or MCP call names |
+| 409 `ANALYTICS_SELECTION_STALE` | A side's token is stale, as for the occurrences route. One stale side fails the whole call; there is no half answer |
+| 422 `ANALYTICS_TOKEN_INVALID` | A side's token is invalid, as for the occurrences route, or nests too deeply, or a token the comparison would mint is too long |
+| 422 `ANALYTICS_SCOPE_UNSUPPORTED` | A side names a `view` |
+| 422 `VALIDATION_ERROR` | A side names both or neither of a scope and a selection, or a knob is out of bounds |
+| 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | A side's scope does not exist |
 
 ## Evidence revisions and selection tokens
 
@@ -334,9 +418,13 @@ once with `occurrence_id` null.
 | Refusal | When |
 | --- | --- |
 | 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, or the stored vectors it compared changed, checked before the vector bound. Run the query again |
-| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, from another query, or names a metric, grouping or split its scope cannot answer, a signal bucket over more images than a query decodes, a vector bucket over more vectors than a query compares, or a `diversity` selection naming no model |
+| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, nests more than 3 tokens, from another query, or names a metric, grouping or split its scope cannot answer, a signal bucket over more images than a query decodes, a vector bucket over more vectors than a query compares, or a `diversity` selection naming no model |
 | 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |
+
+A token a comparison's selection side minted also carries that side's own token, and resolves only
+within it. An overlap token carries each side's scope, evidence revision and token, and is
+`ANALYTICS_SELECTION_STALE` once either side's evidence moves.
 
 A token minted for one dataset never resolves against another: changing the scope it names breaks
 its digest or its evidence revision.

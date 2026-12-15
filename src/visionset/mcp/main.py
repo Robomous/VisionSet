@@ -199,6 +199,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (datasets.get_suspect_annotations, READS),
     (analytics.list_analytics_metrics, READS),
     (analytics.query_analytics, READS),
+    (analytics.compare_analytics, READS),
     (analytics.list_selection_occurrences, READS),
     (releases.publish_release, WRITES),
     (releases.list_releases, READS),

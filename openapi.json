@@ -166,6 +166,147 @@
         "title": "AnalyticsBucketOut",
         "type": "object"
       },
+      "AnalyticsComparisonBody": {
+        "additionalProperties": false,
+        "description": "One metric over two sides of one project. Read-only whatever the mode.",
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/AnalyticsComparisonSideBody"
+          },
+          "bins": {
+            "default": 20,
+            "maximum": 64.0,
+            "minimum": 2.0,
+            "title": "Bins",
+            "type": "integer"
+          },
+          "embedding_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsEmbeddingModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AnalyticsFiltersBody",
+            "default": {
+              "classes": [],
+              "geometry_kinds": [],
+              "splits": []
+            }
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsGroupBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "$ref": "#/components/schemas/AnalyticsMetric"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AnalyticsMode",
+            "default": "read"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/AnalyticsComparisonSideBody"
+          }
+        },
+        "required": [
+          "baseline",
+          "proposed",
+          "metric"
+        ],
+        "title": "AnalyticsComparisonBody",
+        "type": "object"
+      },
+      "AnalyticsComparisonOut": {
+        "description": "Both sides' unchanged results, whether they compare, the deltas, and the asset overlap.",
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/AnalyticsResultOut"
+          },
+          "compatible": {
+            "title": "Compatible",
+            "type": "boolean"
+          },
+          "deltas": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsDeltaOut"
+            },
+            "title": "Deltas",
+            "type": "array"
+          },
+          "incompatibilities": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsIncompatibilityOut"
+            },
+            "title": "Incompatibilities",
+            "type": "array"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/AnalyticsMetric"
+          },
+          "overlap": {
+            "$ref": "#/components/schemas/AnalyticsOverlapOut"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/AnalyticsResultOut"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "metric",
+          "baseline",
+          "proposed",
+          "compatible",
+          "incompatibilities",
+          "deltas",
+          "overlap"
+        ],
+        "title": "AnalyticsComparisonOut",
+        "type": "object"
+      },
+      "AnalyticsComparisonSideBody": {
+        "additionalProperties": false,
+        "description": "One side: a `scope`, or a `selection` token that narrows its own scope. Exactly one.",
+        "properties": {
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsScopeBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection"
+          }
+        },
+        "title": "AnalyticsComparisonSideBody",
+        "type": "object"
+      },
       "AnalyticsCoverageOut": {
         "description": "Assets for most metrics; annotations, model labels or vectors where a metric says so.",
         "properties": {
@@ -193,6 +334,77 @@
           "stale"
         ],
         "title": "AnalyticsCoverageOut",
+        "type": "object"
+      },
+      "AnalyticsDeltaOut": {
+        "description": "`delta` is proposed minus baseline; null when a side lacks the cell or they do not compare.\n\nA row is one bucket `key` and `facet`, the metric's second key or null.",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "facet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facet"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed"
+          }
+        },
+        "required": [
+          "key",
+          "facet",
+          "baseline",
+          "proposed",
+          "delta"
+        ],
+        "title": "AnalyticsDeltaOut",
         "type": "object"
       },
       "AnalyticsDenominatorOut": {
@@ -304,6 +516,44 @@
         "title": "AnalyticsHistogramOut",
         "type": "object"
       },
+      "AnalyticsIncompatibilityOut": {
+        "description": "One reason the sides do not compare bucket for bucket, rendered as each side has it.",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed"
+          }
+        },
+        "required": [
+          "field",
+          "baseline",
+          "proposed"
+        ],
+        "title": "AnalyticsIncompatibilityOut",
+        "type": "object"
+      },
       "AnalyticsMetric": {
         "description": "A metric in the analytics catalogue.",
         "enum": [
@@ -402,6 +652,26 @@
         ],
         "title": "AnalyticsMode",
         "type": "string"
+      },
+      "AnalyticsOverlapOut": {
+        "properties": {
+          "only_baseline": {
+            "$ref": "#/components/schemas/SelectionRefOut"
+          },
+          "only_proposed": {
+            "$ref": "#/components/schemas/SelectionRefOut"
+          },
+          "shared": {
+            "$ref": "#/components/schemas/SelectionRefOut"
+          }
+        },
+        "required": [
+          "shared",
+          "only_baseline",
+          "only_proposed"
+        ],
+        "title": "AnalyticsOverlapOut",
+        "type": "object"
       },
       "AnalyticsProvenanceOut": {
         "properties": {
@@ -665,6 +935,26 @@
           "selection"
         ],
         "title": "AnalyticsResultOut",
+        "type": "object"
+      },
+      "AnalyticsScopeBody": {
+        "additionalProperties": false,
+        "description": "A dataset's trunk or a release, by id.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AnalyticsScopeKind"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "AnalyticsScopeBody",
         "type": "object"
       },
       "AnalyticsScopeKind": {
@@ -15566,6 +15856,103 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/analytics/compare": {
+      "post": {
+        "description": "Measure one metric over two sides of one project and compare them. Read-only.\n\nA side is a dataset or release `scope`, or a `selection` token that narrows its own scope.\nEach side's result is the ordinary query's, unpaged; differences that make the buckets\nincomparable are listed in `incompatibilities` and withhold every delta. Sides of two\nprojects are refused, and one stale token fails the whole call. Limits and refusals:\n`docs/content/analytics.md`.",
+        "operationId": "compare_analytics",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyticsComparisonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsComparisonOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Compare Analytics",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
     "/analytics/selections/{token}/occurrences": {
       "get": {
         "description": "The occurrences behind a selection token, by asset then occurrence id. Read-only.\n\nA token minted before its scope's evidence changed is refused as stale. Refusals:\n`docs/content/analytics.md`.",

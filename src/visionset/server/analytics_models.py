@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
@@ -20,6 +20,9 @@ from visionset.kernel.domain import (
     ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_LIMIT,
     ANALYTICS_MIN_BINS,
+    AnalyticsComparison,
+    AnalyticsComparisonQuery,
+    AnalyticsComparisonSide,
     AnalyticsEmbeddingModel,
     AnalyticsFilters,
     AnalyticsGroupBy,
@@ -80,6 +83,65 @@ class AnalyticsQueryBody(BaseModel):
             bins=self.bins,
             limit=self.limit,
             cursor=self.cursor,
+            mode=self.mode,
+            embedding_model=model,
+        )
+
+
+class AnalyticsScopeBody(BaseModel):
+    """A dataset's trunk or a release, by id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: AnalyticsScopeKind
+    id: UUID
+
+
+class AnalyticsComparisonSideBody(BaseModel):
+    """One side: a `scope`, or a `selection` token that narrows its own scope. Exactly one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope: AnalyticsScopeBody | None = None
+    selection: str | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> Self:
+        if (self.scope is None) == (self.selection is None):
+            raise ValueError("a comparison side names exactly one of a scope or a selection")
+        return self
+
+    def to_side(self) -> AnalyticsComparisonSide:
+        if self.scope is None:
+            return AnalyticsComparisonSide(selection=self.selection)
+        return AnalyticsComparisonSide(
+            scope=AnalyticsScopeRef(kind=self.scope.kind, id=self.scope.id)
+        )
+
+
+class AnalyticsComparisonBody(BaseModel):
+    """One metric over two sides of one project. Read-only whatever the mode."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    baseline: AnalyticsComparisonSideBody
+    proposed: AnalyticsComparisonSideBody
+    metric: AnalyticsMetric
+    filters: AnalyticsFiltersBody = AnalyticsFiltersBody()
+    group_by: AnalyticsGroupBy | None = None
+    bins: int = Field(default=ANALYTICS_DEFAULT_BINS, ge=ANALYTICS_MIN_BINS, le=ANALYTICS_MAX_BINS)
+    mode: AnalyticsMode = AnalyticsMode.READ
+    #: The vectors `diversity` and `split_leakage` compare on each side: `curated`.
+    embedding_model: AnalyticsEmbeddingModel | None = None
+
+    def to_query(self, model: EmbeddingModel | None = None) -> AnalyticsComparisonQuery:
+        return AnalyticsComparisonQuery(
+            baseline=self.baseline.to_side(),
+            proposed=self.proposed.to_side(),
+            metric=self.metric,
+            filters=AnalyticsFilters.model_validate(self.filters.model_dump()),
+            group_by=self.group_by,
+            bins=self.bins,
             mode=self.mode,
             embedding_model=model,
         )
@@ -175,6 +237,50 @@ class AnalyticsResultOut(BaseModel):
     @classmethod
     def of(cls, result: AnalyticsResult) -> Self:
         return cls.model_validate(result.model_dump(mode="json"))
+
+
+class AnalyticsIncompatibilityOut(BaseModel):
+    """One reason the sides do not compare bucket for bucket, rendered as each side has it."""
+
+    field: str
+    baseline: str | None
+    proposed: str | None
+
+
+class AnalyticsDeltaOut(BaseModel):
+    """`delta` is proposed minus baseline; null when a side lacks the cell or they do not compare.
+
+    A row is one bucket `key` and `facet`, the metric's second key or null.
+    """
+
+    key: str
+    facet: str | None
+    baseline: int | float | None
+    proposed: int | float | None
+    delta: int | float | None
+
+
+class AnalyticsOverlapOut(BaseModel):
+    shared: SelectionRefOut
+    only_baseline: SelectionRefOut
+    only_proposed: SelectionRefOut
+
+
+class AnalyticsComparisonOut(BaseModel):
+    """Both sides' unchanged results, whether they compare, the deltas, and the asset overlap."""
+
+    schema_version: int
+    metric: AnalyticsMetric
+    baseline: AnalyticsResultOut
+    proposed: AnalyticsResultOut
+    compatible: bool
+    incompatibilities: list[AnalyticsIncompatibilityOut]
+    deltas: list[AnalyticsDeltaOut]
+    overlap: AnalyticsOverlapOut
+
+    @classmethod
+    def of(cls, comparison: AnalyticsComparison) -> Self:
+        return cls.model_validate(comparison.model_dump(mode="json"))
 
 
 class OccurrenceRefOut(BaseModel):

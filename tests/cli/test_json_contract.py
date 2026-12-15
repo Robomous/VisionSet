@@ -102,10 +102,14 @@ from visionset.inference.runtime import decide, profile_of
 from visionset.kernel.domain import (
     AUGMENT_OPERATIONS,
     AnalyticsBucket,
+    AnalyticsComparison,
     AnalyticsCoverage,
+    AnalyticsDelta,
     AnalyticsDenominator,
     AnalyticsHistogram,
+    AnalyticsIncompatibility,
     AnalyticsMetric,
+    AnalyticsOverlap,
     AnalyticsProvenance,
     AnalyticsResult,
     AnalyticsScope,
@@ -237,6 +241,22 @@ ANALYTICS_UNAVAILABLE = AnalyticsResult(
     status=AnalyticsStatus.UNAVAILABLE,
     reason="not computed by this build yet",
     unit="annotations",
+)
+#: Both delta halves: a comparable key, and one the proposed side lacks.
+ANALYTICS_COMPARISON = AnalyticsComparison(
+    metric=AnalyticsMetric.CLASS_COUNTS,
+    baseline=ANALYTICS_RESULT,
+    proposed=ANALYTICS_UNAVAILABLE,
+    compatible=False,
+    incompatibilities=(
+        AnalyticsIncompatibility(field="status", baseline="available", proposed="unavailable"),
+        AnalyticsIncompatibility(field="schema_version", baseline="1", proposed=None),
+    ),
+    deltas=(
+        AnalyticsDelta(key="0", baseline=2, proposed=3, delta=1),
+        AnalyticsDelta(key="sign", facet="verified", baseline=0.5, proposed=None, delta=None),
+    ),
+    overlap=AnalyticsOverlap(shared=_SELECTION, only_baseline=_SELECTION, only_proposed=_SELECTION),
 )
 OCCURRENCES = OccurrencePage(
     items=(
@@ -872,6 +892,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ),
     ("selection_ref", wire_analytics.selection_ref(_SELECTION), analytics_models.SelectionRefOut),
     (
+        "analytics_comparison",
+        wire_analytics.comparison(ANALYTICS_COMPARISON),
+        analytics_models.AnalyticsComparisonOut,
+    ),
+    (
         "occurrence_ref",
         wire_analytics.occurrence_ref(OCCURRENCES.items[0]),
         analytics_models.OccurrenceRefOut,
@@ -904,6 +929,12 @@ def test_an_analytics_result_agrees_value_for_value_with_the_rest_model(
     served = analytics_models.AnalyticsResultOut.of(value)
 
     assert wire_analytics.result(value) == served.model_dump(mode="json")
+
+
+def test_a_comparison_agrees_value_for_value_with_the_rest_model() -> None:
+    served = analytics_models.AnalyticsComparisonOut.of(ANALYTICS_COMPARISON)
+
+    assert wire_analytics.comparison(ANALYTICS_COMPARISON) == served.model_dump(mode="json")
 
 
 def test_the_catalogue_and_an_occurrence_page_agree_value_for_value_with_the_rest_models() -> None:
@@ -1389,6 +1420,7 @@ SHAPES: dict[str, Any] = {
     "analytics_result_unavailable": wire_analytics.AnalyticsResult,
     "analytics_bucket": wire_analytics.AnalyticsBucket,
     "selection_ref": wire_analytics.SelectionRef,
+    "analytics_comparison": wire_analytics.AnalyticsComparison,
     "occurrence_ref": wire_analytics.OccurrenceRef,
     "occurrence_page": wire_analytics.OccurrenceRefPage,
 }

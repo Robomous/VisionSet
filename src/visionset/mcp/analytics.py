@@ -15,6 +15,7 @@ from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
+    AnalyticsComparisonQuery,
     AnalyticsEmbeddingModel,
     AnalyticsMetric,
     AnalyticsMode,
@@ -30,7 +31,7 @@ from visionset.kernel.services import (
     ReleaseService,
     WorkspaceService,
 )
-from visionset.mcp._errors import Refusal, from_arguments
+from visionset.mcp._errors import Refusal, from_arguments, refused
 from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import analytics as shapes
@@ -152,6 +153,94 @@ def query_analytics(
                 }
             )
         return shapes.result(AnalyticsService(workspace).query(query))
+
+
+SideTag = Annotated[
+    str | None,
+    Field(description="A release tag for this side. Omit both it and the selection for the trunk."),
+]
+SideSelection = Annotated[
+    str | None,
+    Field(description="A `selection.token` whose assets are this side, instead of a tag."),
+]
+
+
+def compare_analytics(
+    project: ProjectRef,
+    metric: Annotated[AnalyticsMetric, Field(description="A name from the catalogue.")],
+    baseline_tag: SideTag = None,
+    baseline_selection: SideSelection = None,
+    proposed_tag: SideTag = None,
+    proposed_selection: SideSelection = None,
+    classes: Annotated[
+        list[str] | None, Field(description="Count only these classes; at most 16.")
+    ] = None,
+    geometry_kinds: Annotated[
+        list[GeometryType] | None, Field(description="Count only these geometry kinds.")
+    ] = None,
+    splits: Annotated[
+        list[SplitFold] | None,
+        Field(description="Count only these folds of a release published with a split recipe."),
+    ] = None,
+    group_by: Annotated[
+        str | None, Field(description="The bucket dimension, as for `query_analytics`.")
+    ] = None,
+    bins: Annotated[
+        int, Field(description="Histogram bins, for metrics that have one: 2 to 64.")
+    ] = ANALYTICS_DEFAULT_BINS,
+    mode: Annotated[
+        AnalyticsMode, Field(description="`read` or `compute`, as for `query_analytics`.")
+    ] = AnalyticsMode.READ,
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel | None,
+        Field(description="`curated`: the stored vectors each side compares."),
+    ] = None,
+) -> shapes.AnalyticsComparison | Refusal:
+    """Compare one metric over two sides of a project: its trunk, a release, or a selection.
+
+    Each side is the ordinary `query_analytics` result over all its buckets; a selection side
+    counts only the assets its token resolves to. `compatible` is false, with every `delta`
+    null, when `incompatibilities` lists a difference in status, schema, classes, folds,
+    provenance, denominators, histogram edges or partial coverage. `overlap` holds selection
+    tokens for the shared and one-sided assets, for `list_selection_occurrences`. Sides of two
+    projects, or of another project than `project`, are `ANALYTICS_COMPARISON_REFUSED`; a stale
+    token is `ANALYTICS_SELECTION_STALE` and fails the whole call. Reads only.
+    """
+    sides = (
+        ("baseline", baseline_tag, baseline_selection),
+        ("proposed", proposed_tag, proposed_selection),
+    )
+    for name, tag, token in sides:
+        if tag is not None and token is not None:
+            return refused(f"name the {name} by a tag or by a selection, not both")
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        named = {
+            name: {"selection": token}
+            if token is not None
+            else {"scope": _scope(workspace, project, tag)}
+            for name, tag, token in sides
+        }
+        with from_arguments():
+            query = AnalyticsComparisonQuery.model_validate(
+                {
+                    **named,
+                    "project": resolved.id,
+                    "metric": metric,
+                    "filters": {
+                        "classes": classes or [],
+                        "geometry_kinds": geometry_kinds or [],
+                        "splits": splits or [],
+                    },
+                    "group_by": group_by,
+                    "bins": bins,
+                    "mode": mode,
+                    "embedding_model": None
+                    if embedding_model is None
+                    else workspace_embedder(workspace).model,
+                }
+            )
+        return shapes.comparison(AnalyticsService(workspace).compare(query))
 
 
 def list_selection_occurrences(

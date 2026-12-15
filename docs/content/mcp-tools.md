@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-128 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+129 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -107,6 +107,7 @@ error envelope, and the three gate words.
 | `get_suspect_annotations` | `project`, `predictions`?, `min_confidence`?, `match_iou`?, `geometry_iou`?, `duplicate_iou`? | Rank a project's reviewed dataset labels by evidence that they may be wrong. |
 | `list_analytics_metrics` | `project`, `tag`? | List every analytics metric: its unit, its groupings, and whether this build computes it. |
 | `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Measure one metric over a project's dataset trunk, or over a release with `tag`. |
+| `compare_analytics` | `project`, `metric`, `baseline_tag`?, `baseline_selection`?, `proposed_tag`?, `proposed_selection`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `mode`?, `embedding_model`? | Compare one metric over two sides of a project: its trunk, a release, or a selection. |
 | `list_selection_occurrences` | `token`, `limit`?, `offset`? | List the asset and frame-occurrence ids behind a selection, by asset then occurrence. |
 | `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`?, `exclude_estimated_depth`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |

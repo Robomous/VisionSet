@@ -30,6 +30,7 @@ from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_TOKEN_LENGTH,
+    AnalyticsComparisonQuery,
     AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsMetric,
@@ -275,6 +276,15 @@ def _decoded(surface: Any, token: str | None) -> Any:
         return None
     document = decode_token(token)
     assert isinstance(document, dict), token
+    if "overlap" in document:
+        for part in ("side", "other"):
+            side = document[part]
+            side["revision"] = _revision(side["kind"], side["revision"])
+            if "within" in side:
+                side["within"] = _decoded(surface, side["within"])
+        return surface._scrub(document)
+    if "within" in document:
+        document["within"] = _decoded(surface, document["within"])
     if "kind" in document:
         document["revision"] = _revision(document["kind"], document["revision"])
         if "vectors" in document:
@@ -313,6 +323,25 @@ def _result(surface: Any, body: dict[str, Any]) -> Outcome:
             "token": _decoded(surface, body["selection"]["token"]),
         },
         cursor=_decoded(surface, body["next_cursor"]),
+    )
+
+
+def _comparison(surface: Any, body: dict[str, Any]) -> Outcome:
+    return ok(
+        schema_version=body["schema_version"],
+        metric=body["metric"],
+        compatible=body["compatible"],
+        incompatibilities=body["incompatibilities"],
+        deltas=[
+            [one["key"], one["facet"], one["baseline"], one["proposed"], one["delta"]]
+            for one in body["deltas"]
+        ],
+        overlap={
+            name: {"assets": ref["assets"], "token": _decoded(surface, ref["token"])}
+            for name, ref in body["overlap"].items()
+        },
+        baseline=_result(surface, body["baseline"])["ok"],
+        proposed=_result(surface, body["proposed"])["ok"],
     )
 
 
@@ -393,7 +422,42 @@ class _Analytics:
     def analytics_query_release(self: Any, **knobs: Any) -> Outcome:
         return self._an_answer("release", knobs)
 
+    def _an_bucket(self: Any, key: str) -> str:
+        body = self._an_first("dataset", _COUNTS)
+        (found,) = [one for one in body["buckets"] if one["key"] == key]
+        return found["selection"]["token"]
+
+    def _an_side(self: Any, spec: str) -> dict[str, Any]:
+        if spec in ("dataset", "release"):
+            return {"scope": spec}
+        if spec == "garbage":
+            return {"selection": "not-a-token"}
+        if spec == "other":
+            return {"selection": self._an_first("other", _COUNTS)["selection"]["token"]}
+        minted = self._an_bucket("sign" if spec == "sign" else "lane")
+        if spec == "both":
+            return {"scope": "release", "selection": minted}
+        assert spec in ("lane", "sign", "stale"), spec
+        return {"selection": minted}
+
+    def _an_compared(self: Any, baseline: str, proposed: str, knobs: dict[str, Any]) -> Outcome:
+        sides = [self._an_side(spec) for spec in (baseline, proposed)]
+        if "stale" in (baseline, proposed):
+            relabel(self.world)
+        return self._a_compare(sides[0], sides[1], {**_COUNTS, **knobs})
+
+    def analytics_compare(
+        self: Any, baseline: str = "dataset", proposed: str = "lane", **knobs: Any
+    ) -> Outcome:
+        answer = self._an_compared(baseline, proposed, knobs)
+        if "body" in answer:
+            return _comparison(self, answer["body"])
+        return _validation(answer)
+
     def _an_token(self: Any, token: str, scope: str, knobs: dict[str, Any], bucket: int) -> str:
+        if token.startswith("overlap:"):
+            answer = self._an_compared("dataset", "lane", {})
+            return answer["body"]["overlap"][token.partition(":")[2]]["token"]
         if token == "garbage":
             return "not-a-token"
         if token == "long":
@@ -493,6 +557,30 @@ class SdkVerbs(_Analytics):
 
         return self._try(guarded)
 
+    def _a_compare(
+        self: Any, baseline: dict[str, Any], proposed: dict[str, Any], knobs: dict[str, Any]
+    ) -> Outcome:
+        def side(spec: dict[str, Any]) -> dict[str, Any]:
+            found = dict(spec)
+            if "scope" in found:
+                found["scope"] = _sdk_scope(self.world, found["scope"])
+            return found
+
+        def guarded(workspace: WorkspaceService) -> Outcome:
+            body = _body(knobs)
+            if body.get("embedding_model") == "curated":
+                body["embedding_model"] = workspace_embedder(workspace).model
+            try:
+                query = AnalyticsComparisonQuery.model_validate(
+                    {"baseline": side(baseline), "proposed": side(proposed), **body}
+                )
+            except ValidationError:
+                return refused("VALIDATION_ERROR", None)
+            found = AnalyticsService(workspace).compare(query)
+            return {"body": plain(wire_analytics.comparison(found))}
+
+        return self._try(guarded)
+
     def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
         window = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
         return self._an_sdk(
@@ -518,6 +606,19 @@ class RestVerbs(_Analytics):
             found = self.world.named["other"] if scope == "other" else self.world.dataset_id
             path = f"/datasets/{found}/analytics/query"
         return self._an_rest(self.client.post(path, json=_body(knobs)))
+
+    def _a_compare(
+        self: Any, baseline: dict[str, Any], proposed: dict[str, Any], knobs: dict[str, Any]
+    ) -> Outcome:
+        def side(spec: dict[str, Any]) -> dict[str, Any]:
+            found = dict(spec)
+            if "scope" in found:
+                scope = _sdk_scope(self.world, found["scope"])
+                found["scope"] = {"kind": str(scope.kind), "id": str(scope.id)}
+            return found
+
+        body = {"baseline": side(baseline), "proposed": side(proposed), **_body(knobs)}
+        return self._an_rest(self.client.post("/analytics/compare", json=body))
 
     def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
         params = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
@@ -568,6 +669,26 @@ class CliVerbs(_Analytics):
             argv += ["--cursor", knobs["cursor"]]
         return self._an_cli(*argv)
 
+    def _a_compare(
+        self: Any, baseline: dict[str, Any], proposed: dict[str, Any], knobs: dict[str, Any]
+    ) -> Outcome:
+        argv = ["compare", "--project", PROJECT, "--metric", knobs["metric"]]
+        for name, spec in (("baseline", baseline), ("proposed", proposed)):
+            if spec.get("scope") == "release":
+                argv += [f"--{name}-release", TAG]
+            if "selection" in spec:
+                argv += [f"--{name}-selection", spec["selection"]]
+        argv += [f"--class={one}" for one in knobs.get("classes", [])]
+        for key, flag in (
+            ("group_by", "--group-by"),
+            ("bins", "--bins"),
+            ("mode", "--mode"),
+            ("embedding_model", "--model"),
+        ):
+            if key in knobs:
+                argv += [flag, str(knobs[key])]
+        return self._an_cli(*argv)
+
     def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
         argv = ["occurrences", token]
         if limit is not None:
@@ -600,6 +721,17 @@ class McpVerbs(_Analytics):
     def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
         arguments = {k: v for k, v in knobs.items() if v is not None}
         return self._an_mcp("query_analytics", **_mcp_scope(scope), **arguments)
+
+    def _a_compare(
+        self: Any, baseline: dict[str, Any], proposed: dict[str, Any], knobs: dict[str, Any]
+    ) -> Outcome:
+        arguments = {k: v for k, v in knobs.items() if v is not None}
+        for name, spec in (("baseline", baseline), ("proposed", proposed)):
+            if spec.get("scope") == "release":
+                arguments[f"{name}_tag"] = TAG
+            if "selection" in spec:
+                arguments[f"{name}_selection"] = spec["selection"]
+        return self._an_mcp("compare_analytics", project=PROJECT, **arguments)
 
     def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
         window = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
@@ -908,6 +1040,111 @@ REVIEW_SCENARIOS: tuple[Scenario, ...] = (
     ),
 )
 
+
+def _compare(name: str, refusal: str | None = None, **arguments: Any) -> Scenario:
+    expected = arguments.pop("expected", {})
+    prepare = arguments.pop("prepare", None) or (
+        seeded_with_another_dataset if "other" in arguments.values() else seeded
+    )
+    return Scenario(
+        f"analytics-compare-{name}",
+        "promoted",
+        "analytics_compare",
+        arguments,
+        ALL,
+        refusal=refusal,
+        expected=expected,
+        prepare=prepare,
+    )
+
+
+COMPARED: tuple[Scenario, ...] = (
+    _compare(
+        "trunk-with-a-selection",
+        expected={
+            "compatible": True,
+            "incompatibilities": [],
+            "deltas": [["lane", None, 2, 2, 0], ["sign", None, 3, 2, -1]],
+            "overlap.shared.assets": 2,
+            "overlap.only_baseline.assets": 1,
+            "overlap.only_proposed.assets": 0,
+            "proposed.coverage.total": 2,
+        },
+    ),
+    _compare(
+        "two-selections",
+        baseline="sign",
+        proposed="lane",
+        expected={
+            "compatible": True,
+            "deltas": [["lane", None, 2, 2, 0], ["sign", None, 3, 2, -1]],
+        },
+    ),
+    _compare(
+        "release-with-the-trunk",
+        baseline="release",
+        proposed="dataset",
+        expected={
+            "compatible": False,
+            "incompatibilities": [{"field": "folds", "baseline": "true", "proposed": "false"}],
+            "deltas": [["lane", None, None, 2, None], ["sign", None, 3, 3, None]],
+        },
+    ),
+    _compare(
+        "an-unavailable-side",
+        baseline="release",
+        proposed="dataset",
+        metric="split_breakdown",
+        expected={"compatible": False, "proposed.status": "unavailable"},
+    ),
+    _compare(
+        "review-states-by-key-and-facet",
+        metric="label_verification",
+        prepare=reviewed,
+        expected={
+            "compatible": True,
+            "deltas": [
+                ["lane", "unreviewed", 1, 1, 0],
+                ["lane", "verified", 2, 2, 0],
+                ["sign", "unreviewed", 2, 1, -1],
+                ["sign", "verified", 4, 2, -2],
+            ],
+        },
+    ),
+    _compare(
+        "a-review-queue-is-incomparable",
+        metric="review_queue",
+        prepare=reviewed,
+        expected={
+            "compatible": False,
+            "incompatibilities.0": {
+                "field": "metric",
+                "baseline": "review_queue",
+                "proposed": "review_queue",
+            },
+        },
+    ),
+    _compare("a-stale-selection", "ANALYTICS_SELECTION_STALE", proposed="stale"),
+    _compare("a-garbage-selection", "ANALYTICS_TOKEN_INVALID", proposed="garbage"),
+    _compare("another-project", "ANALYTICS_COMPARISON_REFUSED", proposed="other"),
+    _compare("a-side-named-twice", "VALIDATION_ERROR", proposed="both"),
+    _compare("unknown-metric", "VALIDATION_ERROR", metric="entropy"),
+    _compare("too-many-bins", "VALIDATION_ERROR", bins=65),
+    *(
+        Scenario(
+            f"analytics-compare-occurrences-{part}",
+            "promoted",
+            "analytics_occurrences",
+            {"token": f"overlap:{part}"},
+            ALL,
+            expected={"total": total},
+            prepare=seeded,
+        )
+        for part, total in (("shared", 2), ("only_baseline", 1), ("only_proposed", 0))
+    ),
+)
+
+
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("analytics-catalogue", "promoted", "analytics_metrics", {}, ALL, prepare=seeded),
     Scenario(
@@ -1056,4 +1293,5 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     *COMPOSED,
     *REVIEW_SCENARIOS,
+    *COMPARED,
 )

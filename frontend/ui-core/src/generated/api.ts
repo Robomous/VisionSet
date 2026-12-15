@@ -8,6 +8,32 @@
  * lie in a browser where the value is a Blob. Read those through `response.blob()`.
  */
 export interface paths {
+    "/analytics/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Analytics
+         * @description Measure one metric over two sides of one project and compare them. Read-only.
+         *
+         *     A side is a dataset or release `scope`, or a `selection` token that narrows its own scope.
+         *     Each side's result is the ordinary query's, unpaged; differences that make the buckets
+         *     incomparable are listed in `incompatibilities` and withhold every delta. Sides of two
+         *     projects are refused, and one stale token fails the whole call. Limits and refusals:
+         *     `docs/content/analytics.md`.
+         */
+        post: operations["compare_analytics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/selections/{token}/occurrences": {
         parameters: {
             query?: never;
@@ -5229,6 +5255,59 @@ export interface components {
             value: number;
         };
         /**
+         * AnalyticsComparisonBody
+         * @description One metric over two sides of one project. Read-only whatever the mode.
+         */
+        AnalyticsComparisonBody: {
+            baseline: components["schemas"]["AnalyticsComparisonSideBody"];
+            /**
+             * Bins
+             * @default 20
+             */
+            bins: number;
+            embedding_model?: components["schemas"]["AnalyticsEmbeddingModel"] | null;
+            /**
+             * @default {
+             *       "classes": [],
+             *       "geometry_kinds": [],
+             *       "splits": []
+             *     }
+             */
+            filters: components["schemas"]["AnalyticsFiltersBody"];
+            group_by?: components["schemas"]["AnalyticsGroupBy"] | null;
+            metric: components["schemas"]["AnalyticsMetric"];
+            /** @default read */
+            mode: components["schemas"]["AnalyticsMode"];
+            proposed: components["schemas"]["AnalyticsComparisonSideBody"];
+        };
+        /**
+         * AnalyticsComparisonOut
+         * @description Both sides' unchanged results, whether they compare, the deltas, and the asset overlap.
+         */
+        AnalyticsComparisonOut: {
+            baseline: components["schemas"]["AnalyticsResultOut"];
+            /** Compatible */
+            compatible: boolean;
+            /** Deltas */
+            deltas: components["schemas"]["AnalyticsDeltaOut"][];
+            /** Incompatibilities */
+            incompatibilities: components["schemas"]["AnalyticsIncompatibilityOut"][];
+            metric: components["schemas"]["AnalyticsMetric"];
+            overlap: components["schemas"]["AnalyticsOverlapOut"];
+            proposed: components["schemas"]["AnalyticsResultOut"];
+            /** Schema Version */
+            schema_version: number;
+        };
+        /**
+         * AnalyticsComparisonSideBody
+         * @description One side: a `scope`, or a `selection` token that narrows its own scope. Exactly one.
+         */
+        AnalyticsComparisonSideBody: {
+            scope?: components["schemas"]["AnalyticsScopeBody"] | null;
+            /** Selection */
+            selection?: string | null;
+        };
+        /**
          * AnalyticsCoverageOut
          * @description Assets for most metrics; annotations, model labels or vectors where a metric says so.
          */
@@ -5241,6 +5320,24 @@ export interface components {
             stale: number;
             /** Total */
             total: number;
+        };
+        /**
+         * AnalyticsDeltaOut
+         * @description `delta` is proposed minus baseline; null when a side lacks the cell or they do not compare.
+         *
+         *     A row is one bucket `key` and `facet`, the metric's second key or null.
+         */
+        AnalyticsDeltaOut: {
+            /** Baseline */
+            baseline: number | null;
+            /** Delta */
+            delta: number | null;
+            /** Facet */
+            facet: string | null;
+            /** Key */
+            key: string;
+            /** Proposed */
+            proposed: number | null;
         };
         /** AnalyticsDenominatorOut */
         AnalyticsDenominatorOut: {
@@ -5290,6 +5387,18 @@ export interface components {
             edges: number[];
         };
         /**
+         * AnalyticsIncompatibilityOut
+         * @description One reason the sides do not compare bucket for bucket, rendered as each side has it.
+         */
+        AnalyticsIncompatibilityOut: {
+            /** Baseline */
+            baseline: string | null;
+            /** Field */
+            field: string;
+            /** Proposed */
+            proposed: string | null;
+        };
+        /**
          * AnalyticsMetric
          * @description A metric in the analytics catalogue.
          * @enum {string}
@@ -5323,6 +5432,12 @@ export interface components {
          * @enum {string}
          */
         AnalyticsMode: "read" | "compute";
+        /** AnalyticsOverlapOut */
+        AnalyticsOverlapOut: {
+            only_baseline: components["schemas"]["SelectionRefOut"];
+            only_proposed: components["schemas"]["SelectionRefOut"];
+            shared: components["schemas"]["SelectionRefOut"];
+        };
         /** AnalyticsProvenanceOut */
         AnalyticsProvenanceOut: {
             /** Algorithm */
@@ -5394,6 +5509,18 @@ export interface components {
             status: components["schemas"]["AnalyticsStatus"];
             /** Unit */
             unit: string | null;
+        };
+        /**
+         * AnalyticsScopeBody
+         * @description A dataset's trunk or a release, by id.
+         */
+        AnalyticsScopeBody: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["AnalyticsScopeKind"];
         };
         /**
          * AnalyticsScopeKind
@@ -12114,6 +12241,84 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    compare_analytics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyticsComparisonBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsComparisonOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_selection_occurrences: {
         parameters: {
             query?: {

@@ -117,6 +117,7 @@ SHIPPED = {
     "get_suspect_annotations",
     "list_analytics_metrics",
     "query_analytics",
+    "compare_analytics",
     "list_selection_occurrences",
     "publish_release",
     "list_releases",
