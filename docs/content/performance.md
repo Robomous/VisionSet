@@ -74,6 +74,7 @@ flowchart LR
 | `browse` | `DatasetService.asset_page` with 100 assets per page, at up to 50 offsets spread over the trunk |
 | `publish` | `ReleaseService.publish` with a 0.7/0.2/0.1 split |
 | `verify` | `ReleaseService.verify` (re-hash every blob) and `ReleaseService.assignment` (the split folds) |
+| `analytics` | See [Analytics](#analytics) |
 | `assess` | `ReleaseService.assess_recipe` for `ultralytics`, timed cold, then repeated |
 | `export` | `ReleaseService.export` as `ultralytics` (images) or `mot` (sequence), then zip |
 | `export-recipe` | The same export with the recipe above |
@@ -83,7 +84,7 @@ flowchart LR
 ## The recorded baseline
 
 ```
-commit 5a0213b6 (harness), VisionSet 0.0.1b4, run 2026-11-29
+VisionSet 0.0.1b4, every scenario above except analytics, run 2026-11-29
 12th Gen Intel Core i7-12700K, 20 logical CPUs, 61.3 GiB RAM
 Linux 7.0.0-44-generic x86_64, CPython 3.13.12, work directory on btrfs (NVMe SSD)
 uv run python scripts/bench_baseline.py --profile baseline --workdir workspace-data/bench
@@ -389,6 +390,59 @@ no longer shows in a write, so an imported, unpartitioned batch is as interactiv
 partitioned one. What remains per touched asset is a list of that asset's own annotations, which
 grows with the labels on the asset and not with the job.
 
+## Analytics
+
+The `analytics` scenario measures what an interactive analytics session costs through
+`AnalyticsService`, after `publish`. It is not part of the recorded baseline above, which predates
+it, and no threshold below covers it yet. Five times over, it times a `class_counts` query over the
+trunk, the drill-down of that answer's selection token (`resolve_selection`, one page of 50), and a
+comparison of the release with the trunk (`compare`, two measurements). Then, in the timed region
+too, one `quality_issue_counts` query in `compute` mode, which decodes every image or answers
+`unavailable` over the 1,000-image bound. In the `baseline` profile only, it then stores one random
+768-dimension vector per asset under the curated model and runs one `diversity` query, outside the
+timed region, which compares every vector or answers `unavailable` over the 500-vector bound.
+Response bytes are the length of each answer's JSON, from the kernel model. CI runs only the
+`quick` profile, so the vector part is measured only by a `baseline` run like the one below.
+
+```
+VisionSet 0.2.0, the analytics scenario as first added, run 2026-12-14
+12th Gen Intel Core i7-12700K, 20 logical CPUs, 61.3 GiB RAM
+Linux 7.0.0-48-generic x86_64, CPython 3.13.12, work directory on btrfs (NVMe SSD)
+uv run python scripts/bench_baseline.py --profile baseline --only images \
+  --scenarios import,curate,publish,analytics --workdir <dir>
+```
+
+These are one machine's measurements from one run, with five samples each, so p95 is the slowest
+of five. They are not guarantees, and nothing here was measured above 5,000 images.
+
+| Images | Query p50 / p95 (ms) | Drill-down p50 / p95 (ms) | Comparison p50 / p95 (ms) | Wall (s) | Peak RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 160 / 212 | 207 / 258 | 189 / 237 | 4.51 | 137 |
+| 2,000 | 667 / 796 | 820 / 834 | 782 / 807 | 12.19 | 166 |
+| 5,000 | 1,687 / 1,980 | 2,121 / 2,131 | 1,993 / 2,072 | 31.15 | 224 |
+
+| Images | Decode-bound query (s) | Vector-bound query (s) |
+| ---: | --- | --- |
+| 500 | 1.55, 500 images decoded | 2.89, 500 vectors compared |
+| 2,000 | 0.67, `unavailable`: over 1,000 images | 0.67, `unavailable`: over 500 vectors |
+| 5,000 | 1.83, `unavailable`: over 1,000 images | 1.71, `unavailable`: over 500 vectors |
+
+- **Every call reads the whole scope**, so query, drill-down and comparison grow linearly with the
+  trunk, about 0.32 to 0.42 ms per asset. The drill-down costs a little more than the query: it
+  re-reads the scope to resolve the token. A comparison of a release with the trunk measures both sides
+  and took about 1.2 times a trunk query.
+- **A bound refuses before the expensive part, not before the read.** Over 1,000 images nothing is
+  decoded and over 500 vectors nothing is compared, but the members are still read, so a refusal
+  at 5,000 images took 1.7 to 1.8 s. That is the member read [analytics](analytics.md#a-query) states is
+  unbounded.
+- **Response bytes stay flat**: about 2.1 KB for a query, 3.7 KB for a page of 50 occurrences and
+  5.8 KB for a comparison at every size, because the buckets are per class and a page is bounded.
+- **Peak RSS** grew from 137 to 224 MiB with the trunk. It includes storing a vector per asset,
+  and at 500 images the decoding and the vector comparison.
+
+Nothing is cached between calls, so a person re-querying after an edit pays the same again, and a
+token or cursor minted before the edit is refused as stale.
+
 ## Thresholds
 
 **Derivation:** each ceiling is **3x** the measured value at the largest measured size, rounded up
@@ -523,6 +577,8 @@ together through a real browser against a large workspace.
   measured here.
 - Spinning disks, network filesystems, macOS, Windows, and Python versions other than 3.13.
 - A browser session against a large workspace, or one drawing a scan of millions of points.
+- A browser view of analytics: chart rendering, filter persistence and its accessibility are not
+  built or measured here.
 - Free-disk exhaustion, and memory pressure.
 
 ## Running it
@@ -531,7 +587,8 @@ together through a real browser against a large workspace.
 # seconds: the default suite's tier, every dataset
 uv run python scripts/bench_baseline.py --profile quick
 
-# about 13 minutes on the machine above; put the work directory on a real disk
+# about 13 minutes on the machine above before the analytics scenario, which adds about a
+# minute (its timed regions took about 48 s); put the work directory on a real disk
 uv run python scripts/bench_baseline.py --profile baseline --workdir workspace-data/bench
 
 # one kind, other sizes, a subset of scenarios

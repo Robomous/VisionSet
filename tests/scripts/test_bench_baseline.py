@@ -66,6 +66,16 @@ def test_the_quick_image_scenarios_run_and_report(tmp_path: Path) -> None:
     assert sum(rows["verify"]["details"]["folds"]) == dataset["items"]
     augmented = rows["assess"]["details"]["augmented_files"]
     assert rows["export-recipe"]["details"]["images"] == dataset["items"] + augmented
+    analytics = rows["analytics"]["details"]
+    for timed in ("query", "drill_down", "compare"):
+        assert analytics[timed]["samples"] == analytics["samples"] > 0, analytics
+        assert analytics[f"{timed}_bytes"] > 0, analytics
+    assert analytics["decoded_images"] == {
+        "status": "available",
+        "measured": dataset["items"],
+        "reason": None,
+    }
+    assert "compared_vectors" not in analytics
     recovery = rows["recovery"]["details"]
     assert recovery["orphans"] == 1
     assert 0 < recovery["killed_at_processed"] < dataset["items"]

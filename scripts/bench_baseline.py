@@ -55,6 +55,9 @@ BROWSE_PAGE = 100
 BROWSE_MAX_PAGES = 50
 BROWSE_FILTERED_SAMPLES = 5
 CHILD_TIMEOUT_S = 3600
+ANALYTICS_SAMPLES = 5
+ANALYTICS_PAGE = 50
+ANALYTICS_VECTOR_DIMENSIONS = 768
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,7 @@ class Profile:
     scans: int
     scan_points: int
     recipe_variants: int
+    analytics_vectors: bool
 
 
 PROFILES: dict[str, Profile] = {
@@ -79,6 +83,7 @@ PROFILES: dict[str, Profile] = {
         scans=3,
         scan_points=2_000,
         recipe_variants=1,
+        analytics_vectors=False,
     ),
     "baseline": Profile(
         images=(500, 2_000, 5_000),
@@ -89,6 +94,7 @@ PROFILES: dict[str, Profile] = {
         scans=60,
         scan_points=120_000,
         recipe_variants=2,
+        analytics_vectors=True,
     ),
 }
 
@@ -101,6 +107,7 @@ IMAGE_SCENARIOS = (
     "browse",
     "publish",
     "verify",
+    "analytics",
     "assess",
     "export",
     "export-recipe",
@@ -682,6 +689,130 @@ def sc_points(ctx: Ctx, meter: Meter) -> dict[str, Any]:
     }
 
 
+class _RandomVectors:
+    """An embedding provider answering each asset key a seeded random vector."""
+
+    def embed(self, request: Any) -> Iterator[Any]:
+        from visionset.kernel.domain import EmbeddingResult, EmbeddingVector
+
+        for key in request.expected_keys():
+            rng = random.Random(key)
+            values = [rng.gauss(0.0, 1.0) for _ in range(ANALYTICS_VECTOR_DIMENSIONS)]
+            yield EmbeddingResult(key, EmbeddingVector.of(values))
+
+
+def _timed(samples: list[float], act: Callable[[], Any]) -> Any:
+    started = time.perf_counter()
+    answer = act()
+    samples.append((time.perf_counter() - started) * 1000)
+    return answer
+
+
+def _bounded_query(
+    details: dict[str, Any], name: str, service: Any, query: Any, items: int, bound: int
+) -> None:
+    """At or under ``bound`` every item is measured; over it, nothing is, and the reason says so."""
+    started = time.perf_counter()
+    answer = service.query(query)
+    details[f"{name}_s"] = round(time.perf_counter() - started, 3)
+    outcome = details[name] = {
+        "status": answer.status.value,
+        "measured": None if answer.coverage is None else answer.coverage.measured,
+        "reason": answer.reason,
+    }
+    if items <= bound:
+        _check(outcome["status"] == "available", f"refused at {items}: {outcome['reason']}")
+        _check(outcome["measured"] == items, f"measured {outcome['measured']} of {items}")
+    else:
+        _check(outcome["status"] == "unavailable", f"{items} over {bound} answered")
+        _check(outcome["reason"].startswith("scope too large"), outcome["reason"])
+
+
+def sc_analytics(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.inference import workspace_embedder
+    from visionset.kernel.domain import (
+        AnalyticsComparisonQuery,
+        AnalyticsMetric,
+        AnalyticsMode,
+        AnalyticsQuery,
+        AnalyticsScopeKind,
+        AnalyticsScopeRef,
+        EmbeddingSubject,
+    )
+    from visionset.kernel.domain.analytics import (
+        ANALYTICS_MAX_COMPARED_VECTORS,
+        ANALYTICS_MAX_DECODED_IMAGES,
+    )
+    from visionset.kernel.services import AnalyticsService, EmbeddingService, IngestService
+
+    dataset = AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=UUID(ctx.state["dataset_id"]))
+    release = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=UUID(ctx.state["release_id"]))
+    counts = AnalyticsQuery(scope=dataset, metric=AnalyticsMetric.CLASS_COUNTS)
+    comparison = AnalyticsComparisonQuery(
+        baseline={"scope": release}, proposed={"scope": dataset}, metric="class_counts"
+    )
+    items = ctx.state["items"]
+    queried: list[float] = []
+    drilled: list[float] = []
+    compared: list[float] = []
+    details: dict[str, Any] = {"samples": ANALYTICS_SAMPLES}
+    with _open(ctx) as workspace:
+        service = AnalyticsService(workspace)
+        with meter:
+            for _ in range(ANALYTICS_SAMPLES):
+                answer = _timed(queried, partial(service.query, counts))
+                if answer.selection is None:
+                    raise AssertionError(f"class_counts answered {answer.status.value}")
+                token = answer.selection.token
+                resolve = partial(service.resolve_selection, token, limit=ANALYTICS_PAGE, offset=0)
+                page = _timed(drilled, resolve)
+                difference = _timed(compared, partial(service.compare, comparison))
+            _bounded_query(
+                details,
+                "decoded_images",
+                service,
+                AnalyticsQuery(
+                    scope=dataset,
+                    metric=AnalyticsMetric.QUALITY_ISSUE_COUNTS,
+                    mode=AnalyticsMode.COMPUTE,
+                ),
+                items,
+                ANALYTICS_MAX_DECODED_IMAGES,
+            )
+        if ctx.state.get("analytics_vectors"):
+            project_id = UUID(ctx.state["project_id"])
+            model = workspace_embedder(workspace).model
+            subjects = [
+                EmbeddingSubject.of_asset(one.id)
+                for one in IngestService(workspace).assets(project_id)
+            ]
+            EmbeddingService(workspace).embed(project_id, subjects, model, _RandomVectors())
+            _bounded_query(
+                details,
+                "compared_vectors",
+                service,
+                AnalyticsQuery(
+                    scope=dataset, metric=AnalyticsMetric.DIVERSITY, embedding_model=model
+                ),
+                items,
+                ANALYTICS_MAX_COMPARED_VECTORS,
+            )
+    _check(answer.coverage.total == items, f"class_counts covered {answer.coverage.total}")
+    _check(page.total == items, f"the selection resolved to {page.total}")
+    _check(difference.overlap.shared.assets == items, "the release and trunk differ in assets")
+    details |= {
+        "query": _percentiles(queried),
+        "drill_down": _percentiles(drilled),
+        "compare": _percentiles(compared),
+        "query_bytes": len(answer.model_dump_json()),
+        "drill_down_bytes": len(page.model_dump_json()),
+        "compare_bytes": len(difference.model_dump_json()),
+    }
+    return {"details": details, "state": {}}
+
+
 class _DiesHalfway:
     """An image processor that SIGKILLs its own process on the ``fatal``-th decode."""
 
@@ -783,6 +914,7 @@ SCENARIOS: dict[str, Scenario] = {
     "export": sc_export,
     "export-recipe": sc_export_recipe,
     "points": sc_points,
+    "analytics": sc_analytics,
     "recovery": sc_recovery,
 }
 
@@ -1000,6 +1132,7 @@ def build_datasets(profile: Profile, data_root: Path, only: set[str]) -> list[Da
                 state={
                     "items": characteristics["items"],
                     "labels": characteristics.get("labels", 0),
+                    "analytics_vectors": profile.analytics_vectors,
                 },
             )
         )
@@ -1140,6 +1273,7 @@ def main(argv: list[str] | None = None) -> int:
         scans=args.scans or base.scans,
         scan_points=args.scan_points or base.scan_points,
         recipe_variants=base.recipe_variants,
+        analytics_vectors=base.analytics_vectors,
     )
     workdir = (args.workdir or Path(tempfile.mkdtemp(prefix="visionset-bench-"))).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
