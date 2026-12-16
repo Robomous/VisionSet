@@ -106,6 +106,7 @@ visionset release quality TAG --project P [--format F | --target T] [--json]   #
 visionset dataset quality --project P [--json]
 visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only coverage and stale vectors
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
+visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--json]   # info only, always exit 0 when produced
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset analytics metrics --project P [--release TAG] [--json]
 visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
@@ -945,6 +946,13 @@ changes nothing (see [quality.md](quality.md#embedding-evidence)).
 `QualityService.assess_image_signals`: blur, exposure and resolution signals for every image in the
 trunk, each one `info` and never a defect (see [quality.md](quality.md#image-signals)). An omitted
 threshold takes its default; one out of range exits 1 with `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
+`outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--max-lof X]
+[--max-knn-distance X] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
+`QualityService.assess_embedding_outliers`: the stored vectors of one kind unlike their neighbours
+under the curated model, each flag `info` and never a defect; stale vectors are counted and never
+judged, and too few or too many vectors flag nothing and say so in the status (see
+[quality.md](quality.md#embedding-outliers)). It runs no model. An omitted parameter takes its
+default; one out of range exits 1 with `INVALID_OUTLIER_PARAMETERS`.
 `suspect-annotations --project P [--predictions FILE] [--min-confidence X] [--match-iou X]
 [--geometry-iou X] [--duplicate-iou X]` → `QualityService.assess_suspect_annotations`: the trunk's
 reviewed labels ranked by evidence that they may be wrong, each a suspicion and never a confirmed

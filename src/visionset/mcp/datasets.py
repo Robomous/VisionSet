@@ -86,7 +86,8 @@ def get_image_signals(
     measured value and the threshold, capped by `limits.evidence_per_issue`; `count` is exact.
     Every signal is `info`: a measured fact, not a confirmed defect. Never reject, delete or
     relabel an image on a signal alone; show it to the person. It reads and changes nothing,
-    and decodes every image, so expect it to take a while. Embedding outliers are not measured.
+    and decodes every image, so expect it to take a while. Images unlike the rest of the
+    dataset are `get_embedding_outliers`, over stored vectors.
     """
     with opened_workspace() as workspace:
         thresholds = ImageSignalThresholds.overriding(

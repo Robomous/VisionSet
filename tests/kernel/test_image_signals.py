@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import io
 import math
+import struct
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from PIL import Image
 from tests.fixtures.media import (
     DEGRADATIONS,
     write_corrupt_image,
@@ -269,3 +272,89 @@ def test_the_service_takes_any_meter_through_the_port(trunk: Trunk, tmp_path: Pa
 def test_an_unknown_dataset_is_refused(trunk: Trunk) -> None:
     with pytest.raises(DatasetNotFound):
         QualityService(trunk.workspace).assess_image_signals(uuid4())
+
+
+def _png(width: int, height: int, colour_type: int, depth: int, rows: list[bytes]) -> bytes:
+    """A PNG written by hand, because Pillow cannot write 16 bits per channel."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        )
+
+    header = struct.pack(">IIBBBBB", width, height, depth, colour_type, 0, 0, 0)
+    raw = b"".join(b"\0" + row for row in rows)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+RAMP = (256, 192)
+
+
+def _measure(data: bytes) -> ImageMeasurement:
+    return PillowImageSignalMeter().measure(io.BytesIO(data), name="ramp.png")
+
+
+def _saved(image: Image.Image) -> bytes:
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    return out.getvalue()
+
+
+def test_colour_alpha_palette_and_16_bit_colour_measure_as_their_8_bit_grey() -> None:
+    width, height = RAMP
+    grey = Image.new("L", RAMP)
+    grey.putdata([x for _ in range(height) for x in range(width)])
+    expected = _measure(_saved(grey))
+    deep_colour = _png(
+        width,
+        height,
+        2,
+        16,
+        [b"".join(struct.pack(">HHH", x * 257, x * 257, x * 257) for x in range(width))] * height,
+    )
+
+    for data in (
+        _saved(grey.convert("RGB")),
+        _saved(grey.convert("RGBA")),
+        _saved(grey.convert("LA")),
+        _saved(grey.convert("P")),
+        deep_colour,
+    ):
+        assert _measure(data) == expected
+    assert (expected.brightness, expected.clipped_fraction) == (127.5, 0.0234)
+
+
+def test_alpha_is_ignored_so_the_colour_under_a_transparent_pixel_counts() -> None:
+    width, height = RAMP
+    grey = Image.new("L", RAMP)
+    grey.putdata([x for _ in range(height) for x in range(width)])
+    expected = _measure(_saved(grey))
+    half = Image.new("L", RAMP)
+    half.putdata([0 if x < width // 2 else 255 for _ in range(height) for x in range(width)])
+
+    for mode in ("RGBA", "LA"):
+        for alpha in (Image.new("L", RAMP, 0), half):
+            seen = grey.convert(mode)
+            seen.putalpha(alpha)
+            assert _measure(_saved(seen)) == expected, mode
+
+
+def test_a_16_bit_greyscale_png_is_clamped_to_8_bits_not_scaled() -> None:
+    """A stated limit: every sample above 255 reads as white, so the image reads as clipped."""
+    width, height = RAMP
+    deep_grey = _png(
+        width, height, 0, 16, [b"".join(struct.pack(">H", x * 257) for x in range(width))] * height
+    )
+
+    found = _measure(deep_grey)
+
+    assert found.clipped_fraction == 1.0
+    assert found.brightness > 250

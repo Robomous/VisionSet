@@ -1980,6 +1980,49 @@ class StaleEmbeddingRow(TypedDict):
 
 
 @closed
+class OutlierParameters(TypedDict):
+    method: str
+    k: int
+    max_lof: float
+    max_knn_distance: float
+
+
+@closed
+class EmbeddingOutlierRow(TypedDict):
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    key: str
+    severity: str
+    score: float
+    knn_distance: float
+    lof: float
+    reason: str
+
+
+@closed
+class EmbeddingOutlierReport(TypedDict):
+    version: int
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelIdentity
+    kind: str
+    extraction: RegionExtractionRule
+    parameters: OutlierParameters
+    status: str
+    reason: str | None
+    current: int
+    stale: int
+    unusable: int
+    compared: int
+    digest: str
+    flagged: int
+    outliers: list[EmbeddingOutlierRow]
+    truncated: bool
+    limits: QualityLimits
+
+
+@closed
 class EmbeddingEvidence(TypedDict):
     version: int
     subject_id: str

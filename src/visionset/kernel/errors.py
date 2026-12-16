@@ -1333,6 +1333,13 @@ class InvalidImageSignalThresholds(VisionSetError):
     """
 
 
+class InvalidOutlierParameters(VisionSetError):
+    """An embedding-outlier parameter is out of range or not finite.
+
+    The message names the parameter and its allowed range. Nothing is read.
+    """
+
+
 class InvalidSuspicionThresholds(VisionSetError):
     """A suspect-annotation threshold is out of range, not finite, or contradicts another.
 

@@ -282,6 +282,15 @@ from visionset.kernel.domain.embedding_evidence import (
     StaleReason,
     assess_embedding_evidence,
 )
+from visionset.kernel.domain.embedding_outliers import (
+    EMBEDDING_OUTLIERS_VERSION,
+    OUTLIER_MAX_VECTORS,
+    EmbeddingOutlier,
+    EmbeddingOutlierReport,
+    OutlierMethod,
+    OutlierParameters,
+    OutlierStatus,
+)
 from visionset.kernel.domain.embedding_region import (
     DEFAULT_REGION_EXTRACTION,
     RegionCrop,
@@ -1650,6 +1659,13 @@ __all__ = [
     "StaleEmbedding",
     "StaleReason",
     "assess_embedding_evidence",
+    "EMBEDDING_OUTLIERS_VERSION",
+    "OUTLIER_MAX_VECTORS",
+    "EmbeddingOutlier",
+    "EmbeddingOutlierReport",
+    "OutlierMethod",
+    "OutlierParameters",
+    "OutlierStatus",
     "depth_dropped_by",
     "depth_resampled_by",
     "recipe_reads_donors",

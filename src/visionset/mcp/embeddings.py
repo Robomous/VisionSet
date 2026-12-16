@@ -14,7 +14,14 @@ from pydantic import Field
 
 from visionset import wire
 from visionset.inference import embedding_session, workspace_embedder
-from visionset.kernel.domain import DEFAULT_REGION_EXTRACTION, EmbeddingSubject, RegionExtraction
+from visionset.kernel.domain import (
+    DEFAULT_REGION_EXTRACTION,
+    EmbeddingSubject,
+    EmbeddingSubjectKind,
+    OutlierMethod,
+    OutlierParameters,
+    RegionExtraction,
+)
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
 from visionset.kernel.services import EmbeddingService, ProjectService, QualityService
 from visionset.mcp._errors import Refusal
@@ -177,3 +184,58 @@ def get_embedding_evidence(
             ),
         )
         return wire.embedding_evidence(evidence)
+
+
+def get_embedding_outliers(
+    project: ProjectRef,
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        Field(description="`asset` judges whole-image vectors, `region` region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    method: Annotated[
+        OutlierMethod | None,
+        Field(description="`lof` (the default) or `knn`: which score flags. Both are reported."),
+    ] = None,
+    k: Annotated[int | None, Field(description="Neighbours weighed, 1 to 50; default 5.")] = None,
+    max_lof: Annotated[
+        float | None, Field(description="Flag a local outlier factor above this; default 1.5.")
+    ] = None,
+    max_knn_distance: Annotated[
+        float | None,
+        Field(description="Flag a mean neighbour cosine distance above this; default 0.5."),
+    ] = None,
+    context_margin: ContextMargin = _DEFAULTS.context_margin,
+    min_side: MinSide = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.EmbeddingOutlierReport | Refusal:
+    """List the dataset's stored vectors that are unlike their neighbours, under the curated model.
+
+    Scores every current vector of `kind` by Local Outlier Factor and by mean cosine distance to
+    its `k` nearest neighbours; stale vectors are counted in `stale` and never judged. `status`
+    is `judged`, `not_enough_vectors` (fewer than `k + 1`) or `too_many_vectors` (more than
+    500), and only `judged` flags anything. `outliers` lists at most 20, highest score first,
+    each with `asset_id`, `annotation_id` and `occurrence_id` for a region, both scores and a
+    `reason`. Every flag is `info`: a rare but valid scene is flagged too, so never reject,
+    delete or relabel on one; show it to the person. Reads stored vectors, changes nothing and
+    runs no model.
+    """
+    with opened_workspace() as workspace:
+        parameters = OutlierParameters.overriding(
+            method=method, k=k, max_lof=max_lof, max_knn_distance=max_knn_distance
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        report = QualityService(workspace).assess_embedding_outliers(
+            dataset.id,
+            workspace_embedder(workspace).model,
+            parameters,
+            kind=kind,
+            extraction=RegionExtraction(
+                context_margin=context_margin,
+                min_side=min_side,
+                square=square,
+                mask_outside=mask_outside,
+            ),
+        )
+        return wire.embedding_outlier_report(report)

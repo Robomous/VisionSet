@@ -5754,6 +5754,184 @@
         "title": "EmbeddingOutcomeOut",
         "type": "object"
       },
+      "EmbeddingOutlierOut": {
+        "additionalProperties": false,
+        "description": "One vector unlike its neighbours: a signal for a person to look at, never a defect.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "knn_distance": {
+            "title": "Knn Distance",
+            "type": "number"
+          },
+          "lof": {
+            "title": "Lof",
+            "type": "number"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "key",
+          "severity",
+          "score",
+          "knn_distance",
+          "lof",
+          "reason"
+        ],
+        "title": "EmbeddingOutlierOut",
+        "type": "object"
+      },
+      "EmbeddingOutlierReportOut": {
+        "additionalProperties": false,
+        "description": "The trunk's current vectors of one kind scored against their neighbours. Changes nothing.",
+        "properties": {
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "evidence_version": {
+            "title": "Evidence Version",
+            "type": "integer"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/RegionExtractionOut"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/QualityLimitsOut"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "outliers": {
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingOutlierOut"
+            },
+            "title": "Outliers",
+            "type": "array"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/OutlierParametersOut"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unusable": {
+            "title": "Unusable",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "evidence_version",
+          "subject_id",
+          "model",
+          "kind",
+          "extraction",
+          "parameters",
+          "status",
+          "reason",
+          "current",
+          "stale",
+          "unusable",
+          "compared",
+          "digest",
+          "flagged",
+          "outliers",
+          "truncated",
+          "limits"
+        ],
+        "title": "EmbeddingOutlierReportOut",
+        "type": "object"
+      },
       "EmbeddingProvenanceOut": {
         "additionalProperties": false,
         "description": "How many stored vectors one model, revision and preprocessing produced.",
@@ -5820,6 +5998,14 @@
         ],
         "title": "EmbeddingRunOut",
         "type": "object"
+      },
+      "EmbeddingSubjectKind": {
+        "enum": [
+          "asset",
+          "region"
+        ],
+        "title": "EmbeddingSubjectKind",
+        "type": "string"
       },
       "ErrorBody": {
         "description": "The one error shape this API emits, at every status.",
@@ -8056,6 +8242,44 @@
           "component"
         ],
         "title": "OriginComponentBody",
+        "type": "object"
+      },
+      "OutlierMethod": {
+        "enum": [
+          "lof",
+          "knn"
+        ],
+        "title": "OutlierMethod",
+        "type": "string"
+      },
+      "OutlierParametersOut": {
+        "additionalProperties": false,
+        "description": "How the vectors were judged.",
+        "properties": {
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "max_knn_distance": {
+            "title": "Max Knn Distance",
+            "type": "number"
+          },
+          "max_lof": {
+            "title": "Max Lof",
+            "type": "number"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "k",
+          "max_lof",
+          "max_knn_distance"
+        ],
+        "title": "OutlierParametersOut",
         "type": "object"
       },
       "ParameterKind": {
@@ -18651,6 +18875,212 @@
         "summary": "Dataset Image Signals",
         "tags": [
           "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/outliers": {
+      "get": {
+        "description": "Stored vectors of the dataset's trunk unlike their neighbours, under the curated model.\n\nRead-only: reads current vectors, runs no model and changes nothing. Every flag is `info`, a\nsignal and never a defect. Fewer than `k + 1` vectors, or more than one call judges, are\nreported in `status` and flag nothing. An omitted parameter takes its default; one out of\nrange is 422 `INVALID_OUTLIER_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. The\nregion rule applies to `kind=region`. See `docs/content/quality.md#embedding-outliers`.",
+        "operationId": "dataset_outliers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EmbeddingSubjectKind",
+              "default": "asset"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OutlierMethod"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
+          {
+            "in": "query",
+            "name": "k",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "K"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lof",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lof"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_knn_distance",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Knn Distance"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context_margin",
+            "required": false,
+            "schema": {
+              "default": 0.1,
+              "maximum": 4.0,
+              "minimum": 0.0,
+              "title": "Context Margin",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_side",
+            "required": false,
+            "schema": {
+              "default": 32,
+              "maximum": 4096,
+              "minimum": 1,
+              "title": "Min Side",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "square",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Square",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mask_outside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mask Outside",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingOutlierReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Outliers",
+        "tags": [
+          "embeddings"
         ]
       }
     },

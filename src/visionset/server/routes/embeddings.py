@@ -16,11 +16,21 @@ from uuid import UUID
 from fastapi import Query
 
 from visionset.inference import embedding_session, workspace_embedder
-from visionset.kernel.domain import DEFAULT_REGION_EXTRACTION, EmbeddingSubject, RegionExtraction
+from visionset.kernel.domain import (
+    DEFAULT_REGION_EXTRACTION,
+    EmbeddingSubject,
+    EmbeddingSubjectKind,
+    OutlierMethod,
+    OutlierParameters,
+    RegionExtraction,
+)
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
 from visionset.kernel.services import EmbeddingService, QualityService
 from visionset.server.dependencies import WorkspaceDep, protected_router
-from visionset.server.embedding_evidence_models import EmbeddingEvidenceOut
+from visionset.server.embedding_evidence_models import (
+    EmbeddingEvidenceOut,
+    EmbeddingOutlierReportOut,
+)
 from visionset.server.embedding_models import (
     AssetEmbedRequest,
     EmbeddingListOut,
@@ -150,3 +160,45 @@ def dataset_embedding_evidence(
         ),
     )
     return EmbeddingEvidenceOut.of(evidence)
+
+
+@dataset_router.get("/outliers", responses=documented(404))
+def dataset_outliers(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+    method: OutlierMethod | None = None,
+    k: int | None = None,
+    max_lof: float | None = None,
+    max_knn_distance: float | None = None,
+    context_margin: Annotated[
+        float, Query(ge=0.0, le=MAX_CONTEXT_MARGIN)
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[int, Query(ge=1, le=MAX_MIN_SIDE)] = _DEFAULTS.min_side,
+    square: bool = _DEFAULTS.square,
+    mask_outside: bool = _DEFAULTS.mask_outside,
+) -> EmbeddingOutlierReportOut:
+    """Stored vectors of the dataset's trunk unlike their neighbours, under the curated model.
+
+    Read-only: reads current vectors, runs no model and changes nothing. Every flag is `info`, a
+    signal and never a defect. Fewer than `k + 1` vectors, or more than one call judges, are
+    reported in `status` and flag nothing. An omitted parameter takes its default; one out of
+    range is 422 `INVALID_OUTLIER_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. The
+    region rule applies to `kind=region`. See `docs/content/quality.md#embedding-outliers`.
+    """
+    parameters = OutlierParameters.overriding(
+        method=method, k=k, max_lof=max_lof, max_knn_distance=max_knn_distance
+    )
+    report = QualityService(workspace).assess_embedding_outliers(
+        dataset_id,
+        workspace_embedder(workspace).model,
+        parameters,
+        kind=kind,
+        extraction=RegionExtraction(
+            context_margin=context_margin,
+            min_side=min_side,
+            square=square,
+            mask_outside=mask_outside,
+        ),
+    )
+    return EmbeddingOutlierReportOut.of(report)

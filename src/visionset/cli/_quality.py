@@ -1,5 +1,5 @@
 # usage: from visionset.cli._quality import print_quality
-"""Renderings of the quality, image-signal and suspect-annotation reports."""
+"""Renderings of the quality, image-signal, embedding-outlier and suspect-annotation reports."""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import document, note
-from visionset.kernel.domain import ImageSignalReport, QualityReport, SuspectAnnotationReport
+from visionset.kernel.domain import (
+    EmbeddingOutlierReport,
+    ImageSignalReport,
+    QualityReport,
+    SuspectAnnotationReport,
+)
 
 
 def print_quality(report: QualityReport, *, json_out: bool) -> None:
@@ -61,6 +66,32 @@ def print_image_signals(report: ImageSignalReport, *, json_out: bool) -> None:
             typer.echo(f"         and {one.count - len(one.evidence)} more")
     if report.truncated:
         note("Evidence lists are cut; --json carries the counts and the cap.")
+
+
+def print_outliers(report: EmbeddingOutlierReport, *, json_out: bool) -> None:
+    """The embedding outliers as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.embedding_outlier_report(report))
+        return
+    given = report.parameters
+    typer.echo(
+        f"Embedding outliers v{report.version}, {report.kind.value} vectors of "
+        f"{report.model.model_id}@{report.model.revision[:12]}: {report.current} current, "
+        f"{report.stale} stale (not judged), {report.unusable} unusable, {report.compared} "
+        f"compared; {given.method.value}, k={given.k}. Signals, not confirmed defects."
+    )
+    if report.reason is not None:
+        typer.echo(f"{report.status.value}: {report.reason}")
+        return
+    typer.echo(f"{report.flagged} flagged.")
+    for one in report.outliers:
+        region = "" if one.annotation_id is None else f" region {one.annotation_id}"
+        typer.echo(
+            f"INFO     {one.score:.4f}  {one.asset_id}{region}  "
+            f"lof {one.lof:.4f}, knn {one.knn_distance:.4f}"
+        )
+    if report.truncated:
+        note("The list is cut; --json carries the count and the cap.")
 
 
 def print_suspects(report: SuspectAnnotationReport, *, json_out: bool) -> None:

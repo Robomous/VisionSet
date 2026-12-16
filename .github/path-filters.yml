@@ -42,6 +42,8 @@ python:
   - "frontend/ui-core/src/screens/inferenceCatalog.ts"
   # Read by `tests/inference/test_admission_records.py`.
   - "docs/content/architecture/backend/admission-record.md"
+  # Read by `tests/kernel/test_quality_signal_evaluation.py`.
+  - "docs/content/quality.md"
   # Read by `tests/server/test_offers_fixture.py`.
   - "frontend/ui-core/src/testing/serverOffers.fixture.json"
   - "examples/**"

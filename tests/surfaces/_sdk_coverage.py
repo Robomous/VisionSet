@@ -284,6 +284,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "QualityService": _service(
         {
             "assess_dataset": "dataset_quality",
+            "assess_embedding_outliers": "dataset_outliers",
             "assess_embeddings": "dataset_embedding_evidence",
             "assess_image_signals": "dataset_image_signals",
             "assess_release": "get_release_quality",

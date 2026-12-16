@@ -124,6 +124,8 @@ from visionset.kernel.domain import (
     DraftLabelClass,
     EmbeddingEvidence,
     EmbeddingModel,
+    EmbeddingOutlier,
+    EmbeddingOutlierReport,
     EmbeddingProvenance,
     EmbeddingSubjectKind,
     EnvironmentDifference,
@@ -148,6 +150,9 @@ from visionset.kernel.domain import (
     ObservedLabel,
     OccurrencePage,
     OccurrenceRef,
+    OutlierMethod,
+    OutlierParameters,
+    OutlierStatus,
     ParameterKind,
     PlanKey,
     PlanMismatch,
@@ -272,6 +277,33 @@ EMBEDDING_EVIDENCE = EmbeddingEvidence(
     ),
     stale_total=1,
     truncated=False,
+)
+
+EMBEDDING_OUTLIERS = EmbeddingOutlierReport(
+    subject_id=str(ASSET.id),
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    kind=EmbeddingSubjectKind.REGION,
+    extraction=RegionExtraction(context_margin=0.2, mask_outside=True),
+    parameters=OutlierParameters(method=OutlierMethod.KNN, k=3, max_knn_distance=0.25),
+    status=OutlierStatus.JUDGED,
+    current=5,
+    stale=1,
+    unusable=1,
+    compared=4,
+    digest="d" * 64,
+    flagged=1,
+    outliers=(
+        EmbeddingOutlier(
+            asset_id=ASSET.id,
+            annotation_id=uuid4(),
+            occurrence_id=uuid4(),
+            key="k",
+            score=0.5,
+            knn_distance=0.5,
+            lof=2.25,
+            reason="far. A signal, not a confirmed defect.",
+        ),
+    ),
 )
 
 #: A plan with both halves populated and one class carrying both reasons at
@@ -697,6 +729,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.embedding_evidence(EMBEDDING_EVIDENCE),
         embedding_evidence_models.EmbeddingEvidenceOut,
     ),
+    (
+        "embedding_outlier_report",
+        wire.embedding_outlier_report(EMBEDDING_OUTLIERS),
+        embedding_evidence_models.EmbeddingOutlierReportOut,
+    ),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
     # reader, and the third-party `dummy` with no evidence at all are all present.
@@ -885,6 +922,12 @@ def test_embedding_evidence_agrees_value_for_value_with_the_rest_model() -> None
     served = embedding_evidence_models.EmbeddingEvidenceOut.of(EMBEDDING_EVIDENCE)
 
     assert wire.embedding_evidence(EMBEDDING_EVIDENCE) == served.model_dump(mode="json")
+
+
+def test_embedding_outliers_agree_value_for_value_with_the_rest_model() -> None:
+    served = embedding_evidence_models.EmbeddingOutlierReportOut.of(EMBEDDING_OUTLIERS)
+
+    assert wire.embedding_outlier_report(EMBEDDING_OUTLIERS) == served.model_dump(mode="json")
 
 
 @pytest.mark.parametrize("has_depth", [False, True])
@@ -1294,6 +1337,7 @@ SHAPES: dict[str, Any] = {
     "image_signal_report": shapes.ImageSignalReport,
     "suspect_annotation_report": shapes.SuspectAnnotationReport,
     "embedding_evidence": shapes.EmbeddingEvidence,
+    "embedding_outlier_report": shapes.EmbeddingOutlierReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

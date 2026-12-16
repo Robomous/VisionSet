@@ -957,6 +957,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/outliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Outliers
+         * @description Stored vectors of the dataset's trunk unlike their neighbours, under the curated model.
+         *
+         *     Read-only: reads current vectors, runs no model and changes nothing. Every flag is `info`, a
+         *     signal and never a defect. Fewer than `k + 1` vectors, or more than one call judges, are
+         *     reported in `status` and flag nothing. An omitted parameter takes its default; one out of
+         *     range is 422 `INVALID_OUTLIER_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. The
+         *     region rule applies to `kind=region`. See `docs/content/quality.md#embedding-outliers`.
+         */
+        get: operations["dataset_outliers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/quality": {
         parameters: {
             query?: never;
@@ -7475,6 +7501,71 @@ export interface components {
             status: string;
         };
         /**
+         * EmbeddingOutlierOut
+         * @description One vector unlike its neighbours: a signal for a person to look at, never a defect.
+         */
+        EmbeddingOutlierOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Key */
+            key: string;
+            /** Knn Distance */
+            knn_distance: number;
+            /** Lof */
+            lof: number;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Reason */
+            reason: string;
+            /** Score */
+            score: number;
+            /** Severity */
+            severity: string;
+        };
+        /**
+         * EmbeddingOutlierReportOut
+         * @description The trunk's current vectors of one kind scored against their neighbours. Changes nothing.
+         */
+        EmbeddingOutlierReportOut: {
+            /** Compared */
+            compared: number;
+            /** Current */
+            current: number;
+            /** Digest */
+            digest: string;
+            /** Evidence Version */
+            evidence_version: number;
+            extraction: components["schemas"]["RegionExtractionOut"];
+            /** Flagged */
+            flagged: number;
+            /** Kind */
+            kind: string;
+            limits: components["schemas"]["QualityLimitsOut"];
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Outliers */
+            outliers: components["schemas"]["EmbeddingOutlierOut"][];
+            parameters: components["schemas"]["OutlierParametersOut"];
+            /** Reason */
+            reason: string | null;
+            /** Stale */
+            stale: number;
+            /** Status */
+            status: string;
+            /** Subject Id */
+            subject_id: string;
+            /** Truncated */
+            truncated: boolean;
+            /** Unusable */
+            unusable: number;
+            /** Version */
+            version: number;
+        };
+        /**
          * EmbeddingProvenanceOut
          * @description How many stored vectors one model, revision and preprocessing produced.
          */
@@ -7503,6 +7594,11 @@ export interface components {
             /** Reused */
             reused: number;
         };
+        /**
+         * EmbeddingSubjectKind
+         * @enum {string}
+         */
+        EmbeddingSubjectKind: "asset" | "region";
         /**
          * ErrorBody
          * @description The one error shape this API emits, at every status.
@@ -8620,6 +8716,25 @@ export interface components {
              * Format: uuid
              */
             connection_id: string;
+        };
+        /**
+         * OutlierMethod
+         * @enum {string}
+         */
+        OutlierMethod: "lof" | "knn";
+        /**
+         * OutlierParametersOut
+         * @description How the vectors were judged.
+         */
+        OutlierParametersOut: {
+            /** K */
+            k: number;
+            /** Max Knn Distance */
+            max_knn_distance: number;
+            /** Max Lof */
+            max_lof: number;
+            /** Method */
+            method: string;
         };
         /**
          * ParameterKind
@@ -14149,6 +14264,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImageSignalReportOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_outliers: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["EmbeddingSubjectKind"];
+                method?: components["schemas"]["OutlierMethod"] | null;
+                k?: number | null;
+                max_lof?: number | null;
+                max_knn_distance?: number | null;
+                context_margin?: number;
+                min_side?: number;
+                square?: boolean;
+                mask_outside?: boolean;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingOutlierReportOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

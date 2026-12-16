@@ -152,8 +152,17 @@ report was produced.
 ### What is measured
 
 Each image is decoded as ingest decodes it, with its EXIF orientation applied, so `width` and
-`height` are the size a viewer shows. The other measurements are taken on a grayscale copy no
-longer than 512 pixels on its long edge, so a threshold means the same thing at any resolution.
+`height` are the size a viewer shows. The other measurements are taken on a grayscale copy: the
+image is converted to 8-bit luma (0.299 R + 0.587 G + 0.114 B) and then shrunk by box averaging
+until its long edge is at most 512 pixels, never enlarged, so a threshold means the same thing at
+any resolution.
+
+- **Sharpness** is the variance of the 4-neighbour Laplacian (kernel `0 1 0 / 1 -4 1 / 0 1 0`)
+  of the grayscale copy, its one-pixel border left out. Each response is stored offset by 128 and
+  clamped to 0-255, so an edge stronger than 128 counts as 128 and the variance is at most 16384.
+- **Brightness** is the mean grey value, 0 to 255, and **contrast** its population standard
+  deviation.
+- **Clipping** is the share of the copy's pixels at grey 0 to 2 or 253 to 255.
 
 | Code | Measured value | Threshold | Default | Range |
 | --- | --- | --- | --- | --- |
@@ -186,12 +195,21 @@ code does not change `version`; removing, renaming or re-meaning a code or a mea
 Missing or corrupt media is `IMAGE_UNMEASURABLE` here and is never a crash; the quality report's
 `MEDIA_MISSING` and `MEDIA_CORRUPT` are where that is a finding.
 
+### Bit depth and colour
+
+Every measurement is on 8 bits. A colour, palette or alpha image is converted to luma as above;
+alpha is ignored, so the colour stored under a transparent pixel counts. A PNG with 16 bits per
+colour channel is reduced to 8 bits per channel when it is decoded, and measures exactly as its
+8-bit version does. **A 16-bit greyscale PNG is not scaled:** every sample above 255 reads as
+white, so such an image measures as bright and clipped whatever it shows, and its exposure,
+clipping, contrast and sharpness signals say nothing about it. JPEG is always 8 bits here. The
+kernel's tests hold each of these behaviours, the 16-bit greyscale one included.
+
 ### What image signals cannot tell you
 
-- **Embedding outliers are not available.** Finding images unlike the rest of a dataset needs image
-  embeddings. VisionSet stores them (#1769) but no outlier diagnostic reads them yet (#1723), and
-  no signal stands in for one. Near-duplicate groups of stored vectors are the analytics
-  [`diversity`](analytics.md#a-result) metric, not a signal.
+- **Whether an image is unusual for this dataset.** That is a question about stored embeddings,
+  not pixels: see [embedding outliers](#embedding-outliers). Near-duplicate groups of stored
+  vectors are the analytics [`diversity`](analytics.md#a-result) metric, not a signal.
 - **Whether a signal matters.** A threshold is a number, not a judgment about the task.
 - **Local defects.** Every measurement is over the whole image, so a sharp background behind a
   blurred subject reads as sharp.
@@ -434,6 +452,196 @@ with the number of annotations or stale vectors. The work does: one annotation r
 observation read per 2D annotation, and one crop computation per region of a confirmed image, so it
 takes time in proportion to the trunk's labels. No bound caps either yet; analytics that reuse this
 read over large datasets need a bounded query first (#1847). The browser does not show it.
+
+## Embedding outliers
+
+The embedding-outlier report scores the stored vectors of a dataset's trunk against their
+neighbours and lists the ones unlike them. It is a separate, read-only report beside the quality
+report, not part of it: **an outlier is a signal, not a confirmed defect**. A rare but valid scene
+(the only snow frame, the one night drive) is exactly what it finds, so nothing refuses, rejects,
+removes or relabels anything on one, and every row has severity `info`.
+
+```python
+quality.assess_embedding_outliers(dataset.id, model)  # the defaults below
+quality.assess_embedding_outliers(dataset.id, model, OutlierParameters(k=10))
+quality.assess_embedding_outliers(dataset.id, model, kind=EmbeddingSubjectKind.REGION)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_embedding_outliers(dataset_id, model, parameters=None, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
+| REST | `GET /datasets/{id}/outliers?kind=&method=&k=&max_lof=&max_knn_distance=&context_margin=&min_side=&square=&mask_outside=` |
+| CLI | `visionset dataset outliers -p PROJECT [--kind asset\|region] [--method lof\|knn] [--k N] [--max-lof X] [--max-knn-distance X] [--json]` |
+| MCP | `get_embedding_outliers(project, kind?, method?, k?, max_lof?, max_knn_distance?, ...)` |
+
+All four return the same report for the same state and parameters; the CLI exits 0 whenever the
+report was produced. As with [embedding evidence](#embedding-evidence), the SDK judges against the
+`EmbeddingModel` it is given, whose revision must be pinned, and REST, the CLI and MCP against the
+curated SigLIP 2 model. It runs no model: vectors must already be stored, by embedding the dataset
+first.
+
+### Which vectors are judged
+
+A vector is judged only when it is **current**: its key is the one its asset, or its region,
+would get now under the model and the region rule named, the judgement embedding evidence makes.
+`kind=asset` (the default) judges whole-image vectors among themselves; `kind=region` judges
+region vectors among themselves, under the region rule's four parameters. The two are never mixed.
+A stale vector of that kind is counted in `stale` and never judged, and a current vector that
+cannot be compared (all zero, or of a dimension fewer vectors have) is counted in `unusable`.
+
+### How a vector is scored
+
+Distances are cosine distances, one minus the cosine of the angle between two vectors, so 0 for
+the same direction and 2 for opposite ones; length does not matter. Every pair is compared, in pure
+Python, and each vector's `k` nearest neighbours are taken by distance, then by subject id, so a
+tie is broken the same way everywhere. Two scores are computed for every vector:
+
+- **`knn_distance`**: the mean distance to its `k` nearest neighbours. It measures how far a vector
+  is from the rest, in absolute terms.
+- **`lof`**, the Local Outlier Factor: the mean local density of its neighbours divided by its own,
+  where a local density is the inverse of the mean reachability distance to the `k` nearest
+  neighbours. About 1 means as dense as its neighbourhood; well above 1 means sparser than its
+  neighbours are. A floor of 1e-10 keeps the density of exact duplicates finite, but not small:
+  see the duplicates limit below. LOF has no upper bound, and values in the millions occur.
+
+`method` chooses which score flags; both are always reported, and `score` is the one that flagged.
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `method` | `lof` | `lof` or `knn` |
+| `k` | 5 | 1 to 50 |
+| `max_lof` | 1.5 | 1 to 100 |
+| `max_knn_distance` | 0.5 | 0 to 2 |
+
+Every parameter is optional; an omitted one takes its default. A value out of range or not finite
+is refused with `INVALID_OUTLIER_PARAMETERS` (422 over REST), and no vector is read before the
+parameters are validated; a `method` or
+`kind` outside its vocabulary is a validation error. `lof` is the default because the
+[evaluation](#evaluation-protocol) found that it flags outliers in tight and diffuse
+neighbourhoods alike, while a fixed `max_knn_distance` either misses an outlier beside a tight
+group or flags the members of a diffuse one, and a good value depends on the embedding model.
+
+### When nothing is judged
+
+`status` says whether anything was judged:
+
+| `status` | When | Flags |
+| --- | --- | --- |
+| `judged` | at least `k + 1` comparable vectors, and at most 500 current ones | as scored |
+| `not_enough_vectors` | fewer than `k + 1` comparable vectors | none |
+| `too_many_vectors` | more than 500 current vectors | none, and no vector is read |
+
+A group too small to judge is never flagged: every vector needs `k` neighbours, and with fewer the
+scores would describe the group, not a vector. `reason` says which case it was and is null when
+`status` is `judged`.
+
+### What the report carries
+
+`version` (currently 1), `evidence_version` (the [embedding evidence](#embedding-evidence)
+version whose currency rule chose the vectors), `subject_id` (the dataset's id), `model`, `kind`,
+`extraction` and `parameters` (what it was judged against), `status`, `reason`, `current`,
+`stale`, `unusable`, `compared` (the vectors judged; 0 unless `judged`), `digest` (a SHA-256 of the
+sorted subjects and keys compared, so a rerun can tell the same input from a changed one),
+`flagged` (exact), `outliers`, `truncated` and `limits`. Each outlier has `asset_id`,
+`annotation_id` and `occurrence_id` (null for a whole-image vector; a region keeps the occurrence
+it is observed at), `key`, `severity` (always `info`), `score`, `knn_distance`, `lof` (each rounded
+to 4 places) and a `reason` naming the score, the threshold and that it is a signal. At most 20
+outliers are listed, highest score first, then by asset id, annotation id and key; the report
+carries no time, so the same vectors and parameters give the same bytes. Adding a field does not
+change `version`; removing, renaming or re-meaning a field, a score or a status does.
+
+### Limits
+
+- **At most 500 vectors per call, by design for now.** Every pair is compared by brute force in
+  pure Python, so the time grows with the square of the vectors: 500 vectors of 768 dimensions
+  take about 2.5 seconds of scoring on a laptop, besides reading them. Above the bound the call
+  answers `too_many_vectors` rather than sampling, so no result silently covers part of a dataset.
+  A bounded nearest-neighbour index is what would lift it.
+- **A signal, not a verdict.** Under `lof`, a rare but valid scene with fewer than `k` members of
+  its own is flagged, because nothing nearby resembles it (18 of 27 such members in the
+  [evaluation](#evaluation-protocol)); one with at least `k + 1` close members is usually not.
+  Raising `k` makes larger rare groups look like outliers too. `knn` at its default flagged none
+  of those 27.
+- **Exact duplicates inflate their near-twins.** When `k` or more vectors are identical, as the
+  vectors of `DUPLICATE_CONTENT` assets are, their local density is almost infinite, so a
+  vector that is merely close to them gets a LOF in the millions and outranks a real outlier,
+  however small its `knn_distance`. Read the quality report's `DUPLICATE_CONTENT` first, or
+  remove the duplicates, before reading the list, and look at `knn_distance` beside `lof`.
+- **Evaluated at 32 dimensions only.** The defaults were evaluated on 32-dimensional synthetic
+  vectors; in low-dimensional embeddings they may flag more.
+- **Only as good as the embedding model.** Two images the model maps close together are
+  neighbours whatever they show.
+- The browser does not show it.
+
+## Evaluation protocol
+
+Both diagnostics were evaluated on deterministic synthetic data with known labels, at their
+documented defaults. The kernel's tests rebuild the data, recompute every number below and fail
+when one no longer matches this page (`tests/kernel/test_quality_signal_evaluation.py`).
+
+### Embedding outliers
+
+**Data.** Vectors of 32 dimensions around random unit directions, for each of the seeds 1, 2 and 3: four common
+scenes of 60 members around random directions, with per-coordinate Gaussian spreads of 0.01,
+0.03, 0.08 and 0.15 (tight to diffuse); three rare but legitimate scenes of 8 members with spread
+0.02; 6 **global** outliers, each a random direction; and 6 **local** outliers, each a step of
+0.35 in a random direction off the centre of one of the two tightest scenes. Only the global and
+local outliers are positives. **Method.** Each method at its defaults (`k=5`, `max_lof=1.5` or
+`max_knn_distance=0.5`); precision is outliers flagged over everything flagged, recall outliers
+flagged over all outliers, summed over the three seeds.
+
+| Method | Parameters | Global found | Local found | False flags | Precision | Recall |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lof` | k=5, max_lof=1.5 | 18 of 18 | 18 of 18 | 1 | 0.97 | 1.00 |
+| `knn` | k=5, max_knn_distance=0.5 | 18 of 18 | 0 of 18 | 0 | 1.00 | 0.50 |
+
+No rare-scene member was flagged by either method. `knn` finds every global outlier and misses
+every local one: a step that is far from a tight scene is still near in absolute terms, and any
+threshold low enough to catch it flags members of the diffuse scene. That is why `lof` is the
+default. The one `lof` false flag is a member of a common scene.
+
+**Rare scenes smaller than `k`.** The same data with rare scenes of 3 members instead of 8:
+
+| Method | Rare-scene members flagged |
+| --- | --- |
+| `lof` | 18 of 27 |
+| `knn` | 0 of 27 |
+
+A legitimate scene with fewer than `k` members looks like a cluster of outliers to `lof`, which
+is why an outlier is a signal for a person to look at and never a reason to remove anything.
+
+### Image signals
+
+**Data.** The textured test pattern at 256 by 192 pixels: 20 clean images (seeds 0 to 19); 4
+each (seeds 0 to 3) blurred (Gaussian radius 4), darkened (every value divided by 8), brightened
+(225 plus a ninth of each value), flattened (120 plus a thirty-second of each value) and two
+thirds blacked out (clipped); and 4 tiny images of 32 by 24. **Method.** Default thresholds; for
+each degradation, recall is the share of its images raising its expected code and precision the
+share of all images raising that code that carry the degradation. The last row counts any code.
+
+| Degradation | Expected code | Raised | Precision | Recall |
+| --- | --- | --- | --- | --- |
+| blurred | `IMAGE_BLURRY` | 4 of 4 | 0.36 | 1.00 |
+| dark | `IMAGE_UNDEREXPOSED` | 4 of 4 | 1.00 | 1.00 |
+| bright | `IMAGE_OVEREXPOSED` | 4 of 4 | 1.00 | 1.00 |
+| flat | `IMAGE_LOW_CONTRAST` | 4 of 4 | 0.33 | 1.00 |
+| clipped | `IMAGE_CLIPPED` | 4 of 4 | 1.00 | 1.00 |
+| tiny | `IMAGE_TOO_SMALL` | 4 of 4 | 1.00 | 1.00 |
+| any degradation | any code | 24 of 24 | 1.00 | 1.00 |
+
+No clean image raised a code. The low precisions are codes raised together: darkened, brightened
+and flattened images also lose contrast, and flattened ones, some brightened ones and one tiny one
+also read as blurry, because a flat image has no edges to measure. A real dark frame from a night
+drive is measured exactly as the darkened pattern is: the signal cannot tell an exposure defect
+from a scene that is dark.
+
+### What the evaluation does not show
+
+The data is synthetic, so the numbers say the code computes what this page describes and that the
+defaults separate the cases built here; they are not a measured accuracy on real images or real
+embeddings, whose neighbourhoods differ by model. To measure the diagnostics on your own data,
+follow [Evaluating it](#evaluating-it) above with outliers or degradations you inject yourself,
+and keep the labels.
 
 ## How it fits with publishing and exporting
 

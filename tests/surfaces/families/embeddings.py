@@ -1,4 +1,5 @@
-"""Behavioral parity scenarios for dataset embeddings (#1769) and their evidence (#1844).
+"""Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844) and their
+outliers (#1776).
 
 Embedding whole images, embedding the regions of confirmed assets, and listing what an asset
 carries, with the same stand-in for the SigLIP 2 driver on every surface. A region's key holds
@@ -20,7 +21,12 @@ from tests.surfaces._world import World
 from tests.surfaces.families.sources import ref
 
 from visionset import wire
-from visionset.kernel.domain import EmbeddingSubject, RegionExtraction
+from visionset.kernel.domain import (
+    EmbeddingSubject,
+    EmbeddingSubjectKind,
+    OutlierParameters,
+    RegionExtraction,
+)
 from visionset.kernel.services import (
     EmbeddingService,
     ProjectService,
@@ -72,6 +78,16 @@ def with_embedded_regions_and_assets(world: World) -> None:
     _embedded(world, regions=True, assets=True)
 
 
+def with_every_asset_embedded(world: World) -> None:
+    with WorkspaceService.open(world.root) as workspace:
+        EmbeddingService(workspace).embed(
+            world.project_id,
+            [EmbeddingSubject.of_asset(one) for one in world.assets],
+            MODEL,
+            FakeEmbedder(),
+        )
+
+
 def _run(surface: Any, value: dict[str, Any]) -> Outcome:
     return ok(
         model=value["model"],
@@ -106,6 +122,18 @@ def _evidence(surface: Any, value: dict[str, Any]) -> Outcome:
     return ok(
         **{k: v for k, v in value.items() if k not in {"subject_id", "stale"}},
         stale=sorted(stale, key=lambda one: json.dumps(one, sort_keys=True)),
+    )
+
+
+def _outliers(surface: Any, value: dict[str, Any]) -> Outcome:
+    """A region's key and so its vector hold its annotation's id, so only an asset vector's
+    scores compare across workspaces; the digest names keys and is dropped for the same reason."""
+    rows = [
+        surface._scrub({k: v for k, v in one.items() if k != "key"}) for one in value["outliers"]
+    ]
+    return ok(
+        **{k: v for k, v in value.items() if k not in {"subject_id", "digest", "outliers"}},
+        outliers=rows,
     )
 
 
@@ -173,6 +201,19 @@ class SdkVerbs:
 
         return self._try(act)
 
+    def embed_outliers(self: Any, kind: str = "asset", k: int | None = None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            dataset = ProjectService(ws).get_dataset(self.world.project_id)
+            report = QualityService(ws).assess_embedding_outliers(
+                dataset.id,
+                MODEL,
+                OutlierParameters.overriding(k=k),
+                kind=EmbeddingSubjectKind(kind),
+            )
+            return _outliers(self, plain(wire.embedding_outlier_report(report)))
+
+        return self._try(act)
+
 
 class RestVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -208,6 +249,13 @@ class RestVerbs:
             params={"mask_outside": mask_outside},
         )
         return self._fold(self._answer(response, 200), lambda value: _evidence(self, value))
+
+    def embed_outliers(self: Any, kind: str = "asset", k: int | None = None) -> Outcome:
+        params: dict[str, Any] = {"kind": kind}
+        if k is not None:
+            params["k"] = k
+        response = self.client.get(f"/datasets/{self.world.dataset_id}/outliers", params=params)
+        return self._fold(self._answer(response, 200), lambda value: _outliers(self, value))
 
 
 class CliVerbs:
@@ -249,6 +297,11 @@ class CliVerbs:
         )
         return self._fold(code, body, lambda value: _evidence(self, value))
 
+    def embed_outliers(self: Any, kind: str = "asset", k: int | None = None) -> Outcome:
+        extra = [] if k is None else ["--k", str(k)]
+        code, body = self._run("dataset", "outliers", "--project", PROJECT, "--kind", kind, *extra)
+        return self._fold(code, body, lambda value: _outliers(self, value))
+
 
 class McpVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -289,6 +342,16 @@ class McpVerbs:
             lambda value: _evidence(self, value),
             project=PROJECT,
             mask_outside=mask_outside,
+        )
+
+    def embed_outliers(self: Any, kind: str = "asset", k: int | None = None) -> Outcome:
+        extra = {} if k is None else {"k": k}
+        return self._fold(
+            "get_embedding_outliers",
+            lambda value: _outliers(self, value),
+            project=PROJECT,
+            kind=kind,
+            **extra,
         )
 
 
@@ -425,5 +488,48 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=with_embedded_regions_and_assets,
         expected={"extraction.mask_outside": True, "assets_current": 1},
+    ),
+    Scenario(
+        "embed-outliers-before-any-vector",
+        "promoted",
+        "embed_outliers",
+        {},
+        ALL,
+        expected={"status": "not_enough_vectors", "current": 0, "outliers": []},
+    ),
+    Scenario(
+        "embed-outliers-judged",
+        "promoted",
+        "embed_outliers",
+        {"k": 2},
+        ALL,
+        prepare=with_every_asset_embedded,
+        expected={"status": "judged", "stale": 0, "parameters.k": 2, "reason": None},
+    ),
+    Scenario(
+        "embed-outliers-of-regions-too-few-to-judge",
+        "promoted",
+        "embed_outliers",
+        {"kind": "region"},
+        ALL,
+        prepare=with_embedded_regions_and_assets,
+        expected={"kind": "region", "current": 3, "status": "not_enough_vectors"},
+    ),
+    Scenario(
+        "embed-outliers-a-moved-region-is-stale",
+        "promoted",
+        "embed_outliers",
+        {"kind": "region", "k": 1},
+        ALL,
+        prepare=with_a_moved_region,
+        expected={"current": 2, "stale": 1, "status": "judged"},
+    ),
+    Scenario(
+        "embed-outliers-invalid-k",
+        "promoted",
+        "embed_outliers",
+        {"k": 0},
+        ALL,
+        refusal="INVALID_OUTLIER_PARAMETERS",
     ),
 )
