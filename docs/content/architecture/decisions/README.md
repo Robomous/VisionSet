@@ -88,6 +88,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | [A class example bank holds references, never copies](a-class-example-bank-holds-references-never-copies.md) | A per-class, per-schema-version bank of at most 50 positive and 50 negative examples kept by reference to confirmed labels; stale evidence is reported, never followed, and a snapshot refuses it. |
 | [Examples re-rank and gate a detector's candidates](examples-re-rank-and-gate-a-detectors-candidates.md) | A detector localizes and a class bank's reviewed examples score each candidate by embedding similarity, with the bank's own model and region rule or a refusal; the score is an uncalibrated similarity, the caller names the threshold, and nothing is written. |
 | [A vector index is an exact cosine scan over stored embeddings](a-vector-index-is-an-exact-scan-over-stored-embeddings.md) | Nearest vectors are found by scoring every current vector of one model and subject kind with a reproducible `fsum` cosine, ties broken by subject; the index is derived and stores nothing, a rebuild equals a fresh build, and no ANN is shipped. |
+| [A near-duplicate group is an anchored clique](a-near-duplicate-group-is-an-anchored-clique.md) | Exact duplicates are a content digest; near duplicates are stored vectors at least a threshold apart in cosine, retrieved from the exact index and scored again, grouped so that every pair in a group clears the threshold, with chains reported as bridges, never merged. |
 
 ## Tracking across frames
 

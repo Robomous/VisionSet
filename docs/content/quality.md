@@ -104,7 +104,8 @@ calls even though the release cannot.
 ### Duplicates
 
 Within one project, identical bytes are one asset, so `DUPLICATE_CONTENT` fires only on data that
-bypassed that rule, such as a hand-built or imported manifest. It is exact-hash only.
+bypassed that rule, such as a hand-built or imported manifest. It is exact-hash only; images that
+look alike with other bytes are the separate [near-duplicate report](#near-duplicates).
 
 ## Reading it
 
@@ -1160,6 +1161,141 @@ pages of one search, read with unchanged evidence, concatenate to the one big pa
 - **Depth 1,000.** Pages stop at rank 1,000.
 - **Exact only.** No approximate index; a later one would be measured against this search.
 
+## Near duplicates
+
+The near-duplicate report lists, for one scope, the images that are **exact duplicates** (one
+content digest) and the groups of images or regions that are **near duplicates** (stored vectors
+at least a cosine threshold apart). It is read-only, a separate report beside the quality report:
+it runs no model, reads no weights, adds no quality issue and deletes, merges or re-splits
+nothing. A group is evidence for a person to review, never a verdict. The rule is
+[a near-duplicate group is an anchored clique](architecture/decisions/a-near-duplicate-group-is-an-anchored-clique.md).
+
+```python
+from visionset.kernel.domain import NearDuplicateQuery
+
+report = quality.assess_near_duplicates(project.id, NearDuplicateQuery(threshold=0.97), model)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_near_duplicates(project_id, NearDuplicateQuery, model)` |
+| REST | `POST /projects/{id}/embeddings/near-duplicates` with `kind`, `release_id`, `threshold`, `candidates`, `limit` and the four region-rule fields |
+| CLI | `visionset embed near-duplicates -p PROJECT [--regions] [--release TAG] [--threshold F] [--candidates N] [--limit N] [--context-margin F] [--min-side N] [--no-square] [--mask-outside] [--json]` |
+| MCP | `find_near_duplicates(project, kind?, tag?, threshold?, candidates?, limit?, ...)` |
+
+The SDK compares the vectors of the `EmbeddingModel` it is given; REST, the CLI and MCP compare
+those of the curated SigLIP 2 model. Every surface checks the query's knobs first
+(`VALIDATION_ERROR`), then the project and the release, then what can be compared.
+
+### What is compared
+
+| Knob | Meaning |
+| --- | --- |
+| `kind` | `asset` (default) compares whole images; `region` compares the regions of the trunk's 2D labels under the region rule given. Never across kinds |
+| scope | the project's dataset trunk, or a release's images (`release_id`, `--release`, `tag`). A region comparison over a release is `EMBEDDING_INVALID`, as for [similarity search](#candidates-filters-and-scores) |
+| `threshold` | 0.5 to 1, default 0.95: the lowest cosine of a near pair, inclusive |
+| `candidates` | 1 to 50, default 10: how many nearest vectors each vector retrieves from the exact index |
+| `limit` | 1 to 200, default 50: the most exact groups, near groups and bridges listed, each |
+
+Only **current** vectors are compared, as [embedding evidence](#embedding-evidence) judges them;
+embed first with `visionset embed run`. A scope holding more than 1,000 vectors is
+`EMBEDDING_INVALID`: compare a release, or the images rather than the regions. The count is
+taken from the stored descriptors, so an oversized scope is refused before any vector is read,
+and only the scope's own vectors are indexed.
+
+**Exact duplicates** are the members sharing a content hash, the grouping `DUPLICATE_CONTENT`
+uses. Identical bytes share one vector, so they are never a near pair; the near report names them
+once, by the lowest member id. Exact groups are listed for images only.
+
+**Near duplicates.** Each vector retrieves its `candidates` nearest, and every pair at least the
+threshold is a candidate edge. Groups are built strongest pair first: a pair of two subjects in
+no group yet seeds a group, which then takes the subject whose weakest score to every member is
+highest, while that clears the threshold. **Every pair inside a group is at least the
+threshold**, and each such score is computed, also for pairs retrieval did not return. A subject is
+in one group at most. A pair at least the threshold that is not inside one group is a **bridge**,
+and a group a bridge touches is `chained`: something near one member is not near all of them.
+Similarity is never treated as transitive, so a slow pan whose first and last frames differ is
+groups joined by bridges, not one group.
+
+### What a report carries
+
+`version` (currently 1), `identity` and `index_version` of the index the candidates came from,
+`metric` (`cosine`), `score`, `model`, `extraction` (null for images), `subject_kind`, `scope`,
+`evidence_revision`, `threshold`, `candidates`, then:
+
+| Field | Meaning |
+| --- | --- |
+| `vectors` | current vectors compared |
+| `unembedded` | the scope's images, or 2D labels, holding no current vector; not compared |
+| `saturated` | vectors that retrieved `candidates` neighbours, all at least the threshold, while more vectors were left unretrieved: raise `candidates` and compare again to be sure no pair was missed. A vector that retrieved every other vector of the scope is never saturated |
+| `exact`, `exact_total` | groups of `content_hash` and `asset_ids` |
+| `groups`, `groups_total` | each with `members` (`key`, `asset_id`, `annotation_id`, `occurrence_id`), every `pairs` entry (`left`, `right`, `score`), `min_score`, `max_score` and `chained`; strongest seed first |
+| `bridges`, `bridges_total` | pairs at least the threshold across groups, score descending |
+| `truncated` | some list was cut at `limit`; the totals are exact |
+
+Equal stored state and an equal query give an equal report: ties fall by asset, annotation and
+occurrence id, then key, never by the order vectors were stored in.
+
+### Evaluating near duplicates
+
+`scripts/eval_near_duplicates.py` measures pair precision and recall on labeled pairs of
+synthetic images. Each seeded scene (a gradient and five to eight flat shapes) gives a `base`;
+three images labeled as its near duplicates: the next `frame` of a slow pan (shapes moved one to
+three pixels, light 3 % brighter), a `crop` (the central 85 % scaled back up) and a `reencode`
+(JPEG quality 70: other bytes, the same picture); a `sibling` hard negative (the same background,
+palette and shape kinds laid out anew); and an `exact` copy of the base's bytes. Positives are the
+six pairs within one scene's base, frame, crop and reencode; hard negatives are those four against
+the scene's sibling; every other pair is an easy negative. A predicted pair is any pair the report
+names, in a group or as a bridge. To measure your own data, label pairs the same way (adjacent
+frames, crops, re-encodes, and distinct objects that look alike) and score the report against
+them; a threshold is chosen per model and per kind of duplicate, never taken from here.
+
+Measured on 2026-12-16, 16 scenes (80 images), `candidates` 10, on one Linux machine with 20
+logical CPUs, Python 3.13, CPU only. The script stores each exact copy as its base asset, as
+ingest stores identical bytes once, so no exact copy reached the vector comparison. With SigLIP 2 (`google/siglip2-base-patch16-224`):
+
+| Threshold | Precision | Recall | Hard FP | Easy FP | base~frame | base~crop | base~reencode |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.85 | 0.037 | 0.948 | 60/64 | 2298/3000 | 1.0 | 1.0 | 0.938 |
+| 0.95 | 0.283 | 0.625 | 39/64 | 113/3000 | 1.0 | 1.0 | 0.313 |
+| 0.97 | 0.652 | 0.448 | 16/64 | 7/3000 | 1.0 | 0.813 | 0.0 |
+| 0.99 | 1.0 | 0.156 | 0/64 | 0/3000 | 0.938 | 0.0 | 0.0 |
+
+At 0.90 and 0.92 the report held more than 200 bridges and was cut, so those rows were not scored;
+at 0.80 every pair cleared the threshold. With `candidates` 50 the recall at 0.95 and 0.97 was the
+same, and no vector was saturated: the missed re-encodes scored below the threshold, they were not
+missed by retrieval. The model-free pixel baseline (a centred 16 by 16 greyscale thumbnail,
+`--embedder pixels`, which lives in the script and not in the kernel):
+
+| Threshold | Precision | Recall | Hard FP | Easy FP | base~frame | base~crop | base~reencode |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.85 | 0.667 | 0.75 | 7/64 | 29/3000 | 1.0 | 0.5 | 1.0 |
+| 0.90 | 0.939 | 0.635 | 4/64 | 0/3000 | 1.0 | 0.25 | 1.0 |
+| 0.95 | 1.0 | 0.563 | 0/64 | 0/3000 | 1.0 | 0.125 | 1.0 |
+| 0.99 | 1.0 | 0.271 | 0/64 | 0/3000 | 0.313 | 0.0 | 1.0 |
+
+What these numbers say, and do not: on flat synthetic shapes SigLIP 2 scores almost every pair
+high, so it separates a scene from its look-alike sibling poorly, and it scores a JPEG re-encode
+of flat colour lower than a crop. The pixel baseline catches re-encodes and frames and misses
+crops. Both are artefacts of this fixture as much as of the methods; they show that the threshold
+and the method must be chosen on labeled pairs from your own data. **No threshold here is
+calibrated for real images**, no real data was measured, and region comparison was not evaluated.
+The report itself took under 0.25 s for 80 vectors of 768 values.
+
+### Near-duplicate limits
+
+- **By stored vectors only.** Nothing is embedded by the report; a subject without a current
+  vector is counted in `unembedded` and not compared.
+- **1,000 vectors, and slow near the cap.** Each vector queries the whole scope, so each pair is
+  scored from both ends and the work grows with the square of the scope. On one machine (Intel
+  Core i7-12700K, Python 3.13, single-threaded, other work running) a report over 1,000 image
+  vectors of 768 values took about 22 s; a larger scope is refused.
+- **Greedy groups.** A group is an anchored clique, not every maximal clique: a set a person
+  would call one group can come back as two groups joined by a bridge.
+- **No perceptual hash.** It would need an image decoder in the kernel; see the decision.
+- **No region comparison over a release**, and no exact groups for regions.
+- **Nothing acts on it.** No deletion, merge, split change or label change follows from a report.
+
 ## Evaluation protocol
 
 The diagnostics were evaluated on deterministic synthetic data with known labels, at their
@@ -1355,8 +1491,9 @@ not mean the labels are right or the dataset is fit to use.
 
 - **Whether a label is correct.** A box on the wrong object, or the wrong class, is schema-valid.
 - **Near-duplicates and leakage nobody declared.** Only identical bytes are compared, and the split
-  report only keeps declared groups together. The analytics [`diversity` and
-  `split_leakage`](analytics.md#a-result) metrics compare stored embedding vectors when asked to.
+  report only keeps declared groups together. The [near-duplicate report](#near-duplicates) and the
+  analytics [`diversity` and `split_leakage`](analytics.md#a-result) metrics compare stored
+  embedding vectors when asked to.
 - **Label noise and inconsistency** between annotators.
 - **Privacy, licensing or safety of the content.**
 - **Whether the dataset covers the real world.** Class counts show what is labeled, not what is

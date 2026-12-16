@@ -58,6 +58,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Quality report of a dataset or a release | yes, the Dataset section's *Quality* panel (draft, release) | `GET /datasets/{id}/quality`, `GET /releases/{id}/quality` | `dataset quality`, `release quality` | `get_quality_report` |
 | Embedding evidence of a dataset | **no** | `GET /datasets/{id}/embeddings` | `dataset embeddings` | `get_embedding_evidence` |
 | Similarity search by an embedded asset or region | **no** | `POST /projects/{id}/embeddings/search` | `embed search` | `search_similar` |
+| Exact and near-duplicate evidence over stored vectors | **no** | `POST /projects/{id}/embeddings/near-duplicates` | `embed near-duplicates` | `find_near_duplicates` |
 | Image-quality signals of a dataset | **no** | `GET /datasets/{id}/image-signals` | `dataset image-signals` | `get_image_signals` |
 | Embedding outliers of a dataset | **no** | `GET /datasets/{id}/outliers` | `dataset outliers` | `get_embedding_outliers` |
 | Embedding uniqueness and representativeness of a dataset | **no** | `GET /datasets/{id}/representativeness` | `dataset representativeness` | `get_embedding_representativeness` |
