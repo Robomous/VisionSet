@@ -2,8 +2,8 @@
 """Image-quality signals: measured facts about a trunk's pixels, never confirmed defects.
 
 A signal says a measurement crossed a threshold the caller chose. Nothing is
-rejected, removed or fixed; every signal is ``info``. Embedding outliers are not
-measured: no embeddings exist yet.
+rejected, removed or fixed; every signal is ``info``. Embedding outliers are a separate
+report over stored vectors: :mod:`visionset.kernel.domain.embedding_outliers`.
 """
 
 from __future__ import annotations

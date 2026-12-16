@@ -31,11 +31,14 @@ from visionset.kernel.domain import (
     ClassCount,
     EmbeddingEvidence,
     EmbeddingModel,
+    EmbeddingOutlierReport,
+    EmbeddingSubjectKind,
     ExportCompatibility,
     ExportTarget,
     ImageSignalReport,
     ImageSignalThresholds,
     ManifestAsset,
+    OutlierParameters,
     QualityCode,
     QualityIssue,
     QualityReport,
@@ -51,6 +54,7 @@ from visionset.kernel.domain import (
     assess_embedding_evidence,
     asset_embedding_key,
 )
+from visionset.kernel.domain.embedding_outliers import OutlierSubject, assess_outliers, too_many
 from visionset.kernel.domain.image_signals import (
     Finding,
     assemble_signals,
@@ -77,6 +81,7 @@ from visionset.kernel.errors import (
 from visionset.kernel.ports import Exporter, ImageSignalMeter, UnitOfWork
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.embedding_service import (
+    EmbeddingService,
     _confirmed,
     _has_pixels,
     current_regions,
@@ -450,6 +455,58 @@ class QualityService:
                 members=_members_now(uow, members, model, extraction),
             )
 
+    def assess_embedding_outliers(
+        self,
+        dataset_id: UUID,
+        model: EmbeddingModel,
+        parameters: OutlierParameters | None = None,
+        *,
+        kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> EmbeddingOutlierReport:
+        """Score the trunk's current stored vectors of ``kind`` and list the ones unlike their
+        neighbours.
+
+        Read-only: reads descriptors and, when there are few enough, the current vectors; runs
+        no model and changes nothing. A vector is current under ``model`` and ``extraction`` by
+        the rule :meth:`assess_embeddings` applies; a stale one is counted and never judged.
+        Whole-asset vectors are judged among themselves, region vectors among themselves.
+        Every flag is ``info``: a signal for a person to look at, never a verdict.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            WorkspaceCorrupt: a member names an asset that is not stored, or a current vector's
+                blob is gone or altered.
+        """
+        given = parameters or OutlierParameters()
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = sorted(assets_of(uow, dataset), key=lambda one: one.id)
+            named, stale = _current_vectors(uow, members, model, kind, extraction)
+        refused = too_many(len(named))
+        embeddings = EmbeddingService(self._workspace)
+        current = [
+            OutlierSubject(
+                asset_id=asset_id,
+                annotation_id=annotation_id,
+                occurrence_id=occurrence_id,
+                key=key,
+                values=() if refused else embeddings.read(dataset.project_id, asset_id, key).values,
+            )
+            for asset_id, annotation_id, occurrence_id, key in named
+        ]
+        return assess_outliers(
+            subject_id=str(dataset.id),
+            model=model,
+            kind=kind,
+            extraction=extraction,
+            parameters=given,
+            current=current,
+            stale=stale,
+            refused=refused,
+        )
+
     def _content(
         self,
         uow: UnitOfWork,
@@ -526,6 +583,49 @@ def _members_now(
                 ),
                 held=tuple(held.get(asset.id, ())),
             )
+
+
+_Named = tuple[UUID, UUID | None, UUID | None, str]
+
+
+def _current_vectors(
+    uow: UnitOfWork,
+    members: Sequence[Asset],
+    model: EmbeddingModel,
+    kind: EmbeddingSubjectKind,
+    extraction: RegionExtraction,
+) -> tuple[list[_Named], int]:
+    """The current vectors of ``kind`` as ``(asset, annotation, occurrence, key)``, and how many
+    stored vectors of ``kind`` are stale. Reads descriptors, never a vector."""
+    current: list[_Named] = []
+    stale = 0
+    if kind is EmbeddingSubjectKind.ASSET:
+        for start in range(0, len(members), _CHUNK):
+            chunk = members[start : start + _CHUNK]
+            held = uow.embeddings.for_assets([one.id for one in chunk])
+            for asset in chunk:
+                key = asset_embedding_key(asset.content_hash, model)
+                for row in held.get(asset.id, ()):
+                    if row.kind is not EmbeddingSubjectKind.ASSET:
+                        continue
+                    if row.key == key:
+                        current.append((asset.id, None, None, key))
+                    else:
+                        stale += 1
+        return current, stale
+    for member in _members_now(uow, members, model, extraction):
+        now = {region.key: region for region in member.regions}
+        for row in member.held:
+            if row.kind is not EmbeddingSubjectKind.REGION:
+                continue
+            region = now.get(row.key)
+            if region is None:
+                stale += 1
+            else:
+                current.append(
+                    (member.asset_id, region.annotation_id, region.occurrence_id, row.key)
+                )
+    return current, stale
 
 
 def _lacks_size(asset: ManifestAsset) -> bool:
