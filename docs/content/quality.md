@@ -304,9 +304,63 @@ A ranking is worth what it finds before a person runs out of time. To measure it
    and how many of all injected errors appear at all (recall). Untouched labels that rank high are
    either noise or real errors the source already had: look at them.
 
-The kernel's tests hold this on a fixed synthetic fixture: a wrong class, a shifted box and a
-duplicate rank above three clean controls, and the clean controls raise nothing under the default
-thresholds. A finding is only as good as the model behind it; a weak model raises weak suspicions.
+Rank each kind on its own (filter `findings` by `kind`). The three scores are not on one scale:
+a duplicate's is an IoU, the others weigh a model's confidence. Only the top 20 findings are listed,
+so a ranking longer than that cannot be read through the report.
+
+**Confidence is not calibrated.** `confidence` is whatever the model reported, passed through
+unchanged. A `class` or `geometry` score multiplies it by an overlap, so it orders findings from one
+model; it is not the probability that a label is wrong, and scores from two models are not
+comparable.
+
+A finding is only as good as the model behind it; a weak model raises weak suspicions.
+
+### Measured on a synthetic fixture
+
+The selected method is the one above: the prediction comparison's matching, a score per kind, and
+the default thresholds. No other method was compared. `tests/kernel/test_suspect_annotation_evaluation.py`
+runs the protocol on a seeded synthetic fixture: no image content, no real model, no public
+dataset. The numbers below describe that fixture only. They say nothing about a real detector.
+
+- **Clean labels:** 80 assets of 640 × 480, two to four boxes each, of classes `car`, `person` and
+  `van`, one per 160-pixel grid cell, so they do not overlap. Every fifth asset also has a
+  legitimate same-class pair overlapping at IoU 0.33 to 0.82.
+- **Injected errors**, 12 per kind on distinct labels: a class changed to another; a box shifted
+  sideways by 25 to 50 % of its width or grown 1.4 to 1.9 times about its centre; and a same-class
+  copy shifted by up to 5 % of each side.
+- **Simulated detector**, which sees the clean objects only: it misses 5 % of them; predicts
+  another class for 4 % at confidence 0.5 to 0.75, otherwise the right class at a triangular
+  confidence over 0.55 to 0.99 (mode 0.9); moves each edge by Gaussian noise (σ 4 % of the side for
+  position, 5 % in log scale for size); and adds one 30-pixel background box to 30 % of assets at
+  confidence 0.3 to 0.7.
+- **Scoring:** for each kind, a label's score is its highest finding of that kind, 0 without one;
+  a duplicate counts for both labels of its pair. The injected errors of that kind are ranked
+  against the 212 labels nothing touched; the label a copy duplicates is neither. K is 12.
+  Average precision is the step-wise area under the precision-recall curve, with labels of equal
+  score retrieved together. The outscore rate is the share of (injected, clean) pairs in which the
+  injected label scores higher, ties counting half (ROC AUC).
+
+| Kind | Injected flagged | Clean flagged | Precision at 12 | Average precision | Outscore rate |
+| --- | --- | --- | --- | --- | --- |
+| `class` | 10 of 12 | 9 of 212 | 0.8333 | 0.8194 | 0.9123 |
+| `geometry` | 11 of 12 | 2 of 212 | 0.9167 | 0.9167 | 0.9579 |
+| `duplicate` | 12 of 12 | 3 of 212 | 0.75 | 0.8856 | 0.9941 |
+
+The test pins these numbers and requires every kind to reach at least 0.7 precision at K, 0.75
+average precision and a 0.9 outscore rate. A detector that predicts random boxes and classes falls
+below all three for `class` and `geometry`. Without the confidence weighting, `class` drops to 0.5
+precision at K. What the fixture missed shows the method's limits:
+
+- A class error is invisible when the detector makes the same mistake. Beside a legitimate
+  same-class neighbour it can also become a `geometry` finding: same-class pairs are matched first,
+  so the neighbour's prediction takes the label.
+- A box moved or grown past `match_iou` is no longer paired with its prediction, so it is not a
+  `geometry` finding. The comparison sees a miss and a false positive instead.
+- Two of the clean labels flagged as duplicates lie under an injected moved box: the pair is real,
+  but a duplicate finding names both labels and cannot say which is wrong. The third is half of a
+  legitimate crowded pair at IoU 0.81, above `duplicate_iou`; an injected copy of its partner
+  overlaps it too.
+- Clean `class` findings come from the detector's own confusions, at confidence up to 0.75.
 
 ## Embedding evidence
 
