@@ -34,7 +34,10 @@ browser, and embedding-outlier diagnostics are unavailable until dataset embeddi
 Suspect annotations are weighed from predictions the caller passes in and from duplicate labels;
 nothing stores predictions, no model runs to produce them, embedding-based suspicion is unavailable
 until dataset embeddings exist, and only boxes are measured; see
-[suspect annotations](quality.md#suspect-annotations).
+[suspect annotations](quality.md#suspect-annotations). Their scores weigh a model's uncalibrated
+confidence, and their ranking quality is
+[measured on a synthetic fixture](quality.md#measured-on-a-synthetic-fixture) only, never on a
+real detector.
 
 ## Labels
 
