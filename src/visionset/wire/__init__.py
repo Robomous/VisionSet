@@ -120,6 +120,7 @@ from visionset.kernel.domain import (
     EmbeddingListing,
     EmbeddingModel,
     EmbeddingOutcome,
+    EmbeddingOutlierReport,
     EmbeddingReport,
     ExportCompatibility,
     ExportFileMapping,
@@ -2659,6 +2660,55 @@ def embedding_list(
 ) -> shapes.EmbeddingList:
     """The vectors assets carry, judged against ``model``."""
     return {"model": embedding_model(model), "items": [embedding_row(one) for one in items]}
+
+
+def embedding_outlier_report(value: EmbeddingOutlierReport) -> shapes.EmbeddingOutlierReport:
+    """The vectors of a dataset's trunk unlike their neighbours: signals, never defects."""
+    rule = value.extraction
+    given = value.parameters
+    return {
+        "version": value.version,
+        "evidence_version": value.evidence_version,
+        "subject_id": value.subject_id,
+        "model": embedding_model(value.model),
+        "kind": value.kind.value,
+        "extraction": {
+            "context_margin": rule.context_margin,
+            "min_side": rule.min_side,
+            "square": rule.square,
+            "mask_outside": rule.mask_outside,
+        },
+        "parameters": {
+            "method": given.method.value,
+            "k": given.k,
+            "max_lof": given.max_lof,
+            "max_knn_distance": given.max_knn_distance,
+        },
+        "status": value.status.value,
+        "reason": value.reason,
+        "current": value.current,
+        "stale": value.stale,
+        "unusable": value.unusable,
+        "compared": value.compared,
+        "digest": value.digest,
+        "flagged": value.flagged,
+        "outliers": [
+            {
+                "asset_id": str(one.asset_id),
+                "annotation_id": None if one.annotation_id is None else str(one.annotation_id),
+                "occurrence_id": None if one.occurrence_id is None else str(one.occurrence_id),
+                "key": one.key,
+                "severity": one.severity.value,
+                "score": one.score,
+                "knn_distance": one.knn_distance,
+                "lof": one.lof,
+                "reason": one.reason,
+            }
+            for one in value.outliers
+        ],
+        "truncated": value.truncated,
+        "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
 
 
 def embedding_evidence(value: EmbeddingEvidence) -> shapes.EmbeddingEvidence:

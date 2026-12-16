@@ -24,7 +24,12 @@ from pydantic import ValidationError
 from visionset import wire
 from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, moment, note, table
-from visionset.cli._quality import print_image_signals, print_quality, print_suspects
+from visionset.cli._quality import (
+    print_image_signals,
+    print_outliers,
+    print_quality,
+    print_suspects,
+)
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.embed import (
@@ -39,7 +44,10 @@ from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     DatasetActor,
     DatasetChange,
+    EmbeddingSubjectKind,
     ImageSignalThresholds,
+    OutlierMethod,
+    OutlierParameters,
     SuspectPredictions,
     SuspicionThresholds,
 )
@@ -295,6 +303,53 @@ def dataset_image_signals(
         dataset = ProjectService(service).get_dataset(resolved.id)
         report = QualityService(service).assess_image_signals(dataset.id, thresholds)
     print_image_signals(report, json_out=json_out)
+
+
+@dataset_app.command("outliers")
+def dataset_outliers(
+    project: ProjectOption,
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        typer.Option(help="asset judges whole-image vectors, region the region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    method: Annotated[
+        OutlierMethod | None,
+        _threshold("Which score flags: lof (local outlier factor) or knn (neighbour distance)."),
+    ] = None,
+    k: Annotated[int | None, _threshold("Neighbours weighed, 1 to 50.")] = None,
+    max_lof: Annotated[float | None, _threshold("Flag a local outlier factor above this.")] = None,
+    max_knn_distance: Annotated[
+        float | None, _threshold("Flag a mean neighbour cosine distance above this.")
+    ] = None,
+    context_margin: ContextMarginOption = DEFAULT_REGION_EXTRACTION.context_margin,
+    min_side: MinSideOption = DEFAULT_REGION_EXTRACTION.min_side,
+    no_square: NoSquareOption = False,
+    mask_outside: MaskOutsideOption = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Report the stored vectors of this dataset that are unlike their neighbours.
+
+    Judged against the curated SigLIP 2 model; stale vectors are counted, never judged. Every
+    flag is info: a rare but valid scene is flagged too. Nothing is rejected or changed, and no
+    model runs. Fewer than k + 1 vectors, or more than 500, flag nothing and say why in the
+    status. Exits 0 whenever the report was produced.
+    """
+    extraction = _extraction(context_margin, min_side, no_square, mask_outside)
+    with opened_workspace(workspace) as service:
+        parameters = OutlierParameters.overriding(
+            method=method, k=k, max_lof=max_lof, max_knn_distance=max_knn_distance
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        report = QualityService(service).assess_embedding_outliers(
+            dataset.id,
+            workspace_embedder(service).model,
+            parameters,
+            kind=kind,
+            extraction=extraction,
+        )
+    print_outliers(report, json_out=json_out)
 
 
 @dataset_app.command("embeddings")

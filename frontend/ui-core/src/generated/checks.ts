@@ -393,6 +393,18 @@ export const checkEmbeddingOut: Check<Schemas["EmbeddingOut"]> =
 export const checkEmbeddingListOut: Check<Schemas["EmbeddingListOut"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkEmbeddingOut)], "model": [true, checkEmbeddingModelOut] } as const);
 
+export const checkEmbeddingOutlierOut: Check<Schemas["EmbeddingOutlierOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "knn_distance": [true, isNumber], "lof": [true, isNumber], "occurrence_id": [true, either([isString, isNull] as const)], "reason": [true, isString], "score": [true, isNumber], "severity": [true, isString] } as const);
+
+export const checkOutlierParametersOut: Check<Schemas["OutlierParametersOut"]> =
+  /*#__PURE__*/ object({ "k": [true, isInteger], "max_knn_distance": [true, isNumber], "max_lof": [true, isNumber], "method": [true, isString] } as const);
+
+export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
+  /*#__PURE__*/ object({ "evidence_per_issue": [true, isInteger] } as const);
+
+export const checkEmbeddingOutlierReportOut: Check<Schemas["EmbeddingOutlierReportOut"]> =
+  /*#__PURE__*/ object({ "compared": [true, isInteger], "current": [true, isInteger], "digest": [true, isString], "evidence_version": [true, isInteger], "extraction": [true, checkRegionExtractionOut], "flagged": [true, isInteger], "kind": [true, isString], "limits": [true, checkQualityLimitsOut], "model": [true, checkEmbeddingModelOut], "outliers": [true, arrayOf(checkEmbeddingOutlierOut)], "parameters": [true, checkOutlierParametersOut], "reason": [true, either([isString, isNull] as const)], "stale": [true, isInteger], "status": [true, isString], "subject_id": [true, isString], "truncated": [true, isBoolean], "unusable": [true, isInteger], "version": [true, isInteger] } as const);
+
 export const checkEmbeddingOutcomeOut: Check<Schemas["EmbeddingOutcomeOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, either([isString, isNull] as const)], "kind": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "status": [true, isString] } as const);
 
@@ -494,9 +506,6 @@ export const checkImageSignalOut: Check<Schemas["ImageSignalOut"]> =
 
 export const checkImageSignalThresholdsOut: Check<Schemas["ImageSignalThresholdsOut"]> =
   /*#__PURE__*/ object({ "max_aspect_ratio": [true, isNumber], "max_brightness": [true, isNumber], "max_clipped_fraction": [true, isNumber], "min_brightness": [true, isNumber], "min_contrast": [true, isNumber], "min_sharpness": [true, isNumber], "min_short_edge": [true, isInteger] } as const);
-
-export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
-  /*#__PURE__*/ object({ "evidence_per_issue": [true, isInteger] } as const);
 
 export const checkImageSignalReportOut: Check<Schemas["ImageSignalReportOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "flagged": [true, isInteger], "limits": [true, checkQualityLimitsOut], "measured": [true, isInteger], "signals": [true, arrayOf(checkImageSignalOut)], "skipped": [true, isInteger], "subject_id": [true, isString], "thresholds": [true, checkImageSignalThresholdsOut], "truncated": [true, isBoolean], "version": [true, isInteger] } as const);
@@ -946,6 +955,7 @@ export const checkCreateSchemaVersion = checkSchemaPublicationOut;
 export const checkCreateTrack = checkTrackOut;
 export const checkDatasetEmbeddingEvidence = checkEmbeddingEvidenceOut;
 export const checkDatasetImageSignals = checkImageSignalReportOut;
+export const checkDatasetOutliers = checkEmbeddingOutlierReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetStats = checkDatasetStatsOut;
 export const checkDatasetSuspectAnnotations = checkSuspectAnnotationReportOut;

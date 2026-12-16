@@ -12,8 +12,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from visionset.kernel.domain import EmbeddingEvidence
+from visionset.kernel.domain import EmbeddingEvidence, EmbeddingOutlierReport
 from visionset.server.embedding_models import EmbeddingModelOut
+from visionset.server.models import QualityLimitsOut
 
 _FORBID = ConfigDict(extra="forbid")
 
@@ -83,3 +84,69 @@ class EmbeddingEvidenceOut(BaseModel):
     @classmethod
     def of(cls, evidence: EmbeddingEvidence) -> Self:
         return cls.model_validate(evidence.model_dump(mode="json"))
+
+
+class OutlierParametersOut(BaseModel):
+    """How the vectors were judged."""
+
+    model_config = _FORBID
+
+    #: `lof` or `knn`: the score that flags. Both are always reported.
+    method: str
+    k: int
+    max_lof: float
+    max_knn_distance: float
+
+
+class EmbeddingOutlierOut(BaseModel):
+    """One vector unlike its neighbours: a signal for a person to look at, never a defect."""
+
+    model_config = _FORBID
+
+    asset_id: UUID
+    #: Set for a region vector, with its occurrence when the region is observed at one.
+    annotation_id: UUID | None
+    occurrence_id: UUID | None
+    key: str
+    #: Always `info`.
+    severity: str
+    #: The score of the method that flagged it.
+    score: float
+    knn_distance: float
+    lof: float
+    reason: str
+
+
+class EmbeddingOutlierReportOut(BaseModel):
+    """The trunk's current vectors of one kind scored against their neighbours. Changes nothing."""
+
+    model_config = _FORBID
+
+    version: int
+    #: The embedding-evidence version whose currency rule chose the vectors.
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelOut
+    #: `asset` or `region`: which vectors were judged, among themselves.
+    kind: str
+    extraction: RegionExtractionOut
+    parameters: OutlierParametersOut
+    #: `judged`, `not_enough_vectors` or `too_many_vectors`.
+    status: str
+    #: Why nothing was judged; null when `status` is `judged`.
+    reason: str | None
+    current: int
+    stale: int
+    unusable: int
+    compared: int
+    #: Which vectors were compared, so a rerun can tell the same input from a changed one.
+    digest: str
+    flagged: int
+    #: At most 20, highest score first; `flagged` is the true count.
+    outliers: list[EmbeddingOutlierOut]
+    truncated: bool
+    limits: QualityLimitsOut
+
+    @classmethod
+    def of(cls, report: EmbeddingOutlierReport) -> Self:
+        return cls.model_validate(report.model_dump(mode="json"))
