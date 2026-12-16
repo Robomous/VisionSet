@@ -66,6 +66,7 @@ export const sidebar = [
           { slug: "architecture/frontend/annotator" },
           { slug: "architecture/frontend/media" },
           { slug: "architecture/frontend/browser-inference" },
+          { slug: "architecture/frontend/temporal-onnx-browser-evaluation" },
           { slug: "architecture/frontend/visual-baselines" },
         ],
       },

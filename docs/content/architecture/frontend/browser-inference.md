@@ -185,6 +185,11 @@ VisionSet for this.
 
 There is no WebGL path. WebNN is out of scope.
 
+Sequence models, whose graphs carry memory from frame to frame, are not part of the model layer.
+Whether published SAM 2.1 and EdgeTAM video exports run on this pinned ONNX Runtime Web, on
+which provider, and what is still unproven is recorded in
+[Temporal ONNX graphs in the browser](temporal-onnx-browser-evaluation.md).
+
 ## Failure has a vocabulary
 
 `InferenceRuntimeError` carries a `code` from a closed union - `unsupported-runtime`,
