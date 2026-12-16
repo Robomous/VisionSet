@@ -332,6 +332,21 @@ def test_colour_alpha_palette_and_16_bit_colour_measure_as_their_8_bit_grey() ->
     assert (expected.brightness, expected.clipped_fraction) == (127.5, 0.0234)
 
 
+def test_alpha_is_ignored_so_the_colour_under_a_transparent_pixel_counts() -> None:
+    width, height = RAMP
+    grey = Image.new("L", RAMP)
+    grey.putdata([x for _ in range(height) for x in range(width)])
+    expected = _measure(_saved(grey))
+    half = Image.new("L", RAMP)
+    half.putdata([0 if x < width // 2 else 255 for _ in range(height) for x in range(width)])
+
+    for mode in ("RGBA", "LA"):
+        for alpha in (Image.new("L", RAMP, 0), half):
+            seen = grey.convert(mode)
+            seen.putalpha(alpha)
+            assert _measure(_saved(seen)) == expected, mode
+
+
 def test_a_16_bit_greyscale_png_is_clamped_to_8_bits_not_scaled() -> None:
     """A stated limit: every sample above 255 reads as white, so the image reads as clipped."""
     width, height = RAMP
