@@ -12,12 +12,27 @@ import random
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
+from uuid import UUID
 
 from tests.fixtures.media import DEGRADATIONS, write_degraded_image, write_image
 
 from visionset.kernel.adapters.pillow_image_signal_meter import PillowImageSignalMeter
-from visionset.kernel.domain import ImageSignalCode, ImageSignalThresholds, OutlierParameters
-from visionset.kernel.domain.embedding_outliers import OutlierMethod, outlier_scores
+from visionset.kernel.domain import (
+    EmbeddingModel,
+    EmbeddingSubjectKind,
+    ImageSignalCode,
+    ImageSignalThresholds,
+    OutlierParameters,
+    OutlierStatus,
+    RegionExtraction,
+)
+from visionset.kernel.domain.embedding_outliers import (
+    OutlierMethod,
+    OutlierSubject,
+    assess_outliers,
+    judge_outliers,
+    usable,
+)
 from visionset.kernel.domain.image_signals import judge
 
 DOC: Final = Path(__file__).resolve().parents[2] / "docs" / "content" / "quality.md"
@@ -80,11 +95,29 @@ def embedding_world(seed: int, rare_size: int) -> tuple[list[list[float]], list[
     return vectors, labels
 
 
+MODEL: Final = EmbeddingModel(model_id="synthetic", revision="a" * 40, preprocessing_hash="p")
+
+
 def _flagged(vectors: list[list[float]], parameters: OutlierParameters) -> list[bool]:
-    scores = outlier_scores(vectors, parameters.k)
-    if parameters.method is OutlierMethod.LOF:
-        return [one.lof > parameters.max_lof for one in scores]
-    return [one.knn_distance > parameters.max_knn_distance for one in scores]
+    """What the shipped report flags: the usable filter, the k + 1 gate, the scores, the rule."""
+    subjects = [
+        OutlierSubject(UUID(int=at + 1), None, None, f"v{at:04}", values)
+        for at, values in enumerate(vectors)
+    ]
+    report = assess_outliers(
+        subject_id="synthetic",
+        model=MODEL,
+        kind=EmbeddingSubjectKind.ASSET,
+        extraction=RegionExtraction(),
+        parameters=parameters,
+        current=subjects,
+        stale=0,
+    )
+    status, _, rows = judge_outliers(usable(subjects), parameters)
+    assert report.status is status is OutlierStatus.JUDGED
+    assert report.compared == len(vectors) and report.flagged == len(rows)
+    named = {row.asset_id for row in rows}
+    return [one.asset_id in named for one in subjects]
 
 
 def _embedding_counts(method: OutlierMethod, rare_size: int) -> dict[str, int]:

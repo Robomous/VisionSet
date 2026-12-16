@@ -237,9 +237,26 @@ def test_more_vectors_than_the_bound_are_refused_before_any_read(
         "9 current vectors exceed the 8 one call judges, so none was read and nothing is flagged"
     )
     assert (report.current, report.compared, report.flagged) == (9, 0, 0)
-    assert embedding_outliers.OUTLIER_MAX_VECTORS != 500
-    monkeypatch.undo()
-    assert embedding_outliers.OUTLIER_MAX_VECTORS == 500
+
+
+def test_the_real_bound_judges_500_vectors_and_refuses_501_unread(
+    trunk: Vectors, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rng = random.Random(4)
+    trunk.put({f"v{n:03}": [rng.uniform(-1, 1) for _ in range(3)] for n in range(500)})
+
+    at = trunk.outliers()
+    trunk.put({"one-more": FAR})
+
+    def refuse(*_: object) -> object:
+        raise AssertionError("a vector was read")
+
+    monkeypatch.setattr(EmbeddingService, "read", refuse)
+    over = trunk.outliers()
+
+    assert (at.status, at.current, at.compared) == (OutlierStatus.JUDGED, 500, 500)
+    assert (over.status, over.current, over.compared) == (OutlierStatus.TOO_MANY_VECTORS, 501, 0)
+    assert over.reason is not None and "501 current vectors exceed the 500" in over.reason
 
 
 def test_the_report_reads_only(trunk: Vectors) -> None:
@@ -283,6 +300,34 @@ def _assess(
         current=subjects,
         stale=0,
     )
+
+
+def test_a_score_exactly_at_its_threshold_is_not_flagged() -> None:
+    orthogonal = _subjects([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+
+    knn = _assess(orthogonal, OutlierParameters(method=OutlierMethod.KNN, k=1, max_knn_distance=1))
+    lof = _assess(orthogonal, OutlierParameters(k=1, max_lof=1))
+
+    assert knn.status is lof.status is OutlierStatus.JUDGED
+    assert (knn.flagged, lof.flagged) == (0, 0)
+    assert outlier_scores([one.values for one in orthogonal], 1)[0].lof == 1.0
+
+
+def test_exact_duplicates_inflate_the_lof_of_their_near_twins() -> None:
+    """A documented limit: k or more identical vectors have an almost infinite density, so a
+    vector merely near them gets a huge LOF that outranks a real outlier."""
+    rng = random.Random(0)
+    cloud = [[rng.gauss(0, 1) + 3 for _ in range(4)] for _ in range(40)]
+    far = [-3.0, 0.0, 0.0, 0.0]
+    parameters = OutlierParameters()
+
+    plain = _assess(_subjects([*cloud, far]), parameters)
+    copied = _assess(_subjects([*cloud, far, *[cloud[0]] * 5]), parameters)
+
+    assert plain.outliers[0].key == "k040"
+    top = copied.outliers[0]
+    assert top.key != "k040" and top.lof > 1e6 and top.knn_distance < 0.1
+    assert "k040" in {row.key for row in copied.outliers}
 
 
 def test_the_answer_does_not_depend_on_the_input_order() -> None:
