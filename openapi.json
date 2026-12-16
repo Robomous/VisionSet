@@ -18880,7 +18880,7 @@
     },
     "/datasets/{dataset_id}/outliers": {
       "get": {
-        "description": "Stored vectors of the dataset's trunk unlike their neighbours, under the curated model.\n\nRead-only: reads current vectors, runs no model and changes nothing. Every flag is `info`, a\nsignal and never a defect. Fewer than `k + 1` vectors, or more than one call judges, are\nreported in `status` and flag nothing. An omitted parameter takes its default; one out of range is 422\n`INVALID_OUTLIER_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. The region rule\napplies to `kind=region`. See `docs/content/quality.md#embedding-outliers`.",
+        "description": "Stored vectors of the dataset's trunk unlike their neighbours, under the curated model.\n\nRead-only: reads current vectors, runs no model and changes nothing. Every flag is `info`, a\nsignal and never a defect. Fewer than `k + 1` vectors, or more than one call judges, are\nreported in `status` and flag nothing. An omitted parameter takes its default; one out of\nrange is 422 `INVALID_OUTLIER_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. The\nregion rule applies to `kind=region`. See `docs/content/quality.md#embedding-outliers`.",
         "operationId": "dataset_outliers",
         "parameters": [
           {

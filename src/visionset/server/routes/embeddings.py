@@ -182,9 +182,9 @@ def dataset_outliers(
 
     Read-only: reads current vectors, runs no model and changes nothing. Every flag is `info`, a
     signal and never a defect. Fewer than `k + 1` vectors, or more than one call judges, are
-    reported in `status` and flag nothing. An omitted parameter takes its default; one out of range is 422
-    `INVALID_OUTLIER_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. The region rule
-    applies to `kind=region`. See `docs/content/quality.md#embedding-outliers`.
+    reported in `status` and flag nothing. An omitted parameter takes its default; one out of
+    range is 422 `INVALID_OUTLIER_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. The
+    region rule applies to `kind=region`. See `docs/content/quality.md#embedding-outliers`.
     """
     parameters = OutlierParameters.overriding(
         method=method, k=k, max_lof=max_lof, max_knn_distance=max_knn_distance
