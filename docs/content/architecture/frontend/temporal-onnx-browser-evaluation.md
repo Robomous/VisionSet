@@ -1,0 +1,301 @@
+# Temporal ONNX graphs in the browser: an evaluation
+
+This page records an evaluation, not a feature. [#1742](https://github.com/Robomous/VisionSet/issues/1742)
+asked whether published sequence-capable ONNX graphs - models that carry memory from one video
+frame to the next - can run on the ONNX Runtime Web build
+[`@visionset/browser-inference`](browser-inference.md) pins, and what a browser sequence target would
+have to settle first. Nothing here is shipped: no code in the repository loads these graphs, no
+model is added to a catalog, and no weights are bundled or committed. The evidence is one run on
+one machine, and the sections below say what it does and does not cover.
+
+The server-side counterpart is [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation),
+which is admitted on `cuda` and `cpu` through `Sam2VideoModel`. The browser runtime today answers
+point prompts for single images only ([browser execution evidence](../../inference.md#browser-execution-evidence)).
+
+## Summary
+
+| Candidate | Verdict | Why |
+| --- | --- | --- |
+| SAM 2.1 Hiera-Tiny, fp32 video export (`square-zero-labs/sam2.1-tiny-video-onnx`) | **Go for an integration spike.** WebGPU verified on one NVIDIA adapter only | All five graphs load and run on WebAssembly and on WebGPU; outputs agree with ONNX Runtime Python on CPU to 2.4e-4 or better on every output. About 0.21 s per frame on WebGPU as the sum of the four per-frame graphs, about 6 to 7 s on WebAssembly. 190 MB |
+| EdgeTAM video export (`jax-image-tools/edgetam-video-onnx`) | **Go for an integration spike.** WebGPU verified on one NVIDIA adapter only | Same result with smaller graphs: agreement 8.9e-5 or better, about 0.13 s per frame on WebGPU, 1.0 s on WebAssembly. 65 MB. Dynamic memory-bank shapes |
+| SAM 2.1 Hiera-Tiny, fp16 video export (`diffusionstudio/sam2.1-tiny-video-onnx-fp16`) | **No-go on the adapter tested** | WebGPU refuses it explicitly, at session creation or at the first run, because the device has no `shader-f16`. WebAssembly runs it, at 153 s for one encoder pass. Not tried on an adapter that exposes `shader-f16` |
+| Cutie and XMem (`hkchengrex/Cutie-onnx`, `hkchengrex/XMem-onnx`) | **Not evaluated; deferred** | The graphs ship without their weights and need an application-side rebuild and frame loop. One weightless Cutie graph ran. The Cutie README asks for ONNX Runtime Web 1.30 or later; this repository pins 1.29.0 |
+| `onnx-community/sam2.1-hiera-tiny-ONNX` and `sam2-hiera-tiny-ONNX` | **Not a candidate** | Only these two repositories were inspected; the larger `onnx-community` SAM 2 repositories were not. Two graphs, `vision_encoder` and `prompt_encoder_mask_decoder`. No memory encoder, no memory attention: single-image only |
+
+A go here means the graphs execute and agree numerically with a reference on one setup. It is not
+a statement about tracking quality, about the exports' provenance, or about any other GPU, driver or
+browser. [What was not verified](#what-was-not-verified) is part of every verdict. All numbers come from random inputs on one adapter.
+
+## Candidates
+
+Searched on the Hugging Face Hub for SAM 2 / SAM 2.1 video exports, memory-attention exports,
+EdgeTAM, EfficientTAM, XMem, Cutie and SAM 3 trackers. Every repository below is a third-party
+export. Licence is the repository's own `license` tag, not a reading of the weights' terms, which is
+the question [admission](../backend/model-admission.md) answers for a model it takes on.
+
+| Repository | Pinned revision | Licence tag | Graphs and sizes | Used here |
+| --- | --- | --- | --- | --- |
+| `square-zero-labs/sam2.1-tiny-video-onnx` | `3b2984dd865f6e9d2cc6aed0be6a5a5c2eb352ce` | Apache-2.0 | `vision_encoder` 134.3 MB, `mask_decoder` 17.8 MB, `memory_encoder` 5.6 MB, `memory_attention` 32.3 MB, `pointer_tpos` 67 KB; 190.1 MB in all | yes |
+| `diffusionstudio/sam2.1-tiny-video-onnx-fp16` | `66673b5db39371b7dd7847f4d3bc0d4f4179b79e` | Apache-2.0 | the same five graphs at 512 by 512 input, 58.4 + 8.9 + 2.8 + 13.0 MB + 34 KB; 83.2 MB | yes |
+| `jax-image-tools/edgetam-video-onnx` | `8ca3d3e4169938e65b552cdf14542fde25e8badb` | Apache-2.0 | `vision_encoder` 19.8 MB, `mask_decoder` 17.8 MB, `memory_encoder` 6.7 MB, `memory_attention` 20.9 MB; 65.2 MB | yes |
+| `hkchengrex/Cutie-onnx` | `17415ff162bc734ac6e24d09b6923a1efde03ee1` | MIT | five graphs of 8 to 91 KB (the repository also ships an `object_transformer.f16.onnx`, not tested) and `weights.bin` 29.0 MB; 29.4 MB for the whole repository including the half-precision graphs, manifest and export scripts | one graph |
+| `hkchengrex/XMem-onnx` | `fd48cca1faa2dd9faedf57a5785db2afbe37c7f6` | MIT | four graphs of 27 to 98 KB and `weights.bin` 62.4 MB; 62.9 MB | op analysis only |
+| `onnx-community/sam2.1-hiera-tiny-ONNX` | `b9034919d2d898944252ac8984061e0efa48ed21` | Apache-2.0 | `vision_encoder` 134 MB and `prompt_encoder_mask_decoder` 21 MB (fp32, external data) plus quantized variants | no: not temporal |
+
+Seen in the search and not downloaded: `PRVSM01/sam2.1-memory-attention-dynamic-ONNX` (a memory
+attention graph and a decoder only, no memory encoder), `auiphc/sam2.1-tiny-video-onnx` (the
+`square-zero-labs` graphs again plus int8 variants), `diarizeapp/`, `obraia/` and `jax-image-tools/`
+SAM 2.1 Tiny repositories, the `diffusionstudio` small, base-plus and large fp16 exports, and
+`onnx-community/sam3-tracker-ONNX` (a 1.9 GB fp32 encoder, over the size this evaluation downloads).
+Larger SAM 2.1 variants were not evaluated. Exporting SAM 2.1 ourselves was not needed, because
+a Tiny export already exists, and is an [open step](#open-steps) for ownership rather than for evidence.
+
+The `square-zero-labs` repository's README describes the tracking loop an application must write
+around its graphs: a memory bank of fixed shape (up to 7 frame memories, the conditioning memory,
+16 object pointers, padded by duplication), a temporal positional encoding table in
+`constants.json`, and occlusion handled in-graph by `object_score_logits`. The bank assembly is
+host code, in JavaScript here. That loop was **not** written or run for this evaluation.
+
+## Protocol
+
+Tools: Chrome 145 (stable channel) headed, Linux x86_64, NVIDIA Blackwell-class GPU through Vulkan
+and ANGLE (`--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU --use-angle=vulkan
+--ignore-gpu-blocklist`); `onnxruntime-web` 1.29.0, the version
+`frontend/browser-inference/package.json` pins, loaded as the `ort.webgpu.bundle.min.mjs` build with
+the `asyncify` WebAssembly artifacts, the same pair the package copies; Python `onnx` 1.23 and
+`onnxruntime` 1.32.0 (CPU) for the static analysis and the reference. Headless Chromium has no
+WebGPU adapter on this host, so every WebGPU result is from a headed browser. The page was served
+with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, so
+the threaded WebAssembly build was available; the thread count used was not recorded. It ran on the page's main thread, not in the package's worker.
+
+1. **Pin and fetch.** Resolve each repository's `sha` from `https://huggingface.co/api/models/<repo>`,
+   list files and sizes from `.../tree/<sha>?recursive=1`, download each file from
+   `https://huggingface.co/<repo>/resolve/<sha>/<path>` into a scratch directory outside any
+   repository, record SHA-256.
+2. **Static analysis.** For each graph, load with `onnx.load(path, load_external_data=False)` and
+   record the opset, input and output shapes (symbolic dimensions by name), the number of
+   initializers held in external data, and a histogram of `(domain, op_type)` that also walks
+   subgraphs:
+
+   ```python
+   import collections, onnx
+   def histogram(graph, counts=None):
+       counts = counts if counts is not None else collections.Counter()
+       for node in graph.node:
+           counts[(node.domain or "ai.onnx", node.op_type)] += 1
+           for attr in node.attribute:
+               if attr.type == onnx.AttributeProto.GRAPH:
+                   histogram(attr.g, counts)
+               elif attr.type == onnx.AttributeProto.GRAPHS:
+                   for sub in attr.graphs:
+                       histogram(sub, counts)
+       return counts
+   histogram(onnx.load("<graph>.onnx", load_external_data=False).graph)
+   ```
+
+3. **Operator coverage.** Fetch, at ONNX Runtime tag `v1.29.0`,
+   `js/web/docs/webgpu-operators.md` and the `CPUExecutionProvider` section of
+   `docs/OperatorKernels.md`, and check each `ai.onnx` operator against the opset every graph
+   declares (17). These documents say what is registered, not what a particular graph's shapes and
+   types will take, so step 4 is the test.
+4. **Reference and inputs.** For each graph, generate inputs from a fixed seed with the declared
+   shapes (symbolic dimensions fixed to a stated value: one point, 16 pointers, 1,024 spatial
+   memory tokens, 64 pointer tokens), run ONNX Runtime Python on CPU, and write inputs and outputs
+   as raw little-endian files. The inputs are random, not frames of a video.
+5. **Browser run.** For each graph and each of `wasm` and `webgpu`, in a fresh session: create it
+   with `executionProviders: [<ep>]` and `graphOptimizationLevel: "all"`, time the creation, run
+   once as warm-up, run five more times and take the median (`RUNS=1` after the warm-up where a run
+   was minutes long, which is stated in the table), compare every output with the Python reference
+   as the maximum absolute difference, count non-finite values, then compare the `wasm` and `webgpu`
+   outputs with each other. Latency includes tensor upload and the read-back of every output to the
+   CPU. Memory is `performance.memory.usedJSHeapSize` on the page, which excludes the WebAssembly
+   linear memory and GPU buffers and is only a rough signal.
+6. A `webgpu`-only provider list still lets ONNX Runtime place operators the WebGPU provider lacks
+   on the CPU; the run does not record where each node was placed.
+
+## Device and runtime matrix
+
+| Browser | OS family | GPU | Provider | Result |
+| --- | --- | --- | --- | --- |
+| Chrome 145, headed | Linux x86_64 | NVIDIA, Blackwell, no `shader-f16` | `wasm` (threaded build available) | All fp32 graphs load and run. The fp16 graphs run, slowly |
+| Chrome 145, headed | Linux x86_64 | NVIDIA, Blackwell, no `shader-f16` | `webgpu` | All fp32 graphs load and run. Every fp16 graph that contains an f16 kernel is refused, see below |
+| Chrome, headless | Linux x86_64 | none exposed | `webgpu` | An earlier probe on this host found no adapter; not run |
+| Firefox, Safari, other GPUs, other drivers, other operating systems | | | | Not run |
+
+The adapter reports no `shader-f16` feature in this browser and driver combination. That is a fact
+about this device and driver, not about NVIDIA hardware in general, and it is what decides the fp16
+rows.
+
+## SAM 2.1 Hiera-Tiny, fp32 (`square-zero-labs`)
+
+Opset 17, IR 8, no external data, no operator outside `ai.onnx`. Static input shapes except
+`input_points` and `input_labels` of `mask_decoder` (`num_points`) and `pointer_tpos`
+(`num_pointers`). The memory bank input is fixed at `[28736, 1, 64]`, so memory attention has the same input shape on every frame.
+
+| Graph | Nodes | Distinct ops | Outside the WebGPU table | WASM create, run (median of 5) | WebGPU create, run (median of 5) | Max abs diff vs Python CPU (WASM, WebGPU) | WASM vs WebGPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `vision_encoder` | 636 | 26 | `ConstantOfShape` | 0.87 s, 2,192 ms | 0.54 s, 84.2 ms | 6.6e-6, 1.4e-5 | 1.6e-5 |
+| `mask_decoder` | 1,061 | 39 | `ConstantOfShape`, `Identity`, `OneHot` | 0.19 s, 43.3 ms | 0.22 s, 36.0 ms | 2.2e-4, 2.4e-4 (outputs of magnitude 96 to 112) | 9.9e-5 |
+| `memory_encoder` | 222 | 25 | `ConstantOfShape` | 0.03 s, 125.9 ms | 0.10 s, 11.4 ms | 1.2e-6, 2.4e-6 | 2.6e-6 |
+| `memory_attention` | 834 | 20 | `ConstantOfShape` | 0.16 s, 3,823 ms | 0.25 s, 79.0 ms | 2.4e-6, 3.1e-6 | 3.3e-6 |
+| `pointer_tpos` | 8 | 7 | none | 6 ms, 0.1 ms | 52 ms, 1.7 ms | 4.8e-7, 3.1e-6 | 3.1e-6 |
+
+No output held a non-finite value in any run. A frame of tracking runs `vision_encoder`,
+`memory_attention`, `mask_decoder` and `memory_encoder` once each: the sum of the four medians is
+about 0.21 s on WebGPU and about 6.2 s on WebAssembly. That is a sum of separately measured graphs
+on random inputs, not a measured loop, and it leaves out the host-side bank assembly. An earlier identical run measured 3.2 s for the WebAssembly encoder (frame sum about 7.0 s, WebGPU about 0.20 s); WebAssembly timings varied by up to 47% between runs. JS heap after
+creating a session was 100 to 160 MB, and 240 to 265 MB after the encoder ran; treat that as a rough signal only.
+
+## EdgeTAM (`jax-image-tools`)
+
+Opset 17, IR 8, no external data. `memory_attention` takes `spatial_memory` and `pointer_memory`
+whose lengths are symbolic (`spatial_len`, `pointer_len`; 1,024 and 64 here), so its cost and its
+shape-specialised WebGPU programs vary with how much memory the host passes. The decoder contains
+an `If` node.
+
+| Graph | Nodes | Distinct ops | Outside the WebGPU table | WASM create, run (median of 5) | WebGPU create, run (median of 5) | Max abs diff vs Python CPU (WASM, WebGPU) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `vision_encoder` | 827 | 23 | `ConstantOfShape` | 1.06 s, 396 ms | 0.57 s, 67.6 ms | 7.9e-6, 2.7e-5 |
+| `mask_decoder` | 1,126 | 41 | `ConstantOfShape`, `Identity`, `OneHot` | 0.20 s, 48.2 ms | 0.24 s, 31.7 ms | 4.6e-5, 8.9e-5 (outputs of magnitude 42 to 48) |
+| `memory_encoder` | 803 | 29 | `ConstantOfShape`, `Identity`, `Mod` | 0.09 s, 128 ms | 0.15 s, 11.2 ms | 5.6e-5, 4.3e-5 |
+| `memory_attention` | 760 | 23 | `ConstantOfShape` | 0.11 s, 433 ms | 0.16 s, 17.3 ms | 1.2e-6, 1.2e-6 |
+
+No non-finite values. The sum of the four medians is about 0.13 s on WebGPU and 1.0 s on
+WebAssembly, with the same caveats as above.
+
+## SAM 2.1 Hiera-Tiny, fp16 (`diffusionstudio`)
+
+Same five graphs at 512 by 512 input. Inputs and outputs are `float32`; the half precision is
+inside, behind `Cast` nodes. Opset 17, no external data.
+
+| Graph | WASM (create; run) | WebGPU |
+| --- | --- | --- |
+| `vision_encoder` | 0.24 s; **152,682 ms** median of 5, max abs diff vs Python CPU 4.0e-2 on outputs of magnitude 1.4 | session creation fails (below) |
+| `mask_decoder` | 0.67 s; 1,973 ms (one run after warm-up), 3.9e-2 on outputs of magnitude 41 | session created; the run fails (below) |
+| `memory_encoder` | 0.04 s; 6,526 ms (one run after warm-up), 2.0e-3 | session creation fails (below) |
+| `memory_attention` | 0.17 s; 40,809 ms (one run after warm-up), 4.2e-3 | session created; the run fails (below) |
+| `pointer_tpos` | 9 ms; 2.1 ms median of 5, 1.0e-2 on outputs of magnitude 3.5 | session created; the run fails on a `Cast` to f16 |
+
+The WebGPU failures are explicit and carry ONNX Runtime's own text; this is what was returned:
+
+- session creation, `vision_encoder` and `memory_encoder`: `Can't create a session. ERROR_CODE: 1,
+  ERROR_MESSAGE: shader_helper.cc:401 GenerateSourceCode Program Transpose requires f16 but the
+  device does not support it.`
+- the first run, `mask_decoder`: `failed to call OrtRun(). ERROR_CODE: 1, ERROR_MESSAGE: Non-zero
+  status code returned while running Mul node. Name:'/shared_image_embedding/Mul' Status Message:
+  shader_helper.cc:401 GenerateSourceCode Program Mul requires f16 but the device does not support
+  it.`
+- the first run, `memory_attention`: the same message, for a `Cast` node named
+  `current_vision_position_embeddings__to_fp16`; `pointer_tpos` fails the same way on its own
+  `Cast`.
+
+Two consequences matter more than the verdict. First, **creating a session is not a probe**: three of
+these graphs created successfully and failed on the first run, so a capability check that stops at
+`InferenceSession.create` would offer a graph that cannot answer. Second, on WebAssembly the same
+graphs run correctly but cost 150 s per encoder pass, so a fallback to `wasm` is technically a pass
+and practically a hang. Whether these graphs run on a device that exposes `shader-f16` is not known.
+
+## Cutie and XMem
+
+`image_encoder`, `mask_encoder`, `object_transformer`, `decoder`, `pixel_readout` (Cutie) and
+`key`, `value`, `hidden`, `decoder` (XMem) are opset 17 with every operator in the
+`CPUExecutionProvider` table except `Constant`, which neither table lists and which did not prevent any session from being created, and, apart from `TopK`, `ConstantOfShape` and `Constant`, in the
+WebGPU table. They ship with every initializer in external data that the `.onnx` files point at but
+the repository does not contain: the page is expected to rebuild it from `weights.bin` (int8
+per-output-channel for the large tensors) using `manifest.json`, then pass it to
+`InferenceSession.create` as external data. The pixel and object memory and the frame loop are JavaScript the
+publisher distributes separately. That is a port, not an evaluation, and was not started.
+
+The one exception is `pixel_readout`, which has no weights. It contains `TopK`, which is absent
+from the WebGPU operator table at `v1.29.0`. It created and ran on both `wasm` and `webgpu` at
+1.29.0 on a synthetic size (1,024 memory entries, a 16 by 16 feature map), agreeing with Python to
+1.5e-7. Which provider executed the `TopK` was not recorded, and the publisher's note that
+1.22 lacked WebGPU `TopK`, and that a `ReduceMax` substitute is wrong for long rows, was not
+tested at a real size. The Cutie README asks for 1.30 or later, which would mean changing the pinned
+version; that is a decision for the task that adopts a graph, not this one.
+
+## Unsupported operators and explicit failure
+
+Against the `v1.29.0` WebGPU operator table, across all graphs analysed, the operators outside it
+are `ConstantOfShape`, `Identity`, `Mod`, `OneHot` and `TopK` (`Constant` is listed in neither table and did not prevent any session from being created).
+Every one is in the `CPUExecutionProvider` table. Sessions containing `ConstantOfShape`,
+`Identity`, `Mod` and `OneHot` were created and run with `executionProviders: ["webgpu"]`, so
+ONNX Runtime accepted them; this evaluation did not record where each node was placed, so it does
+not say how much of each graph ran on the GPU. [The execution policy](browser-inference.md#execution-policy)
+already says the same about `prefer-webgpu`: a pass means it ran, not where.
+
+No graph contained an operator that either provider rejected outright, so **"an unsupported
+operator fails the session explicitly" was not observed for an operator.** What was observed is
+the f16 case above: the device lacked a capability the graph needs, and ONNX Runtime refused with
+`ERROR_CODE: 1` and a message naming the node and the missing feature, in two graphs at creation and
+in three at the first run. No wrong numbers were returned in any failing case.
+
+## What was not verified
+
+- **Tracking quality.** No real frame, no mask, no IoU. Every input was random. A graph agreeing
+  with ONNX Runtime Python says the export is executed faithfully, not that the export is faithful
+  to the model. The `square-zero-labs` README claims a worst per-frame IoU of 0.9967 against the
+  PyTorch reference on a synthetic clip; that claim was not reproduced.
+- **A multi-frame loop.** The memory bank, object-pointer handling, padding rules and the temporal
+  positional encoding table were not implemented, and nothing was chained from one graph's output
+  to the next graph's input.
+- **Other devices.** One adapter, one driver, one browser build, one operating system. No other GPU,
+  no integrated GPU, no Firefox, no Safari, no mobile, no headless adapter, no `shader-f16` device.
+- **Where nodes ran.** Operator placement was not profiled.
+- **Memory.** JS heap only. WebAssembly memory and GPU memory, peak or retained, and growth over a
+  long sequence, were not measured.
+- **Latency under the app.** Timings are on the page's main thread with five repeats on random
+  inputs, not through the package's worker, not under load, and not including download time. A 190 MB
+  download was not timed.
+- **Quantised variants.** The int8 and q4 exports (`onnx-community` image models, `auiphc` video
+  models) were not run; their quantised operators are a separate coverage question.
+- **ONNX Runtime Web other than 1.29.0.** Including 1.30 or later.
+- **Provenance and licence of the weights.** Repository tags say Apache-2.0 or MIT. No export was
+  rebuilt from its upstream checkpoint or compared against it by this evaluation, and none was
+  admitted.
+- **Larger models.** Small, base-plus and large SAM 2.1, and SAM 3 trackers.
+
+## Open steps
+
+1. **Own the export.** A reproducible export of SAM 2.1 Hiera-Tiny (or EdgeTAM) from the pinned
+   upstream checkpoint with a parity check against the eager model, in the way
+   [`scripts/browser_models/efficientsam/`](../../../../scripts/browser_models/efficientsam/) does
+   for EfficientSAM-Ti. A third-party export is evidence that a graph is possible, not something to
+   download from a catalog. Not started, because a Tiny export exists and was small enough to test.
+2. **Quality against the server path.** Run a real clip through a JavaScript port of the bank
+   assembly and compare masks with the admitted server-side driver, using the same generated
+   fixture and gates as [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation).
+3. **A second device class.** At least one adapter with `shader-f16` (to settle the fp16 export),
+   one integrated GPU, and one non-Chromium browser, each as its own row of the matrix.
+4. **A probe, not a create.** A browser sequence runtime would need to run each graph once at load
+   to learn whether it answers, because creation succeeded for graphs that then failed. This
+   belongs to the task that builds it.
+5. **Decide the model surface.** A sequence session on the SDK side carries seeds in order, can be
+   cancelled and is always released; a browser one would also hold per-session GPU state in the
+   worker. Where that state lives is a design question like
+   [the image embedding stays in the worker](../decisions/the-image-embedding-stays-in-the-worker.md)
+   and was not settled here.
+6. **Cutie and XMem**, if a non-promptable mask-seeded tracker is wanted: the external-data rebuild,
+   the frame loop port, and a decision about the ONNX Runtime Web version.
+
+## Reproducing
+
+Everything runs from a scratch directory outside the repository. Placeholders:
+
+```bash
+# Pinned graphs, one directory per repository, never inside the repository
+curl -sL -o "<scratch>/<repo>/<path>" "https://huggingface.co/<repo>/resolve/<revision>/<path>"
+
+# ONNX Runtime Web, scratch install only (this does not touch the repository's lockfiles)
+npm install onnxruntime-web@1.29.0
+
+# Operator tables at the matching tag
+curl -s https://raw.githubusercontent.com/microsoft/onnxruntime/v1.29.0/js/web/docs/webgpu-operators.md
+curl -s https://raw.githubusercontent.com/microsoft/onnxruntime/v1.29.0/docs/OperatorKernels.md
+```
+
+The harness is a script of about 100 lines kept out of the repository: a static server that adds
+the two cross-origin isolation headers, a headed Chrome launched through Playwright with the flags
+above, a page that imports `ort.webgpu.bundle.min.mjs` and points `env.wasm.wasmPaths` at the
+`asyncify` artifacts, and the loop described in [Protocol](#protocol). The weights, the inputs
+and the references are not committed.

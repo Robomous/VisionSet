@@ -77,6 +77,7 @@ product.
 - [ui-core.md](ui-core.md) - screens, the design system, and the generated contract.
 - [App](app.md) covers routing, sessions, and host adapters.
 - [Browser inference](browser-inference.md) covers model execution and worker lifecycle.
+- [Temporal ONNX graphs in the browser](temporal-onnx-browser-evaluation.md) records the evaluation of video-tracking graphs.
 - [Visual baselines](visual-baselines.md) covers screenshot comparison and baseline updates.
 
 [`DESIGN.md`](../../../../DESIGN.md) is the visual contract and the file to read
