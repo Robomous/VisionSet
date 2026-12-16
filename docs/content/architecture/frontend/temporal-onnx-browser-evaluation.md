@@ -79,6 +79,8 @@ the threaded WebAssembly build was available; the thread count used was not reco
 
    ```python
    import collections, onnx
+
+
    def histogram(graph, counts=None):
        counts = counts if counts is not None else collections.Counter()
        for node in graph.node:
@@ -90,6 +92,8 @@ the threaded WebAssembly build was available; the thread count used was not reco
                    for sub in attr.graphs:
                        histogram(sub, counts)
        return counts
+
+
    histogram(onnx.load("<graph>.onnx", load_external_data=False).graph)
    ```
 
