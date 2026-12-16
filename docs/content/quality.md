@@ -501,7 +501,8 @@ tie is broken the same way everywhere. Two scores are computed for every vector:
 - **`lof`**, the Local Outlier Factor: the mean local density of its neighbours divided by its own,
   where a local density is the inverse of the mean reachability distance to the `k` nearest
   neighbours. About 1 means as dense as its neighbourhood; well above 1 means sparser than its
-  neighbours are. A floor of 1e-10 keeps the density of exact duplicates finite.
+  neighbours are. A floor of 1e-10 keeps the density of exact duplicates finite, but not small:
+  see the duplicates limit below. LOF has no upper bound, and values in the millions occur.
 
 `method` chooses which score flags; both are always reported, and `score` is the one that flagged.
 
@@ -513,7 +514,8 @@ tie is broken the same way everywhere. Two scores are computed for every vector:
 | `max_knn_distance` | 0.5 | 0 to 2 |
 
 Every parameter is optional; an omitted one takes its default. A value out of range or not finite
-is refused with `INVALID_OUTLIER_PARAMETERS` (422 over REST) before anything is read; a `method` or
+is refused with `INVALID_OUTLIER_PARAMETERS` (422 over REST), and no vector is read before the
+parameters are validated; a `method` or
 `kind` outside its vocabulary is a validation error. `lof` is the default because the
 [evaluation](#evaluation-protocol) found that it flags outliers in tight and diffuse
 neighbourhoods alike, while a fixed `max_knn_distance` either misses an outlier beside a tight
@@ -555,9 +557,18 @@ change `version`; removing, renaming or re-meaning a field, a score or a status 
   take about 2.5 seconds of scoring on a laptop, besides reading them. Above the bound the call
   answers `too_many_vectors` rather than sampling, so no result silently covers part of a dataset.
   A bounded nearest-neighbour index is what would lift it.
-- **A signal, not a verdict.** A rare but valid scene with fewer than `k` members of its own is
-  flagged, because nothing nearby resembles it; one with at least `k + 1` close members is
-  usually not. Raising `k` makes larger rare groups look like outliers too.
+- **A signal, not a verdict.** Under `lof`, a rare but valid scene with fewer than `k` members of
+  its own is flagged, because nothing nearby resembles it (18 of 27 such members in the
+  [evaluation](#evaluation-protocol)); one with at least `k + 1` close members is usually not.
+  Raising `k` makes larger rare groups look like outliers too. `knn` at its default flagged none
+  of those 27.
+- **Exact duplicates inflate their near-twins.** When `k` or more vectors are identical, as the
+  vectors of `DUPLICATE_CONTENT` assets are, their local density is almost infinite, so a
+  vector that is merely close to them gets a LOF in the millions and outranks a real outlier,
+  however small its `knn_distance`. Read the quality report's `DUPLICATE_CONTENT` first, or
+  remove the duplicates, before reading the list, and look at `knn_distance` beside `lof`.
+- **Evaluated at 32 dimensions only.** The defaults were evaluated on 32-dimensional synthetic
+  vectors; in low-dimensional embeddings they may flag more.
 - **Only as good as the embedding model.** Two images the model maps close together are
   neighbours whatever they show.
 - The browser does not show it.

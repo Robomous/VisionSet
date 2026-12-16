@@ -217,7 +217,8 @@ def get_embedding_outliers(
     500), and only `judged` flags anything. `outliers` lists at most 20, highest score first,
     each with `asset_id`, `annotation_id` and `occurrence_id` for a region, both scores and a
     `reason`. Every flag is `info`: a rare but valid scene is flagged too, so never reject,
-    delete or relabel on one; show it to the person. Reads and changes nothing; runs no model.
+    delete or relabel on one; show it to the person. Reads stored vectors, changes nothing and
+    runs no model.
     """
     with opened_workspace() as workspace:
         parameters = OutlierParameters.overriding(
