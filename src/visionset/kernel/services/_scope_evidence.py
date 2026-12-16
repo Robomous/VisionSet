@@ -16,6 +16,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from visionset.kernel.domain import (
+    KEYFRAME_WITHHOLDINGS,
     AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsScopeKind,
@@ -31,10 +32,12 @@ from visionset.kernel.errors import (
     AnalyticsScopeUnsupported,
     AnalyticsSelectionStale,
     AnalyticsTokenInvalid,
+    DatasetNotFound,
     NoSplitRecipe,
+    ReleaseNotFound,
 )
+from visionset.kernel.ports import UnitOfWork
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
-from visionset.kernel.services.quality_service import _judged
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
@@ -204,6 +207,24 @@ class ScopeEvidence:
         )
 
 
+def project_evidence(
+    workspace: WorkspaceService, project_id: UUID, scope: AnalyticsScopeRef
+) -> Evidence:
+    """The evidence of ``scope``, refused as not found unless it is of ``project_id``.
+
+    Raises:
+        DatasetNotFound: the scope names a dataset that is not this project's.
+        ReleaseNotFound: the scope names a release that is not of this project's dataset.
+        WorkspaceCorrupt: as :meth:`ScopeEvidence.of`.
+    """
+    evidence = ScopeEvidence(workspace).of(scope)
+    if evidence.project_id != project_id:
+        if scope.kind is AnalyticsScopeKind.DATASET:
+            raise DatasetNotFound(f"no dataset {scope.id} in project {project_id}")
+        raise ReleaseNotFound(f"no release {scope.id} in project {project_id}")
+    return evidence
+
+
 def needs_folds(group_by: AnalyticsGroupBy | None, filters: AnalyticsFilters) -> bool:
     return group_by in (AnalyticsGroupBy.SPLIT, AnalyticsGroupBy.SPLIT_PAIR) or bool(filters.splits)
 
@@ -258,3 +279,16 @@ def read_cursor(token: str | None, params: str) -> tuple[str, str] | None:
 def check_cursor(read: tuple[str, str] | None, revision: str) -> None:
     if read is not None and read[1] != revision:
         raise AnalyticsSelectionStale("the scope's evidence changed since this cursor was issued")
+
+
+def _judged(
+    uow: UnitOfWork, label: Annotation, asset_id: UUID, jobs: dict[UUID, AnnotationJob | None]
+) -> bool:
+    """A job's judgment of the label's asset, or, with no job, a person's or an import's label."""
+    if label.job_id is None:
+        return label.provenance != "model"
+    if label.job_id not in jobs:
+        jobs[label.job_id] = uow.annotation_jobs.get(label.job_id)
+    job = jobs[label.job_id]
+    progress = None if job is None else job.progress.get(asset_id)
+    return progress is not None and progress not in KEYFRAME_WITHHOLDINGS

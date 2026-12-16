@@ -612,6 +612,22 @@ from visionset.kernel.domain.missing_annotations import (
     MissingThresholds,
 )
 from visionset.kernel.domain.names import derived_name, normalize_name, normalize_release_tag
+from visionset.kernel.domain.near_duplicates import (
+    NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    NEAR_DUPLICATE_DEFAULT_LIMIT,
+    NEAR_DUPLICATE_DEFAULT_THRESHOLD,
+    NEAR_DUPLICATE_MAX_CANDIDATES,
+    NEAR_DUPLICATE_MAX_LIMIT,
+    NEAR_DUPLICATE_MAX_VECTORS,
+    NEAR_DUPLICATE_MIN_THRESHOLD,
+    NEAR_DUPLICATE_REPORT_VERSION,
+    ExactDuplicateGroup,
+    NearDuplicateGroup,
+    NearDuplicatePair,
+    NearDuplicateQuery,
+    NearDuplicateReport,
+    NearDuplicateSubject,
+)
 from visionset.kernel.domain.occurrence import FrameOccurrence
 from visionset.kernel.domain.offers import ModelCapability
 from visionset.kernel.domain.partition import (
@@ -2178,6 +2194,20 @@ __all__ = [
     "SimilarityQuery",
     "SimilarityResult",
     "SimilaritySubject",
+    "NEAR_DUPLICATE_DEFAULT_CANDIDATES",
+    "NEAR_DUPLICATE_DEFAULT_LIMIT",
+    "NEAR_DUPLICATE_DEFAULT_THRESHOLD",
+    "NEAR_DUPLICATE_MAX_CANDIDATES",
+    "NEAR_DUPLICATE_MAX_LIMIT",
+    "NEAR_DUPLICATE_MAX_VECTORS",
+    "NEAR_DUPLICATE_MIN_THRESHOLD",
+    "NEAR_DUPLICATE_REPORT_VERSION",
+    "ExactDuplicateGroup",
+    "NearDuplicateGroup",
+    "NearDuplicatePair",
+    "NearDuplicateQuery",
+    "NearDuplicateReport",
+    "NearDuplicateSubject",
     "SingleJob",
     "Source",
     "SourceKind",
