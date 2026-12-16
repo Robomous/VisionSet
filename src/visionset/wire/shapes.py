@@ -2246,6 +2246,62 @@ class SimilaritySearch(TypedDict):
 
 
 @closed
+class NearDuplicateSubjectRow(TypedDict):
+    key: str
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+
+
+@closed
+class NearDuplicatePairRow(TypedDict):
+    left: NearDuplicateSubjectRow
+    right: NearDuplicateSubjectRow
+    score: float
+
+
+@closed
+class NearDuplicateGroupRow(TypedDict):
+    members: list[NearDuplicateSubjectRow]
+    pairs: list[NearDuplicatePairRow]
+    min_score: float
+    max_score: float
+    chained: bool
+
+
+@closed
+class ExactDuplicateGroupRow(TypedDict):
+    content_hash: str
+    asset_ids: list[str]
+
+
+@closed
+class NearDuplicates(TypedDict):
+    version: int
+    identity: str
+    index_version: int
+    metric: str
+    score: str
+    model: EmbeddingModelIdentity
+    extraction: RegionExtractionRule | None
+    subject_kind: str
+    scope: SimilarityScope
+    evidence_revision: str
+    threshold: float
+    candidates: int
+    vectors: int
+    unembedded: int
+    saturated: int
+    exact: list[ExactDuplicateGroupRow]
+    exact_total: int
+    groups: list[NearDuplicateGroupRow]
+    groups_total: int
+    bridges: list[NearDuplicatePairRow]
+    bridges_total: int
+    truncated: bool
+
+
+@closed
 class EmbeddingEvidence(TypedDict):
     version: int
     subject_id: str

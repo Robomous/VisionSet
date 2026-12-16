@@ -86,8 +86,6 @@ _VECTOR_INDEX_STAYS_IN_PROCESS = (
     "an index is an in-process value with no wire form; the surfaces search, building one per call"
 )
 
-_NEAR_DUPLICATES_NO_ADAPTER_YET = "no REST, CLI or MCP surface reports near duplicates yet (#1774)"
-
 _EXAMPLE_BANK_NO_ADAPTER_YET = "no REST, CLI or MCP surface carries class example banks yet (#1748)"
 
 _EXAMPLE_SUGGESTION_NO_ADAPTER_YET = (
@@ -296,11 +294,11 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "assess_embeddings": "dataset_embedding_evidence",
             "preview_embedding_subset": "dataset_subset",
             "assess_image_signals": "dataset_image_signals",
+            "assess_near_duplicates": "find_near_duplicates",
             "assess_release": "get_release_quality",
             "assess_suspect_annotations": "dataset_suspect_annotations",
             "assess_missing_annotations": "dataset_missing_annotations",
         },
-        only={"assess_near_duplicates": _NEAR_DUPLICATES_NO_ADAPTER_YET},
         lookup="measure_images",
     ),
     "ReleaseService": _service(

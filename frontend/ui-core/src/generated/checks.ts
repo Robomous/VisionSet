@@ -579,6 +579,24 @@ export const checkJobOut: Check<Schemas["JobOut"]> =
 export const checkJobPage: Check<Schemas["JobPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkJobOut)], "total": [true, isInteger] } as const);
 
+export const checkExactDuplicateGroupOut: Check<Schemas["ExactDuplicateGroupOut"]> =
+  /*#__PURE__*/ object({ "asset_ids": [true, arrayOf(isString)], "content_hash": [true, isString] } as const);
+
+export const checkNearDuplicateSubjectOut: Check<Schemas["NearDuplicateSubjectOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)] } as const);
+
+export const checkNearDuplicatePairOut: Check<Schemas["NearDuplicatePairOut"]> =
+  /*#__PURE__*/ object({ "left": [true, checkNearDuplicateSubjectOut], "right": [true, checkNearDuplicateSubjectOut], "score": [true, isNumber] } as const);
+
+export const checkNearDuplicateGroupOut: Check<Schemas["NearDuplicateGroupOut"]> =
+  /*#__PURE__*/ object({ "chained": [true, isBoolean], "max_score": [true, isNumber], "members": [true, arrayOf(checkNearDuplicateSubjectOut)], "min_score": [true, isNumber], "pairs": [true, arrayOf(checkNearDuplicatePairOut)] } as const);
+
+export const checkSimilarityScopeOut: Check<Schemas["SimilarityScopeOut"]> =
+  /*#__PURE__*/ object({ "id": [true, isString], "kind": [true, checkAnalyticsScopeKind] } as const);
+
+export const checkNearDuplicatesOut: Check<Schemas["NearDuplicatesOut"]> =
+  /*#__PURE__*/ object({ "bridges": [true, arrayOf(checkNearDuplicatePairOut)], "bridges_total": [true, isInteger], "candidates": [true, isInteger], "evidence_revision": [true, isString], "exact": [true, arrayOf(checkExactDuplicateGroupOut)], "exact_total": [true, isInteger], "extraction": [true, either([checkRegionExtractionOut, isNull] as const)], "groups": [true, arrayOf(checkNearDuplicateGroupOut)], "groups_total": [true, isInteger], "identity": [true, isString], "index_version": [true, isInteger], "metric": [true, isString], "model": [true, checkEmbeddingModelOut], "saturated": [true, isInteger], "scope": [true, checkSimilarityScopeOut], "score": [true, isString], "subject_kind": [true, isString], "threshold": [true, isNumber], "truncated": [true, isBoolean], "unembedded": [true, isInteger], "vectors": [true, isInteger], "version": [true, isInteger] } as const);
+
 export const checkOccurrenceRefOut: Check<Schemas["OccurrenceRefOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)] } as const);
 
@@ -855,9 +873,6 @@ export const checkSequenceRunOut: Check<Schemas["SequenceRunOut"]> =
 export const checkSimilarityHitOut: Check<Schemas["SimilarityHitOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "score": [true, isNumber] } as const);
 
-export const checkSimilarityScopeOut: Check<Schemas["SimilarityScopeOut"]> =
-  /*#__PURE__*/ object({ "id": [true, isString], "kind": [true, checkAnalyticsScopeKind] } as const);
-
 export const checkSimilaritySearchOut: Check<Schemas["SimilaritySearchOut"]> =
   /*#__PURE__*/ object({ "considered": [true, isInteger], "evidence_revision": [true, isString], "extraction": [true, either([checkRegionExtractionOut, isNull] as const)], "hits": [true, arrayOf(checkSimilarityHitOut)], "identity": [true, isString], "metric": [true, isString], "model": [true, checkEmbeddingModelOut], "next_cursor": [true, either([isString, isNull] as const)], "scope": [true, checkSimilarityScopeOut], "score": [true, isString], "size": [true, isInteger], "subject_kind": [true, isString], "version": [true, isInteger] } as const);
 
@@ -1026,6 +1041,7 @@ export const checkEmbedAssets = checkEmbeddingRunOut;
 export const checkEmbedConfirmedRegions = checkEmbeddingRunOut;
 export const checkEstimateAssetDepth = checkDepthAttachmentOut;
 export const checkExportRelease = checkBackgroundJobOut;
+export const checkFindNearDuplicates = checkNearDuplicatesOut;
 export const checkFinishBatch = checkBatchFinishedOut;
 export const checkFormatMatrix = checkFormatMatrixOut;
 export const checkGetActiveSchema = checkSchemaVersionOut;

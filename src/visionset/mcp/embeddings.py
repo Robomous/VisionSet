@@ -16,12 +16,16 @@ from visionset import wire
 from visionset.inference import embedding_session, workspace_embedder
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
+    NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    NEAR_DUPLICATE_DEFAULT_LIMIT,
+    NEAR_DUPLICATE_DEFAULT_THRESHOLD,
     SIMILARITY_DEFAULT_LIMIT,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     EmbeddingSubject,
     EmbeddingSubjectKind,
     GeometryType,
+    NearDuplicateQuery,
     OutlierMethod,
     OutlierParameters,
     RegionExtraction,
@@ -492,3 +496,69 @@ def search_similar(
         model = workspace_embedder(workspace).model
         found = VectorIndexService(workspace).search(resolved.id, query, model)
         return wire.similarity_search(found)
+
+
+def find_near_duplicates(
+    project: ProjectRef,
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        Field(description="`asset` compares whole images; `region` compares 2D labels' regions."),
+    ] = EmbeddingSubjectKind.ASSET,
+    tag: Annotated[
+        str | None,
+        Field(description="Compare this release's images instead of the dataset's trunk."),
+    ] = None,
+    threshold: Annotated[
+        float, Field(description="The lowest cosine of a near pair: 0.5 to 1.")
+    ] = NEAR_DUPLICATE_DEFAULT_THRESHOLD,
+    candidates: Annotated[
+        int, Field(description="How many nearest vectors each vector retrieves: 1 to 50.")
+    ] = NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    limit: Annotated[
+        int, Field(description="The most exact groups, near groups and bridges, each: 1 to 200.")
+    ] = NEAR_DUPLICATE_DEFAULT_LIMIT,
+    context_margin: Annotated[
+        float,
+        Field(
+            description=f"Share of a region's width and height added on each side of its window: "
+            f"0 to {MAX_CONTEXT_MARGIN}."
+        ),
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[
+        int, Field(description=f"The smallest side, in pixels, of a window: 1 to {MAX_MIN_SIDE}.")
+    ] = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.NearDuplicates | Refusal:
+    """List identical images, and groups of near-identical images or regions, to review.
+
+    Identical images share a content digest. Near duplicates compare the curated model's
+    current stored vectors; nothing runs a model and nothing is deleted, merged or moved.
+    Every pair inside a group is at least `threshold`; a pair across groups is a bridge and
+    marks its groups `chained`, so a chain is never read as one group. A region comparison
+    over a release, or more than 1,000 vectors, is `EMBEDDING_INVALID`.
+    """
+    with from_arguments():
+        query = NearDuplicateQuery.model_validate(
+            {
+                "kind": kind,
+                "threshold": threshold,
+                "candidates": candidates,
+                "limit": limit,
+                "extraction": {
+                    "context_margin": context_margin,
+                    "min_side": min_side,
+                    "square": square,
+                    "mask_outside": mask_outside,
+                },
+            }
+        )
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        if tag is not None:
+            release = ReleaseService(workspace).resolve(project, tag)
+            scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
+            query = query.model_copy(update={"scope": scope})
+        model = workspace_embedder(workspace).model
+        report = QualityService(workspace).assess_near_duplicates(resolved.id, query, model)
+        return wire.near_duplicates(report)

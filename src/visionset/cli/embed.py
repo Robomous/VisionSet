@@ -5,9 +5,10 @@
 with ``--assets`` the whole images too, and stores each vector beside its asset; a vector
 already stored under the same content, model and extraction rule is reused. ``list`` shows
 what an asset carries and whether each vector is still current. ``search`` ranks the dataset's
-images or regions by how near they are to one already embedded, and reads no weights. Weights
-are read from the local Hugging Face cache only; ``visionset inference download`` is the one
-way they arrive.
+images or regions by how near they are to one already embedded, and ``near-duplicates`` lists
+identical images and groups of near-identical ones; both read no weights. Weights are read
+from the local Hugging Face cache only; ``visionset inference download`` is the one way they
+arrive.
 """
 
 from __future__ import annotations
@@ -34,13 +35,20 @@ from visionset.inference.siglip_embedder import (
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     MAX_EMBEDDING_SUBJECTS,
+    NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    NEAR_DUPLICATE_DEFAULT_LIMIT,
+    NEAR_DUPLICATE_DEFAULT_THRESHOLD,
     SIMILARITY_DEFAULT_LIMIT,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     EmbeddingOutcome,
     EmbeddingReport,
     EmbeddingSubject,
+    EmbeddingSubjectKind,
     GeometryType,
+    NearDuplicateQuery,
+    NearDuplicateReport,
+    NearDuplicateSubject,
     RegionExtraction,
     SimilarityQuery,
     SimilarityResult,
@@ -50,6 +58,7 @@ from visionset.kernel.services import (
     BatchService,
     EmbeddingService,
     ProjectService,
+    QualityService,
     ReleaseService,
     VectorIndexService,
     WorkspaceService,
@@ -352,6 +361,102 @@ def _print_search(result: SimilarityResult) -> None:
     )
     if result.next_cursor is not None:
         typer.echo(f"next cursor: {result.next_cursor}")
+
+
+@embed_app.command("near-duplicates")
+def embed_near_duplicates(
+    project: ProjectOption,
+    regions: Annotated[
+        bool, typer.Option("--regions", help="Compare 2D labels' regions instead of images.")
+    ] = False,
+    release: ReleaseOption = None,
+    threshold: Annotated[
+        float, typer.Option("--threshold", help="The lowest cosine of a near pair: 0.5 to 1.")
+    ] = NEAR_DUPLICATE_DEFAULT_THRESHOLD,
+    candidates: Annotated[
+        int, typer.Option("--candidates", help="Nearest vectors each retrieves: 1 to 50.")
+    ] = NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    limit: Annotated[
+        int, typer.Option("--limit", help="The most groups and bridges shown: 1 to 200.")
+    ] = NEAR_DUPLICATE_DEFAULT_LIMIT,
+    context_margin: ContextMarginOption = DEFAULT_REGION_EXTRACTION.context_margin,
+    min_side: MinSideOption = DEFAULT_REGION_EXTRACTION.min_side,
+    no_square: NoSquareOption = False,
+    mask_outside: MaskOutsideOption = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List identical images, and groups of near-identical images or regions.
+
+    Identical images share a content digest. Near duplicates compare the curated model's
+    current stored vectors: every pair inside a group is at least --threshold, and a pair
+    across groups is listed as a bridge. Nothing runs a model and nothing is deleted or moved.
+    --release compares a release's images, images only.
+    """
+    with domain_errors():
+        try:
+            query = NearDuplicateQuery.model_validate(
+                {
+                    "kind": EmbeddingSubjectKind.REGION if regions else EmbeddingSubjectKind.ASSET,
+                    "threshold": threshold,
+                    "candidates": candidates,
+                    "limit": limit,
+                    "extraction": {
+                        "context_margin": context_margin,
+                        "min_side": min_side,
+                        "square": not no_square,
+                        "mask_outside": mask_outside,
+                    },
+                }
+            )
+        except ValidationError as exc:
+            raise refused_input(validation_summary(exc)) from exc
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        if release is not None:
+            found = ReleaseService(service).resolve(project, release)
+            scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=found.id)
+            query = query.model_copy(update={"scope": scope})
+        model = workspace_embedder(service).model
+        report = QualityService(service).assess_near_duplicates(resolved.id, query, model)
+    if json_out:
+        document(wire.near_duplicates(report))
+        return
+    _print_near_duplicates(report)
+
+
+def _print_near_duplicates(report: NearDuplicateReport) -> None:
+    typer.echo(
+        f"{report.subject_kind.value} near duplicates over {report.scope.kind.value} "
+        f"{report.scope.id}: {report.vectors} vectors compared at cosine >= {report.threshold}, "
+        f"{report.unembedded} without a vector"
+    )
+    for one in report.exact:
+        typer.echo(f"identical {one.content_hash}: {', '.join(map(str, one.asset_ids))}")
+    table(
+        ["GROUP", "MIN", "MAX", "CHAINED", "MEMBERS"],
+        [
+            [
+                str(at),
+                f"{group.min_score:.4f}",
+                f"{group.max_score:.4f}",
+                "yes" if group.chained else "no",
+                ", ".join(_named(one) for one in group.members),
+            ]
+            for at, group in enumerate(report.groups, start=1)
+        ],
+    )
+    for bridge in report.bridges:
+        typer.echo(f"bridge {bridge.score:.4f}: {_named(bridge.left)} ~ {_named(bridge.right)}")
+    if report.truncated:
+        typer.echo(
+            f"cut to {len(report.groups)} of {report.groups_total} groups and "
+            f"{len(report.bridges)} of {report.bridges_total} bridges; raise --limit"
+        )
+
+
+def _named(subject: NearDuplicateSubject) -> str:
+    return str(subject.asset_id if subject.annotation_id is None else subject.annotation_id)
 
 
 def _text(value: UUID | None) -> str | None:

@@ -6581,6 +6581,30 @@
         "title": "ErrorBody",
         "type": "object"
       },
+      "ExactDuplicateGroupOut": {
+        "additionalProperties": false,
+        "description": "Members holding identical bytes.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Asset Ids",
+            "type": "array"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_hash",
+          "asset_ids"
+        ],
+        "title": "ExactDuplicateGroupOut",
+        "type": "object"
+      },
       "ExcludedClassOut": {
         "properties": {
           "annotations": {
@@ -8531,6 +8555,319 @@
         ],
         "title": "ModelOrigin",
         "type": "string"
+      },
+      "NearDuplicateBody": {
+        "additionalProperties": false,
+        "description": "Compare the dataset's images, or its regions, by their current stored vectors.",
+        "properties": {
+          "candidates": {
+            "default": 10,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "context_margin": {
+            "default": 0.1,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Context Margin",
+            "type": "number"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EmbeddingSubjectKind",
+            "default": "asset"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "mask_outside": {
+            "default": false,
+            "title": "Mask Outside",
+            "type": "boolean"
+          },
+          "min_side": {
+            "default": 32,
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Min Side",
+            "type": "integer"
+          },
+          "release_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Id"
+          },
+          "square": {
+            "default": true,
+            "title": "Square",
+            "type": "boolean"
+          },
+          "threshold": {
+            "default": 0.95,
+            "maximum": 1.0,
+            "minimum": 0.5,
+            "title": "Threshold",
+            "type": "number"
+          }
+        },
+        "title": "NearDuplicateBody",
+        "type": "object"
+      },
+      "NearDuplicateGroupOut": {
+        "additionalProperties": false,
+        "description": "Subjects every pair of which is at least the threshold, and each pair's score.",
+        "properties": {
+          "chained": {
+            "title": "Chained",
+            "type": "boolean"
+          },
+          "max_score": {
+            "title": "Max Score",
+            "type": "number"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/NearDuplicateSubjectOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "min_score": {
+            "title": "Min Score",
+            "type": "number"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/NearDuplicatePairOut"
+            },
+            "title": "Pairs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "members",
+          "pairs",
+          "min_score",
+          "max_score",
+          "chained"
+        ],
+        "title": "NearDuplicateGroupOut",
+        "type": "object"
+      },
+      "NearDuplicatePairOut": {
+        "additionalProperties": false,
+        "description": "Two compared vectors and their cosine.",
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/NearDuplicateSubjectOut"
+          },
+          "right": {
+            "$ref": "#/components/schemas/NearDuplicateSubjectOut"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "score"
+        ],
+        "title": "NearDuplicatePairOut",
+        "type": "object"
+      },
+      "NearDuplicateSubjectOut": {
+        "additionalProperties": false,
+        "description": "One compared vector: an image, or a region on a frame occurrence when it names one.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          }
+        },
+        "required": [
+          "key",
+          "asset_id",
+          "annotation_id",
+          "occurrence_id"
+        ],
+        "title": "NearDuplicateSubjectOut",
+        "type": "object"
+      },
+      "NearDuplicatesOut": {
+        "additionalProperties": false,
+        "description": "Exact duplicates by content digest and near duplicates by cosine. Changes nothing.",
+        "properties": {
+          "bridges": {
+            "items": {
+              "$ref": "#/components/schemas/NearDuplicatePairOut"
+            },
+            "title": "Bridges",
+            "type": "array"
+          },
+          "bridges_total": {
+            "title": "Bridges Total",
+            "type": "integer"
+          },
+          "candidates": {
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "evidence_revision": {
+            "title": "Evidence Revision",
+            "type": "string"
+          },
+          "exact": {
+            "items": {
+              "$ref": "#/components/schemas/ExactDuplicateGroupOut"
+            },
+            "title": "Exact",
+            "type": "array"
+          },
+          "exact_total": {
+            "title": "Exact Total",
+            "type": "integer"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegionExtractionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/NearDuplicateGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "groups_total": {
+            "title": "Groups Total",
+            "type": "integer"
+          },
+          "identity": {
+            "title": "Identity",
+            "type": "string"
+          },
+          "index_version": {
+            "title": "Index Version",
+            "type": "integer"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "saturated": {
+            "title": "Saturated",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/SimilarityScopeOut"
+          },
+          "score": {
+            "title": "Score",
+            "type": "string"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "number"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unembedded": {
+            "title": "Unembedded",
+            "type": "integer"
+          },
+          "vectors": {
+            "title": "Vectors",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "identity",
+          "index_version",
+          "metric",
+          "score",
+          "model",
+          "extraction",
+          "subject_kind",
+          "scope",
+          "evidence_revision",
+          "threshold",
+          "candidates",
+          "vectors",
+          "unembedded",
+          "saturated",
+          "exact",
+          "exact_total",
+          "groups",
+          "groups_total",
+          "bridges",
+          "bridges_total",
+          "truncated"
+        ],
+        "title": "NearDuplicatesOut",
+        "type": "object"
       },
       "ObbBody": {
         "additionalProperties": false,
@@ -29201,6 +29538,115 @@
           }
         ],
         "summary": "Embed Assets",
+        "tags": [
+          "embeddings"
+        ]
+      }
+    },
+    "/projects/{project_id}/embeddings/near-duplicates": {
+      "post": {
+        "description": "Exact duplicates by content digest, and near duplicates by stored embedding.\n\nCompares the current vectors of the curated model already stored; no model runs and\nnothing is deleted, merged or written. Each vector retrieves its `candidates` nearest\nand the pairs at least `threshold` form groups in which every pair clears it; a pair\nacross groups is a bridge, and marks both groups `chained`. A region comparison over a\nrelease, or more than 1,000 vectors, is `EMBEDDING_INVALID`; an unknown project or\nrelease is `PROJECT_NOT_FOUND` or `RELEASE_NOT_FOUND`. The service also knows\n`DATASET_NOT_FOUND` and `ANALYTICS_SCOPE_UNSUPPORTED`, which a request here never raises.\nSee `docs/content/quality.md#near-duplicates`.",
+        "operationId": "find_near_duplicates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NearDuplicateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearDuplicatesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Find Near Duplicates",
         "tags": [
           "embeddings"
         ]

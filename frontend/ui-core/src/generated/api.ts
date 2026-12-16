@@ -3607,6 +3607,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/embeddings/near-duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find Near Duplicates
+         * @description Exact duplicates by content digest, and near duplicates by stored embedding.
+         *
+         *     Compares the current vectors of the curated model already stored; no model runs and
+         *     nothing is deleted, merged or written. Each vector retrieves its `candidates` nearest
+         *     and the pairs at least `threshold` form groups in which every pair clears it; a pair
+         *     across groups is a bridge, and marks both groups `chained`. A region comparison over a
+         *     release, or more than 1,000 vectors, is `EMBEDDING_INVALID`; an unknown project or
+         *     release is `PROJECT_NOT_FOUND` or `RELEASE_NOT_FOUND`. The service also knows
+         *     `DATASET_NOT_FOUND` and `ANALYTICS_SCOPE_UNSUPPORTED`, which a request here never raises.
+         *     See `docs/content/quality.md#near-duplicates`.
+         */
+        post: operations["find_near_duplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/embeddings/regions": {
         parameters: {
             query?: never;
@@ -7919,6 +7948,16 @@ export interface components {
              */
             message: string;
         };
+        /**
+         * ExactDuplicateGroupOut
+         * @description Members holding identical bytes.
+         */
+        ExactDuplicateGroupOut: {
+            /** Asset Ids */
+            asset_ids: string[];
+            /** Content Hash */
+            content_hash: string;
+        };
         /** ExcludedClassOut */
         ExcludedClassOut: {
             /** Annotations */
@@ -8846,6 +8885,141 @@ export interface components {
          * @enum {string}
          */
         ModelOrigin: "huggingface" | "custom" | "robomous";
+        /**
+         * NearDuplicateBody
+         * @description Compare the dataset's images, or its regions, by their current stored vectors.
+         */
+        NearDuplicateBody: {
+            /**
+             * Candidates
+             * @default 10
+             */
+            candidates: number;
+            /**
+             * Context Margin
+             * @default 0.1
+             */
+            context_margin: number;
+            /** @default asset */
+            kind: components["schemas"]["EmbeddingSubjectKind"];
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Mask Outside
+             * @default false
+             */
+            mask_outside: boolean;
+            /**
+             * Min Side
+             * @default 32
+             */
+            min_side: number;
+            /** Release Id */
+            release_id?: string | null;
+            /**
+             * Square
+             * @default true
+             */
+            square: boolean;
+            /**
+             * Threshold
+             * @default 0.95
+             */
+            threshold: number;
+        };
+        /**
+         * NearDuplicateGroupOut
+         * @description Subjects every pair of which is at least the threshold, and each pair's score.
+         */
+        NearDuplicateGroupOut: {
+            /** Chained */
+            chained: boolean;
+            /** Max Score */
+            max_score: number;
+            /** Members */
+            members: components["schemas"]["NearDuplicateSubjectOut"][];
+            /** Min Score */
+            min_score: number;
+            /** Pairs */
+            pairs: components["schemas"]["NearDuplicatePairOut"][];
+        };
+        /**
+         * NearDuplicatePairOut
+         * @description Two compared vectors and their cosine.
+         */
+        NearDuplicatePairOut: {
+            left: components["schemas"]["NearDuplicateSubjectOut"];
+            right: components["schemas"]["NearDuplicateSubjectOut"];
+            /** Score */
+            score: number;
+        };
+        /**
+         * NearDuplicateSubjectOut
+         * @description One compared vector: an image, or a region on a frame occurrence when it names one.
+         */
+        NearDuplicateSubjectOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Key */
+            key: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+        };
+        /**
+         * NearDuplicatesOut
+         * @description Exact duplicates by content digest and near duplicates by cosine. Changes nothing.
+         */
+        NearDuplicatesOut: {
+            /** Bridges */
+            bridges: components["schemas"]["NearDuplicatePairOut"][];
+            /** Bridges Total */
+            bridges_total: number;
+            /** Candidates */
+            candidates: number;
+            /** Evidence Revision */
+            evidence_revision: string;
+            /** Exact */
+            exact: components["schemas"]["ExactDuplicateGroupOut"][];
+            /** Exact Total */
+            exact_total: number;
+            extraction: components["schemas"]["RegionExtractionOut"] | null;
+            /** Groups */
+            groups: components["schemas"]["NearDuplicateGroupOut"][];
+            /** Groups Total */
+            groups_total: number;
+            /** Identity */
+            identity: string;
+            /** Index Version */
+            index_version: number;
+            /** Metric */
+            metric: string;
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Saturated */
+            saturated: number;
+            scope: components["schemas"]["SimilarityScopeOut"];
+            /** Score */
+            score: string;
+            /** Subject Kind */
+            subject_kind: string;
+            /** Threshold */
+            threshold: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Unembedded */
+            unembedded: number;
+            /** Vectors */
+            vectors: number;
+            /** Version */
+            version: number;
+        };
         /**
          * ObbBody
          * @description A rotated rectangle in asset pixels: centre, side lengths and angle.
@@ -21115,6 +21289,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbeddingRunOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    find_near_duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NearDuplicateBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NearDuplicatesOut"];
                 };
             };
             /** @description Missing or invalid bearer token */
