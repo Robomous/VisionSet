@@ -141,6 +141,7 @@ DELETE /datasets/{dataset_id}/assets/{asset_id}           curation, not deletion
 GET    /datasets/{dataset_id}/changes
 GET    /datasets/{dataset_id}/quality                     the quality report for what a publish would freeze
 GET    /datasets/{dataset_id}/image-signals               blur, exposure and resolution signals; thresholds as query parameters
+GET    /datasets/{dataset_id}/outliers                    stored vectors unlike their neighbours; parameters as query parameters
 POST   /datasets/{dataset_id}/suspect-annotations         reviewed labels evidence says may be wrong; a read, predictions in the body
 POST   /batches/{batch_id}/promote                        the one gate into the trunk
 POST   /datasets/{dataset_id}/releases                    exclude_estimated_depth leaves estimated depth maps out

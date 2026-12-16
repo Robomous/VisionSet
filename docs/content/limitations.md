@@ -29,8 +29,12 @@ the CLI has no point-click suggestion or class detection. The list, with the rea
 [surfaces](surfaces.md#intended-limits). The browser's quality report lists findings but no
 evidence ids and no `target` report.
 Image-quality signals (blur, exposure, resolution) are measured on every surface but the
-browser, and embedding-outlier diagnostics are unavailable until dataset embeddings exist; see
-[image signals](quality.md#image-signals).
+browser, and a 16-bit greyscale PNG is clamped to 8 bits rather than scaled, so its exposure and
+clipping signals say nothing about it; see [image signals](quality.md#image-signals).
+Embedding outliers are scored on every surface but the browser, over at most 500 stored vectors
+per call, by brute force; above that nothing is judged, and every flag is a signal, never a
+defect. They were evaluated on synthetic data only; see
+[embedding outliers](quality.md#embedding-outliers).
 Suspect annotations are weighed from predictions the caller passes in and from duplicate labels;
 nothing stores predictions, no model runs to produce them, embedding-based suspicion is unavailable
 until dataset embeddings exist, and only boxes are measured; see
