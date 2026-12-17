@@ -594,8 +594,11 @@ step. Beside it, `‹ gap ›` steps to the followed track's previous or next fr
 between its first and last observation, passing over frames outside the job), and the up and down
 chevrons follow the previous or next track. The keys are `b` / `f` along the followed track, `shift+b` / `shift+f` to
 its gaps, and `m` / `shift+m` to the next or previous track, listed on the shortcut sheet while the
-frame sits in a sequence; each answers nothing where there is nowhere to go. Confidence is drawn
-only where the wire carries it: a stored observation has none, a proposed box has its detector's.
+frame sits in a sequence; each answers nothing where there is nowhere to go. A score is said only
+where the wire carries it: a stored observation has none, a proposed box has its detector's, named in
+the cell as a model score of 1 and not a probability. A cell whose proposals all score low for their
+run carries a `ChevronsDown` beside its mark and *score low for this run* in its name, with its own
+legend entry.
 
 **Correcting the followed track from this frame**: *Split here* cuts it at this occurrence (`POST
 /jobs/{id}/tracks/{id}/split`), *Merge…* takes another track of the same source into it (`…/merge`),
@@ -652,13 +655,33 @@ checkpoints first; no model capability declares a sequence session, so another m
 with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The run's progress
 is a bar and `done` of `total` frames; *Cancel the run* asks the queue to stop it, and a cancelled
 run keeps the proposals of the frames it answered for review and says how many were never asked.
-The review counts proposals over frames, and lists every proposal with its frame, its keyframe, its confidence and the kernel's status
+The review counts proposals over frames, and lists every proposal with its frame, its keyframe, its score and the kernel's status
 (`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
 only with the review, never stored, and can be taken back; the list shows a rejection or its undo at
 once, while only the kernel's accepted and stale stand over it. The kernel names no reason for a
 stale proposal, so its row says the one the review shows: another proposal for the same picture was
 accepted, and a picture holding a label propagated from these keyframes takes no other; otherwise a
 keyframe, the frame or a confirmed label changed since the run.
+
+**A proposal's score is not a probability.** The wire carries one `confidence` per proposal, a raw
+model score in [0, 1] that nothing declares calibrated, so the row says *Score 0.87* beside a short
+meter whose length is the score — never a percent — and its name, its tooltip and the row
+checkbox's description say *Model score 0.87 of 1 — a raw model score, not a probability; it is not
+calibrated.* The timeline cell says the same in short. **Low for this run** (`ChevronsDown`, in
+words) marks the proposals in the lowest quarter of the run's own scores; it is relative to that run
+and is no threshold. A run of fewer than four proposals, or one whose scores lie within 0.05 of each
+other, marks none, and tied scores are treated alike: a tie that would overfill the quarter is not
+marked. Low and stale are separate signals with their own icon and words, so a stale proposal with
+a low score shows both. The wording lives in one place (`scoreWords`, `LOW_FOR_RUN_NOTE` in
+`trackTimelineModel.ts`; the rule is `lowForRun` in `propagationModel.ts`).
+
+**Where these came from** is a disclosure at the top of the review — a button, opened and closed
+with Enter or Space — naming the model id, its revision, the model reference, the runtime (or *not
+recorded*), the algorithm, the direction, the frame range and the keyframes. Each row keeps its
+keyframe and whether a nearer keyframe also answered (its rank) beside the frame, in the checkbox's
+description too. The wire carries no kind of score, no calibration, no occlusion and no
+association-uncertainty signal for a proposal, so the review shows none of these; only the score,
+the rank, the keyframe and the run's origin are shown.
 
 **Reviewing in bulk** chooses proposals one at a time by their checkboxes, or several at once:
 *All pending* takes every pending proposal, one per picture — the nearest keyframe's where a picture
@@ -690,7 +713,9 @@ are announced in a short polite message that says the truth of it — how many w
 and how many were left pending because their picture already had a chosen proposal — and the next
 action clears that message and the last acceptance's outcome. *Undo reject* is shown only while
 there is a rejection to undo; pressing it moves focus to *Reject selected*. *Clear* stays in place,
-withheld with a reason, when nothing is selected. A rejection — one row's or the
+withheld with a reason, when nothing is selected. A withheld control here — *Accept selected* included — is drawn
+dimmed, with the not-allowed cursor and no hover ground or press, yet stays focusable with its reason
+as its tooltip. A rejection — one row's or the
 selection's — is the reviewer's: it lives on this screen, travels only with the review request
 (`rejected`), is never stored, and is forgotten when the run is discarded or another is launched.
 
