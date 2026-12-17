@@ -478,7 +478,8 @@ lists over their caps, are a validation error. Only boxes are measured.
 
 Each suggestion has `kind`, `score` (the confidence, rounded to 4 places), `model`,
 `prediction_id`, `asset_id`, `unit_id` (the asset or frame occurrence the prediction named, so one
-asset shown at two occurrences keeps the occurrence each suggestion came from), `label_class`,
+asset shown at two occurrences keeps the occurrence each suggestion came from; each occurrence is
+its own unit, so one object predicted at two occurrences is two suggestions), `label_class`,
 `bbox`, `confidence`, `overlap` (the highest IoU of its box with any stored label on the asset, 0
 without one) and `reason`. Every `missing` suggestion ranks before every `reviewed_negative` one,
 then by score, highest first, then by unit id, prediction id and model, so equal state and inputs

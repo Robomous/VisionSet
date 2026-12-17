@@ -369,6 +369,13 @@ def test_evidence_refuses_repeated_ids_and_oversized_region_lists() -> None:
         MissingRegion(unit_id=UNIT, label_class="")
 
 
+def test_a_suspect_annotation_predictions_file_is_valid_evidence() -> None:
+    one = _said(UNIT, "car", _box(1), n=1)
+    document = {"predictions": [one.model_dump(mode="json")]}
+    evidence = MissingEvidence.model_validate(document)
+    assert (evidence.predictions, evidence.negatives, evidence.ignored) == ((one,), (), ())
+
+
 # --- the service ---------------------------------------------------------------------
 
 CAR = LabelClass(name="car", geometries=(GeometryType.BBOX,))
@@ -502,15 +509,31 @@ def test_the_service_separates_labeled_reviewed_empty_and_unreviewed_assets(
 
 
 def test_the_report_reads_only(world: World) -> None:
-    _, (occurrence,) = world.clip([0])
-    world.join(occurrence.asset_id)
-    world.label(occurrence.asset_id, "car", _box(4))
-    with world.workspace.unit_of_work() as uow:
-        before = list(uow.annotations.list(occurrence.asset_id))
-    report = world.report([_said(occurrence.asset_id, "car", _box(40))])
-    assert report.missing_count == 1
-    with world.workspace.unit_of_work() as uow:
-        assert list(uow.annotations.list(occurrence.asset_id)) == before
+    batch_id, (labeled, empty) = world.clip([0, 1])
+    world.join(labeled.asset_id, empty.asset_id)
+    world.label(labeled.asset_id, "car", _box(4))
+    batches = BatchService(world.workspace)
+    batches.approve(batch_id, None)
+    batches.start(batch_id)
+    (job,) = batches.jobs(batch_id)
+    jobs = JobService(world.workspace)
+    jobs.start(job.id)
+    jobs.mark(job.id, empty.asset_id, AssetProgress.ANNOTATED)
+
+    def state() -> object:
+        with world.workspace.unit_of_work() as uow:
+            return (
+                [list(uow.annotations.list(one.asset_id)) for one in (labeled, empty)],
+                uow.annotation_jobs.get(job.id),
+                uow.batches.get(batch_id),
+            )
+
+    before = state()
+    report = world.report(
+        [_said(labeled.asset_id, "car", _box(40), n=1), _said(empty.asset_id, "car", _box(40), n=2)]
+    )
+    assert (report.missing_count, report.negative_count) == (1, 1)
+    assert state() == before
 
 
 def test_occurrence_identity_is_kept_and_regions_apply_to_the_asset(world: World) -> None:
@@ -532,6 +555,19 @@ def test_occurrence_identity_is_kept_and_regions_apply_to_the_asset(world: World
     assert kinds == {second.id: MissingKind.MISSING, first.id: MissingKind.REVIEWED_NEGATIVE}
     ignored = world.report(predictions, ignored=[MissingRegion(unit_id=first.asset_id)])
     assert (ignored.count, ignored.tally.ignored, ignored.ignored_regions) == (0, 2, 1)
+
+
+def test_each_occurrence_of_an_asset_is_its_own_unit(world: World) -> None:
+    _, (first, second) = world.clip([4, 4])
+    world.join(first.asset_id)
+    world.label(first.asset_id, "car", _box(4))
+    report = world.report(
+        [_said(first.id, "car", _box(40), n=1), _said(second.id, "car", _box(40), n=2)]
+    )
+    assert sorted((one.unit_id, one.prediction_id.int) for one in report.suggestions) == sorted(
+        [(first.id, 1), (second.id, 2)]
+    )
+    assert report.tally.suppressed == 0
 
 
 def test_input_order_never_changes_the_report(world: World) -> None:
