@@ -223,6 +223,16 @@ def test_two_fresh_databases_have_the_same_schema(tmp_path: Path) -> None:
     second.close()
 
 
+def _unmanage(connection: Connection) -> None:
+    """Make a head file read as a legacy one: no revision marker, and no column a revision added."""
+    columns = {
+        row[1] for row in connection.execute(text("PRAGMA table_info(inference_provenance)"))
+    }
+    if "minimum_confidence" in columns:
+        connection.execute(text("ALTER TABLE inference_provenance DROP COLUMN minimum_confidence"))
+    connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
+
 def _at_generation_one(path: Path) -> None:
     """Build a file the way a workspace created before migration 2 would look.
 

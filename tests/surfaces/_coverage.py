@@ -453,7 +453,10 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "get_job_progress": Operation(_o("job progress"), _FOLDED, _v("job_progress")),
     "start_job": Operation(_o("job start"), _no("mcp-start-job"), _v("job_start")),
     "pre_label_job": Operation(
-        _o("job pre-label"), _o("pre_label_job"), _v("prelabel_job"), sdk=_OUTSIDE
+        _o("job pre-label"),
+        _o("pre_label_job"),
+        _v("prelabel_job", "prelabel_class_floors"),
+        sdk=_OUTSIDE,
     ),
     "complete_job": Operation(_o("job complete"), _o("complete_job"), _v("job_complete")),
     "abandon_pre_label_run": Operation(

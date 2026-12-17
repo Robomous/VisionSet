@@ -88,6 +88,8 @@ from visionset.kernel.errors import (
     BatchNotInAnnotation,
     DuplicateClassificationTag,
     GeometryNotProduced,
+    InvalidConfidenceFloor,
+    LabelClassNotInSchema,
     SchemaHasNoDetectableClass,
     UnsupportedPrompt,
     UnsupportedTask,
@@ -144,6 +146,52 @@ def minimum_confidence_for(requested: float | None, tasks: Iterable[Task]) -> fl
     if asked and asked <= {Task.CLASSIFY}:
         return DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE
     return DEFAULT_MINIMUM_CONFIDENCE
+
+
+def checked_class_floors(floors: Mapping[str, float] | None) -> dict[str, float] | None:
+    """A per-class floor map as a run carries it: finite scores in [0, 1]; empty is ``None``.
+
+    A floor is a cut on an uncalibrated model score, never a probability. A
+    score equal to its floor is kept, as with the run-wide floor.
+
+    Raises:
+        InvalidConfidenceFloor: a value is not a finite number in [0, 1].
+    """
+    if not floors:
+        return None
+    for name, value in floors.items():
+        if isinstance(value, bool) or not isinstance(value, int | float) or not 0.0 <= value <= 1.0:
+            raise InvalidConfidenceFloor(
+                f"the confidence floor for class {name!r} is {value!r}; a floor is a cut on an "
+                "uncalibrated model score and must be a finite number in [0, 1]"
+            )
+    return {name: float(value) for name, value in floors.items()}
+
+
+def require_class_floors(
+    schema: AnnotationSchema, plan: PreLabelPlan, floors: Mapping[str, float] | None
+) -> None:
+    """Refuse a floor naming a class the schema lacks or this run does not write.
+
+    Raises:
+        LabelClassNotInSchema: a named class is not in the pinned schema version.
+        InvalidConfidenceFloor: a named class is declared but left out of this run.
+    """
+    if not floors:
+        return
+    declared = {one.name for one in schema.classes}
+    for name in floors:
+        if name not in declared:
+            known = ", ".join(repr(one.name) for one in schema.classes) or "no classes at all"
+            raise LabelClassNotInSchema(
+                f"class {name!r} has a confidence floor but is not in schema version "
+                f"{schema.version}, which declares {known}"
+            )
+        if name not in plan.asked:
+            raise InvalidConfidenceFloor(
+                f"class {name!r} has a confidence floor but this run does not write it, so the "
+                "floor would change nothing; leave it out"
+            )
 
 
 def held_to_policy(
@@ -1010,6 +1058,9 @@ class PreLabelParameters:
 
     ``minimum_confidence`` ``None`` is resolved against the offers by
     :func:`prepare_connection`; everything else is carried as given.
+    ``class_minimum_confidence`` maps a schema class name to the floor that
+    replaces the run-wide one for that class alone; a class it omits keeps the
+    run-wide floor, and an empty map is ``None``.
     """
 
     connection_id: UUID
@@ -1019,6 +1070,12 @@ class PreLabelParameters:
     task: Task | None = None
     prompt: ModelCapability | None = None
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL
+    class_minimum_confidence: Mapping[str, float] | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "class_minimum_confidence", checked_class_floors(self.class_minimum_confidence)
+        )
 
     @property
     def selection(self) -> OutputSelection:
@@ -1100,7 +1157,12 @@ def prepare_connection(
 
 
 def target_for(
-    workspace: WorkspaceService, prepared: PreparedConnection, job_id: UUID, *, index: int = 0
+    workspace: WorkspaceService,
+    prepared: PreparedConnection,
+    job_id: UUID,
+    *,
+    index: int = 0,
+    class_minimum_confidence: Mapping[str, float] | None = None,
 ) -> PreLabelTarget:
     """The job, if a run of ``prepared`` may enter it now, with its schema and plan.
 
@@ -1111,12 +1173,16 @@ def target_for(
         WorkspaceCorrupt: the batch is open but pinned no schema version.
         SchemaHasNoDetectableClass: the pinned schema holds no class a shape
             this model produces could be written as.
+        LabelClassNotInSchema, InvalidConfidenceFloor: ``class_minimum_confidence``
+            names a class the schema lacks or this run does not write.
     """
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     schema = require_detectable_schema(
         workspace, batch, prepared.offers.produces, prepared.offers.tasks
     )
-    return PreLabelTarget(batch, job, index, schema, plan_for(schema, prepared.offers))
+    plan = plan_for(schema, prepared.offers)
+    require_class_floors(schema, plan, class_minimum_confidence)
+    return PreLabelTarget(batch, job, index, schema, plan)
 
 
 def pre_label(
@@ -1130,6 +1196,7 @@ def pre_label(
     task: Task | None = None,
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
     on_plan: Callable[[PreLabelPlan], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -1189,6 +1256,14 @@ def pre_label(
     whole-image tag per frame and is refused unless every resolved offer
     classifies. A model that ignores either is held to it here.
 
+    ``class_minimum_confidence`` gives named schema classes a floor of their own,
+    replacing ``minimum_confidence`` for that class alone. Every floor is a cut on
+    an uncalibrated model score, not a probability, and a score equal to its floor
+    is kept. Nothing is accepted by it: what clears a floor lands ``pre_labeled``
+    for review, and each label's provenance records the floor it cleared. A name
+    the pinned schema lacks, or a class this run does not write, is refused before
+    any model loads.
+
     ``on_plan`` is handed the prompt and the classes left out of it, once, after
     every refusal has passed and before the first forward pass — what a surface
     needs to say which classes a run will and will not ask for.
@@ -1214,6 +1289,9 @@ def pre_label(
         SchemaHasNoDetectableClass: the pinned schema holds no class a shape
             this model produces could be written as.
         PreLabelRunSuperseded: ``fence``'s row was settled under this run.
+        InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
+            or names a class this run does not write.
+        LabelClassNotInSchema: a per-class floor names a class the schema lacks.
     """
     parameters = PreLabelParameters(
         connection_id=connection_id,
@@ -1223,9 +1301,15 @@ def pre_label(
         task=task,
         prompt=prompt,
         label_policy=label_policy,
+        class_minimum_confidence=class_minimum_confidence,
     )
     prepared = prepare_connection(workspace, parameters, pool=pool)
-    target = target_for(workspace, prepared, job_id)
+    target = target_for(
+        workspace,
+        prepared,
+        job_id,
+        class_minimum_confidence=parameters.class_minimum_confidence,
+    )
     if on_plan is not None:
         on_plan(target.plan)
     return execute_pre_label(
@@ -1269,6 +1353,8 @@ def execute_pre_label(
     connection = prepared.connection
     offers = prepared.offers
     floor = prepared.minimum_confidence
+    class_floors = parameters.class_minimum_confidence or {}
+    request_floor = min([floor, *class_floors.values()])
     plan = target.plan
     schema = target.schema
     task = parameters.task
@@ -1301,6 +1387,24 @@ def execute_pre_label(
         and any(a.name == one.text.transcription and a.required for a in one.attributes)
     )
     runtime = connection.recorded_runtime
+
+    def floor_of(label_class: str | None) -> float:
+        return floor if label_class is None else class_floors.get(label_class, floor)
+
+    def admitted(annotations: list[Annotation]) -> list[Annotation]:
+        return [
+            one.model_copy(
+                update={
+                    "inference": None
+                    if one.inference is None
+                    else one.inference.model_copy(
+                        update={"minimum_confidence": floor_of(one.label_class)}
+                    )
+                }
+            )
+            for one in annotations
+            if one.confidence is None or one.confidence >= floor_of(one.label_class)
+        ]
 
     def inference_of(shape: GeometryType) -> InferenceProvenance:
         return InferenceProvenance(
@@ -1349,10 +1453,10 @@ def execute_pre_label(
                 ),
             ),
             prompt=asked,
-            minimum_confidence=floor,
+            minimum_confidence=request_floor,
             task=task,
             geometries=geometries,
-            label_policy=label_policy,
+            label_policy=LabelPolicy.MULTI_LABEL if class_floors else label_policy,
         )
         considered += 1
         in_bounds: list[Annotation] = []
@@ -1364,7 +1468,9 @@ def execute_pre_label(
                 proposed, dropped = recognized_annotations(
                     heard.model_copy(
                         update={
-                            "texts": tuple(one for one in heard.texts if one.confidence >= floor)
+                            "texts": tuple(
+                                one for one in heard.texts if one.confidence >= request_floor
+                            )
                         }
                     ),
                     asset_id=asset_id,
@@ -1383,7 +1489,11 @@ def execute_pre_label(
                     answer.model_copy(
                         update={
                             "regions": held_to_policy(
-                                [one for one in answer.regions if one.confidence >= floor],
+                                [
+                                    one
+                                    for one in answer.regions
+                                    if one.confidence >= floor_of(classes.get(one.label.casefold()))
+                                ],
                                 label_policy,
                             )
                         }
@@ -1397,6 +1507,7 @@ def execute_pre_label(
                 )
                 discarded += dropped
         if proposed is not None:
+            proposed = admitted(proposed)
             in_bounds = [
                 annotation
                 for annotation in proposed

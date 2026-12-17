@@ -2229,6 +2229,13 @@ class PreLabelRequest(BaseModel):
     #: scores are raw image-text similarities rather than probabilities. The run
     #: row records the floor applied.
     minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    #: A floor of its own per schema class, replacing `minimum_confidence` for that
+    #: class only; a class not named keeps the run's floor. Each is a cut on an
+    #: uncalibrated model score in [0, 1], not a probability, and a score equal to it
+    #: is kept. Nothing is accepted by it. A value outside [0, 1] is 422
+    #: `INVALID_CONFIDENCE_FLOOR`, as is a class the run does not write; a class the
+    #: schema lacks is 422 `LABEL_CLASS_NOT_IN_SCHEMA`; both before any model loads.
+    class_minimum_confidence: dict[str, StrictFloat] | None = None
     #: Also rewrite the model labels on frames that are still `pre_labeled` —
     #: labels a model wrote and nobody has edited, confirmed or skipped. Those
     #: labels are superseded by this run's answer, one frame per transaction,
@@ -2276,6 +2283,8 @@ class ProjectPreLabelRequest(BaseModel):
     #: The floor a prediction must clear to be written, in [0, 1] — prompt
     #: affinity, the same scale and default `PreLabelRequest.minimum_confidence` names.
     minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    #: `PreLabelRequest.class_minimum_confidence`, applied to every run.
+    class_minimum_confidence: dict[str, StrictFloat] | None = None
     #: Exactly these batches, in this order. Absent: every open batch.
     batch_ids: list[UUID] | None = None
     #: Which of the model's shapes every run writes — `PreLabelRequest.geometries`,
@@ -3070,6 +3079,9 @@ class InferenceProvenanceOut(BaseModel):
     prompt: str | None
     #: The inference driver that ran the model, e.g. `sam`, `grounding-dino` or `http`.
     runtime: str | None
+    #: The score floor the label cleared when a pre-label run wrote it: a cut on an
+    #: uncalibrated model score, not a probability. Null when not recorded.
+    minimum_confidence: float | None = None
     #: The stages of a composite pipeline in the order they ran, the last
     #: having produced the label. Empty for a single model.
     components: list[InferenceComponentBody] = Field(default_factory=list)
@@ -3082,6 +3094,7 @@ class InferenceProvenanceOut(BaseModel):
             task=None if value.task is None else value.task.value,
             prompt=None if value.prompt is None else value.prompt.value,
             runtime=value.runtime,
+            minimum_confidence=value.minimum_confidence,
             components=[InferenceComponentBody.of(one) for one in value.components],
         )
 

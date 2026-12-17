@@ -112,6 +112,24 @@ def test_pre_labeling_a_job_blocks_and_returns_what_it_wrote(
     assert "plan" in out
 
 
+@pytest.mark.parametrize("floor", [True, "0.5"])
+def test_a_class_floor_that_is_not_a_number_is_refused_before_any_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, floor: object
+) -> None:
+    _, _batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
+    connection_id = _connection()
+    _predicting(monkeypatch, label="sign")
+
+    refused = call(
+        "pre_label_job",
+        job_id=job_id,
+        connection=connection_id,
+        class_minimum_confidence={"sign": floor},
+    )
+
+    assert refused.is_error
+
+
 def test_get_job_and_get_batch_report_the_run_pre_label_job_just_had(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -38,6 +38,7 @@ INFERENCE = {
     "task": "detect",
     "prompt": "class_list",
     "runtime": None,
+    "minimum_confidence": None,
     "components": [],
 }
 

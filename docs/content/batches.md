@@ -555,8 +555,8 @@ connection, the offers, every batch, job and pinned schema, and any live run ask
 *before* a provider is built or a row written, so a refusal on one job refuses the launch and
 changes nothing. A job holds at most one `queued` or `running` run, enforced by a unique index
 (migration 35) rather than by a read, so it holds across the server, the CLI and MCP on one
-workspace. A request asking the same thing (same connection, floor, task, prompt, shapes, label
-policy and `replace_model_labels`) **joins** the live run; one asking anything else is refused
+workspace. A request asking the same thing (same connection, floor, per-class floors, task, prompt, shapes,
+label policy and `replace_model_labels`) **joins** the live run; one asking anything else is refused
 `PRE_LABEL_RUN_CONFLICT` (409) and the run is left alone: wait for it, or
 [cancel it](#pre-labeling), then ask again. REST still answers `202` with one row per job
 and `joined` per item. An inline surface reports every job in a fan-out report: `completed`,
@@ -663,6 +663,47 @@ only classifies applies `0.001` rather than `0.35`: a zero-shot tag score is a r
 similarity, not a probability, and right answers sit far below a detector's floor (see
 [inference.md](inference.md#what-a-connection-can-be-asked-for)). The run row records the floor
 applied. A model that returns more than the policy or the floor allows is held to both.
+
+### Confidence floors by class
+
+A floor is a cut on a model score and nothing more. The score is uncalibrated: it is not a
+probability, no calibration is available, and a floor of 0.6 does not mean "60% likely right". A
+floor never accepts anything either: whatever clears it is written `pre_labeled` and waits for a
+person, as every pre-label does.
+
+A run takes one floor for every class (`minimum_confidence`) and may give named classes a floor
+of their own (`class_minimum_confidence`: class name to a number in [0, 1]), which replaces the
+run-wide one for that class alone. A class the map omits keeps the run-wide floor, so a request
+without the map behaves exactly as it did. A score equal to its floor is kept, for the per-class
+floor as for the run-wide one. The names are schema class names, matched exactly, whatever the
+model calls them: the run maps the model's answer onto a class first and cuts it by that class's
+floor. A floor never reaches a class the run would not write: a name the pinned schema version does
+not declare is refused `LABEL_CLASS_NOT_IN_SCHEMA`, and a declared class the plan leaves out
+(see the plan's excluded classes) or a value that is not a finite number in [0, 1] is refused
+`INVALID_CONFIDENCE_FLOOR`, both before any model loads. A launch over several batches checks each
+batch's pinned schema, so one batch lacking a named class refuses the whole launch. Lowering one
+class below the run-wide floor works because the model is asked at the lowest floor in play; the
+cuts above it are made afterwards.
+
+A pre-labeled annotation records the floor it cleared in `inference.minimum_confidence`: its
+class's floor if one was set, the run-wide floor otherwise. `null` means not recorded: a label
+written before the field existed, or by something other than a pre-label run. Without a map a run
+writes the same labels as before; its provenance now also records the run-wide floor. Two runs differing
+only in per-class floors are different requests: one is refused `PRE_LABEL_RUN_CONFLICT` while
+the other is live, and two identical ones join. The run row's payload carries the map.
+
+`visionset batch pre-label`, `project pre-label` and `job pre-label` take
+`--class-minimum-confidence CLASS=FLOOR`, repeated; `pre_label_batch`, `pre_label_project` and
+`pre_label_job` take `class_minimum_confidence` as an object. The REST bodies of `POST /batches/{id}/pre-label`,
+`POST /jobs/{id}/pre-label` and `POST /projects/{id}/batches/pre-label` take the same object, checked and
+refused as above and joined or refused `PRE_LABEL_RUN_CONFLICT` (409) like any other field.
+
+How an out-of-range value is refused depends on the door. Over REST a per-class floor outside
+[0, 1] is 422 `INVALID_CONFIDENCE_FLOOR` from the run itself, whereas an out-of-range run-wide
+`minimum_confidence` is 422 `VALIDATION_ERROR` from request validation. The CLI refuses a per-class floor outside [0, 1] as
+`INVALID_CONFIDENCE_FLOOR`. MCP rejects a per-class floor outside [0, 1]
+at its argument schema, before the call, so no `INVALID_CONFIDENCE_FLOOR` envelope is returned.
+A declared class the run does not write is `INVALID_CONFIDENCE_FLOOR` at every door.
 
 ### Proposing before writing
 
@@ -773,7 +814,7 @@ visionset batch repin "$BATCH" [--allow-destructive]
 visionset batch delete "$BATCH" [--yes]
 visionset batch approve "$BATCH" --jobs-of 100 [--start]
 visionset batch start "$BATCH"
-visionset batch pre-label "$BATCH" CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE ...]
+visionset batch pre-label "$BATCH" CONNECTION [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--replace-model-labels] [--geometry SHAPE ...]
 visionset batch complete "$BATCH" [--promote]
 visionset batch finish "$BATCH" [--promote]
 visionset batch promote "$BATCH"

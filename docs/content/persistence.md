@@ -190,6 +190,7 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
   `508f68ab664a` (format 42) adds the [saved curation view](curation.md) tables
   `curation_view`, `curation_view_revision` (the spec and its evidence as JSON) and
   `curation_view_item`; each cascades from its parent, so a project's views go with it.
+  `5e1b7c0d9a42` (format 43) adds the nullable `minimum_confidence` column to `inference_provenance`.
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported

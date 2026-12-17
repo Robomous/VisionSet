@@ -595,6 +595,8 @@ failure stops the launch and the later jobs read `skipped`; earlier jobs keep th
 report is not atomic, and calling again resumes. `pre_label_job` has one job, so its failure is an
 ordinary error. REST answers the same launch `202` with one row per job.
 
+`pre_label_batch`, `pre_label_project` and `pre_label_job` take `class_minimum_confidence`, a class-name-to-floor object that replaces `minimum_confidence` for those classes; a floor is a cut on an uncalibrated score, not a probability, and accepts nothing ([by class](batches.md#confidence-floors-by-class)).
+
 `pre_label_job` reports unmappable model labels as `regions_discarded`, mapped regions
 without overlap with a measured asset as `regions_out_of_bounds`, the model labels a replacing
 run superseded as `annotations_replaced`, the frames it passed over (`pre_labeled` ones, and bare ones on any run) because

@@ -20,6 +20,7 @@ exactly as it found them.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from pathlib import Path
 from uuid import UUID
@@ -34,6 +35,7 @@ from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
     BATCH_JOB_KEY,
     CONNECTION_JOB_KEY,
+    PRE_LABEL_CLASS_CONFIDENCE_KEY,
     PRE_LABEL_CONFIDENCE_KEY,
     PRE_LABEL_GEOMETRIES_KEY,
     PRE_LABEL_JOB_TYPE,
@@ -71,6 +73,7 @@ def payload_for(
     task: Task | None = None,
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
 ) -> dict[str, JsonValue]:
     """The payload this handler expects, built where the type is known."""
     return pre_label_job_payload(
@@ -83,6 +86,7 @@ def payload_for(
         task=task,
         prompt=prompt,
         label_policy=label_policy,
+        class_minimum_confidence=class_minimum_confidence,
     )
 
 
@@ -131,7 +135,7 @@ def run(
     before the key existed, it writes every shape the model produces. ``task``
     and ``prompt``, when the launch named them, choose among the model's offers;
     absent, the run asks what it always asked. ``label_policy`` absent is
-    ``multi_label``.
+    ``multi_label``. ``class_minimum_confidence`` absent means no class has a floor of its own.
 
     **It writes only while its claim holds.** The dispatcher's reporter carries
     the claim as a fence, and every frame's write checks it first, so a row
@@ -167,6 +171,11 @@ def run(
     named_policy = payload.get(PRE_LABEL_LABEL_POLICY_KEY)
     if named_policy is not None:
         chosen["label_policy"] = LabelPolicy(str(named_policy))
+    named_floors = payload.get(PRE_LABEL_CLASS_CONFIDENCE_KEY)
+    if isinstance(named_floors, dict):
+        chosen["class_minimum_confidence"] = {  # type: ignore[assignment]
+            str(name): float(str(value)) for name, value in named_floors.items()
+        }
     # Never a ``with``: the handle belongs to the worker and outlives this task.
     # See ``jobs/context.py``.
     workspace = workspace_for(workspace_root)

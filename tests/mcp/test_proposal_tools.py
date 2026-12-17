@@ -70,6 +70,7 @@ def test_a_proposal_is_written_nowhere_until_it_is_accepted_and_accepted_once(
         "task": "detect",
         "prompt": "class_list",
         "runtime": None,
+        "minimum_confidence": None,
         "components": [],
     }
     assert first["job_started"] is True

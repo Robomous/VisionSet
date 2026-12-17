@@ -171,7 +171,7 @@ holds is waited on until that server finishes it or restarts. A run another call
 queued that nothing has started is run by this call instead: `completed`, with
 `joined` true. Settings are compared as resolved, so leaving `task`, `prompt` or
 `geometries` unset matches a run that named what they resolve to. A live run asked
-differently (another connection floor, task, prompt, geometries,
+differently (another connection floor, per-class floors, task, prompt, geometries,
 `replace_model_labels` or label policy) is refused with `PRE_LABEL_RUN_CONFLICT`,
 naming what differs; wait for it or `cancel_pre_label` it, then call again. One that
 starts after the up-front check reaches its job as a `failed` item with that code.

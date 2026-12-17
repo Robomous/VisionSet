@@ -296,6 +296,7 @@ def test_a_chosen_subset_is_stored_with_the_proposals_identity_and_model_provena
         "task": "semantic",
         "prompt": "class_list",
         "runtime": "http",
+        "minimum_confidence": None,
         "components": [],
     }
     assert isinstance(person.geometry, MaskGeometry)

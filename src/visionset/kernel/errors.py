@@ -2164,6 +2164,15 @@ class GeometryNotProduced(VisionSetError):
     """
 
 
+class InvalidConfidenceFloor(VisionSetError):
+    """A per-class confidence floor is out of range, not finite, or names a class no run writes.
+
+    The message names the class and what is wrong. A floor is a cut on an
+    uncalibrated model score in [0, 1]; it is refused before any model loads, so
+    a run is never started over a threshold that could not mean what it says.
+    """
+
+
 class UnsupportedTask(VisionSetError):
     """The request names a task this model does not answer, or no model may be asked for.
 

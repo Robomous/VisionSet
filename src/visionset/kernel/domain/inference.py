@@ -938,6 +938,12 @@ ANNOTATION_JOB_KEY: Final = "annotation_job_id"
 PRE_LABEL_CONFIDENCE_KEY: Final = "minimum_confidence"
 """The floor a run applies to what the model returns, inside its payload."""
 
+PRE_LABEL_CLASS_CONFIDENCE_KEY: Final = "class_minimum_confidence"
+"""Per-class floors replacing the run's floor for the classes named, inside its payload.
+
+Absent when the launch set none, so a row launched without any is the row it always was.
+"""
+
 PRE_LABEL_REPLACE_KEY: Final = "replace_model_labels"
 """Whether a run supersedes the model labels on ``pre_labeled`` frames, inside its payload."""
 
@@ -965,6 +971,7 @@ def pre_label_job_payload(
     task: Task | None = None,
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
 ) -> dict[str, JsonValue]:
     """The payload a pre-labeling job carries. Built here, read here.
 
@@ -994,6 +1001,11 @@ def pre_label_job_payload(
             if label_policy is LabelPolicy.MULTI_LABEL
             else {PRE_LABEL_LABEL_POLICY_KEY: label_policy.value}
         ),
+        **(
+            {PRE_LABEL_CLASS_CONFIDENCE_KEY: dict(sorted(class_minimum_confidence.items()))}
+            if class_minimum_confidence
+            else {}
+        ),
     }
 
 
@@ -1005,6 +1017,7 @@ PRE_LABEL_SETTINGS: Final[tuple[tuple[str, JsonValue], ...]] = (
     (PRE_LABEL_TASK_KEY, None),
     (PRE_LABEL_PROMPT_KEY, None),
     (PRE_LABEL_LABEL_POLICY_KEY, LabelPolicy.MULTI_LABEL.value),
+    (PRE_LABEL_CLASS_CONFIDENCE_KEY, None),
 )
 """The payload keys that decide what a pre-labeling run does, each with what its absence means.
 

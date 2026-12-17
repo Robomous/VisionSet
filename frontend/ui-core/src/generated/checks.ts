@@ -106,7 +106,7 @@ export const checkInferenceComponentBody: Check<Schemas["InferenceComponentBody"
   /*#__PURE__*/ object({ "model_id": [true, isString], "model_revision": [true, isString], "parameters": [false, mapOf(either([isBoolean, isInteger, isNumber, isString] as const))], "prompt": [false, either([isString, isNull] as const)], "role": [true, isString], "runtime": [false, either([isString, isNull] as const)], "task": [false, either([isString, isNull] as const)] } as const);
 
 export const checkInferenceProvenanceOut: Check<Schemas["InferenceProvenanceOut"]> =
-  /*#__PURE__*/ object({ "components": [false, arrayOf(checkInferenceComponentBody)], "model_id": [true, isString], "model_revision": [true, isString], "prompt": [true, either([isString, isNull] as const)], "runtime": [true, either([isString, isNull] as const)], "task": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "components": [false, arrayOf(checkInferenceComponentBody)], "minimum_confidence": [false, either([isNumber, isNull] as const)], "model_id": [true, isString], "model_revision": [true, isString], "prompt": [true, either([isString, isNull] as const)], "runtime": [true, either([isString, isNull] as const)], "task": [true, either([isString, isNull] as const)] } as const);
 
 export const checkVertexVisibility: Check<Schemas["VertexVisibility"]> =
   /*#__PURE__*/ oneOf([0, 1, 2] as const);

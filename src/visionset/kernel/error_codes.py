@@ -120,6 +120,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.FrameOrdinalOutOfRange: "FRAME_ORDINAL_OUT_OF_RANGE",
     errors.FrameTimestampOffGrid: "FRAME_TIMESTAMP_OFF_GRID",
     errors.GeometryNotProduced: "GEOMETRY_NOT_PRODUCED",
+    errors.InvalidConfidenceFloor: "INVALID_CONFIDENCE_FLOOR",
     errors.InferenceConnectionInvalid: "INFERENCE_CONNECTION_INVALID",
     errors.InferenceConnectionModelFixed: "INFERENCE_CONNECTION_MODEL_FIXED",
     errors.InferenceConnectionNameTaken: "INFERENCE_CONNECTION_NAME_TAKEN",

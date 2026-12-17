@@ -78,6 +78,7 @@ def test_propose_writes_nothing_and_accept_stores_it_once(root: Path, tmp_path: 
         "task": "detect",
         "prompt": "class_list",
         "runtime": None,
+        "minimum_confidence": None,
         "components": [],
     }
     assert again == {"written": [], "already_accepted": 1}

@@ -336,10 +336,12 @@ INFERENCE_PROVENANCE_NAMESPACE: Final = UUID("c8e7cf07-96eb-4aa8-9563-ad183631cc
 
 
 def _inference_columns(value: InferenceProvenance) -> dict[str, Any]:
-    """The stored content; ``components`` is absent for a single model, so its id never changes."""
+    """The stored content; an unrecorded field is absent, so a record's id never changes."""
     columns = value.model_dump(mode="json")
     if not value.components:
         del columns["components"]
+    if value.minimum_confidence is None:
+        del columns["minimum_confidence"]
     return columns
 
 
@@ -376,7 +378,10 @@ def _annotation_write_children(session: Session, entity: Annotation, *, insertin
         sqlite_insert(t.InferenceProvenanceRow)
         .values(
             id=inference_provenance_id(entity.inference),
-            **({"components": None} | _inference_columns(entity.inference)),
+            **(
+                {"components": None, "minimum_confidence": None}
+                | _inference_columns(entity.inference)
+            ),
         )
         .on_conflict_do_nothing(index_elements=["id"])
     )
