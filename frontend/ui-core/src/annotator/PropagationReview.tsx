@@ -515,22 +515,21 @@ function Score({ score, id }: { readonly score: number; readonly id: string }): 
   const words = scoreWords(score);
   const share = Number.isFinite(score) ? Math.max(0, Math.min(1, score)) : 0;
   return (
-    <span
-      role="meter"
-      aria-valuemin={0}
-      aria-valuemax={1}
-      aria-valuenow={share}
-      aria-valuetext={`${formatScore(score)} of 1`}
-      aria-label={words}
-      title={words}
-      className="flex shrink-0 items-center gap-1 pt-px text-xs tabular-nums"
-      data-testid={`${id}-score`}
-    >
-      <span className="text-muted-foreground">Score</span>
-      <span>{formatScore(score)}</span>
-      <span className="h-1.5 w-6 overflow-hidden rounded-full border border-foreground/40">
-        <span className="block h-full bg-foreground/70" style={{ width: `${share * 100}%` }} />
+    <span className="flex shrink-0 items-center gap-1 pt-px text-xs tabular-nums">
+      <span className="text-muted-foreground" aria-hidden="true">
+        Score
       </span>
+      <span aria-hidden="true">{formatScore(score)}</span>
+      <meter
+        min={0}
+        max={1}
+        value={share}
+        aria-valuetext={`${formatScore(score)} of 1`}
+        aria-label={words}
+        title={words}
+        data-testid={`${id}-score`}
+        className="vs-meter h-1.5 w-6 rounded-full border border-foreground/40"
+      />
       <span id={`${id}-score-words`} hidden>
         {words}
       </span>

@@ -570,9 +570,9 @@ describe("a proposal's score and where it came from", () => {
     expect(review.textContent).not.toMatch(/\d\s*%/);
     const words = "Model score 0.90 of 1 — a raw model score, not a probability; it is not calibrated.";
     const meter = screen.getByTestId("propagation-proposal-p3-score");
-    expect(meter.getAttribute("role")).toBe("meter");
+    expect(meter.tagName).toBe("METER");
     expect(meter.getAttribute("aria-label")).toBe(words);
-    expect(meter.getAttribute("aria-valuenow")).toBe("0.9");
+    expect(meter.getAttribute("value")).toBe("0.9");
     expect(meter.getAttribute("aria-valuetext")).toBe("0.90 of 1");
     expect(within(review).getAllByRole("meter", { name: words })).toHaveLength(3);
     for (const cell of within(screen.getByTestId("track-timeline")).getAllByRole("button")) {
@@ -584,7 +584,7 @@ describe("a proposal's score and where it came from", () => {
     world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: { ...proposalSet([2, 3, 4]), proposals: [{ ...proposal(2), confidence: 1.5 }, proposal(3), proposal(4)] } });
     renderWithData(<Harness initial={LAUNCHED} />);
     const meter = await screen.findByTestId("propagation-proposal-p2-score");
-    expect(meter.getAttribute("aria-valuenow")).toBe("1");
+    expect(meter.getAttribute("value")).toBe("1");
     expect(meter.getAttribute("aria-valuetext")).toBe("1.50 of 1");
   });
 
