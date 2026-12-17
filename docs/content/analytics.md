@@ -307,7 +307,9 @@ The ranges do not overlap, so a duplicate always ranks first. A label can appear
 reason. Entries are ordered by score, highest first, then by annotation id, then by reason,
 and are paged by `limit` and `next_cursor` like any other buckets. Every page and every selection
 resolve re-reads the scope and re-ranks the whole queue: paging bounds the response, not the
-read. Reading the queue changes nothing: it never accepts, edits or deletes a label.
+read. Reading the queue changes nothing: it never accepts, edits or deletes a label. A queue of
+candidates you supply, ranked by uncertainty, diversity and coverage, is the separate
+[review queue](quality.md#review-queues).
 
 ### Metrics that need predictions
 

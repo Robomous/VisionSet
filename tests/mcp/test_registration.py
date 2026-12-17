@@ -122,6 +122,7 @@ SHIPPED = {
     "get_image_signals",
     "get_suspect_annotations",
     "get_missing_annotations",
+    "get_review_queue",
     "list_analytics_metrics",
     "query_analytics",
     "compare_analytics",

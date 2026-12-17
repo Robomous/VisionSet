@@ -1396,6 +1396,13 @@ class InvalidMissingThresholds(VisionSetError):
     """
 
 
+class InvalidReviewQueueParameters(VisionSetError):
+    """A review-queue parameter or weight is out of range or not finite, or every weight is 0.
+
+    The message names the parameter and its allowed range. Nothing is ranked.
+    """
+
+
 class InvalidSuspicionThresholds(VisionSetError):
     """A suspect-annotation threshold is out of range, not finite, or contradicts another.
 

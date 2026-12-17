@@ -187,6 +187,7 @@ from visionset.kernel.domain import (
     RepresentativenessSubject,
     ResizeStep,
     RestoreSummary,
+    ReviewQueue,
     SchemaChange,
     SchemaChangePreview,
     SchemaDiff,
@@ -1690,6 +1691,90 @@ def missing_annotation_report(value: MissingAnnotationReport) -> shapes.MissingA
         ],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
+
+
+def review_queue(value: ReviewQueue) -> shapes.ReviewQueue:
+    """Supplied review candidates ranked for a person: a ranking, never a change.
+
+    **Surface-defined**: no route publishes it.
+    """
+    given = value.parameters
+    return {
+        "version": value.version,
+        "subject_id": value.subject_id,
+        "parameters": {
+            "size": given.size,
+            "weights": {
+                "uncertainty": given.weights.uncertainty,
+                "diversity": given.weights.diversity,
+                "coverage": given.weights.coverage,
+            },
+            "seed": given.seed,
+            "uncertainty": given.uncertainty.value,
+            "max_per_class": given.max_per_class,
+            "max_per_sequence": given.max_per_sequence,
+        },
+        "note": value.note,
+        "workspace_revision": value.workspace_revision,
+        "evidence_revision": value.evidence_revision,
+        "sources": [
+            {
+                "name": one.name,
+                "version": one.version,
+                "subject_id": one.subject_id,
+                "count": one.count,
+                "listed": one.listed,
+                "truncated": one.truncated,
+            }
+            for one in value.sources
+        ],
+        "embedding_model": None
+        if value.embedding_model is None
+        else embedding_model(value.embedding_model),
+        "vectors": value.vectors,
+        "vector_reason": value.vector_reason,
+        "candidates": value.candidates,
+        "gone": value.gone,
+        "reviewed_excluded": value.reviewed_excluded,
+        "eligible": value.eligible,
+        "reopened": value.reopened,
+        "queued": value.queued,
+        "remaining": value.remaining,
+        "held_by_quota": value.held_by_quota,
+        "ties": value.ties,
+        "uncertainty_sources": dict(value.uncertainty_sources),
+        "items": [
+            {
+                "rank": one.rank,
+                "key": one.key,
+                "kind": one.kind,
+                "unit_id": str(one.unit_id),
+                "asset_id": str(one.asset_id),
+                "annotation_id": None if one.annotation_id is None else str(one.annotation_id),
+                "annotation_revision": one.annotation_revision,
+                "sequence_id": None if one.sequence_id is None else str(one.sequence_id),
+                "label_class": one.label_class,
+                "model": one.model,
+                "score": one.score,
+                "components": {
+                    "uncertainty": one.components.uncertainty,
+                    "diversity": one.components.diversity,
+                    "coverage": one.components.coverage,
+                },
+                "uncertainty": one.uncertainty,
+                "uncertainty_source": one.uncertainty_source.value,
+                "distance": one.distance,
+                "distance_basis": None if one.distance_basis is None else one.distance_basis.value,
+                "adds_class": one.adds_class,
+                "adds_group": one.adds_group,
+                "tied": one.tied,
+                "reopened": one.reopened,
+                "reason": one.reason,
+                "evidence": one.evidence,
+            }
+            for one in value.items
+        ],
     }
 
 

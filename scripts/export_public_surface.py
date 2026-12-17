@@ -410,6 +410,7 @@ CLI_JSON: dict[str, Any] = {
     "dataset projection": shapes.EmbeddingProjectionReport,
     "dataset subset": shapes.EmbeddingSubsetReport,
     "dataset missing-annotations": shapes.MissingAnnotationReport,
+    "dataset review-queue": shapes.ReviewQueue,
     "dataset suspect-annotations": shapes.SuspectAnnotationReport,
     "dataset show": shapes.Dataset,
     "dataset stats": shapes.DatasetStats,

@@ -1,7 +1,7 @@
 # usage: from visionset.mcp import datasets
 """Dataset tools: what is in the trunk, and what was done to it.
 
-Five tools. The dataset is 1:1 with its project and is reached through it here,
+Six tools. The dataset is 1:1 with its project and is reached through it here,
 rather than by a ``dataset_id`` an agent would have to fetch and carry — which is
 also why ``get_dataset`` and ``get_project_dataset`` fold into ``get_project``.
 
@@ -18,19 +18,26 @@ producing one, so editing the trunk's membership is not an agent workflow.
 
 from __future__ import annotations
 
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 
 from pydantic import Field
 
 from visionset import wire
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ImageSignalThresholds,
+    MissingAnnotationReport,
     MissingEvidence,
     MissingRegion,
     MissingThresholds,
+    ReviewCandidate,
+    ReviewQueueParameters,
+    SuspectAnnotationReport,
     SuspectPrediction,
     SuspectPredictions,
     SuspicionThresholds,
+    UncertaintyMethod,
+    review_evidence,
 )
 from visionset.kernel.services import (
     DatasetService,
@@ -208,6 +215,92 @@ def get_missing_annotations(
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         report = QualityService(workspace).assess_missing_annotations(dataset.id, given, thresholds)
     return wire.missing_annotation_report(report)
+
+
+def get_review_queue(
+    project: ProjectRef,
+    candidates: Annotated[
+        list[ReviewCandidate] | None,
+        Field(
+            description="Review candidates with their evidence: a distinct `key`, a `kind`, a "
+            "dataset asset or frame occurrence as `unit_id`, `label_class`, and any of "
+            "`probabilities` (a full class distribution), `disagreement` and `confidence`."
+        ),
+    ] = None,
+    suspect_report: Annotated[
+        dict[str, Any] | None,
+        Field(description="A `get_suspect_annotations` result; its findings become candidates."),
+    ] = None,
+    missing_report: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description="A `get_missing_annotations` result; its suggestions become candidates, "
+            "the `reviewed_negative` ones reviewed."
+        ),
+    ] = None,
+    reviewed: Annotated[
+        list[str] | None, Field(description="Keys a person already reviewed: left out.")
+    ] = None,
+    reopen: Annotated[list[str] | None, Field(description="Reviewed keys to queue again.")] = None,
+    reopen_all: Annotated[bool, Field(description="Queue every reviewed key again.")] = False,
+    size: Annotated[int | None, _limit("Most items to queue, 1 to 500.")] = None,
+    seed: Annotated[int | None, _limit("Seed of the tie-breaking order.")] = None,
+    uncertainty: Annotated[
+        UncertaintyMethod | None, _limit("`entropy` or `margin` of a full class distribution.")
+    ] = None,
+    uncertainty_weight: Annotated[float | None, _limit("Weight of uncertainty.")] = None,
+    diversity_weight: Annotated[float | None, _limit("Weight of diversity.")] = None,
+    coverage_weight: Annotated[float | None, _limit("Weight of coverage.")] = None,
+    max_per_class: Annotated[int | None, _limit("Most items one class may take.")] = None,
+    max_per_sequence: Annotated[int | None, _limit("Most items one sequence may take.")] = None,
+    use_vectors: Annotated[
+        bool,
+        Field(description="Measure diversity with the stored whole-image vectors."),
+    ] = False,
+) -> shapes.ReviewQueue:
+    """Rank review candidates in a project's dataset by uncertainty, diversity and coverage.
+
+    Each item carries its `rank`, `score`, the three normalized `components`, the raw
+    `uncertainty` and its `uncertainty_source`, the `distance` to the nearest earlier item, a
+    `reason`, and the `unit_id`, `asset_id` and `annotation_id` it is about; the queue records
+    its `parameters` (weights and seed), `workspace_revision` and `evidence_revision`. Reviewed
+    keys are left out unless reopened; a candidate whose label is gone is counted, not queued.
+    Every item is a candidate to show a person, not a confirmed error: never label on it alone.
+    It runs no model and changes nothing.
+    """
+    with from_arguments():
+        given = review_evidence(
+            candidates=candidates or (),
+            suspect=None
+            if suspect_report is None
+            else SuspectAnnotationReport.model_validate(suspect_report),
+            missing=None
+            if missing_report is None
+            else MissingAnnotationReport.model_validate(missing_report),
+            reviewed=reviewed or (),
+            reopen=reopen or (),
+            reopen_all=reopen_all,
+        )
+    with opened_workspace() as workspace:
+        parameters = ReviewQueueParameters.overriding(
+            uncertainty_weight=uncertainty_weight,
+            diversity_weight=diversity_weight,
+            coverage_weight=coverage_weight,
+            size=size,
+            seed=seed,
+            uncertainty=uncertainty,
+            max_per_class=max_per_class,
+            max_per_sequence=max_per_sequence,
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        queue = QualityService(workspace).rank_review_queue(
+            dataset.id,
+            given,
+            parameters,
+            embedding_model=workspace_embedder(workspace).model if use_vectors else None,
+        )
+    return wire.review_queue(queue)
 
 
 def list_dataset_changes(

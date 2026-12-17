@@ -71,6 +71,7 @@ from tests.fixtures.samples import (
     RECIPE_ASSESSMENT_REFUSED,
     RECIPE_USAGE,
     RELEASE,
+    REVIEW_QUEUE,
     SCHEMA_CHANGE_PREVIEW,
     SCHEMA_DIFF,
     SCHEMA_DRAFT,
@@ -1653,6 +1654,7 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
             )
         ),
     ),
+    ("review_queue", wire.review_queue(REVIEW_QUEUE)),
 ]
 
 
@@ -1796,6 +1798,7 @@ SHAPES: dict[str, Any] = {
     "missing_annotation_report": shapes.MissingAnnotationReport,
     "split_leakage": shapes.SplitLeakage,
     "split_leakage_without_a_model": shapes.SplitLeakage,
+    "review_queue": shapes.ReviewQueue,
     "analytics_metric_info": wire_analytics.AnalyticsMetricInfo,
     "analytics_metric_page": wire_analytics.AnalyticsMetricPage,
     "analytics_result": wire_analytics.AnalyticsResult,

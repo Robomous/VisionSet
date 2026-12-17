@@ -145,6 +145,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.InvalidSubsetParameters: "INVALID_SUBSET_PARAMETERS",
     errors.InvalidSuspicionThresholds: "INVALID_SUSPICION_THRESHOLDS",
     errors.InvalidMissingThresholds: "INVALID_MISSING_THRESHOLDS",
+    errors.InvalidReviewQueueParameters: "INVALID_REVIEW_QUEUE_PARAMETERS",
     errors.InvalidExportTarget: "INVALID_EXPORT_TARGET",
     errors.InvalidName: "INVALID_NAME",
     errors.InvalidPartition: "INVALID_PARTITION",

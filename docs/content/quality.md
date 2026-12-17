@@ -537,6 +537,122 @@ about the method's limits:
 - Two real objects of one class overlapping at `duplicate_iou` or more collapse into one prediction
   before matching, so the second is never suggested.
 
+## Review queues
+
+A review queue orders review candidates for a person to look at: which suspect label, suggested
+missing object or other task to open first. It ranks only what the caller supplies, under weights
+the caller can change, and is read only like the reports above: **every item is a candidate to
+review, not a confirmed error**. Nothing is labeled, no asset, batch, job or annotation moves, and
+no model runs, so runtime admission stays the explicit step it is wherever predictions are made.
+It does not retrain anything and makes no claim about a model trained on what is reviewed.
+
+```python
+evidence = review_evidence(suspect=suspect_report, missing=missing_report, reviewed=done)
+quality.rank_review_queue(dataset.id, evidence)
+quality.rank_review_queue(
+    dataset.id,
+    evidence,
+    ReviewQueueParameters(size=20, weights=ReviewWeights(diversity=2.0), max_per_sequence=3),
+    embedding_model=model,
+)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.rank_review_queue(dataset_id, evidence=None, parameters=None, *, embedding_model=None)` |
+| REST | none: an [intended limit](surfaces.md#intended-limits) |
+| CLI | `visionset dataset review-queue -p PROJECT [--evidence FILE] [--size N] [--seed N] [--reopen KEY ...] [--reopen-all] [--vectors] [--json]` |
+| MCP | `get_review_queue(project, candidates?, suspect_report?, missing_report?, reviewed?, reopen?, reopen_all?, size?, seed?, ...)` |
+
+All three return the same queue for the same state, evidence and parameters. The CLI exits 0
+whenever the queue was produced; its `FILE` is `{"candidates": [...], "suspect": REPORT,
+"missing": REPORT, "reviewed": [...], "reopen": [...]}`, where each `REPORT` is the `--json`
+output of `dataset suspect-annotations` or `dataset missing-annotations`. `--vectors` and MCP
+`use_vectors` measure diversity with the curated embedding model's stored vectors.
+
+### What a candidate is
+
+A candidate has a `key` distinct within the evidence (1 to 1,024 characters), a `kind` (any label
+of 1 to 64 characters), a `unit_id` (a trunk member's asset id or a frame occurrence of one; anything
+else is refused with `ASSET_NOT_IN_DATASET`), a `label_class`, and optionally the `annotation_id`
+it is about, a `model`, a `reason`, and its evidence:
+
+- `probabilities`: a **full class distribution**, at least two classes whose probabilities sum to 1
+  within 0.001;
+- `disagreement`: how strongly the evidence disagrees with what is stored, in [0, 1];
+- `confidence`: a model's reported confidence in its own label, in [0, 1].
+
+`review_evidence` builds the evidence from candidates you hold and from what a
+[suspect](#suspect-annotations) and a [missing-annotation](#missing-annotations) report list. A
+finding becomes a `suspect_class`, `suspect_geometry` or `suspect_duplicate` candidate keyed
+`suspect/KIND/MODEL/ANNOTATION/RELATED` (`-` for no model) and a suggestion a `missing` candidate
+keyed `missing/MODEL/PREDICTION`; each carries its report's score as `disagreement`, its reason, and
+its unit id, so an occurrence keeps its own identity. A `reviewed_negative` suggestion contradicts
+what a person stated, so it becomes a `missing_reviewed_negative` candidate that is already
+reviewed. Each report lists at most 20 entries: `sources` records every report used with its
+exact `count`, how many it `listed` and whether it was `truncated`. For a longer queue, build the
+candidates from your own evidence. At most 10,000 candidates and 10,000 reviewed keys are accepted.
+
+### Reviewed candidates and reopening
+
+`reviewed` names the keys a person already reviewed; they are left out of the queue and counted in
+`reviewed_excluded`. `reopen` names reviewed keys to queue again, and `reopen_all` reopens every one;
+a reopened item says so in `reopened` and its reason. A `reopen` key that was not reviewed is a
+validation error. A candidate whose `annotation_id` is no longer stored on its asset was acted on
+since its evidence was gathered: it is counted in `gone`, never queued.
+
+### How the queue is ranked
+
+The queue is built greedily, at most `size` items. At each step every open candidate gets three
+components, each normalized on its own to [0, 1]:
+
+| Component | Raw value | Normalized |
+| --- | --- | --- |
+| `uncertainty` | the normalized entropy of `probabilities` (`uncertainty=entropy`, the default) or one minus the margin between its top two (`margin`); without a full distribution, the proxy `disagreement`, else one minus `confidence`, else 0 | min-max over the eligible candidates; 0 for all when they are equal |
+| `diversity` | the distance to the nearest item already queued: greedy k-center | divided by the largest such distance among the open candidates; 1 for everyone at the first step |
+| `coverage` | how many of its class and its group (the sequence it sits in, or its asset when it is in none) the queue does not hold yet | divided by the most any open candidate adds |
+
+The candidate with the highest weighted mean of the three is taken. A tie, after rounding the score
+to 9 places, goes to the candidate earlier in a permutation of the keys drawn from `seed`, and the
+item says `tied`. `max_per_class` and `max_per_sequence` cap how many items one class or one
+sequence may take; a candidate that would pass a cap is not open, and when the caps stop the
+queue before `size` the rest are counted in `held_by_quota`.
+
+The distance between two candidates is half the cosine distance of their assets' stored whole-image
+vectors under `embedding_model` when both assets hold one (`vector`); otherwise it is the share of
+asset, class and group they differ in (`categorical`). Vectors are read only for the candidates'
+assets, and only when there are at most 500; `vector_reason` says why none were used. A frame
+occurrence's sequence is its source; an asset unit's is the source of its first occurrence.
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `size` | 50 | 1 to 500 |
+| `weights` (`uncertainty`, `diversity`, `coverage`) | 1, 1, 1 | each 0 to 1,000, at least one above 0 |
+| `seed` | 0 | 0 to 2,147,483,647 |
+| `uncertainty` | `entropy` | `entropy` or `margin` |
+| `max_per_class`, `max_per_sequence` | none | 1 to 10,000 |
+
+A value out of range or not finite, or every weight 0, is refused with
+`INVALID_REVIEW_QUEUE_PARAMETERS` before anything is read. None of the defaults is calibrated.
+
+### What a review queue carries
+
+`version` (currently 1), `subject_id` (the dataset's id), the `parameters`, a read-only `note`,
+`workspace_revision` (a digest of what was read: each candidate's asset, label revision and
+sequence, and the vectors used), `evidence_revision` (a digest of the supplied evidence, in any
+order), `sources`, `embedding_model`, `vectors` (eligible candidates' assets with a vector) and
+`vector_reason`, then the counts `candidates`, `gone`, `reviewed_excluded`, `eligible`,
+`reopened`, `queued`, `remaining`, `held_by_quota` and `ties`, `uncertainty_sources` (how many
+eligible candidates took each source), and `items`. Equal revisions and parameters give an equal
+queue; the queue carries no time.
+
+Each item has its `rank`, `key`, `kind`, `unit_id`, `asset_id`, `annotation_id` with its current
+`annotation_revision`, `sequence_id`, `label_class`, `model`, `score` (the weighted mean, rounded
+to 4 places), the three `components`, the raw `uncertainty` and its `uncertainty_source`
+(`entropy`, `margin`, `disagreement`, `confidence` or `none`), the `distance` to the nearest
+earlier item with its `distance_basis`, `adds_class` and `adds_group`, `tied`, `reopened`, a
+`reason`, and the candidate's own `evidence` text.
+
 ## Embedding evidence
 
 The embedding-evidence report says which trunk members carry stored embeddings and which stored

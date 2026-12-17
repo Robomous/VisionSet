@@ -15,6 +15,7 @@ from visionset.kernel.domain import (
     ImageSignalReport,
     MissingAnnotationReport,
     QualityReport,
+    ReviewQueue,
     SuspectAnnotationReport,
 )
 
@@ -236,3 +237,19 @@ def print_missing(report: MissingAnnotationReport, *, json_out: bool) -> None:
         typer.echo(f"{one.score:.4f}  {one.kind.value:<17} {one.unit_id}  {one.reason}")
     if report.truncated:
         note("The list is cut; --json carries the counts and the cap.")
+
+
+def print_review_queue(queue: ReviewQueue, *, json_out: bool) -> None:
+    """The review queue as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.review_queue(queue))
+        return
+    typer.echo(
+        f"Review queue v{queue.version}: {queue.queued} of {queue.eligible} candidate(s) queued; "
+        f"{queue.reviewed_excluded} reviewed and left out, {queue.gone} gone. "
+        "Candidates to review, not confirmed errors."
+    )
+    for one in queue.items:
+        typer.echo(f"{one.rank:>4}  {one.score:.4f}  {one.kind:<17} {one.key}  {one.reason}")
+    if queue.held_by_quota:
+        note(f"{queue.held_by_quota} candidate(s) held back by a per-class or per-sequence cap.")

@@ -118,6 +118,7 @@ from visionset.kernel.domain import (
     rasterize_rings,
     sample_plan,
 )
+from visionset.kernel.domain.embedding import EmbeddingModel
 from visionset.kernel.domain.image_signals import ImageSignalThresholds, assemble_signals
 from visionset.kernel.domain.missing_annotations import (
     AssetReview,
@@ -129,6 +130,14 @@ from visionset.kernel.domain.missing_annotations import (
     assemble_missing,
 )
 from visionset.kernel.domain.quality import assemble
+from visionset.kernel.domain.review_queue import (
+    PlacedCandidate,
+    ReviewCandidate,
+    ReviewEvidence,
+    ReviewQueueParameters,
+    ReviewSource,
+    build_review_queue,
+)
 from visionset.kernel.domain.suspect_annotations import (
     SuspectFinding,
     SuspectKind,
@@ -928,4 +937,53 @@ MISSING_ANNOTATION_REPORT = assemble_missing(
             ),
         )
     ],
+)
+
+_QUEUED = (
+    ReviewCandidate(
+        key="suspect/class/detector@1/00000000-0000-0000-0000-00000000001e/x",
+        kind="suspect_class",
+        unit_id=UUID(int=11),
+        annotation_id=UUID(int=30),
+        label_class="car",
+        model="detector@1",
+        disagreement=0.8,
+        reason="A suspicion, not a confirmed error.",
+    ),
+    ReviewCandidate(
+        key="own/1",
+        kind="custom",
+        unit_id=UUID(int=12),
+        label_class="van",
+        probabilities={"van": 0.6, "car": 0.4},
+    ),
+    ReviewCandidate(key="own/2", kind="custom", unit_id=UUID(int=12), label_class="van"),
+)
+
+REVIEW_QUEUE = build_review_queue(
+    subject_id="4a0e4f9e-8b9b-4a39-bb6f-4d54c7bb1d11",
+    evidence=ReviewEvidence(
+        candidates=_QUEUED,
+        reviewed=("own/2",),
+        sources=(
+            ReviewSource(
+                name="suspect_annotations",
+                version=1,
+                subject_id="4a0e4f9e-8b9b-4a39-bb6f-4d54c7bb1d11",
+                count=1,
+                listed=1,
+                truncated=False,
+            ),
+        ),
+    ),
+    parameters=ReviewQueueParameters(size=5, max_per_class=2),
+    placed=[
+        PlacedCandidate(_QUEUED[0], UUID(int=10), UUID(int=40), "a" * 64),
+        PlacedCandidate(_QUEUED[1], UUID(int=12), None, None),
+        PlacedCandidate(_QUEUED[2], UUID(int=12), None, None),
+    ],
+    gone=["missing/detector@1/00000000-0000-0000-0000-000000000015"],
+    vectors={},
+    embedding_model=EmbeddingModel(model_id="vit-b", revision="b" * 40, preprocessing_hash="p1"),
+    vector_reason="no candidate's asset holds a usable current vector",
 )

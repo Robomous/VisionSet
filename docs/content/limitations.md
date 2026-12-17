@@ -56,6 +56,8 @@ Missing-annotation suggestions come from predictions the caller passes in, only 
 nothing is offered over REST or in the browser, and nothing is ever written; their precision and
 recall are [measured on held-out omissions](quality.md#measured-on-held-out-omissions) of a
 synthetic fixture only.
+Review queues rank only the candidates the caller passes in, take at most 20 entries from each
+suspect or missing report, are not offered over REST or in the browser, and write nothing.
 Which sequence and curation capabilities each surface carries, and which are experimental or
 unavailable, is the [support tiers](surfaces.md#support-tiers) table.
 Dataset analytics have no browser view, read the whole dataset or release on every call, decode

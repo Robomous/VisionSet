@@ -115,6 +115,7 @@ visionset dataset projection --project P [--kind asset|region] [--limit N] [--k 
 visionset dataset subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N] [--min-per-class N] [--max-per-class N] [--json]   # a preview, always exit 0 when produced
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset dataset missing-annotations --project P [--predictions FILE] [--json]   # suggestions only, always exit 0 when produced
+visionset dataset review-queue --project P [--evidence FILE] [--size N] [--seed N] [--reopen KEY]... [--reopen-all] [--vectors] [--json]   # a ranking only, always exit 0 when produced
 visionset analytics metrics --project P [--release TAG] [--json]
 visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
 visionset analytics compare --project P --metric M [--baseline-release TAG | --baseline-selection TOKEN] [--proposed-release TAG | --proposed-selection TOKEN] [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--json]   # read-only
@@ -1026,6 +1027,16 @@ covers, each a suggestion and never written (see [quality.md](quality.md#missing
 nothing is suggested. A threshold out of range exits 1 with `INVALID_MISSING_THRESHOLDS`; a
 `--class-confidence` that is not `CLASS=VALUE` is a usage error; a prediction or region naming no
 dataset asset or frame occurrence of one exits 1 with `ASSET_NOT_IN_DATASET`.
+`review-queue --project P [--evidence FILE] [--size N] [--seed N] [--uncertainty entropy|margin]
+[--uncertainty-weight X] [--diversity-weight X] [--coverage-weight X] [--max-per-class N]
+[--max-per-sequence N] [--reopen KEY]... [--reopen-all] [--vectors]` →
+`QualityService.rank_review_queue`: the candidates in `FILE` ranked by uncertainty, diversity and
+coverage for a person to review, never written (see [quality.md](quality.md#review-queues)). `FILE`
+is `{"candidates": [...], "suspect": REPORT, "missing": REPORT, "reviewed": [...], "reopen": [...]}`;
+without it nothing is queued. A parameter out of range exits 1 with
+`INVALID_REVIEW_QUEUE_PARAMETERS`; an unreadable or invalid `FILE`, or a `--reopen` key that was not
+reviewed, is a usage error; a candidate naming no dataset asset or frame occurrence of one exits 1
+with `ASSET_NOT_IN_DATASET`.
 
 ### `visionset release` and `visionset export`
 

@@ -300,6 +300,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "assess_release": "get_release_quality",
             "assess_suspect_annotations": "dataset_suspect_annotations",
             "assess_missing_annotations": "dataset_missing_annotations",
+            "rank_review_queue": "dataset_review_queue",
         },
         lookup="measure_images",
     ),
