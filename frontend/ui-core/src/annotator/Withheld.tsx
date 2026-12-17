@@ -11,6 +11,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@robomous/ui-core";
  * `pressed` is for a toggle: Radix's tooltip trigger writes its own `data-state`
  * onto the control, over the toggle's `on`/`off` that its styling reads.
  */
+/**
+ * Drawn as disabled, yet focusable: dimmed, the not-allowed cursor, and a
+ * button's hover ground and press nudge held back, so it does not answer the
+ * pointer as an action would.
+ */
+export const WITHHELD_LOOK =
+  "cursor-not-allowed opacity-50 active:not-aria-[haspopup]:translate-y-0 data-[variant=default]:hover:bg-primary data-[variant=outline]:hover:bg-transparent data-[variant=outline]:hover:text-inherit dark:data-[variant=outline]:hover:bg-input/30 data-[variant=ghost]:hover:bg-transparent data-[variant=ghost]:hover:text-inherit";
+
 export function Withheld({
   reason,
   tip,
@@ -34,7 +42,7 @@ export function Withheld({
         asChild
         aria-disabled={withheld || undefined}
         data-reason={reason ?? undefined}
-        className={withheld ? "cursor-not-allowed opacity-50" : undefined}
+        className={withheld ? WITHHELD_LOOK : undefined}
         {...(pressed === undefined ? {} : { "data-state": pressed ? "on" : "off" })}
       >
         {children}
