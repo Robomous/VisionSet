@@ -559,6 +559,13 @@ export interface PropagationStanding {
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+/** What an undo did, truthfully: a proposal whose picture another selected proposal took is pending again, not selected. */
+export function undoWords(again: number, left: number): string {
+  const head = `Rejection undone — ${plural(again, "proposal", "proposals")} selected again`;
+  if (left === 0) return `${head}.`;
+  return `${head}; ${plural(left, "is", "are")} left pending because ${left === 1 ? "its picture already has" : "their pictures already have"} a chosen proposal.`;
+}
+
 /** Where a run stands, in words. */
 export function propagationStanding(run: SequenceRun, cancelAsked: boolean): PropagationStanding {
   const of = run.done === null || run.total === null ? null : `${run.done} of ${run.total} frames answered`;

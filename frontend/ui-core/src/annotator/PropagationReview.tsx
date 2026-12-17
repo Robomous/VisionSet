@@ -37,6 +37,7 @@ import {
   staleReason,
   toggledProposal,
   undoneRejection,
+  undoWords,
   type AcceptancePreview,
   type PropagationProposal,
   type PropagationProposalSet,
@@ -65,13 +66,6 @@ export interface PropagationReviewProps {
 const BUTTON = "h-8 text-xs pointer-coarse:h-10";
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
-
-/** What an undo did, truthfully: a proposal whose picture another selected proposal took is pending again, not selected. */
-export function undoWords(again: number, left: number): string {
-  const head = `Rejection undone — ${plural(again, "proposal", "proposals")} selected again`;
-  if (left === 0) return `${head}.`;
-  return `${head}; ${plural(left, "is", "are")} left pending because ${left === 1 ? "its picture already has" : "their pictures already have"} a chosen proposal.`;
-}
 
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
