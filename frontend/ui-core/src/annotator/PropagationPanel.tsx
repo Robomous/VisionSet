@@ -168,7 +168,7 @@ function SeedFields({
   readonly onToggle: (seed: SeedCandidate) => void;
 }): JSX.Element {
   return (
-    <fieldset className="flex flex-col gap-1" disabled={busy} data-testid="propagation-seeds">
+    <fieldset className="flex min-w-0 flex-col gap-1" disabled={busy} data-testid="propagation-seeds">
       <legend className="mb-1 text-xs font-medium text-muted-foreground">Start from these keyframes</legend>
       {candidates.length === 0 ? (
         <p className="text-xs text-muted-foreground" data-testid="propagation-no-seed">
@@ -216,7 +216,7 @@ function DirectionField({
   readonly setForm: SetForm;
 }): JSX.Element {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <span className="text-xs font-medium text-muted-foreground" id={`${ids}-direction`}>
         Direction
       </span>
@@ -275,7 +275,7 @@ function RangeFields({
   const fitted = form.direction === null ? null : fitRange(occurrences, chosen, form.direction);
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         {direction}
         <fieldset className="grid w-36 shrink-0 grid-cols-2 gap-2" disabled={busy}>
           <legend className="sr-only">Frames</legend>
@@ -355,7 +355,7 @@ function ModelField({
     );
   }
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <Label htmlFor={`${ids}-model`} className="text-xs">
         Model
       </Label>

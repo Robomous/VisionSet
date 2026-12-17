@@ -780,24 +780,19 @@ export function positionsWords(positions: readonly number[]): string {
 }
 
 export interface PreviewLine {
-  readonly key: "sending" | "holding" | "conflict" | "accepted" | "stale" | "unread";
-  readonly tone: "plain" | "warning" | "error";
+  readonly key: "holding" | "accepted" | "stale" | "unread";
+  readonly tone: "plain" | "warning";
   readonly text: string;
 }
 
-/** The preview in words, one line per fact, the conflict first. */
+/**
+ * The preview's detail under its summary. While a conflict withholds the
+ * acceptance nothing would be stored, so what storing would do is not said.
+ */
 export function previewLines(preview: AcceptancePreview): readonly PreviewLine[] {
   const lines: PreviewLine[] = [];
-  if (preview.conflict !== null) lines.push({ key: "conflict", tone: "error", text: preview.conflict });
-  if (preview.sending.length > 0) {
-    const count = preview.sending.length;
-    lines.push({
-      key: "sending",
-      tone: "plain",
-      text: `Accepting stores ${plural(count, "label", "labels")} on ${positionsWords(preview.sending.map((one) => one.position))}, all or none.`,
-    });
-  }
-  if (preview.holding.length > 0) {
+  const storable = preview.conflict === null && preview.sending.length > 0;
+  if (storable && preview.holding.length > 0) {
     lines.push({
       key: "holding",
       tone: "plain",
@@ -810,20 +805,17 @@ export function previewLines(preview: AcceptancePreview): readonly PreviewLine[]
   if (preview.stale.length > 0) {
     lines.push({ key: "stale", tone: "warning", text: `${capitalised(positionsWords(preview.stale))}: stale — not sent; propagate again for ${preview.stale.length === 1 ? "it" : "them"}.` });
   }
-  if (!preview.read && preview.sending.length > 0) {
+  if (storable && !preview.read) {
     lines.push({ key: "unread", tone: "warning", text: "Where each proposal stands is not read yet — the server judges each again when you accept." });
   }
   return lines;
 }
 
-/** The preview in one short line, the part read aloud when it changes. */
+/** The preview's one-line summary, the part read aloud when it changes: the conflict that withholds it, else what it stores. */
 export function previewSummary(preview: AcceptancePreview): string {
-  const parts = [preview.sending.length === 0 ? "Nothing to store" : `Stores ${plural(preview.sending.length, "label", "labels")}`];
-  if (preview.conflict !== null) parts.push("two proposals on one picture");
-  const notSent = preview.accepted.length + preview.stale.length;
-  if (notSent > 0) parts.push(`${notSent} selected not sent`);
-  if (!preview.read) parts.push("statuses not read yet");
-  return `${parts.join(" · ")}.`;
+  if (preview.conflict !== null) return preview.conflict;
+  if (preview.sending.length === 0) return "Nothing to store.";
+  return `Stores ${plural(preview.sending.length, "label", "labels")} on ${positionsWords(preview.sending.map((one) => one.position))}, all or none.`;
 }
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

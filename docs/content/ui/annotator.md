@@ -673,19 +673,24 @@ ticked; a selected proposal whose status the review later reads as accepted or s
 selection, unticked, so the preview can say what became of it, and is never sent. One run carries one
 object, so selecting by object is selecting the whole run; the review offers no grouping across runs.
 
-*If you accept* previews the acceptance; its first line, a short summary, is the only part announced
-as it changes. What each line rests on: the statuses — what is sent, what is already accepted and not
+*If you accept* previews the acceptance; its first line, a short summary — what it stores, on which
+frames, all or none — is the only part announced as it changes. What each line rests on: the statuses — what is sent, what is already accepted and not
 sent again, what reads stale and is not sent — are the server's review answer; until that answer is
 read for the current request (an earlier answer shown while the next is asked does not count), the
 preview says the statuses are not read yet and the server judges each proposal again. Which of the
 sent frames already hold labels comes from the job's asset listing (its label count), and each
 proposal is added beside them; nothing stored is changed. Two proposals on one picture is computed by
 the client from the one-per-picture rule the server enforces — it would refuse them as
-`PROPOSAL_MISMATCH` — so *Accept selected* is withheld with that reason rather than sent. *Reject
-selected* rejects every selected pending proposal at once and *Undo reject* takes exactly that
-rejection back, making those proposals pending and selecting them again one per picture; both are
-announced in a short polite message, and *Undo reject* and *Clear* stay in place, withheld with a
-reason, when there is nothing to do, so focus is not lost. A rejection — one row's or the
+`PROPOSAL_MISMATCH` — so *Accept selected* is withheld with that reason rather than sent, and the
+preview then reads *Accept is withheld:* and the reason, with a warning icon, and says nothing of
+what storing would do. Only a pending row carries a reject button; an accepted or stale row has none.
+*Reject selected* rejects every selected pending proposal at once and *Undo reject* takes exactly
+that rejection back, making those proposals pending and selecting them again one per picture. Both
+are announced in a short polite message that says the truth of it — how many were selected again,
+and how many were left pending because their picture already had a chosen proposal — and the next
+action clears that message and the last acceptance's outcome. *Undo reject* is shown only while
+there is a rejection to undo; pressing it moves focus to *Reject selected*. *Clear* stays in place,
+withheld with a reason, when nothing is selected. A rejection — one row's or the
 selection's — is the reviewer's: it lives on this screen, travels only with the review request
 (`rejected`), is never stored, and is forgotten when the run is discarded or another is launched.
 

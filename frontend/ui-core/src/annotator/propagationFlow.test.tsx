@@ -563,7 +563,7 @@ describe("reviewing in bulk", () => {
     await reviewing();
     await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
-    expect(screen.getByTestId("propagation-preview-sending").textContent).toBe("Accepting stores 1 label on frame 2, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on frame 2, all or none.");
     await userEvent.click(screen.getByTestId("propagation-accept"));
     await waitFor(() => expect(status("p2")).toBe("accepted"));
     expect(accepts().map((one) => one.proposals.map((p) => p.id))).toEqual([["p2"]]);
@@ -632,11 +632,11 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-undo-reject"));
     expect(["p2", "p3", "p4"].map(status)).toEqual(["pending", "pending", "pending"]);
     expect(screen.getByTestId("propagation-accept").textContent).toBe("Accept 3 selected");
-    expect(screen.getByTestId("propagation-undo-reject").getAttribute("data-reason")).toBe("No rejection of a selection to undo");
+    expect(screen.queryByTestId("propagation-undo-reject")).toBeNull();
     expect(accepts()).toHaveLength(0);
   });
 
-  it("keeps Undo reject and Clear in place with focus after use, and announces a bulk reject and its undo politely", async () => {
+  it("moves focus to Reject selected when Undo reject goes, keeps Clear in place, and announces a bulk reject and its undo politely", async () => {
     await reviewing();
     await userEvent.click(screen.getByTestId("propagation-select-pending"));
     await userEvent.click(screen.getByTestId("propagation-reject-selected"));
@@ -645,9 +645,9 @@ describe("reviewing in bulk", () => {
     expect(said.textContent).toBe("Rejected 3 proposals — never stored. Undo reject takes it back.");
     const undo = screen.getByTestId("propagation-undo-reject");
     await userEvent.click(undo);
-    expect(said.textContent).toBe("Rejection undone — 3 proposals are pending again.");
-    expect(screen.getByTestId("propagation-undo-reject")).toBe(undo);
-    expect(document.activeElement).toBe(undo);
+    expect(said.textContent).toBe("Rejection undone — 3 proposals selected again.");
+    expect(screen.queryByTestId("propagation-undo-reject")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("propagation-reject-selected"));
     const clear = screen.getByTestId("propagation-select-clear");
     await userEvent.click(clear);
     expect(document.activeElement).toBe(clear);
@@ -660,7 +660,45 @@ describe("reviewing in bulk", () => {
     const preview = screen.getByTestId("propagation-preview");
     expect(preview.getAttribute("role")).toBeNull();
     expect(within(preview).getAllByRole("status")).toEqual([screen.getByTestId("propagation-preview-summary")]);
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 3 labels.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 3 labels on frames 2–4, all or none.");
+  });
+
+  it("says truthfully what an undo left pending, and clears the notice and the outcome on the next action", async () => {
+    const alternative = { ...proposal(2), id: "p2b", rank: 1 };
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: { ...proposalSet([2, 3]), proposals: [proposal(2), alternative, proposal(3)] } });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    await waitFor(() => expect(reviews().length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2b-select"));
+    await userEvent.click(screen.getByTestId("propagation-undo-reject"));
+    const said = screen.getByTestId("propagation-said");
+    expect(said.textContent).toBe("Rejection undone — 1 proposal selected again; 1 is left pending because its picture already has a chosen proposal.");
+    expect(status("p2")).toBe("pending");
+    expect(screen.getByTestId("propagation-proposal-p2-select").getAttribute("data-state")).toBe("unchecked");
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect(await screen.findByTestId("propagation-done")).toBeTruthy();
+    expect(said.textContent).toBe("");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    expect(screen.queryByTestId("propagation-done")).toBeNull();
+  });
+
+  it("offers no reject on an accepted or stale row, and withholds a conflicting acceptance without saying what it would store", async () => {
+    world.accepted = new Set(["p2"]);
+    world.stale = new Set(["p3"]);
+    const alternative = { ...proposal(4), id: "p4b", rank: 1 };
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: { ...proposalSet([2, 3, 4]), proposals: [proposal(2), proposal(3), proposal(4), alternative] } });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await waitFor(() => expect(status("p2")).toBe("accepted"));
+    expect(screen.queryByTestId("propagation-proposal-p2-reject")).toBeNull();
+    expect(screen.queryByTestId("propagation-proposal-p3-reject")).toBeNull();
+    expect(screen.getByTestId("propagation-proposal-p4-reject")).toBeTruthy();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-select"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4b-select"));
+    const preview = screen.getByTestId("propagation-preview");
+    expect(preview.textContent).toBe("Accept is withheld: Frame 4 holds two proposals — keep one.");
+    expect(preview.querySelector("svg")).not.toBeNull();
   });
 
   it("says the statuses are not read while the review shown is the answer to an earlier request", async () => {
@@ -678,7 +716,7 @@ describe("reviewing in bulk", () => {
     await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
     await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
     await userEvent.click(screen.getByTestId("propagation-select-frames"));
-    expect(screen.getByTestId("propagation-preview-sending").textContent).toBe("Accepting stores 2 labels on frames 3–4, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 2 labels on frames 3–4, all or none.");
     await userEvent.click(screen.getByTestId("propagation-select-invert"));
     expect(screen.getByTestId("propagation-accept").textContent).toBe("Accept 1 selected");
     expect(screen.getByTestId("propagation-proposal-p2-select").getAttribute("data-state")).toBe("checked");

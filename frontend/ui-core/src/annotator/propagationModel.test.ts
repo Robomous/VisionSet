@@ -410,8 +410,8 @@ describe("reviewing in bulk", () => {
     expect(preview.sending.map((one) => one.id)).toEqual(["p5"]);
     expect(preview).toMatchObject({ holding: [5], conflict: null, accepted: [4], stale: [7] });
     expect(acceptWithheld(preview)).toBeNull();
+    expect(previewSummary(preview)).toBe("Stores 1 label on frame 5, all or none.");
     expect(Object.fromEntries(previewLines(preview).map((one) => [one.key, one.text]))).toEqual({
-      sending: "Accepting stores 1 label on frame 5, all or none.",
       holding: "Frame 5 already holds labels — each proposal is added beside them; nothing stored is changed.",
       accepted: "Frame 4: already accepted — not sent again.",
       stale: "Frame 7: stale — not sent; propagate again for it.",
@@ -421,16 +421,17 @@ describe("reviewing in bulk", () => {
   it("withholds an acceptance two proposals on one picture would have refused, and says an all-accepted selection is nothing to do", () => {
     const both = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p5", "p5b"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: true });
     expect(acceptWithheld(both)).toBe("Frame 5 holds two proposals — keep one.");
-    expect(previewLines(both)[0]?.key).toBe("conflict");
+    expect(previewSummary(both)).toBe("Frame 5 holds two proposals — keep one.");
+    expect(previewLines(both)).toEqual([]);
     const done = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4"]), statuses: new Map([["p4", "accepted" as const]]), jobAssets: JOB_ASSETS, read: true });
     expect(acceptWithheld(done)).toBe("Every selected proposal is already stored — nothing to accept");
     const gone = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4"]), statuses: new Map([["p4", "stale" as const]]), jobAssets: JOB_ASSETS, read: true });
     expect(acceptWithheld(gone)).toBe("The selected proposals went stale — propagate again for those frames");
     const unread = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p7"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: false });
-    expect(previewLines(unread).map((one) => one.key)).toEqual(["sending", "unread"]);
-    expect(previewSummary(unread)).toBe("Stores 1 label · statuses not read yet.");
-    expect(previewSummary(both)).toBe("Stores 2 labels · two proposals on one picture.");
-    expect(previewSummary(gone)).toBe("Nothing to store · 1 selected not sent.");
+    expect(previewLines(unread).map((one) => one.key)).toEqual(["unread"]);
+    expect(previewSummary(gone)).toBe("Nothing to store.");
+    const heldAndBoth = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4", "p5", "p5b"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: false });
+    expect(previewLines(heldAndBoth)).toEqual([]);
   });
 
   it("says frame spans compactly, and an acceptance that found everything already stored as nothing new", () => {

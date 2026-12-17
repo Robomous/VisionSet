@@ -9,7 +9,7 @@
 
 import { Alert, AlertDescription, Badge, Button, Checkbox, Input, Label, cn } from "@robomous/ui-core";
 import { TriangleAlert, Undo2, X } from "lucide-react";
-import { useId, useState, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import type { TimelineAsset } from "./trackTimelineModel";
 import { SequenceMarkIcon } from "./TrackTimeline";
@@ -66,6 +66,13 @@ const BUTTON = "h-8 text-xs pointer-coarse:h-10";
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+/** What an undo did, truthfully: a proposal whose picture another selected proposal took is pending again, not selected. */
+export function undoWords(again: number, left: number): string {
+  const head = `Rejection undone — ${plural(again, "proposal", "proposals")} selected again`;
+  if (left === 0) return `${head}.`;
+  return `${head}; ${plural(left, "is", "are")} left pending because ${left === 1 ? "its picture already has" : "their pictures already have"} a chosen proposal.`;
+}
+
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
   const { origin } = set;
@@ -83,6 +90,12 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const lastRejected = [...session.lastRejected].filter((id) => session.rejected.has(id)).length;
   const counts = countOf(statuses);
   const [said, setSaid] = useState("");
+  const rejectButton = useRef<HTMLButtonElement>(null);
+  // Every review action replaces the last notice and outcome, so neither outlives the state it described.
+  const act: Dispatch<SetStateAction<PropagationSession>> = (update) => {
+    setSaid("");
+    onSession((now) => ({ ...(typeof update === "function" ? update(now) : update), outcome: null }));
+  };
 
   return (
     <section className="flex flex-col gap-2" aria-label="Proposed by propagation" data-testid="propagation-review">
@@ -113,7 +126,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </p>
       ) : (
         <>
-          <SelectionTools set={set} statuses={statuses} session={session} onSession={onSession} accepting={accepting} pending={pending} />
+          <SelectionTools set={set} statuses={statuses} session={session} onSession={act} accepting={accepting} pending={pending} />
           <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
             {set.proposals.map((proposal) => (
               <ProposalRow
@@ -124,9 +137,9 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
                 stale={staleReason(proposal, set.proposals, statuses)}
                 selected={session.selected.has(proposal.id)}
                 accepting={accepting}
-                onToggle={() => onSession((now) => toggledProposal(now, proposal.id))}
-                onReject={() => onSession((now) => rejectedProposal(now, proposal.id))}
-                onRestore={() => onSession((now) => restoredProposal(now, proposal.id))}
+                onToggle={() => act((now) => toggledProposal(now, proposal.id))}
+                onReject={() => act((now) => rejectedProposal(now, proposal.id))}
+                onRestore={() => act((now) => restoredProposal(now, proposal.id))}
                 onOpen={props.openOccurrence === null ? null : () => props.openOccurrence?.(proposal.occurrence_id)}
               />
             ))}
@@ -142,7 +155,9 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
             className={BUTTON}
             data-testid="propagation-accept"
             onClick={() => {
-              if (acceptReason === null) props.onAccept(preview.sending);
+              if (acceptReason !== null) return;
+              setSaid("");
+              props.onAccept(preview.sending);
             }}
           >
             Accept {preview.sending.length === 0 ? "" : preview.sending.length} selected
@@ -153,10 +168,11 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
             variant="outline"
             size="sm"
             className={BUTTON}
+            ref={rejectButton}
             data-testid="propagation-reject-selected"
             onClick={() => {
               if (accepting || selectedPending === 0) return;
-              onSession((now) => rejectedSelection(now, statuses));
+              act((now) => rejectedSelection(now, statuses));
               setSaid(`Rejected ${plural(selectedPending, "proposal", "proposals")} — never stored. Undo reject takes it back.`);
             }}
           >
@@ -164,23 +180,29 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
             Reject {selectedPending === 0 ? "" : selectedPending} selected
           </Button>
         </Withheld>
-        <Withheld reason={accepting ? "Accepting…" : lastRejected === 0 ? "No rejection of a selection to undo" : null}>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={BUTTON}
-            data-testid="propagation-undo-reject"
-            onClick={() => {
-              if (accepting || lastRejected === 0) return;
-              onSession((now) => undoneRejection(now, set.proposals, statuses));
-              setSaid(`Rejection undone — ${plural(lastRejected, "proposal is", "proposals are")} pending again.`);
-            }}
-          >
-            <Undo2 className="size-3.5" aria-hidden="true" />
-            Undo reject{lastRejected === 0 ? "" : ` (${lastRejected})`}
-          </Button>
-        </Withheld>
-        <Button variant="ghost" size="sm" className={BUTTON} data-testid="propagation-discard" disabled={accepting} onClick={() => onSession(propagationDiscarded)}>
+        {lastRejected > 0 && (
+          <Withheld reason={accepting ? "Accepting…" : null}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={BUTTON}
+              data-testid="propagation-undo-reject"
+              onClick={() => {
+                if (accepting) return;
+                const next = undoneRejection(session, set.proposals, statuses);
+                const again = [...next.selected].filter((id) => !session.selected.has(id)).length;
+                act(() => next);
+                setSaid(undoWords(again, lastRejected - again));
+                // The button unmounts with nothing left to undo; focus goes to the control beside it.
+                rejectButton.current?.focus();
+              }}
+            >
+              <Undo2 className="size-3.5" aria-hidden="true" />
+              Undo reject ({lastRejected})
+            </Button>
+          </Withheld>
+        )}
+        <Button variant="ghost" size="sm" className={BUTTON} data-testid="propagation-discard" disabled={accepting} onClick={() => act(propagationDiscarded)}>
           Discard all
         </Button>
       </div>
@@ -265,7 +287,7 @@ function SelectionTools({
         </Withheld>
       </div>
       <div className="flex flex-wrap items-end gap-2">
-        <fieldset className="flex items-end gap-1.5" disabled={accepting}>
+        <fieldset className="flex min-w-0 flex-wrap items-end gap-1.5" disabled={accepting}>
           <legend className="sr-only">Select by frames</legend>
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${ids}-from`} className="text-xs font-medium text-muted-foreground">
@@ -339,27 +361,33 @@ function SelectionTools({
   );
 }
 
-const LINE_TONE = { plain: "text-muted-foreground", warning: "text-foreground", error: "text-destructive" } as const;
+const LINE_TONE = { plain: "text-muted-foreground", warning: "text-foreground" } as const;
 
 function Preview({ preview }: { readonly preview: AcceptancePreview }): JSX.Element | null {
   const lines = previewLines(preview);
-  if (lines.length === 0) return null;
+  const blocked = preview.conflict !== null;
+  if (preview.sending.length === 0 && lines.length === 0) return null;
   return (
     <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-preview">
-      <span className="font-medium">
-        If you accept:{" "}
-        <span className="font-normal" role="status" data-testid="propagation-preview-summary">
-          {previewSummary(preview)}
+      <p className={cn("flex items-start gap-1 break-words", blocked && "text-destructive")}>
+        {blocked && <TriangleAlert className="mt-px size-3 shrink-0" aria-hidden="true" />}
+        <span className="min-w-0">
+          <span className="font-medium">{blocked ? "Accept is withheld: " : "If you accept: "}</span>
+          <span role="status" data-testid="propagation-preview-summary">
+            {previewSummary(preview)}
+          </span>
         </span>
-      </span>
-      <ul className="flex flex-col gap-0.5">
-        {lines.map((line) => (
-          <li key={line.key} className={cn("flex items-start gap-1 break-words", LINE_TONE[line.tone])} data-testid={`propagation-preview-${line.key}`}>
-            {line.tone !== "plain" && <TriangleAlert className={cn("mt-px size-3 shrink-0", line.tone === "error" ? "text-destructive" : "text-warning")} aria-hidden="true" />}
-            <span className="min-w-0">{line.text}</span>
-          </li>
-        ))}
-      </ul>
+      </p>
+      {lines.length > 0 && (
+        <ul className="flex flex-col gap-0.5">
+          {lines.map((line) => (
+            <li key={line.key} className={cn("flex items-start gap-1 break-words", LINE_TONE[line.tone])} data-testid={`propagation-preview-${line.key}`}>
+              {line.tone !== "plain" && <TriangleAlert className="mt-px size-3 shrink-0 text-warning" aria-hidden="true" />}
+              <span className="min-w-0">{line.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -403,6 +431,7 @@ function ProposalRow({
         id={`${id}-select`}
         checked={selected && pending}
         disabled={accepting || !pending}
+        className="focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         onCheckedChange={onToggle}
         aria-label={`Keep ${words}`}
         data-testid={`${id}-select`}
@@ -450,8 +479,10 @@ function ProposalRow({
         >
           <Undo2 className="size-3.5" aria-hidden="true" />
         </Button>
+      ) : !pending ? (
+        <span aria-hidden="true" className="size-5 shrink-0 pointer-coarse:size-10" data-testid={`${id}-no-reject`} />
       ) : (
-        <Withheld reason={accepting ? "Accepting…" : pending ? null : `Only a pending proposal can be rejected`}>
+        <Withheld reason={accepting ? "Accepting…" : null}>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -459,7 +490,7 @@ function ProposalRow({
             aria-label={`Reject ${words} — it is never written`}
             data-testid={`${id}-reject`}
             onClick={() => {
-              if (!accepting && pending) onReject();
+              if (!accepting) onReject();
             }}
           >
             <X className="size-3.5" aria-hidden="true" />
