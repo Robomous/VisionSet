@@ -325,6 +325,8 @@ The contract and the evidence behind each tier:
   `tests/examples/test_sequence_workflow_cli_mcp.py` walk propose, review, accept and a repeated
   accept, stale rejection after a moved pin or a deleted seed, and a cancelled run whose answered
   frames are accepted, checking the whole workspace after each step.
+  `tests/surfaces/families/sequences.py` runs each operation and its refusals on the SDK, REST,
+  the CLI and MCP (cancel not on MCP) and compares the answers.
   `tests/examples/test_curation_reports_read_only.py` calls the quality, image-signal,
   suspect-annotation and split reports and the analytics on all four surfaces and checks that
   no database row or stored file changed. `tests/docs/test_executable_examples.py` runs the
@@ -410,6 +412,12 @@ binding, a row or binding whose target vanished, a limit whose sentence left the
 `Verified` operation that no scenario runs on one of its surfaces each fail a test, and
 `tests/surfaces/test_surface_coverage_enforcement.py` proves each one does. A change that closes a
 gap edits its row in the same change.
+
+Sequence auto-labeling is held to a stricter rule. Each of its operations runs a scenario on
+every surface that offers it, the SDK's `SequenceLabeling` included, or the row names a limit or
+a reason; a `Pending` parity or a tracked gap is not enough. A new `sequence` command, sequence
+tool, `/sequence-proposals` route or public `SequenceLabeling` method fails until it joins a
+sequence row or is declared SDK-only with a reason.
 
 ## Destructive operations
 
