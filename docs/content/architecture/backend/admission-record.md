@@ -56,18 +56,46 @@ the manifest offers, whether the run names a question or leaves the choice to th
 refuses each schema-prompted question the manifest does not offer. The pipeline's segmenter and
 pose stages, find-by-phrase and suggest are not covered by that test.
 
-**Five admitted entries break the capability rule today.** The SAM family declares
-`detect: point_suggest` (the box around the outline a click yields) and `segment: box_suggest`,
-and the manifests of `Zigeng/SlimSAM-uniform-77`, `facebook/sam2.1-hiera-tiny`,
-`facebook/sam2.1-hiera-small`, `facebook/sam2.1-hiera-base-plus` and `facebook/sam2.1-hiera-large`
-offer only the outline for a click. Suggest answers a click and checks only that the model can be
-pointed at, so the box it yields is unverified; a box reaches the model in bulk through a
-pipeline's segmenter stage, which is matched against the family, so the outline for a box is
-unverified too. The test names these entries and questions exactly, and holds this paragraph to
-them: a closed gap left in the list fails it, and so does a new one.
+**No admitted entries break the capability rule today.** The five SAM checkpoints, SlimSAM and the
+four SAM 2.1 sizes, used to: their family declares the box around the outline a click yields and the
+outline for a box, and their manifests offered only the outline for a click. Both prompts were then
+run on each checkpoint's pinned weights, and the manifests offer what was measured ([recorded
+run](#box-and-click-to-box-evidence)). The test names any entry and question that breaks the rule,
+and holds this paragraph to them: a closed gap left in the list fails it, and so does a new one.
 
 SAM 3 is denied and has no manifest, because the Hub withholds its gated files' digests; its record
 says so, and no rule above is relaxed for it.
+
+## Box and click-to-box evidence
+
+**Recorded run, 2026-12-14.** `segment` from `box_suggest` and `detect` from `point_suggest` were
+run on the five admitted SAM checkpoints, offline, from the pinned snapshots already in a Hugging
+Face cache, through the provider's own runner in the repository's environment: Python 3.13.12, torch
+2.15.0+cu132, transformers 5.27.0, huggingface_hub 2.7.0, Linux x86_64, every connection in fp32.
+torch numbered an NVIDIA GeForce RTX 4070 as `cuda` and an NVIDIA GeForce RTX 5070 Ti as `cuda:1`.
+The images are the fixture of [real inference, on
+demand](../../inference.md#real-inference-on-demand) and its transpose. The box prompt asks for both
+regions at once, each by its exact extent, and again with each box grown by 12 pixels; each answer
+must be one mask per box, in box order, with IoU at least 0.95 against its region. A mask that only
+filled its box would score 0.77 on the circle, so the floor separates an outline from the prompt
+handed back. The click-to-box prompt is one click on each region's centroid, its mask turned into a
+box by the same step suggest uses for a class that admits only boxes; that box must reach IoU 0.95
+with the region's extent. `tests/inference/test_sam_prompts_real.py` reruns the exact-extent half
+and the clicks on `cpu` and `cuda` where `VISIONSET_REAL_WEIGHTS_CACHE` names a cache holding the
+pinned files.
+
+| Model, revision | Device | Result |
+| --- | --- | --- |
+| `Zigeng/SlimSAM-uniform-77` @ `79c09c1c` | cpu, cuda, cuda:1 | Pass on all three. Box mask IoU 0.992 to 1.000, the circle's mask against its box 0.770; click box IoU 0.978 to 1.000; confidence 0.998 to 1.0. First box request, loading included: cpu 6.7 s, cuda 0.8 s, cuda:1 0.4 s |
+| `facebook/sam2.1-hiera-tiny` @ `de431c40` | cpu, cuda, cuda:1 | Pass on all three. Box mask IoU 0.994 to 0.999; click box IoU 0.978 to 1.000; confidence 0.988 to 0.995. cpu 1.0 s, cuda 0.2 s, cuda:1 0.1 s |
+| `facebook/sam2.1-hiera-small` @ `ee5bba1d` | cpu, cuda, cuda:1 | Pass on all three. Box mask IoU 0.997 to 1.000; click box IoU 0.978 to 1.000; confidence 0.990 to 0.997. cpu 1.3 s, cuda 0.1 s, cuda:1 0.1 s |
+| `facebook/sam2.1-hiera-base-plus` @ `b7320756` | cpu, cuda, cuda:1 | Pass on all three. Box mask IoU 0.994 to 1.000; click box IoU 0.978 to 1.000; confidence 0.990 to 0.998. cpu 3.2 s, cuda 0.2 s, cuda:1 0.2 s |
+| `facebook/sam2.1-hiera-large` @ `665f8e2a` | cpu, cuda, cuda:1 | Pass on all three. Box mask IoU 0.995 to 1.000; click box IoU 0.978 to 1.000; confidence 0.992 to 0.997. cpu 7.0 s, cuda 0.5 s, cuda:1 0.4 s |
+
+The three devices agreed to three decimals on every metric. The click box on the circle is at most
+one pixel short on each side of the region's extent, which is the 0.978 to 0.984. Each checkpoint's
+manifest now offers both questions. This was not run through an installed wheel, a workspace or the
+pipeline's detector stage, and fp16, `mps` and photographs are unverified for these prompts.
 
 ## The records today
 
@@ -76,11 +104,11 @@ is in the [verdict table](model-admission.md#verdicts-recorded-today).
 
 | Model | Revision | Verdict | Weights licence | Manifest | All pinned | Formats | Weight bytes | Offers | Declared, not offered | `cpu` | `cuda` | `mps` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `Zigeng/SlimSAM-uniform-77` | `79c09c1ce6b4ae51f00634ed171d9b8e888f6911` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 38,931,272 | `segment: point_suggest` | `detect: point_suggest`, `segment: box_suggest` | recorded | recorded | no evidence |
-| `facebook/sam2.1-hiera-tiny` | `de431c4043854a71d8101e17995dfe596bf101a5` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 155,908,064 | `segment: point_suggest` | `detect: point_suggest`, `segment: box_suggest` | recorded | recorded | no evidence |
-| `facebook/sam2.1-hiera-small` | `ee5bba1d82bb8749febdf90f45e84b687142ba03` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 184,305,280 | `segment: point_suggest` | `detect: point_suggest`, `segment: box_suggest` | no evidence | no evidence | no evidence |
-| `facebook/sam2.1-hiera-base-plus` | `b7320756a13354e7530a63935656d35b2f91a290` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 323,476,296 | `segment: point_suggest` | `detect: point_suggest`, `segment: box_suggest` | no evidence | no evidence | no evidence |
-| `facebook/sam2.1-hiera-large` | `665f8e2ad61cf5f53d65644ff27c8ee525124610` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 897,897,416 | `segment: point_suggest` | `detect: point_suggest`, `segment: box_suggest` | no evidence | no evidence | no evidence |
+| `Zigeng/SlimSAM-uniform-77` | `79c09c1ce6b4ae51f00634ed171d9b8e888f6911` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 38,931,272 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | recorded | recorded | no evidence |
+| `facebook/sam2.1-hiera-tiny` | `de431c4043854a71d8101e17995dfe596bf101a5` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 155,908,064 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | recorded | recorded | no evidence |
+| `facebook/sam2.1-hiera-small` | `ee5bba1d82bb8749febdf90f45e84b687142ba03` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 184,305,280 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | no evidence | no evidence | no evidence |
+| `facebook/sam2.1-hiera-base-plus` | `b7320756a13354e7530a63935656d35b2f91a290` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 323,476,296 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | no evidence | no evidence | no evidence |
+| `facebook/sam2.1-hiera-large` | `665f8e2ad61cf5f53d65644ff27c8ee525124610` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 897,897,416 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | no evidence | no evidence | no evidence |
 | `facebook/sam3` | `3c879f39826c281e95690f02c7821c4de09afae7` | denied | restricted (`SAM License`) | no | no | - | - | - | `detect: point_suggest`, `segment: point_suggest` | no evidence | no evidence | no evidence |
 | `IDEA-Research/grounding-dino-tiny` | `a2bb814dd30d776dcf7e30523b00659f4f141c71` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors`, `txt` | 689,359,096 | `detect: text_detect` | - | recorded | recorded | no evidence |
 | `IDEA-Research/grounding-dino-base` | `12bdfa3120f3e7ec7b434d90674b3396eccf88eb` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors`, `txt` | 933,400,872 | `detect: text_detect` | - | no evidence | no evidence | no evidence |

@@ -29,6 +29,14 @@
   },
   "offers": [
     {
+      "task": "detect",
+      "prompt": "point_suggest"
+    },
+    {
+      "task": "segment",
+      "prompt": "box_suggest"
+    },
+    {
       "task": "segment",
       "prompt": "point_suggest"
     }
