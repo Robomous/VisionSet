@@ -223,6 +223,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "InvalidRepresentativenessParameters": (422, "INVALID_REPRESENTATIVENESS_PARAMETERS"),
     "InvalidSubsetParameters": (422, "INVALID_SUBSET_PARAMETERS"),
     "InvalidSuspicionThresholds": (422, "INVALID_SUSPICION_THRESHOLDS"),
+    "InvalidMissingThresholds": (422, "INVALID_MISSING_THRESHOLDS"),
     "UnknownJobType": (422, "UNKNOWN_JOB_TYPE"),
     "MediaError": (422, "MEDIA_ERROR"),
     "ModelNotFound": (422, "MODEL_NOT_FOUND"),

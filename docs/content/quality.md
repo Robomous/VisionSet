@@ -380,6 +380,162 @@ precision at K. What the fixture missed shows the method's limits:
   overlaps it too.
 - Clean `class` findings come from the detector's own confusions, at confidence up to 0.75.
 
+## Missing annotations
+
+The missing-annotation report suggests objects a model found that no label in a dataset's trunk
+covers. It is a read-only diagnostic beside the quality report, like
+[suspect annotations](#suspect-annotations): **every suggestion is a suggestion, not a confirmed
+omission**, and its `reason` says so. Nothing is written: no label is added, no progress or review
+state moves, and a suggestion never becomes a label on its own. A person looks and labels through
+the ordinary correction-batch workflow.
+
+```python
+evidence = MissingEvidence(predictions=(...), negatives=(...), ignored=(...))
+quality.assess_missing_annotations(dataset.id, evidence)
+quality.assess_missing_annotations(
+    dataset.id, evidence, MissingThresholds(class_confidence={"person": 0.7})
+)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_missing_annotations(dataset_id, evidence=None, thresholds=None)` |
+| REST | none: an [intended limit](surfaces.md#intended-limits) |
+| CLI | `visionset dataset missing-annotations -p PROJECT [--predictions FILE] [--min-confidence X] [--class-confidence CLASS=X ...] [--json]` |
+| MCP | `get_missing_annotations(project, predictions?, negatives?, ignored?, min_confidence?, class_confidence?, ...)` |
+
+All three return the same report for the same state, evidence and thresholds. The CLI exits 0
+whenever the report was produced. Its `FILE` is `{"predictions": [...], "negatives": [...],
+"ignored": [...]}`; a suspect-annotation predictions file is accepted as it is.
+
+### What the evidence is
+
+- **Predictions the caller passes in**, in the same shape as
+  [suspect annotations](#where-the-evidence-comes-from): `model`, an `id` distinct within the model,
+  `unit_id`, `label_class`, `bbox` and `confidence`. The report runs no model, so no runtime
+  admission is consulted here: the detector you run, and its admission, stay your explicit choice.
+  Each model is weighed on its own.
+- **Negatives a person states**: regions reviewed and found to hold no object of `label_class`
+  (every class when it is null), or the whole frame when `bbox` is null.
+- **Ignored regions**: places no suggestion should come from, such as a crowd, a poster or a
+  reflection, in the same shape.
+
+Every `unit_id` is a trunk member's asset id or a frame occurrence of one; anything else is refused
+with `ASSET_NOT_IN_DATASET`. A region applies to its asset at every occurrence of it. At most 100,000
+predictions and 10,000 negatives and ignored regions each are accepted.
+
+**How far a person judged each asset** decides what a prediction on it can mean:
+
+| Asset | When | A prediction on it |
+| --- | --- | --- |
+| `labeled` | at least one of its labels was judged (the [suspect-annotation rule](#where-the-evidence-comes-from)) | can be a `missing` suggestion |
+| `reviewed_empty` | it has no label, and a job settled it as `annotated` or `accepted` | can only be a `reviewed_negative` suggestion |
+| `unreviewed` | neither: it is unlabeled, or holds only labels nobody judged | is counted in `tally.on_unreviewed` and never suggested |
+
+An unreviewed asset is unfinished labeling, not an omission, so it is left to the annotation
+workflow.
+
+### How a prediction becomes a suggestion
+
+For each model and each unit, in order, every prediction lands in exactly one place:
+
+1. Below its class's confidence (`class_confidence`, else `min_confidence`), or without a score:
+   `below_confidence`.
+2. A box that is not measurable, smaller than `min_area` square pixels, or wholly outside the frame
+   when the asset records its size: `rejected_geometry`.
+3. Class-aware duplicate suppression, most confident first: a box overlapping a kept box of the same
+   class at IoU `duplicate_iou` or more is `suppressed`. Other classes never suppress each other.
+4. On an `unreviewed` asset: `on_unreviewed`.
+5. [The prediction comparison](#comparing-predictions-with-confirmed-annotations)'s matching under
+   `box_iou` with `iou_threshold = match_iou`, against **every stored label** on the asset, judged
+   or not: a pending label already covers what it covers. Same-class pairs are `matched`; a
+   prediction left over and paired with a label of another class is a `class_mismatch`, which is
+   [a suspect annotation](#suspect-annotations), not a missing one.
+6. What is left and lies in an ignored region (at least `region_cover` of its box inside it, and the
+   region's class, if any, its own): `ignored`.
+7. The rest is a suggestion: `reviewed_negative` on a `reviewed_empty` asset or inside a stated
+   negative, `missing` otherwise.
+
+| Threshold | Default | Range |
+| --- | --- | --- |
+| `min_confidence` | 0.5 | 0 to 1 |
+| `class_confidence` | none | a class name of 1 to 255 characters and a value from 0 to 1; at most 1,000 classes |
+| `match_iou` | 0.5 | above 0, at most 1 |
+| `duplicate_iou` | 0.7 | above 0, at most 1 |
+| `region_cover` | 0.5 | above 0, at most 1 |
+| `min_area` | 0 | 0 or more, finite |
+
+An omitted threshold takes its default. A value out of range or not finite is refused with
+`INVALID_MISSING_THRESHOLDS` before anything is read. Repeated prediction ids within a model, or
+lists over their caps, are a validation error. Only boxes are measured.
+
+### What a missing-annotation report carries
+
+`version` (currently 1), `subject_id` (the dataset's id), `labeled_assets`,
+`reviewed_empty_assets` and `unreviewed_assets`, `models` (sorted, distinct), `predictions`,
+`negatives` and `ignored_regions` (how many were passed), the `thresholds`, the `tally`
+(`below_confidence`, `rejected_geometry`, `suppressed`, `on_unreviewed`, `matched`,
+`class_mismatch`, `ignored`), `count` with the exact `missing_count` and `negative_count`,
+`suggestions`, `truncated` and `limits`. The tally and `count` add up to `predictions`.
+
+Each suggestion has `kind`, `score` (the confidence, rounded to 4 places), `model`,
+`prediction_id`, `asset_id`, `unit_id` (the asset or frame occurrence the prediction named, so one
+asset shown at two occurrences keeps the occurrence each suggestion came from; each occurrence is
+its own unit, so one object predicted at two occurrences is two suggestions), `label_class`,
+`bbox`, `confidence`, `overlap` (the highest IoU of its box with any stored label on the asset, 0
+without one) and `reason`. Every `missing` suggestion ranks before every `reviewed_negative` one,
+then by score, highest first, then by unit id, prediction id and model, so equal state and inputs
+give equal bytes in any input order. At most 20 are listed; the counts are exact and `truncated`
+says when the list was cut. The report carries no time.
+
+### Measured on held-out omissions
+
+The selected method is the one above at its default thresholds. No other method was compared.
+`tests/kernel/test_missing_annotation_evaluation.py` runs it on a seeded synthetic fixture: no
+image content, no real model, no public dataset. The numbers describe that fixture only and say
+nothing about a real detector.
+
+- **Labels:** 80 judged assets of 640 × 480, two to four boxes each of classes `car`, `person` and
+  `van`, one per 160-pixel grid cell. Every fourth asset also holds a crowd of three same-class
+  boxes side by side, neighbours overlapping at IoU 0.29 to 0.54. Ten more assets are confirmed
+  empty.
+- **Held-out omissions:** 24 labels removed, 8 of them from crowds and 16 elsewhere, never an
+  asset's last label. They are the positives.
+- **Simulated detector**, which sees every object, held out or not: it misses 5 %; predicts another
+  class for 4 % at confidence 0.5 to 0.75, otherwise the right class at a triangular confidence
+  over 0.55 to 0.99 (mode 0.9); moves each edge by Gaussian noise (σ 4 % of the side for position,
+  5 % in log scale for size); predicts a second box for 10 % of objects at 0.8 times the
+  confidence; adds one 30-pixel background box to 30 % of assets at confidence 0.3 to 0.7; and
+  fires on a poster in an empty cell of every tenth asset, which is passed as an ignored region.
+- **Scoring:** a `missing` suggestion finds a held-out object of its class on its asset at IoU 0.5
+  or more, each object at most once, greedily by IoU. Precision is the share of suggestions that
+  find one, recall the share of held-out objects found. Suggestions are ranked by score; precision
+  at K (K = 24) and average precision (the step-wise area under the precision-recall curve, ties
+  retrieved together) read that ranking.
+
+| Settings | Suggested | Found | Found in crowds | Precision | Recall | Precision at 24 | Average precision |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| defaults | 45 | 24 of 24 | 8 of 8 | 0.5333 | 1.0 | 0.8333 | 0.9017 |
+| `duplicate_iou` 1.0 (no suppression) | 68 | 24 of 24 | 8 of 8 | 0.3529 | 1.0 | 0.6667 | 0.6442 |
+| `min_confidence` 0.7 | 20 | 20 of 24 | 7 of 8 | 1.0 | 0.8333 | 0.8333 | 0.8333 |
+
+The test pins these numbers and requires the defaults to reach 0.5 precision, 0.8 recall and 0.75
+average precision; a detector that predicts random boxes and classes finds nothing. Suppression
+removes 23 same-class duplicate boxes at the defaults without losing a held-out object. Nothing on a confirmed
+empty frame and nothing in an ignored region became a `missing` suggestion. What the fixture shows
+about the method's limits:
+
+- At the defaults, 18 of the 21 suggestions that find nothing are background boxes scoring 0.5 to
+  0.7. The detector's confidence is the only defence against them, and a per-class
+  `class_confidence` is the knob; at 0.7 they all go, with 4 held-out objects.
+- The other 3 are a labeled object's second box overlapping the first below `duplicate_iou`: the
+  label matches one box, and the other is left over.
+- A held-out object the detector misses, or names with another class beside a label it then pairs
+  with, cannot be suggested. Confidence is not calibrated, so scores from two models are not
+  comparable.
+- Two real objects of one class overlapping at `duplicate_iou` or more collapse into one prediction
+  before matching, so the second is never suggested.
+
 ## Embedding evidence
 
 The embedding-evidence report says which trunk members carry stored embeddings and which stored

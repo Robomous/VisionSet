@@ -599,6 +599,18 @@ from visionset.kernel.domain.media import (
     VideoMetadata,
     media_type_of,
 )
+from visionset.kernel.domain.missing_annotations import (
+    MAX_MISSING_REGIONS,
+    MISSING_ANNOTATIONS_VERSION,
+    AssetReview,
+    MissingAnnotationReport,
+    MissingEvidence,
+    MissingKind,
+    MissingRegion,
+    MissingSuggestion,
+    MissingTally,
+    MissingThresholds,
+)
 from visionset.kernel.domain.names import derived_name, normalize_name, normalize_release_tag
 from visionset.kernel.domain.occurrence import FrameOccurrence
 from visionset.kernel.domain.offers import ModelCapability
@@ -1954,6 +1966,16 @@ __all__ = [
     "SuspectPrediction",
     "SuspectPredictions",
     "SuspicionThresholds",
+    "MAX_MISSING_REGIONS",
+    "MISSING_ANNOTATIONS_VERSION",
+    "AssetReview",
+    "MissingAnnotationReport",
+    "MissingEvidence",
+    "MissingKind",
+    "MissingRegion",
+    "MissingSuggestion",
+    "MissingTally",
+    "MissingThresholds",
     "QualityScope",
     "QualitySeverity",
     "RecipeSpec",

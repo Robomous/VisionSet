@@ -149,6 +149,7 @@ from visionset.kernel.domain import (
     KeypointSpec,
     LabelClass,
     MaskGeometry,
+    MissingAnnotationReport,
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
@@ -1617,6 +1618,69 @@ def image_signal_report(value: ImageSignalReport) -> shapes.ImageSignalReport:
             "min_contrast": limits.min_contrast,
         },
         "signals": [signal(one) for one in value.signals],
+        "truncated": value.truncated,
+        "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
+
+
+def missing_annotation_report(value: MissingAnnotationReport) -> shapes.MissingAnnotationReport:
+    """Objects a model found that no label covers, ranked: suggestions, never written.
+
+    **Surface-defined**: no route publishes it.
+    """
+    limits = value.thresholds
+    return {
+        "version": value.version,
+        "subject_id": value.subject_id,
+        "labeled_assets": value.labeled_assets,
+        "reviewed_empty_assets": value.reviewed_empty_assets,
+        "unreviewed_assets": value.unreviewed_assets,
+        "models": list(value.models),
+        "predictions": value.predictions,
+        "negatives": value.negatives,
+        "ignored_regions": value.ignored_regions,
+        "thresholds": {
+            "min_confidence": limits.min_confidence,
+            "class_confidence": dict(sorted(limits.class_confidence.items())),
+            "match_iou": limits.match_iou,
+            "duplicate_iou": limits.duplicate_iou,
+            "region_cover": limits.region_cover,
+            "min_area": limits.min_area,
+        },
+        "tally": {
+            "below_confidence": value.tally.below_confidence,
+            "rejected_geometry": value.tally.rejected_geometry,
+            "suppressed": value.tally.suppressed,
+            "on_unreviewed": value.tally.on_unreviewed,
+            "matched": value.tally.matched,
+            "class_mismatch": value.tally.class_mismatch,
+            "ignored": value.tally.ignored,
+        },
+        "count": value.count,
+        "missing_count": value.missing_count,
+        "negative_count": value.negative_count,
+        "suggestions": [
+            {
+                "kind": one.kind.value,
+                "score": one.score,
+                "model": one.model,
+                "prediction_id": str(one.prediction_id),
+                "asset_id": str(one.asset_id),
+                "unit_id": str(one.unit_id),
+                "label_class": one.label_class,
+                "bbox": {
+                    "type": "bbox",
+                    "x": one.bbox.x,
+                    "y": one.bbox.y,
+                    "width": one.bbox.width,
+                    "height": one.bbox.height,
+                },
+                "confidence": one.confidence,
+                "overlap": one.overlap,
+                "reason": one.reason,
+            }
+            for one in value.suggestions
+        ],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
     }

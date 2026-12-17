@@ -1,5 +1,5 @@
 # usage: from visionset.cli._quality import print_quality
-"""Renderings of the quality, image-signal, embedding-outlier and suspect-annotation reports."""
+"""Renderings of the quality, image-signal, embedding and annotation-review reports."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from visionset.kernel.domain import (
     EmbeddingRepresentativenessReport,
     EmbeddingSubsetReport,
     ImageSignalReport,
+    MissingAnnotationReport,
     QualityReport,
     SuspectAnnotationReport,
 )
@@ -180,5 +181,21 @@ def print_suspects(report: SuspectAnnotationReport, *, json_out: bool) -> None:
     )
     for one in report.findings:
         typer.echo(f"{one.score:.4f}  {one.kind.value:<9} {one.annotation_id}  {one.reason}")
+    if report.truncated:
+        note("The list is cut; --json carries the counts and the cap.")
+
+
+def print_missing(report: MissingAnnotationReport, *, json_out: bool) -> None:
+    """The missing-annotation suggestions as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.missing_annotation_report(report))
+        return
+    typer.echo(
+        f"Missing annotations v{report.version}: {report.predictions} prediction(s), "
+        f"{report.missing_count} missing and {report.negative_count} on a reviewed negative; "
+        f"{report.unreviewed_assets} asset(s) nobody judged. Suggestions, not confirmed omissions."
+    )
+    for one in report.suggestions:
+        typer.echo(f"{one.score:.4f}  {one.kind.value:<17} {one.unit_id}  {one.reason}")
     if report.truncated:
         note("The list is cut; --json carries the counts and the cap.")

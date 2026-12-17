@@ -119,6 +119,15 @@ from visionset.kernel.domain import (
     sample_plan,
 )
 from visionset.kernel.domain.image_signals import ImageSignalThresholds, assemble_signals
+from visionset.kernel.domain.missing_annotations import (
+    AssetReview,
+    MissingKind,
+    MissingSuggestion,
+    MissingTally,
+    MissingThresholds,
+    UnitSuggestions,
+    assemble_missing,
+)
 from visionset.kernel.domain.quality import assemble
 from visionset.kernel.domain.suspect_annotations import (
     SuspectFinding,
@@ -875,5 +884,48 @@ SUSPECT_ANNOTATION_REPORT = assemble_suspects(
             confidence=None,
             reason="Another car label overlaps. A suspicion, not a confirmed error.",
         ),
+    ],
+)
+
+MISSING_ANNOTATION_REPORT = assemble_missing(
+    subject_id="4a0e4f9e-8b9b-4a39-bb6f-4d54c7bb1d11",
+    reviews=[AssetReview.LABELED, AssetReview.REVIEWED_EMPTY, AssetReview.UNREVIEWED],
+    models=["detector@1"],
+    predictions=4,
+    negatives=1,
+    ignored_regions=0,
+    thresholds=MissingThresholds(class_confidence={"van": 0.8}),
+    units=[
+        UnitSuggestions(
+            tally=MissingTally(matched=1, on_unreviewed=1),
+            suggestions=(
+                MissingSuggestion(
+                    kind=MissingKind.MISSING,
+                    score=0.9,
+                    model="detector@1",
+                    prediction_id=UUID(int=20),
+                    asset_id=UUID(int=10),
+                    unit_id=UUID(int=11),
+                    label_class="car",
+                    bbox=BboxGeometry(x=4.0, y=5.0, width=20.0, height=10.0),
+                    confidence=0.9,
+                    overlap=0.0,
+                    reason="Model detector@1 found a car. A suggestion, not a confirmed omission.",
+                ),
+                MissingSuggestion(
+                    kind=MissingKind.REVIEWED_NEGATIVE,
+                    score=0.7,
+                    model="detector@1",
+                    prediction_id=UUID(int=21),
+                    asset_id=UUID(int=12),
+                    unit_id=UUID(int=12),
+                    label_class="car",
+                    bbox=BboxGeometry(x=1.0, y=1.0, width=8.0, height=8.0),
+                    confidence=0.7,
+                    overlap=0.0,
+                    reason="On a frame confirmed empty. A suggestion, not a confirmed omission.",
+                ),
+            ),
+        )
     ],
 )

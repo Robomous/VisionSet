@@ -26,6 +26,7 @@ from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._quality import (
     print_image_signals,
+    print_missing,
     print_outliers,
     print_quality,
     print_representativeness,
@@ -48,6 +49,8 @@ from visionset.kernel.domain import (
     DatasetChange,
     EmbeddingSubjectKind,
     ImageSignalThresholds,
+    MissingEvidence,
+    MissingThresholds,
     OutlierMethod,
     OutlierParameters,
     RepresentativenessGrouping,
@@ -579,6 +582,85 @@ def dataset_suspect_annotations(
         dataset = ProjectService(service).get_dataset(resolved.id)
         report = QualityService(service).assess_suspect_annotations(dataset.id, given, thresholds)
     print_suspects(report, json_out=json_out)
+
+
+def _evidence(path: Path | None) -> MissingEvidence:
+    if path is None:
+        return MissingEvidence()
+    try:
+        return MissingEvidence.model_validate(json.loads(path.read_bytes().decode("utf-8")))
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, ValidationError):
+            raise typer.BadParameter(validation_summary(exc)) from exc
+        raise typer.BadParameter(f"{path} is not readable JSON: {exc}") from exc
+
+
+def _class_confidence(given: list[str] | None) -> dict[str, float]:
+    found: dict[str, float] = {}
+    for one in given or []:
+        name, sep, value = one.rpartition("=")
+        try:
+            found[name] = float(value)
+        except ValueError:
+            sep = ""
+        if not sep or not name:
+            raise typer.BadParameter(f"--class-confidence takes CLASS=VALUE, not {one!r}")
+    return found
+
+
+@dataset_app.command("missing-annotations")
+def dataset_missing_annotations(
+    project: ProjectOption,
+    predictions: Annotated[
+        Path | None,
+        typer.Option(
+            help='A JSON file {"predictions": [{model, id, unit_id, label_class, bbox, '
+            'confidence}], "negatives": [{unit_id, label_class?, bbox?}], "ignored": [...]} '
+            "of predictions already made and regions a person stated. Omit to suggest nothing."
+        ),
+    ] = None,
+    min_confidence: Annotated[
+        float | None, _threshold("Predictions scoring below this are not suggested.")
+    ] = None,
+    class_confidence: Annotated[
+        list[str] | None,
+        typer.Option(help="CLASS=VALUE: that class's own minimum confidence. Repeatable."),
+    ] = None,
+    match_iou: Annotated[
+        float | None, _threshold("A label covers a prediction at this IoU or more.")
+    ] = None,
+    duplicate_iou: Annotated[
+        float | None, _threshold("Same-class predictions overlapping this much are one.")
+    ] = None,
+    region_cover: Annotated[
+        float | None, _threshold("Share of a box inside a region for the region to hold it.")
+    ] = None,
+    min_area: Annotated[
+        float | None, _threshold("Boxes smaller than this, in square pixels, are dropped.")
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Suggest objects a model found that no label in this dataset covers.
+
+    Each suggestion is a suggestion, not a confirmed omission: look before you label.
+    Nothing is written and no model runs. Exits 0 whenever the report was produced.
+    """
+    given = _evidence(predictions)
+    per_class = _class_confidence(class_confidence)
+    with opened_workspace(workspace) as service:
+        thresholds = MissingThresholds.overriding(
+            class_confidence=per_class,
+            min_confidence=min_confidence,
+            match_iou=match_iou,
+            duplicate_iou=duplicate_iou,
+            region_cover=region_cover,
+            min_area=min_area,
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        report = QualityService(service).assess_missing_annotations(dataset.id, given, thresholds)
+    print_missing(report, json_out=json_out)
 
 
 @dataset_app.command("remove-asset")

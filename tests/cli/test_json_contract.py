@@ -57,6 +57,7 @@ from tests.fixtures.samples import (
     KEYPOINT_CLASS,
     KEYPOINT_SPEC,
     KEYPOINTS,
+    MISSING_ANNOTATION_REPORT,
     POLYGON,
     POLYLINE,
     POLYLINE_WITH_VISIBILITY,
@@ -1476,6 +1477,7 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("workspace_verification", wire.workspace_verification(WORKSPACE_VERIFICATION)),
     ("restore_summary", wire.restore_summary(RESTORE_SUMMARY)),
     ("export_replay", wire.export_replay(EXPORT_REPLAY)),
+    ("missing_annotation_report", wire.missing_annotation_report(MISSING_ANNOTATION_REPORT)),
 ]
 
 
@@ -1614,6 +1616,7 @@ SHAPES: dict[str, Any] = {
     "workspace_verification": shapes.WorkspaceVerification,
     "restore_summary": shapes.RestoreSummary,
     "export_replay": shapes.ExportReplay,
+    "missing_annotation_report": shapes.MissingAnnotationReport,
     "analytics_metric_info": wire_analytics.AnalyticsMetricInfo,
     "analytics_metric_page": wire_analytics.AnalyticsMetricPage,
     "analytics_result": wire_analytics.AnalyticsResult,

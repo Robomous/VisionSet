@@ -1363,6 +1363,13 @@ class InvalidSubsetParameters(VisionSetError):
     """
 
 
+class InvalidMissingThresholds(VisionSetError):
+    """A missing-annotation threshold is out of range or not finite, or names a bad class.
+
+    The message names the threshold and its allowed range. Nothing is weighed.
+    """
+
+
 class InvalidSuspicionThresholds(VisionSetError):
     """A suspect-annotation threshold is out of range, not finite, or contradicts another.
 

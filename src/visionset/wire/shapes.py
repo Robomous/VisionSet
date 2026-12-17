@@ -1187,6 +1187,63 @@ class SuspectAnnotationReport(TypedDict):
 
 
 @closed
+class MissingSuggestion(TypedDict):
+    kind: str
+    score: float
+    model: str
+    prediction_id: str
+    asset_id: str
+    unit_id: str
+    label_class: str
+    bbox: BboxGeometry
+    confidence: float
+    overlap: float
+    reason: str
+
+
+@closed
+class MissingThresholds(TypedDict):
+    min_confidence: float
+    class_confidence: dict[str, float]
+    match_iou: float
+    duplicate_iou: float
+    region_cover: float
+    min_area: float
+
+
+@closed
+class MissingTally(TypedDict):
+    below_confidence: int
+    rejected_geometry: int
+    suppressed: int
+    on_unreviewed: int
+    matched: int
+    class_mismatch: int
+    ignored: int
+
+
+@closed
+class MissingAnnotationReport(TypedDict):
+    version: int
+    subject_id: str
+    labeled_assets: int
+    reviewed_empty_assets: int
+    unreviewed_assets: int
+    models: list[str]
+    predictions: int
+    negatives: int
+    ignored_regions: int
+    thresholds: MissingThresholds
+    tally: MissingTally
+    count: int
+    missing_count: int
+    negative_count: int
+    suggestions: list[MissingSuggestion]
+    truncated: bool
+    limits: QualityLimits
+
+
+@closed
 class ExportFormat(TypedDict):
     name: str
     lossy: bool

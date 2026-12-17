@@ -30,6 +30,7 @@ from visionset.kernel.domain import (
     AnnotationJob,
     Asset,
     AssetNow,
+    AssetReview,
     ClassCount,
     EmbeddingEvidence,
     EmbeddingModel,
@@ -42,6 +43,10 @@ from visionset.kernel.domain import (
     ImageSignalReport,
     ImageSignalThresholds,
     ManifestAsset,
+    MissingAnnotationReport,
+    MissingEvidence,
+    MissingRegion,
+    MissingThresholds,
     OutlierParameters,
     QualityCode,
     QualityIssue,
@@ -73,6 +78,11 @@ from visionset.kernel.domain.image_signals import (
     assemble_signals,
     judge,
     unmeasurable,
+)
+from visionset.kernel.domain.missing_annotations import (
+    UnitSuggestions,
+    assemble_missing,
+    unit_suggestions,
 )
 from visionset.kernel.domain.prediction_comparison import GeometryMetric, measurable
 from visionset.kernel.domain.quality import assemble, capped
@@ -402,7 +412,9 @@ class QualityService:
             uow.read_snapshot()
             dataset = self._datasets.require_dataset(uow, dataset_id)
             members = sorted(assets_of(uow, dataset), key=lambda one: one.id)
-            units = _prediction_units(uow, dataset_id, given, {one.id for one in members})
+            units = _prediction_units(
+                uow, dataset_id, {one.unit_id for one in given}, {one.id for one in members}
+            )
             reviewed, unreviewed = _reviewed_labels(uow, [one.id for one in members])
         findings: list[SuspectFinding] = []
         for asset_id, labels in reviewed.items():
@@ -436,6 +448,82 @@ class QualityService:
             predictions=len(given),
             thresholds=limits,
             findings=findings,
+        )
+
+    def assess_missing_annotations(
+        self,
+        dataset_id: UUID,
+        evidence: MissingEvidence | None = None,
+        thresholds: MissingThresholds | None = None,
+    ) -> MissingAnnotationReport:
+        """Suggest objects a model found that no stored label on the trunk covers.
+
+        Read-only: nothing is written, and a suggestion never becomes a label. Runs no model,
+        so no runtime admission is consulted: ``evidence`` holds predictions the caller
+        already made, and the negatives and ignored regions a person states, each naming a
+        member's asset id or a frame occurrence of one as its ``unit_id``. Matching is the
+        prediction comparison's, against every stored label on the asset. A prediction on an
+        asset nobody judged is counted, never suggested; one on a frame a person confirmed
+        empty, or inside a stated negative, is a ``reviewed_negative`` suggestion. Equal
+        workspace state and inputs give an equal report, in any input order.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            AssetNotInDataset: a prediction's or region's ``unit_id`` names neither a member
+                nor a frame occurrence of one.
+        """
+        limits = thresholds or MissingThresholds()
+        given = evidence or MissingEvidence()
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = sorted(assets_of(uow, dataset), key=lambda one: one.id)
+            units = _prediction_units(
+                uow, dataset_id, given.unit_ids(), {one.id for one in members}
+            )
+            stored, reviews = _asset_reviews(uow, [one.id for one in members])
+        frames = {
+            one.id: (one.width, one.height)
+            for one in members
+            if one.width is not None and one.height is not None
+        }
+
+        def regions(of: Sequence[MissingRegion]) -> dict[UUID, list[MissingRegion]]:
+            found: dict[UUID, list[MissingRegion]] = {}
+            for one in of:
+                found.setdefault(units[one.unit_id], []).append(one)
+            return found
+
+        negatives, ignored = regions(given.negatives), regions(given.ignored)
+        grouped: dict[tuple[str, UUID], list[SuspectPrediction]] = {}
+        for one in given.predictions:
+            grouped.setdefault((one.model, one.unit_id), []).append(one)
+        outcomes: list[UnitSuggestions] = []
+        for (model, unit_id), batch in sorted(grouped.items()):
+            asset_id = units[unit_id]
+            outcomes.append(
+                unit_suggestions(
+                    model=model,
+                    unit_id=unit_id,
+                    asset_id=asset_id,
+                    review=reviews[asset_id],
+                    frame=frames.get(asset_id),
+                    labels=stored[asset_id],
+                    predictions=sorted(batch, key=lambda one: one.id),
+                    negatives=negatives.get(asset_id, []),
+                    ignored=ignored.get(asset_id, []),
+                    thresholds=limits,
+                )
+            )
+        return assemble_missing(
+            subject_id=str(dataset.id),
+            reviews=list(reviews.values()),
+            models=[one.model for one in given.predictions],
+            predictions=len(given.predictions),
+            negatives=len(given.negatives),
+            ignored_regions=len(given.ignored),
+            thresholds=limits,
+            units=outcomes,
         )
 
     def assess_embeddings(
@@ -1118,12 +1206,12 @@ def _listed(
 def _prediction_units(
     uow: UnitOfWork,
     dataset_id: UUID,
-    predictions: Sequence[SuspectPrediction],
+    unit_ids: Collection[UUID],
     members: Collection[UUID],
 ) -> dict[UUID, UUID]:
     """Each named unit's asset; a unit is a member's asset or a frame occurrence of one."""
     units: dict[UUID, UUID] = {}
-    for unit_id in sorted({one.unit_id for one in predictions}):
+    for unit_id in sorted(unit_ids):
         if unit_id in members:
             units[unit_id] = unit_id
             continue
@@ -1152,6 +1240,24 @@ def _reviewed_labels(
             kept.append(label)
         reviewed[asset_id] = kept
     return reviewed, unreviewed
+
+
+def _asset_reviews(
+    uow: UnitOfWork, asset_ids: Sequence[UUID]
+) -> tuple[dict[UUID, list[Annotation]], dict[UUID, AssetReview]]:
+    """Each member's stored labels, and how far a person judged it."""
+    jobs: dict[UUID, AnnotationJob | None] = {}
+    stored = {asset_id: list(uow.annotations.list(asset_id)) for asset_id in asset_ids}
+    settled = _reviewed(uow, [asset_id for asset_id, labels in stored.items() if not labels])
+    reviews: dict[UUID, AssetReview] = {}
+    for asset_id, labels in stored.items():
+        if any(_judged(uow, label, asset_id, jobs) for label in labels):
+            reviews[asset_id] = AssetReview.LABELED
+        elif not labels and asset_id in settled:
+            reviews[asset_id] = AssetReview.REVIEWED_EMPTY
+        else:
+            reviews[asset_id] = AssetReview.UNREVIEWED
+    return stored, reviews
 
 
 def _judged(

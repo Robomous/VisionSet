@@ -1,7 +1,7 @@
 # usage: from visionset.mcp import datasets
 """Dataset tools: what is in the trunk, and what was done to it.
 
-Four tools. The dataset is 1:1 with its project and is reached through it here,
+Five tools. The dataset is 1:1 with its project and is reached through it here,
 rather than by a ``dataset_id`` an agent would have to fetch and carry — which is
 also why ``get_dataset`` and ``get_project_dataset`` fold into ``get_project``.
 
@@ -25,6 +25,9 @@ from pydantic import Field
 from visionset import wire
 from visionset.kernel.domain import (
     ImageSignalThresholds,
+    MissingEvidence,
+    MissingRegion,
+    MissingThresholds,
     SuspectPrediction,
     SuspectPredictions,
     SuspicionThresholds,
@@ -143,6 +146,68 @@ def get_suspect_annotations(
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         report = QualityService(workspace).assess_suspect_annotations(dataset.id, given, thresholds)
     return wire.suspect_annotation_report(report)
+
+
+def get_missing_annotations(
+    project: ProjectRef,
+    predictions: Annotated[
+        list[SuspectPrediction] | None,
+        Field(
+            description="Predictions a model already made, each naming a dataset asset or frame "
+            "occurrence as `unit_id`. Omit to suggest nothing."
+        ),
+    ] = None,
+    negatives: Annotated[
+        list[MissingRegion] | None,
+        Field(
+            description="Regions a person reviewed and found to hold no object of `label_class` "
+            "(every class when null); the whole frame when `bbox` is null."
+        ),
+    ] = None,
+    ignored: Annotated[
+        list[MissingRegion] | None,
+        Field(description="Regions no suggestion should come from, such as a crowd."),
+    ] = None,
+    min_confidence: Annotated[
+        float | None, _limit("Predictions scoring below this are not suggested.")
+    ] = None,
+    class_confidence: Annotated[
+        dict[str, float] | None, _limit("Per-class minimum confidence, by class name.")
+    ] = None,
+    match_iou: Annotated[float | None, _limit("A label covers a prediction at this IoU.")] = None,
+    duplicate_iou: Annotated[float | None, _limit("Same-class predictions overlapping.")] = None,
+    region_cover: Annotated[float | None, _limit("Share of a box a region must hold.")] = None,
+    min_area: Annotated[float | None, _limit("Smallest box suggested, in square pixels.")] = None,
+) -> shapes.MissingAnnotationReport:
+    """Suggest objects a model found that no label in a project's dataset covers.
+
+    Kinds: `missing` (on an asset a person judged) and `reviewed_negative` (on a frame a
+    person confirmed empty, or inside a stated negative), listed after every `missing` one.
+    Predictions on assets nobody judged are only counted, in `tally.on_unreviewed`. Each
+    suggestion carries the model, prediction id, unit id, box, a score in [0, 1] and a
+    reason, capped by `limits.evidence_per_issue`; `count` is exact. Every one is a
+    suggestion, not a confirmed omission: show it to the person and never add a label on it
+    alone. It runs no model and changes nothing.
+    """
+    with from_arguments():
+        given = MissingEvidence(
+            predictions=tuple(predictions or ()),
+            negatives=tuple(negatives or ()),
+            ignored=tuple(ignored or ()),
+        )
+    with opened_workspace() as workspace:
+        thresholds = MissingThresholds.overriding(
+            class_confidence=class_confidence,
+            min_confidence=min_confidence,
+            match_iou=match_iou,
+            duplicate_iou=duplicate_iou,
+            region_cover=region_cover,
+            min_area=min_area,
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        report = QualityService(workspace).assess_missing_annotations(dataset.id, given, thresholds)
+    return wire.missing_annotation_report(report)
 
 
 def list_dataset_changes(
