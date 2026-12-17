@@ -94,6 +94,7 @@ export const sidebar = [
           { slug: "architecture/decisions/a-class-example-bank-holds-references-never-copies" },
           { slug: "architecture/decisions/examples-re-rank-and-gate-a-detectors-candidates" },
           { slug: "architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings" },
+          { slug: "architecture/decisions/a-near-duplicate-group-is-an-anchored-clique" },
           { slug: "architecture/decisions/a-track-observes-frame-occurrences" },
           { slug: "architecture/decisions/a-sequence-split-cuts-contiguous-blocks" },
           { slug: "architecture/decisions/a-server-decoder-is-an-optional-system-program" },

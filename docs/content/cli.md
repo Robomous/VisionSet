@@ -55,6 +55,7 @@ visionset depth export OUTPUT --project P --asset ASSET_ID
 visionset embed run --project P --batch BATCH_ID|--asset ASSET_ID... [--regions] [--assets] [--model MODEL] [--device DEVICE] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]
 visionset embed list --project P --batch BATCH_ID|--asset ASSET_ID... [--model MODEL] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]
 visionset embed search --project P --asset ID|--annotation ID [--occurrence ID] [--release TAG] [--class C]... [--geometry G]... [--split S]... [--include-self] [--limit N] [--cursor C] [--context-margin F] [--min-side N] [--no-square] [--mask-outside] [--json]   # read-only
+visionset embed near-duplicates --project P [--regions] [--release TAG] [--threshold F] [--candidates N] [--limit N] [--context-margin F] [--min-side N] [--no-square] [--mask-outside] [--json]   # read-only
 visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...
 visionset batch show BATCH_ID
@@ -660,6 +661,11 @@ searches a release's images (asset searches only), `--class`, `--geometry` and `
 candidates before ranking, and `--include-self` keeps the subject. It prints each hit's cosine score,
 asset, annotation and occurrence, and a next cursor while there are more (see
 [similarity search](quality.md#similarity-search)).
+`near-duplicates` → `QualityService.assess_near_duplicates`: the trunk's images sharing one
+content digest, and groups of images (or, with `--regions`, regions) whose current stored vectors
+under the curated model are at least `--threshold` in cosine pair by pair, with the pairs across
+groups as bridges. `--release TAG` compares a release's images. It runs no model and deletes or
+moves nothing (see [near duplicates](quality.md#near-duplicates)).
 
 ### `visionset source` and `visionset asset`
 

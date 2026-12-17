@@ -44,6 +44,7 @@ from visionset.server.embedding_models import (
     RegionEmbedRequest,
 )
 from visionset.server.errors import documented
+from visionset.server.near_duplicate_models import NearDuplicateBody, NearDuplicatesOut
 from visionset.server.similarity_models import SimilaritySearchBody, SimilaritySearchOut
 
 router = protected_router(prefix="/projects/{project_id}", tags=["embeddings"])
@@ -128,6 +129,26 @@ def search_similar(
     model = workspace_embedder(workspace).model
     found = VectorIndexService(workspace).search(project_id, body.to_query(), model)
     return SimilaritySearchOut.of(found)
+
+
+@router.post("/embeddings/near-duplicates", responses=documented(404, 409))
+def find_near_duplicates(
+    workspace: WorkspaceDep, project_id: UUID, body: NearDuplicateBody
+) -> NearDuplicatesOut:
+    """Exact duplicates by content digest, and near duplicates by stored embedding.
+
+    Compares the current vectors of the curated model already stored; no model runs and
+    nothing is deleted, merged or written. Each vector retrieves its `candidates` nearest
+    and the pairs at least `threshold` form groups in which every pair clears it; a pair
+    across groups is a bridge, and marks both groups `chained`. A region comparison over a
+    release, or more than 1,000 vectors, is `EMBEDDING_INVALID`; an unknown project or
+    release is `PROJECT_NOT_FOUND` or `RELEASE_NOT_FOUND`. The service also knows
+    `DATASET_NOT_FOUND` and `ANALYTICS_SCOPE_UNSUPPORTED`, which a request here never raises.
+    See `docs/content/quality.md#near-duplicates`.
+    """
+    model = workspace_embedder(workspace).model
+    report = QualityService(workspace).assess_near_duplicates(project_id, body.to_query(), model)
+    return NearDuplicatesOut.of(report)
 
 
 @router.get("/assets/{asset_id}/embeddings", responses=documented(404))

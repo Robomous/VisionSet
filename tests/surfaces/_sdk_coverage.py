@@ -294,6 +294,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "assess_embeddings": "dataset_embedding_evidence",
             "preview_embedding_subset": "dataset_subset",
             "assess_image_signals": "dataset_image_signals",
+            "assess_near_duplicates": "find_near_duplicates",
             "assess_release": "get_release_quality",
             "assess_suspect_annotations": "dataset_suspect_annotations",
             "assess_missing_annotations": "dataset_missing_annotations",

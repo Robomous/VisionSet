@@ -1,12 +1,13 @@
 """Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844), their
-outliers (#1776), their representativeness (#1775), their diverse subsets (#1777) and similarity
-search (#1771).
+outliers (#1776), their representativeness (#1775), their diverse subsets (#1777), similarity
+search (#1771) and near-duplicate evidence (#1774).
 
 Embedding whole images, embedding the regions of confirmed assets, listing what an asset
 carries, and searching by an embedded asset or region, with the same stand-in for the SigLIP 2
 driver on every surface. A region's key holds its annotation's id, which differs per workspace,
 so an outcome says whether it has a key and never what it is; for the same reason a region
-search's scores and order differ per workspace, and its hits are compared as a set.
+search's scores and order differ per workspace, and its hits are compared as a set; near-duplicate
+members and pairs are compared as sets too.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeRef,
     EmbeddingSubject,
     EmbeddingSubjectKind,
+    NearDuplicateQuery,
     OutlierParameters,
     RegionExtraction,
     RepresentativenessParameters,
@@ -219,6 +221,44 @@ def _searched(surface: Any, value: dict[str, Any]) -> Outcome:
     )
 
 
+def _near(surface: Any, value: dict[str, Any]) -> Outcome:
+    """Asset ids differ per workspace and break ties, so members and pairs compare as sets.
+
+    A region's vector is drawn from its key, which holds a per-workspace annotation id, so a
+    region report is compared by what was compared, never by what was found.
+    """
+    dropped = {"identity", "evidence_revision", "groups", "bridges"}
+    if value["subject_kind"] == "region":
+        found = {"saturated", "groups_total", "bridges_total", "truncated"}
+        kept = {k: v for k, v in value.items() if k not in dropped | found}
+        return ok(**surface._scrub(kept), identity=len(value["identity"]))
+
+    def canonical(items: list[Any]) -> list[Any]:
+        return sorted(items, key=lambda one: json.dumps(one, sort_keys=True))
+
+    def subject(one: dict[str, Any]) -> Any:
+        return surface._scrub({k: v for k, v in one.items() if k != "key"})
+
+    def pair(one: dict[str, Any]) -> dict[str, Any]:
+        ends = canonical([subject(one["left"]), subject(one["right"])])
+        return {"ends": ends, "score": one["score"]}
+
+    groups = [
+        {
+            **{k: v for k, v in group.items() if k not in {"members", "pairs"}},
+            "members": canonical([subject(one) for one in group["members"]]),
+            "pairs": canonical([pair(one) for one in group["pairs"]]),
+        }
+        for group in value["groups"]
+    ]
+    return ok(
+        **surface._scrub({k: v for k, v in value.items() if k not in dropped}),
+        identity=len(value["identity"]),
+        groups=canonical(groups),
+        bridges=canonical([pair(one) for one in value["bridges"]]),
+    )
+
+
 def _validation(outcome: Outcome) -> Outcome:
     """A shape refusal compared by its code: each surface words the fields its own way."""
     found = outcome.get("refused")
@@ -388,6 +428,30 @@ class SdkVerbs:
 
         return _validation(self._try(act))
 
+    def embed_near_duplicates(
+        self: Any,
+        kind: str = "asset",
+        release: bool = False,
+        threshold: float = 0.5,
+        candidates: int = 10,
+        project: str = "known",
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            try:
+                query = NearDuplicateQuery.model_validate(
+                    {"kind": kind, "threshold": threshold, "candidates": candidates}
+                )
+            except ValidationError:
+                return refused("VALIDATION_ERROR", None)
+            if release:
+                scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=self.world.release_id)
+                query = query.model_copy(update={"scope": scope})
+            project_id = uuid4() if project == "unknown" else self.world.project_id
+            report = QualityService(ws).assess_near_duplicates(project_id, query, MODEL)
+            return _near(self, plain(wire.near_duplicates(report)))
+
+        return _validation(self._try(act))
+
 
 class RestVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -487,6 +551,23 @@ class RestVerbs:
         response = self.client.post(f"/projects/{project_id}/embeddings/search", json=body)
         return _validation(
             self._fold(self._answer(response, 200), lambda value: _searched(self, value))
+        )
+
+    def embed_near_duplicates(
+        self: Any,
+        kind: str = "asset",
+        release: bool = False,
+        threshold: float = 0.5,
+        candidates: int = 10,
+        project: str = "known",
+    ) -> Outcome:
+        body: dict[str, Any] = {"kind": kind, "threshold": threshold, "candidates": candidates}
+        if release:
+            body["release_id"] = str(self.world.release_id)
+        project_id = uuid4() if project == "unknown" else self.world.project_id
+        response = self.client.post(f"/projects/{project_id}/embeddings/near-duplicates", json=body)
+        return _validation(
+            self._fold(self._answer(response, 200), lambda value: _near(self, value))
         )
 
 
@@ -596,6 +677,23 @@ class CliVerbs:
         named_project = "no-such-project" if project == "unknown" else PROJECT
         code, body = self._run("embed", "search", "--project", named_project, *flags)
         return _validation(self._fold(code, body, lambda value: _searched(self, value)))
+
+    def embed_near_duplicates(
+        self: Any,
+        kind: str = "asset",
+        release: bool = False,
+        threshold: float = 0.5,
+        candidates: int = 10,
+        project: str = "known",
+    ) -> Outcome:
+        flags = [
+            *(["--regions"] if kind == "region" else []),
+            *(["--release", TAG] if release else []),
+            *("--threshold", str(threshold), "--candidates", str(candidates)),
+        ]
+        named_project = "no-such-project" if project == "unknown" else PROJECT
+        code, body = self._run("embed", "near-duplicates", "--project", named_project, *flags)
+        return _validation(self._fold(code, body, lambda value: _near(self, value)))
 
 
 class McpVerbs:
@@ -709,6 +807,26 @@ class McpVerbs:
                 exclude_self=exclude_self,
                 limit=limit,
                 **({} if cursor is None else {"cursor": cursor}),
+            )
+        )
+
+    def embed_near_duplicates(
+        self: Any,
+        kind: str = "asset",
+        release: bool = False,
+        threshold: float = 0.5,
+        candidates: int = 10,
+        project: str = "known",
+    ) -> Outcome:
+        return _validation(
+            self._fold(
+                "find_near_duplicates",
+                lambda value: _near(self, value),
+                project="no-such-project" if project == "unknown" else PROJECT,
+                kind=kind,
+                **({"tag": TAG} if release else {}),
+                threshold=threshold,
+                candidates=candidates,
             )
         )
 
@@ -1141,6 +1259,93 @@ SCENARIOS: tuple[Scenario, ...] = (
         "embed-search-unknown-project",
         "promoted",
         "embed_search",
+        {"project": "unknown"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="PROJECT_NOT_FOUND",
+    ),
+    Scenario(
+        "embed-near-duplicates-of-images",
+        "promoted",
+        "embed_near_duplicates",
+        {},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={
+            "subject_kind": "asset",
+            "vectors": 3,
+            "unembedded": 0,
+            "exact": [],
+            "groups_total": 1,
+            "bridges_total": 0,
+        },
+    ),
+    Scenario(
+        "embed-near-duplicates-at-a-strict-threshold",
+        "promoted",
+        "embed_near_duplicates",
+        {"threshold": 1.0},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"groups": [], "bridges": [], "threshold": 1.0},
+    ),
+    Scenario(
+        "embed-near-duplicates-of-regions",
+        "promoted",
+        "embed_near_duplicates",
+        {"kind": "region", "candidates": 1},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"subject_kind": "region", "vectors": 3, "extraction.square": True},
+    ),
+    Scenario(
+        "embed-near-duplicates-before-any-vector",
+        "promoted",
+        "embed_near_duplicates",
+        {},
+        ALL,
+        expected={"vectors": 0, "unembedded": 3, "groups": []},
+    ),
+    Scenario(
+        "embed-near-duplicates-of-a-release",
+        "released",
+        "embed_near_duplicates",
+        {"release": True},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"scope.kind": "release", "scope.id": "<release>", "vectors": 3},
+    ),
+    Scenario(
+        "embed-near-duplicates-of-a-release-by-region",
+        "released",
+        "embed_near_duplicates",
+        {"kind": "region", "release": True},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="EMBEDDING_INVALID",
+    ),
+    Scenario(
+        "embed-near-duplicates-unknown-project-with-a-loose-threshold",
+        "promoted",
+        "embed_near_duplicates",
+        {"project": "unknown", "threshold": 0.2},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="VALIDATION_ERROR",
+    ),
+    Scenario(
+        "embed-near-duplicates-unknown-project-with-no-candidates",
+        "promoted",
+        "embed_near_duplicates",
+        {"project": "unknown", "candidates": 0},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="VALIDATION_ERROR",
+    ),
+    Scenario(
+        "embed-near-duplicates-unknown-project",
+        "promoted",
+        "embed_near_duplicates",
         {"project": "unknown"},
         ALL,
         prepare=with_everything_embedded,

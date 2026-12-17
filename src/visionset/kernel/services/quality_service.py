@@ -14,6 +14,7 @@ bytes. Release scope reads blobs exactly as ``ReleaseService.verify`` does.
 
 from __future__ import annotations
 
+from array import array
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -24,8 +25,10 @@ from uuid import UUID
 from visionset.kernel.adapters.pillow_image_signal_meter import PillowImageSignalMeter
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
-    KEYFRAME_WITHHOLDINGS,
+    NEAR_DUPLICATE_MAX_VECTORS,
     PROMOTABLE_PROGRESS,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
     Annotation,
     AnnotationJob,
     Asset,
@@ -38,6 +41,8 @@ from visionset.kernel.domain import (
     EmbeddingRepresentativenessReport,
     EmbeddingSubjectKind,
     EmbeddingSubsetReport,
+    EmbeddingVector,
+    ExactDuplicateGroup,
     ExportCompatibility,
     ExportTarget,
     ImageSignalReport,
@@ -47,6 +52,10 @@ from visionset.kernel.domain import (
     MissingEvidence,
     MissingRegion,
     MissingThresholds,
+    NearDuplicateGroup,
+    NearDuplicateQuery,
+    NearDuplicateReport,
+    NearDuplicateSubject,
     OutlierParameters,
     QualityCode,
     QualityIssue,
@@ -57,6 +66,7 @@ from visionset.kernel.domain import (
     RegionNow,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    StoredEmbedding,
     SubsetParameters,
     SuspectAnnotationReport,
     SuspectPrediction,
@@ -84,6 +94,12 @@ from visionset.kernel.domain.missing_annotations import (
     assemble_missing,
     unit_suggestions,
 )
+from visionset.kernel.domain.near_duplicates import (
+    Pair,
+    anchored_groups,
+    pair_of,
+    subject_pairs,
+)
 from visionset.kernel.domain.prediction_comparison import GeometryMetric, measurable
 from visionset.kernel.domain.quality import assemble, capped
 from visionset.kernel.domain.suspect_annotations import (
@@ -92,10 +108,12 @@ from visionset.kernel.domain.suspect_annotations import (
     duplicate_suspects,
     model_suspects,
 )
+from visionset.kernel.domain.vector_index import IndexedVector, VectorIndexSpec
 from visionset.kernel.errors import (
     AssetNotInDataset,
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    EmbeddingInvalid,
     InvalidRepresentativenessParameters,
     MediaError,
     ReleaseHasDeletedLabels,
@@ -103,13 +121,21 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import Exporter, ImageSignalMeter, UnitOfWork
+from visionset.kernel.services._scope_evidence import (
+    Evidence,
+    _judged,
+    project_evidence,
+    refuse_reserved,
+)
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.embedding_service import (
+    _NO_REGION_GEOMETRIES,
     EmbeddingService,
     _confirmed,
     _has_pixels,
     current_regions,
 )
+from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.release_service import (
     ReleaseService,
     deleted_labels_refusal,
@@ -118,6 +144,7 @@ from visionset.kernel.services.release_service import (
     unreviewed_work_refusal,
 )
 from visionset.kernel.services.schema_service import SchemaService
+from visionset.kernel.services.vector_index_service import current_embeddings, index_from
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _B: Final = QualitySeverity.BLOCKING
@@ -125,6 +152,10 @@ _W: Final = QualitySeverity.WARNING
 _I: Final = QualitySeverity.INFO
 _NO_BATCH: Final = UUID(int=0)
 _CHUNK: Final = 500
+_RELEASE_REGIONS: Final = (
+    "near-duplicate regions read the project's current annotations, not a release's frozen "
+    "labels; compare a release's images, or the dataset's regions"
+)
 
 
 class QualityService:
@@ -746,6 +777,117 @@ class QualityService:
             refused,
         )
 
+    def assess_near_duplicates(
+        self, project_id: UUID, query: NearDuplicateQuery, model: EmbeddingModel
+    ) -> NearDuplicateReport:
+        """Exact duplicates by content digest, and near duplicates by stored embedding.
+
+        Read-only: runs no model and deletes, merges or moves nothing. The scope is the
+        project's dataset trunk unless ``query.scope`` names a release. Exact groups are the
+        scope's members sharing a content hash, the grouping ``DUPLICATE_CONTENT`` reports; they
+        share one vector, so they are never a near pair. Near duplicates compare the scope's
+        current ``query.kind`` vectors of ``model``: each retrieves its ``query.candidates``
+        nearest from the exact vector index, and the pairs at least ``query.threshold`` are
+        grouped into anchored cliques (``near_duplicates``), every pair inside a group scored.
+
+        Raises:
+            ProjectNotFound: no such project in this workspace.
+            DatasetNotFound: the scope names a dataset that is not this project's.
+            ReleaseNotFound: the scope names a release that is not of this project's dataset.
+            AnalyticsScopeUnsupported: the scope kind is ``view``.
+            EmbeddingInvalid: a region comparison over a release, more than
+                ``NEAR_DUPLICATE_MAX_VECTORS`` vectors in the scope, or a stored vector an
+                index refuses.
+            WorkspaceCorrupt: a stored vector's blob is gone or does not match its descriptor,
+                or the scope's members cannot be read.
+        """
+        region = query.kind is EmbeddingSubjectKind.REGION
+        trunk = ProjectService(self._workspace).get_dataset(project_id)
+        scope = query.scope or AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=trunk.id)
+        refuse_reserved(scope.kind)
+        evidence = project_evidence(self._workspace, project_id, scope)
+        if region and scope.kind is AnalyticsScopeKind.RELEASE:
+            raise EmbeddingInvalid(_RELEASE_REGIONS)
+        spec = VectorIndexSpec.of(model, query.kind, query.extraction)
+        current = current_embeddings(
+            self._workspace, project_id, spec, {one.asset_id for one in evidence.members}
+        )
+        named, unembedded = _compared(evidence, current.values(), model, region)
+        if len(named) > NEAR_DUPLICATE_MAX_VECTORS:
+            raise EmbeddingInvalid(
+                f"at most {NEAR_DUPLICATE_MAX_VECTORS} vectors are compared at once; the scope "
+                f"holds {len(named)}: compare a smaller release, or the images rather than "
+                "the regions"
+            )
+        index = index_from(self._workspace, spec, (current[key] for key in named))
+        entries = list(index.entries())
+        edges: dict[Pair, float] = {}
+        saturated = 0
+        by_key = {entry.key: entry for entry in entries}
+
+        def others(me: str) -> Callable[[IndexedVector], bool]:
+            return lambda other: other.key in named and other.key != me
+
+        for entry in entries:
+            found = index.query(
+                EmbeddingVector(len(entry.values), array("f", entry.values)),
+                model,
+                query.candidates,
+                accept=others(entry.key),
+            )
+            near = [hit for hit in found.hits if hit.score >= query.threshold]
+            saturated += len(near) == query.candidates < found.considered
+            for hit in near:
+                edges[pair_of(entry, by_key[hit.key])] = hit.score
+        grouped, bridged = anchored_groups(entries, edges, query.threshold)
+        order = {entry.key: entry.order for entry in entries}
+        groups = [
+            NearDuplicateGroup(
+                members=tuple(named[key] for key in members),
+                pairs=subject_pairs(pairs, named, order),
+                min_score=min(pairs.values()),
+                max_score=max(pairs.values()),
+                chained=any(key in members for pair, _ in bridged for key in pair),
+            )
+            for members, pairs in grouped
+        ]
+        bridges = subject_pairs(bridged, named, order)
+        exact = (
+            []
+            if region
+            else [
+                ExactDuplicateGroup(content_hash=content, asset_ids=tuple(sorted(ids)))
+                for content, ids in sorted(
+                    content_groups(
+                        (one.asset_id, one.content_hash) for one in evidence.members
+                    ).items()
+                )
+            ]
+        )
+        cap = query.limit
+        return NearDuplicateReport(
+            identity=index.identity,
+            index_version=index.spec.version,
+            metric=index.spec.metric,
+            model=model,
+            extraction=index.spec.extraction,
+            subject_kind=query.kind,
+            scope=scope,
+            evidence_revision=evidence.revision,
+            threshold=query.threshold,
+            candidates=query.candidates,
+            vectors=len(entries),
+            unembedded=unembedded,
+            saturated=saturated,
+            exact=tuple(exact[:cap]),
+            exact_total=len(exact),
+            groups=tuple(groups[:cap]),
+            groups_total=len(groups),
+            bridges=bridges[:cap],
+            bridges_total=len(bridges),
+            truncated=max(len(exact), len(groups), len(bridges)) > cap,
+        )
+
     def _content(
         self,
         uow: UnitOfWork,
@@ -792,6 +934,51 @@ def content_groups(assets: Iterable[tuple[UUID, str]]) -> dict[str, list[UUID]]:
     for asset_id, content_hash in assets:
         by_hash.setdefault(content_hash, []).append(asset_id)
     return {content: ids for content, ids in by_hash.items() if len(ids) > 1}
+
+
+def _compared(
+    evidence: Evidence, entries: Iterable[StoredEmbedding], model: EmbeddingModel, region: bool
+) -> tuple[dict[str, NearDuplicateSubject], int]:
+    """The current vectors the scope admits, as subjects, and how many scope subjects hold none.
+
+    An image is named by the lowest member id holding its bytes, since identical bytes share
+    one key. A region is a 2D label of the trunk; a label of a kind with no region is not a
+    subject.
+    """
+    if region:
+        labels = {
+            label.source.id
+            for member in evidence.members
+            for label in member.labels
+            if label.source is not None and label.source.geometry.type not in _NO_REGION_GEOMETRIES
+        }
+        named = {
+            entry.key: _subject(entry, entry.asset_id)
+            for entry in entries
+            if entry.annotation_id in labels
+        }
+        held = {subject.annotation_id for subject in named.values()}
+        return named, len(labels - held)
+    owners: dict[str, UUID] = {}
+    for member in sorted(evidence.members, key=lambda one: one.asset_id):
+        owners.setdefault(asset_embedding_key(member.content_hash, model), member.asset_id)
+    named = {
+        entry.key: _subject(entry, owners[entry.key]) for entry in entries if entry.key in owners
+    }
+    return named, sum(
+        1
+        for member in evidence.members
+        if asset_embedding_key(member.content_hash, model) not in named
+    )
+
+
+def _subject(entry: StoredEmbedding, asset_id: UUID) -> NearDuplicateSubject:
+    return NearDuplicateSubject(
+        key=entry.key,
+        asset_id=asset_id,
+        annotation_id=entry.annotation_id,
+        occurrence_id=entry.occurrence_id,
+    )
 
 
 def _members_now(
@@ -1258,16 +1445,3 @@ def _asset_reviews(
         else:
             reviews[asset_id] = AssetReview.UNREVIEWED
     return stored, reviews
-
-
-def _judged(
-    uow: UnitOfWork, label: Annotation, asset_id: UUID, jobs: dict[UUID, AnnotationJob | None]
-) -> bool:
-    """A job's judgment of the label's asset, or, with no job, a person's or an import's label."""
-    if label.job_id is None:
-        return label.provenance != "model"
-    if label.job_id not in jobs:
-        jobs[label.job_id] = uow.annotation_jobs.get(label.job_id)
-    job = jobs[label.job_id]
-    progress = None if job is None else job.progress.get(asset_id)
-    return progress is not None and progress not in KEYFRAME_WITHHOLDINGS

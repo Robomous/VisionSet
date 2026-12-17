@@ -150,6 +150,9 @@ from visionset.kernel.domain import (
     LabelClass,
     MaskGeometry,
     MissingAnnotationReport,
+    NearDuplicatePair,
+    NearDuplicateReport,
+    NearDuplicateSubject,
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
@@ -3013,4 +3016,69 @@ def similarity_search(value: SimilarityResult) -> shapes.SimilaritySearch:
             for hit in value.hits
         ],
         "next_cursor": value.next_cursor,
+    }
+
+
+def near_duplicates(value: NearDuplicateReport) -> shapes.NearDuplicates:
+    """Exact duplicates by content digest and near duplicates by stored embedding in one scope."""
+    rule = value.extraction
+    return {
+        "version": value.version,
+        "identity": value.identity,
+        "index_version": value.index_version,
+        "metric": value.metric.value,
+        "score": value.score,
+        "model": embedding_model(value.model),
+        "extraction": None
+        if rule is None
+        else {
+            "context_margin": rule.context_margin,
+            "min_side": rule.min_side,
+            "square": rule.square,
+            "mask_outside": rule.mask_outside,
+        },
+        "subject_kind": value.subject_kind.value,
+        "scope": {"kind": value.scope.kind.value, "id": str(value.scope.id)},
+        "evidence_revision": value.evidence_revision,
+        "threshold": value.threshold,
+        "candidates": value.candidates,
+        "vectors": value.vectors,
+        "unembedded": value.unembedded,
+        "saturated": value.saturated,
+        "exact": [
+            {"content_hash": one.content_hash, "asset_ids": [str(i) for i in one.asset_ids]}
+            for one in value.exact
+        ],
+        "exact_total": value.exact_total,
+        "groups": [
+            {
+                "members": [_near_subject(one) for one in group.members],
+                "pairs": [_near_pair(one) for one in group.pairs],
+                "min_score": group.min_score,
+                "max_score": group.max_score,
+                "chained": group.chained,
+            }
+            for group in value.groups
+        ],
+        "groups_total": value.groups_total,
+        "bridges": [_near_pair(one) for one in value.bridges],
+        "bridges_total": value.bridges_total,
+        "truncated": value.truncated,
+    }
+
+
+def _near_subject(value: NearDuplicateSubject) -> shapes.NearDuplicateSubjectRow:
+    return {
+        "key": value.key,
+        "asset_id": str(value.asset_id),
+        "annotation_id": None if value.annotation_id is None else str(value.annotation_id),
+        "occurrence_id": None if value.occurrence_id is None else str(value.occurrence_id),
+    }
+
+
+def _near_pair(value: NearDuplicatePair) -> shapes.NearDuplicatePairRow:
+    return {
+        "left": _near_subject(value.left),
+        "right": _near_subject(value.right),
+        "score": value.score,
     }

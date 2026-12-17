@@ -137,6 +137,7 @@ from visionset.kernel.domain import (
     EmbeddingSubjectKind,
     EmbeddingSubsetReport,
     EnvironmentDifference,
+    ExactDuplicateGroup,
     ExecutorStatus,
     ExecutorVariable,
     ExportCompatibility,
@@ -154,6 +155,10 @@ from visionset.kernel.domain import (
     LabelClass,
     Liveness,
     ModelCapability,
+    NearDuplicateGroup,
+    NearDuplicatePair,
+    NearDuplicateReport,
+    NearDuplicateSubject,
     ObservedFrame,
     ObservedLabel,
     OccurrencePage,
@@ -216,6 +221,7 @@ from visionset.server import (
     embedding_evidence_models,
     inference_models,
     models,
+    near_duplicate_models,
     signal_models,
     similarity_models,
 )
@@ -314,6 +320,49 @@ SIMILARITY_ASSETS = SIMILARITY_REGIONS.model_copy(
         ),
         "next_cursor": None,
     }
+)
+
+_NEAR_LEFT = NearDuplicateSubject(
+    key="l", asset_id=ASSET.id, annotation_id=uuid4(), occurrence_id=uuid4()
+)
+_NEAR_RIGHT = NearDuplicateSubject(
+    key="r", asset_id=uuid4(), annotation_id=None, occurrence_id=None
+)
+_NEAR_PAIR = NearDuplicatePair(left=_NEAR_LEFT, right=_NEAR_RIGHT, score=0.97)
+#: Region subjects on an occurrence, an exact group, a chained group and a bridge, so every
+#: nested leaf, nullable or not, carries a value; the image report beside it has no extraction.
+NEAR_DUPLICATES = NearDuplicateReport(
+    identity="e" * 64,
+    index_version=1,
+    metric=VectorMetric.COSINE,
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    extraction=RegionExtraction(context_margin=0.2, mask_outside=True),
+    subject_kind=EmbeddingSubjectKind.REGION,
+    scope=AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=uuid4()),
+    evidence_revision="r",
+    threshold=0.95,
+    candidates=10,
+    vectors=4,
+    unembedded=1,
+    saturated=2,
+    exact=(ExactDuplicateGroup(content_hash="c" * 64, asset_ids=(ASSET.id, uuid4())),),
+    exact_total=2,
+    groups=(
+        NearDuplicateGroup(
+            members=(_NEAR_LEFT, _NEAR_RIGHT),
+            pairs=(_NEAR_PAIR,),
+            min_score=0.97,
+            max_score=0.97,
+            chained=True,
+        ),
+    ),
+    groups_total=1,
+    bridges=(_NEAR_PAIR,),
+    bridges_total=1,
+    truncated=True,
+)
+NEAR_DUPLICATE_IMAGES = NEAR_DUPLICATES.model_copy(
+    update={"extraction": None, "subject_kind": EmbeddingSubjectKind.ASSET, "truncated": False}
 )
 
 #: One stale region on a tracked occurrence and one provenance row, so every nested leaf,
@@ -927,6 +976,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.similarity_search(SIMILARITY_REGIONS),
         similarity_models.SimilaritySearchOut,
     ),
+    (
+        "near_duplicates",
+        wire.near_duplicates(NEAR_DUPLICATES),
+        near_duplicate_models.NearDuplicatesOut,
+    ),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
     # reader, and the third-party `dummy` with no evidence at all are all present.
@@ -1129,6 +1183,15 @@ def test_a_similarity_search_agrees_value_for_value_with_the_rest_model(
     served = similarity_models.SimilaritySearchOut.of(value)
 
     assert wire.similarity_search(value) == served.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("value", [NEAR_DUPLICATES, NEAR_DUPLICATE_IMAGES])
+def test_near_duplicates_agree_value_for_value_with_the_rest_model(
+    value: NearDuplicateReport,
+) -> None:
+    served = near_duplicate_models.NearDuplicatesOut.of(value)
+
+    assert wire.near_duplicates(value) == served.model_dump(mode="json")
 
 
 def test_embedding_evidence_agrees_value_for_value_with_the_rest_model() -> None:
@@ -1571,6 +1634,7 @@ SHAPES: dict[str, Any] = {
     "embedding_representativeness_report": shapes.EmbeddingRepresentativenessReport,
     "embedding_subset_report": shapes.EmbeddingSubsetReport,
     "similarity_search": shapes.SimilaritySearch,
+    "near_duplicates": shapes.NearDuplicates,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

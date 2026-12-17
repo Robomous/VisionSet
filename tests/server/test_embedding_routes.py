@@ -416,3 +416,62 @@ def test_a_search_by_a_subject_of_another_project_is_not_found(
         (404, "ASSET_NOT_FOUND"),
         (404, "ANNOTATION_NOT_FOUND"),
     ]
+
+
+def _near(client: TestClient, project: str, **body: Any) -> Any:
+    return client.post(f"/projects/{project}/embeddings/near-duplicates", json=body)
+
+
+def test_near_duplicates_answer_what_judged_them_and_read_no_weights(
+    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
+) -> None:
+    project, batch, assets = confirmed
+    assert client.post(f"/batches/{batch}/promote").status_code == 200
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets})
+    asked = len(embedder.requests)
+
+    response = _near(client, project, threshold=0.5)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["metric"], body["version"], body["subject_kind"]) == ("cosine", 1, "asset")
+    assert (body["vectors"], body["unembedded"], body["exact"]) == (3, 0, [])
+    assert body["scope"]["kind"] == "dataset" and body["extraction"] is None
+    assert all(pair["score"] >= 0.5 for group in body["groups"] for pair in group["pairs"])
+    assert len(embedder.requests) == asked
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "code"),
+    [
+        ({"threshold": 0.49}, 422, "VALIDATION_ERROR"),
+        ({"threshold": 1.5}, 422, "VALIDATION_ERROR"),
+        ({"candidates": 0}, 422, "VALIDATION_ERROR"),
+        ({"limit": 201}, 422, "VALIDATION_ERROR"),
+        ({"kind": "frame"}, 422, "VALIDATION_ERROR"),
+        ({"delete": True}, 422, "VALIDATION_ERROR"),
+        ({"release_id": "unknown"}, 404, "RELEASE_NOT_FOUND"),
+    ],
+)
+def test_near_duplicates_refuse_what_they_cannot_answer(
+    client: TestClient,
+    embedder: FakeEmbedder,
+    confirmed: tuple[str, str, list[str]],
+    body: dict[str, Any],
+    status: int,
+    code: str,
+) -> None:
+    project, _, _ = confirmed
+    sent = {k: str(uuid4()) if v == "unknown" else v for k, v in body.items()}
+
+    response = _near(client, project, **sent)
+
+    assert (response.status_code, response.json()["code"]) == (status, code), response.text
+
+
+def test_near_duplicates_of_an_unknown_project_are_not_found(
+    client: TestClient, embedder: FakeEmbedder
+) -> None:
+    response = _near(client, str(uuid4()))
+
+    assert (response.status_code, response.json()["code"]) == (404, "PROJECT_NOT_FOUND")

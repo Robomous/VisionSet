@@ -21,7 +21,7 @@ and pages the result.
 from __future__ import annotations
 
 from array import array
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Final
 from uuid import UUID
 
@@ -53,22 +53,19 @@ from visionset.kernel.errors import (
     AnalyticsTokenInvalid,
     AnnotationNotFound,
     AssetNotFound,
-    DatasetNotFound,
     EmbeddingInvalid,
     EmbeddingNotFound,
     ProjectNotFound,
-    ReleaseNotFound,
 )
 from visionset.kernel.ports import UnitOfWork, VectorIndex, VectorIndexBuilder
 from visionset.kernel.services._scope_evidence import (
-    Evidence,
-    ScopeEvidence,
     bound,
     check_cursor,
     cursor,
     label_admitted,
     member_admitted,
     needs_folds,
+    project_evidence,
     read_cursor,
     refuse_reserved,
 )
@@ -214,7 +211,7 @@ class VectorIndexService:
         scope = query.scope or AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=trunk.id)
         refuse_reserved(scope.kind)
         region = subject.kind is EmbeddingSubjectKind.REGION
-        evidence = self._evidence(project_id, scope)
+        evidence = project_evidence(self._workspace, project_id, scope)
         if region and scope.kind is AnalyticsScopeKind.RELEASE:
             raise EmbeddingInvalid(_RELEASE_REGIONS)
         if needs_folds(None, query.filters) and not evidence.has_folds:
@@ -271,14 +268,6 @@ class VectorIndexService:
             next_cursor=cursor(str(end), params, revision) if more else None,
         )
 
-    def _evidence(self, project_id: UUID, scope: AnalyticsScopeRef) -> Evidence:
-        evidence = ScopeEvidence(self._workspace).of(scope)
-        if evidence.project_id != project_id:
-            if scope.kind is AnalyticsScopeKind.DATASET:
-                raise DatasetNotFound(f"no dataset {scope.id} in project {project_id}")
-            raise ReleaseNotFound(f"no release {scope.id} in project {project_id}")
-        return evidence
-
     def _subject_key(
         self,
         project_id: UUID,
@@ -331,27 +320,64 @@ class VectorIndexService:
         return key
 
     def _current(self, project_id: UUID, spec: VectorIndexSpec) -> dict[str, StoredEmbedding]:
-        with self._workspace.unit_of_work() as uow:
-            uow.read_snapshot()
-            project = uow.projects.get(project_id)
-            if project is None or project.workspace_id != self._workspace.workspace_id:
-                raise ProjectNotFound(
-                    f"no project {project_id} in workspace {self._workspace.workspace.name!r}"
-                )
-            assets = uow.assets.list(project.id)
-            found: dict[str, StoredEmbedding] = {}
-            for start in range(0, len(assets), _CHUNK):
-                chunk = assets[start : start + _CHUNK]
-                held = uow.embeddings.for_assets([asset.id for asset in chunk])
-                for asset in chunk:
-                    rows = [row for row in held.get(asset.id, ()) if _of(spec, row)]
-                    if rows:
-                        keys = _current_keys(uow, asset, spec)
-                        found.update((row.key, row) for row in rows if row.key in keys)
-        return dict(sorted(found.items()))
+        return current_embeddings(self._workspace, project_id, spec)
 
     def _entry(self, spec: VectorIndexSpec, row: StoredEmbedding) -> IndexedVector:
         return index_entry(spec, row, read_stored(self._workspace.blob_store, row))
+
+
+def current_embeddings(
+    workspace: WorkspaceService,
+    project_id: UUID,
+    spec: VectorIndexSpec,
+    asset_ids: Collection[UUID] | None = None,
+) -> dict[str, StoredEmbedding]:
+    """The descriptors of the project's current ``spec`` vectors by key; no blob is read.
+
+    ``asset_ids``, when given, keeps only the vectors of those of the project's assets.
+
+    Raises:
+        ProjectNotFound: no such project in this workspace.
+    """
+    with workspace.unit_of_work() as uow:
+        uow.read_snapshot()
+        project = uow.projects.get(project_id)
+        if project is None or project.workspace_id != workspace.workspace_id:
+            raise ProjectNotFound(
+                f"no project {project_id} in workspace {workspace.workspace.name!r}"
+            )
+        assets = uow.assets.list(project.id)
+        if asset_ids is not None:
+            wanted = frozenset(asset_ids)
+            assets = [asset for asset in assets if asset.id in wanted]
+        found: dict[str, StoredEmbedding] = {}
+        for start in range(0, len(assets), _CHUNK):
+            chunk = assets[start : start + _CHUNK]
+            held = uow.embeddings.for_assets([asset.id for asset in chunk])
+            for asset in chunk:
+                rows = [row for row in held.get(asset.id, ()) if _of(spec, row)]
+                if rows:
+                    keys = _current_keys(uow, asset, spec)
+                    found.update((row.key, row) for row in rows if row.key in keys)
+    return dict(sorted(found.items()))
+
+
+def index_from(
+    workspace: WorkspaceService,
+    spec: VectorIndexSpec,
+    rows: Iterable[StoredEmbedding],
+    builder: VectorIndexBuilder = InMemoryVectorIndex.build,
+) -> VectorIndex:
+    """An index of ``rows``, each blob read and checked.
+
+    Raises:
+        EmbeddingInvalid: a vector is all zero, of another dimension, or not of ``spec``.
+        WorkspaceCorrupt: a blob is gone, no longer hashes to its name, or does not decode to
+            the dimension its descriptor records.
+    """
+    return builder(
+        spec, [index_entry(spec, row, read_stored(workspace.blob_store, row)) for row in rows]
+    )
 
 
 def _query(

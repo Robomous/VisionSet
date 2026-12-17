@@ -330,6 +330,11 @@ def exact_top_k(
     )
 
 
+def pair_score(left: IndexedVector, right: IndexedVector) -> float:
+    """The score a query by ``left``'s values gives ``right``; the same either way round."""
+    return _cosine(left.values, left.norm, right)
+
+
 def _cosine(query: array[float], query_norm: float, entry: IndexedVector) -> float:
     score = math.fsum(map(mul, query, entry.values)) / (query_norm * entry.norm)
     return max(-1.0, min(1.0, score))
