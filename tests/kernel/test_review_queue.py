@@ -147,6 +147,14 @@ def test_uncertainty_alone_ranks_by_the_raw_value_min_max_normalized() -> None:
 def test_equal_uncertainty_normalizes_to_zero() -> None:
     queue = _queue([_placed(_candidate(f"k{n}", disagreement=0.6)) for n in range(3)], UNCERTAIN)
     assert {one.components.uncertainty for one in queue.items} == {0.0}
+    noisy = _queue(
+        [
+            _placed(_candidate("a", disagreement=0.7225221516688661)),
+            _placed(_candidate("b", disagreement=0.7225221516688662)),
+        ],
+        UNCERTAIN,
+    )
+    assert {one.components.uncertainty for one in noisy.items} == {0.0}
 
 
 def test_diversity_alone_is_greedy_k_center_over_the_vectors() -> None:
@@ -538,8 +546,9 @@ def test_stored_vectors_measure_diversity(trunk: Vectors) -> None:
     assert queue.embedding_model == VECTOR_MODEL
     assert (queue.vectors, queue.vector_reason) == (3, None)
     assert queue.items[1].distance_basis is DistanceBasis.VECTOR
-    assert "north" in {one.key for one in queue.items}
-    assert {one.key for one in queue.items} != {"east", "east2"}
+    first, second = queue.items
+    assert "north" in {first.key, second.key}
+    assert second.distance is not None and second.distance > 0.49
     without = service.rank_review_queue(trunk.dataset_id, stored, two)
     assert (without.vectors, without.embedding_model) == (0, None)
     assert without.workspace_revision != queue.workspace_revision
@@ -550,6 +559,6 @@ def test_stored_vectors_measure_diversity(trunk: Vectors) -> None:
         DIVERSE,
         embedding_model=VECTOR_MODEL,
     )
-    bare = next(one for one in mixed.items if one.key == "bare")
-    assert bare.distance_basis in (None, DistanceBasis.CATEGORICAL)
-    assert mixed.vectors == 3
+    assert all(one.distance_basis is DistanceBasis.CATEGORICAL for one in mixed.items[1:])
+    assert mixed.vectors == 0
+    assert mixed.vector_reason is not None and "1 eligible candidate" in mixed.vector_reason

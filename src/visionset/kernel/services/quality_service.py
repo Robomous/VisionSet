@@ -605,9 +605,9 @@ class QualityService:
         built, each naming a member's asset id or a frame occurrence of one as its
         ``unit_id``. A candidate naming a label no longer stored on its asset is counted as
         ``gone`` and left out. With ``embedding_model``, the stored whole-image vectors of the
-        candidates' assets measure diversity, when there are at most 500; otherwise, and for an
-        asset without one, a categorical distance does. Equal workspace state, evidence and
-        parameters give an equal queue, in any input order.
+        candidates' assets measure diversity when there are at most 500 and every eligible
+        candidate's asset holds one; otherwise a categorical distance does. Equal workspace
+        state, evidence and parameters give an equal queue, in any input order.
 
         Raises:
             DatasetNotFound: no such dataset in this workspace.

@@ -268,7 +268,7 @@ def test_the_documented_table_is_the_measured_one() -> None:
 
 @pytest.mark.parametrize("size", SIZES)
 def test_the_combined_queue_trades_precision_for_coverage(size: int) -> None:
-    measured = MEASURED[size]
+    measured = evaluate(synthesize(), size)
     combined, alone = measured["combined"], measured["uncertainty-only"]
     assert combined[1] > alone[1]
     assert combined[0] < alone[0]
@@ -306,4 +306,7 @@ def test_evidence_with_no_signal_falls_to_chance() -> None:
         made.vectors,
     )
     precision = _numbers(blind, [score(blind, queue_of(blind, ORDERINGS["combined"], 40))], 40)[0]
-    assert precision < MEASURED[40]["combined"][0]
+    chance = MEASURED[40]["random"][0]
+    assert abs(precision - chance) < 0.1
+    real = _numbers(made, [score(made, queue_of(made, ORDERINGS["combined"], 40))], 40)[0]
+    assert precision < real

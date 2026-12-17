@@ -599,7 +599,8 @@ candidates from your own evidence. At most 10,000 candidates and 10,000 reviewed
 `reviewed_excluded`. `reopen` names reviewed keys to queue again, and `reopen_all` reopens every one;
 a reopened item says so in `reopened` and its reason. A `reopen` key that was not reviewed is a
 validation error. A candidate whose `annotation_id` is no longer stored on its asset was acted on
-since its evidence was gathered: it is counted in `gone`, never queued.
+since its evidence was gathered, or was never one of its labels: it is counted in `gone`, never
+queued, so a mistyped id drops its candidate rather than refusing the call.
 
 ### How the queue is ranked
 
@@ -619,9 +620,11 @@ sequence may take; a candidate that would pass a cap is not open, and when the c
 queue before `size` the rest are counted in `held_by_quota`.
 
 The distance between two candidates is half the cosine distance of their assets' stored whole-image
-vectors under `embedding_model` when both assets hold one (`vector`); otherwise it is the share of
-asset, class and group they differ in (`categorical`). Vectors are read only for the candidates'
-assets, and only when there are at most 500; `vector_reason` says why none were used. A frame
+vectors under `embedding_model` (`vector`), or the share of asset, class and group they differ in
+(`categorical`). The two are not on comparable scales, so one queue uses one of them: vectors only
+when every eligible candidate's asset holds a usable one, categorical otherwise. Vectors are read
+only for the candidates' assets, and only when there are at most 500; `vector_reason` says why none
+were used. A frame
 occurrence's sequence is its source; an asset unit's is the source of its first occurrence.
 
 | Parameter | Default | Range |
@@ -633,7 +636,10 @@ occurrence's sequence is its source; an asset unit's is the source of its first 
 | `max_per_class`, `max_per_sequence` | none | 1 to 10,000 |
 
 A value out of range or not finite, or every weight 0, is refused with
-`INVALID_REVIEW_QUEUE_PARAMETERS` before anything is read. None of the defaults is calibrated.
+`INVALID_REVIEW_QUEUE_PARAMETERS` before anything is read. None of the defaults is calibrated. Raw
+uncertainty is rounded to 9 places before it is normalized, so values equal but for float noise
+normalize equally. Each step weighs every open candidate, so the cost grows with `size` times the
+number of candidates: seconds, not milliseconds, at 10,000 candidates and a `size` of 500.
 
 ### What a review queue carries
 
@@ -661,10 +667,10 @@ and no public dataset. The numbers describe that pool only.
 
 - **Pool:** 12 sequences of 10 frames, each frame with a 16-dimensional unit vector near its
   sequence's centre, two candidates a frame (240), of classes `car`, `person`, `van` and `bike` at
-  shares 0.5, 0.25, 0.15 and 0.1. 30 candidates are errors: 6 % of candidates by default, 45 % in
-  six seeded hard sequence and class pairs, and 70 % of one **near-duplicate sequence** whose 20
+  shares 0.5, 0.25, 0.15 and 0.1. Errors are drawn at a rate of 0.06 by default, 0.45 in six
+  seeded hard sequence and class pairs, and 0.7 in one **near-duplicate sequence** whose 20
   candidates are all `car`, whose frames almost coincide, and whose evidence is a near-flat
-  distribution. An error cluster is a sequence and class holding an error; there are 14.
+  distribution; 30 candidates are errors, 9 of them in that sequence. An error cluster is a sequence and class holding an error; there are 14.
 - **Simulated evidence:** 40 % of the other candidates carry a four-class distribution whose top
   share is 0.3 to 0.75 for an error and 0.45 to 0.95 otherwise, 40 % a `disagreement` of 0.35 to
   0.95 or 0.05 to 0.8, and 20 % a `confidence` of 0.3 to 0.8 or 0.45 to 0.99, so the evidence

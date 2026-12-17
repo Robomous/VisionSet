@@ -118,7 +118,6 @@ class ReviewWeights(BaseModel):
         return self.uncertainty + self.diversity + self.coverage
 
 
-# name -> (lowest allowed, highest allowed)
 _RANGES: Final[dict[str, tuple[int, int]]] = {
     "size": (1, MAX_QUEUE_SIZE),
     "seed": (0, 2**31 - 1),
@@ -723,8 +722,18 @@ def build_review_queue(
         if one.candidate.key not in reviewed or one.candidate.key in reopening
     ]
     raw = [uncertainty_of(one.candidate, parameters.uncertainty) for one in eligible]
+    lacking = sum(1 for one in eligible if one.asset_id not in vectors)
+    if vectors and lacking:
+        vectors = {}
+        vector_reason = (
+            f"{lacking} eligible candidate(s) sit on an asset with no usable vector, so every "
+            "distance is categorical"
+        )
     picks, capped = greedy_queue(
-        eligible, normalized([one.value for one in raw]), vectors, parameters
+        eligible,
+        normalized([round(one.value, _PRECISION) for one in raw]),
+        vectors,
+        parameters,
     )
     items = tuple(
         _item(rank, pick, eligible[pick.at], raw[pick.at], parameters.seed, reviewed)
