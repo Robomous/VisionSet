@@ -23,9 +23,7 @@ import { isUsable, type Connection } from "../data/inferenceQueries";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import type { components } from "../generated/api";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import { byPosition, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
-
-export { LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD };
+import { byPosition, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
 
 export type SequenceRun = components["schemas"]["SequenceRunOut"];
 export type PropagationProposal = components["schemas"]["PropagationProposalBody"];
@@ -646,7 +644,6 @@ export function spreadWords(set: PropagationProposalSet): string {
   return `${plural(count, "proposal", "proposals")} over ${plural(frames, "frame", "frames")}`;
 }
 
-
 /**
  * The ids whose score is among the lowest quarter of this run's — relative to
  * the run, never a threshold, because the score is uncalibrated. Nothing is low
@@ -858,7 +855,7 @@ export function previewSummary(preview: AcceptancePreview): string {
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const STALE_BESIDE_ACCEPTED = "Stale: another proposal for this picture was accepted, so this one stays a suggestion.";
-export const STALE_CHANGED = "Stale: a keyframe, this frame or a confirmed label changed since the run — propagate again for it.";
+export const STALE_CHANGED = `Stale: ${STALE_CAUSES} — propagate again for it.`;
 
 /**
  * Why a proposal reads stale, from what the review already says. The kernel

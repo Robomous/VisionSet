@@ -72,6 +72,16 @@ describe("the timeline's cells", () => {
     expect(by.get(4)?.state).toBe("gap");
   });
 
+  it("names each cell in the legend's words for on the track, not on it and outside this job", () => {
+    const cells = timelineCells({ occurrences: OCCURRENCES, track: track("t", ["o1"]), jobAssets: JOB, currentPosition: null });
+    const by = new Map(cells.map((one) => [one.position, one]));
+    expect(cellWords(by.get(1)!)).toContain(`, ${SIGN_WORDS.observed}`);
+    expect(cellWords(by.get(2)!)).toContain(`, ${SIGN_WORDS.gap}`);
+    expect(cellWords(by.get(3)!)).toContain(`, ${SIGN_WORDS.outside}`);
+    expect(cellWords({ ...by.get(3)!, observed: true })).toContain(`, ${SIGN_WORDS.outsideObserved}`);
+    expect(cellWords({ ...by.get(2)!, stop: true })).toContain(SIGN_WORDS.stop);
+  });
+
   it("says a frame that is not writable, from the declaration it was given, and counts held-out positions", () => {
     const cells = timelineCells({ occurrences: OCCURRENCES, track: null, jobAssets: JOB, currentPosition: null });
     const by = new Map(cells.map((one) => [one.position, one]));

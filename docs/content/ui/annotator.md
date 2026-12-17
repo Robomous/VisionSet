@@ -578,8 +578,8 @@ are not offered in the editor; splitting and merging are, below.
 /sources/{id}/occurrences`), never per asset, so a frame whose bytes repeat is two cells. The
 followed track's observations fill the cell, a frame not on it is a muted cell, and a frame another
 job holds is a dashed outline that cannot be opened (`Another job holds this frame`). A thin strip
-above each cell carries the frame's progress in the frame dock's tints, and a frame that does not
-declare `annotate` says why in its name. The cell of the occurrence on screen is ringed. A row of
+above each cell carries the frame's progress in the progress dot's tints, without its shape, and a
+frame that does not declare `annotate` says why in its name. The cell of the occurrence on screen is ringed. A row of
 marks under the cells says, by a lucide icon and in the cell's name, never by colour alone: a
 **reviewed keyframe** (`Diamond`: a frame carrying labels at a progress a person judged —
 `annotated`, `review_pending` or `accepted`, the kernel's keyframe rule; no new concept), and, once a
@@ -601,16 +601,21 @@ for their run carries a `ChevronsDown` beside its mark and *score low for this r
 legend entry; a previewed track's frames are never marked low.
 
 A help button (`CircleHelp`, *What the marks mean*) ends the legend row and opens a popover that
-explains every sign a cell can draw, each beside the same icon or swatch and the same words the
-legend and the cell's name use: the progress strip with each progress tint; on the cell, *on the
-track*, *not on it*, *other job*, *on the track, other job*, *dimmed* (not writable here; the cell's
-name says why), *this frame* (ringed), *frames missing* (a hairline before a cell where the source
-holds no frames in between) and *run stopped: frame already has work* (a warning notch); the
-previewed proposal's dashed bar; each mark; *score low for this run*; and the *run range* line under
-the cells that the tracking run's range covers. Under the list it says the score rules: a raw model
-score from 0 to 1, never a percent or a probability; low is relative to its run; low and stale are
-separate signs. Enter or Space opens it, focus moves into it, and Escape closes only the popover and
-returns focus to the button.
+explains every sign a cell can draw, each beside the same icon or swatch and the words the legend
+uses; a cell's name says the same words, naming the frame's progress, the proposal's score or the
+lock reason where the legend has a general word. It lists the progress strip with one swatch per
+tint (*annotated* and *accepted* share one, and the strip drops the progress dot's shape); on the
+cell, *on the track*, *not on the track*, *outside this job*, *on the track, outside this job*,
+*dimmed* (not writable here; the cell's name says why), *this frame* (ringed), *frames missing* (a
+hairline before a cell where the source holds no frames in between) and *run stopped: frame already
+has work* (a warning notch); the previewed proposal's dashed bar; each mark; *score low for this
+run*; and the *run range* line under the cells, which is the tracking form's range, drawn once the
+form holds a valid one, before any run as well. Under the list it says the score rules: a raw model
+score from 0 to 1, never a percent or a probability; low is relative to its run, needs at least four
+proposals whose scores are at least 0.05 apart, and never splits a tie at the cut-off (0.1, 0.1,
+0.5 and 0.9 mark nothing); low and stale are separate signs. Enter or Space opens it, focus moves
+into it, and Escape closes only the popover — the Tracks popover around it stays open — and returns
+focus to the button.
 
 **Correcting the followed track from this frame**: *Split here* cuts it at this occurrence (`POST
 /jobs/{id}/tracks/{id}/split`), *Merge…* takes another track of the same source into it (`…/merge`),
@@ -673,7 +678,8 @@ only with the review, never stored, and can be taken back; the list shows a reje
 once, while only the kernel's accepted and stale stand over it. The kernel names no reason for a
 stale proposal, so its row says the one the review shows: another proposal for the same picture was
 accepted, and a picture holding a label propagated from these keyframes takes no other; otherwise a
-keyframe, the frame or a confirmed label changed since the run.
+keyframe, the frame or a confirmed label changed since the run, the batch now pins another schema
+version, or the run's connection is gone or runs another model or revision.
 
 **A proposal's score is not a probability.** The wire carries one `confidence` per proposal, a raw
 model score in [0, 1] that nothing declares calibrated, so the row says *Score 0.87* beside a short

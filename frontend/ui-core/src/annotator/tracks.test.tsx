@@ -543,6 +543,24 @@ describe("the Tracks popover", () => {
     expect(screen.getByTestId("tool-tracks").getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("leaves itself open when Escape closes the timeline's help inside it, and closes on the next Escape", async () => {
+    await open();
+    await focusTrack("track-1");
+    const help = await within(screen.getByTestId("tracks-popover")).findByRole("button", { name: "What the marks mean" });
+    help.focus();
+    await userEvent.keyboard("{Enter}");
+    const panel = await screen.findByTestId("timeline-help-panel");
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("timeline-help-panel")).toBeNull());
+    expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
+    expect(document.activeElement).toBe(help);
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+  });
+
   it("closes on a press outside it", async () => {
     await open();
     await userEvent.click(await screen.findByTestId("tool-tracks"));

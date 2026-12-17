@@ -85,13 +85,17 @@ export type CellSign =
   | "low"
   | "range";
 
-/** Each sign's words, said the same in the legend, the help and a cell's name; a mark's are `MARK_WORDS`. */
+/**
+ * Each sign's words in the legend and the help; a mark's are `MARK_WORDS`. A cell's
+ * name says the same words, except that it names the frame's progress, the
+ * proposal's score and the reason a frame is locked in place of the general ones.
+ */
 export const SIGN_WORDS: Readonly<Record<CellSign, string>> = {
   progress: "progress strip",
   observed: "on the track",
-  gap: "not on it",
-  outside: "other job",
-  outsideObserved: "on the track, other job",
+  gap: "not on the track",
+  outside: "outside this job",
+  outsideObserved: "on the track, outside this job",
   locked: "dimmed",
   current: "this frame",
   missing: "frames missing",
@@ -114,12 +118,16 @@ export interface HelpGroup {
   readonly entries: readonly HelpEntry[];
 }
 
+/** What makes a proposal stale besides another accepted for its picture, as the kernel checks it. */
+export const STALE_CAUSES =
+  "a keyframe, this frame or a confirmed label changed since the run, the batch now pins another schema version, or the run's connection is gone or runs another model or revision";
+
 const MARK_MEANING: Readonly<Record<SequenceMark, string>> = {
-  keyframe: "Its labels are at a progress a person judged (annotated, in review or accepted), so it can seed a propagation.",
+  keyframe:
+    "Its labels are at a progress a person judged (annotated, in review or accepted); a box or mask label on it of the run's class can seed a propagation.",
   pending: "Propagation proposed a label here; it waits for you to accept or reject it.",
   accepted: "The proposal was accepted and is stored as a label.",
-  stale:
-    "The proposal can no longer be accepted: another proposal for this picture was accepted, or a keyframe, this frame or a confirmed label changed since the run.",
+  stale: `The proposal can no longer be accepted: another proposal for this picture was accepted, or ${STALE_CAUSES}.`,
   rejected: "You rejected the proposal, so it is never stored; its row can take the rejection back.",
   gap: "The propagation reached this frame but proposed nothing.",
 };
@@ -130,7 +138,10 @@ const sign = (one: CellSign, meaning: string): HelpEntry => ({ sign: { kind: "si
 export const TIMELINE_HELP: readonly HelpGroup[] = [
   {
     heading: "Top strip",
-    entries: [sign("progress", "How far the frame has got in this job, in the frame dock's tints; empty on another job's frame.")],
+    entries: [sign(
+        "progress",
+        "How far the frame has got in this job, in the tints of the progress dot but without its shape, so annotated and accepted share one; empty on another job's frame.",
+      )],
   },
   {
     heading: "Cell",
@@ -157,13 +168,14 @@ export const TIMELINE_HELP: readonly HelpGroup[] = [
     heading: "Score row",
     entries: [sign("low", "Every proposal on this frame is among the lowest quarter of this run's scores.")],
   },
-  { heading: "Bottom line", entries: [sign("range", "The frames the tracking run's range covers.")] },
+  { heading: "Bottom line", entries: [sign("range", "The range in the tracking form, drawn once it holds a valid one, before any run as well as after.")] },
 ];
 
 /** The rules the score signs rest on, said under the help's list. */
 export const SCORE_RULES: readonly string[] = [
   "A score is the model's raw score from 0 to 1, not a probability; nothing says it is calibrated.",
-  `“Low for this run” compares a score only with the other proposals of the same run; it is no fixed threshold. A run of fewer than ${LOW_SCORE_MIN_PROPOSALS} proposals, or whose scores lie within ${LOW_SCORE_MIN_SPREAD} of each other, marks none.`,
+  `“Low for this run” compares a score only with the other proposals of the same run; it is no fixed threshold. It needs at least ${LOW_SCORE_MIN_PROPOSALS} proposals whose highest and lowest scores are at least ${LOW_SCORE_MIN_SPREAD} apart, else nothing is marked.`,
+  "Tied scores are never split: a tie at the lowest quarter's edge that would overfill it is left out whole, so 0.1, 0.1, 0.5 and 0.9 mark nothing.",
   "Low and stale are separate signs, so a stale proposal can also score low.",
 ];
 
@@ -252,14 +264,14 @@ export function timelineCells(input: TimelineInput): readonly TimelineCell[] {
 /** What a cell says to a screen reader and in its tooltip. */
 export function cellWords(cell: TimelineCell): string {
   const parts = [`Frame ${cell.position}`];
-  if (cell.state === "outside") parts.push(cell.observed ? "on the track, outside this job" : "outside this job");
-  else parts.push(cell.observed ? SIGN_WORDS.observed : "not on the track");
+  if (cell.state === "outside") parts.push(cell.observed ? SIGN_WORDS.outsideObserved : SIGN_WORDS.outside);
+  else parts.push(cell.observed ? SIGN_WORDS.observed : SIGN_WORDS.gap);
   if (cell.locked !== null) parts.push(cell.locked);
   else if (cell.progress !== null && cell.progress !== "unannotated" && cell.jobIndex !== null) parts.push(PROGRESS_LABEL[cell.progress] ?? cell.progress);
   if (cell.ghost !== null) parts.push(`proposed, ${scorePhrase(cell.ghost.confidence)}`);
   if (cell.mark !== null) parts.push(MARK_WORDS[cell.mark]);
   if (cell.low) parts.push(SIGN_WORDS.low);
-  if (cell.stop) parts.push("the run stopped here");
+  if (cell.stop) parts.push(SIGN_WORDS.stop);
   if (cell.current) parts.push(SIGN_WORDS.current);
   return parts.join(", ");
 }

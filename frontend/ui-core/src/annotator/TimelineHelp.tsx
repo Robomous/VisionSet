@@ -1,7 +1,7 @@
 /**
  * What every sign of the sequence timeline means, behind a help button at the
  * end of its legend. Each sign is drawn with the cell's own icon or classes,
- * beside the words the legend and the cell's name use.
+ * beside the words the legend uses.
  */
 
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@robomous/ui-core";
@@ -15,7 +15,8 @@ import { SCORE_RULES, TIMELINE_HELP, type HelpSign } from "./trackTimelineModel"
 
 export const TIMELINE_HELP_LABEL = "What the marks mean";
 
-const PROGRESS_TINTS: readonly AssetProgress[] = ["unannotated", "pre_labeled", "annotated", "review_pending", "accepted", "skipped"];
+// The strip draws annotated and accepted in one tint, so they share a swatch.
+const PROGRESS_TINTS: readonly (readonly AssetProgress[])[] = [["unannotated"], ["pre_labeled"], ["annotated", "accepted"], ["review_pending"], ["skipped"]];
 
 function SignIcon({ sign }: { readonly sign: HelpSign }): JSX.Element {
   return sign.kind === "mark" ? <SequenceMarkIcon mark={sign.mark} className="size-3" /> : <TimelineSign sign={sign.sign} />;
@@ -44,7 +45,7 @@ export function TimelineHelp(): JSX.Element {
         data-testid="timeline-help-panel"
         className="w-80 max-w-[calc(100vw-1rem)] gap-0 p-0"
         onKeyDown={(event) => {
-          // The Tracks panel around the legend closes on Escape too; this one press closes only the help.
+          // React bubbles the portalled press to the Tracks panel, whose own Escape would close it too.
           if (event.key === "Escape") event.stopPropagation();
         }}
       >
@@ -56,7 +57,7 @@ export function TimelineHelp(): JSX.Element {
             {TIMELINE_HELP_LABEL}
           </h3>
           {TIMELINE_HELP.map((group) => (
-            <section key={group.heading} className="flex flex-col gap-1.5" aria-label={group.heading}>
+            <div key={group.heading} role="group" className="flex flex-col gap-1.5" aria-label={group.heading}>
               <h4 className="text-xs font-medium text-muted-foreground">{group.heading}</h4>
               <ul className="flex flex-col gap-1.5">
                 {group.entries.map((entry) => (
@@ -69,9 +70,9 @@ export function TimelineHelp(): JSX.Element {
                       <p className="text-pretty text-muted-foreground">{entry.meaning}</p>
                       {entry.sign.kind === "sign" && entry.sign.sign === "progress" && (
                         <ul className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-muted-foreground" aria-label="Progress tints">
-                          {PROGRESS_TINTS.map((progress) => (
-                            <li key={progress} className="flex items-center gap-1">
-                              <TimelineSign sign="progress" progress={progress} /> {PROGRESS_LABEL[progress]}
+                          {PROGRESS_TINTS.map((tint) => (
+                            <li key={tint[0]} className="flex items-center gap-1" data-testid="timeline-help-tint">
+                              <TimelineSign sign="progress" progress={tint[0]} /> {tint.map((one) => PROGRESS_LABEL[one]).join(" or ")}
                             </li>
                           ))}
                         </ul>
@@ -80,7 +81,7 @@ export function TimelineHelp(): JSX.Element {
                   </li>
                 ))}
               </ul>
-            </section>
+            </div>
           ))}
           <ul className="flex list-disc flex-col gap-1 border-t border-border pt-2 pl-4 text-pretty text-muted-foreground" aria-label="About the scores">
             {SCORE_RULES.map((rule) => (

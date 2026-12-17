@@ -49,7 +49,7 @@ const STOP = "border-l-2 border-warning";
 const CURRENT = "ring-2 ring-ring";
 const LOCKED = "opacity-60";
 const RANGE = "bg-foreground/40";
-const MISSING = "bg-muted-foreground";
+const MISSING = "relative before:absolute before:inset-y-0 before:w-px before:bg-muted-foreground before:content-['']";
 
 /** A sign as the cell draws it, small, for the legend and the help. */
 export function TimelineSign({ sign, progress = "annotated" }: { readonly sign: CellSign; readonly progress?: AssetProgress }): JSX.Element {
@@ -67,7 +67,7 @@ export function TimelineSign({ sign, progress = "annotated" }: { readonly sign: 
     case "current":
       return <span aria-hidden="true" data-sign={sign} className={cn(box, BOX.gap, CURRENT)} />;
     case "missing":
-      return <span aria-hidden="true" data-sign={sign} className={cn("h-3 w-px shrink-0", MISSING)} />;
+      return <span aria-hidden="true" data-sign={sign} className={cn("h-3 w-px shrink-0 before:left-0", MISSING)} />;
     case "stop":
       return <span aria-hidden="true" data-sign={sign} className={cn(box, BOX.gap, STOP)} />;
     case "ghost":
@@ -164,7 +164,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
             }}
             className={cn(
               "flex min-w-0 flex-col gap-px rounded-sm p-px outline-none focus-visible:ring-2 focus-visible:ring-foreground",
-              cell.missingBefore > 0 && "relative before:absolute before:inset-y-0 before:-left-px before:w-px before:bg-muted-foreground before:content-['']",
+              cell.missingBefore > 0 && cn(MISSING, "before:-left-px"),
               cell.current && CURRENT,
               cell.stop && STOP,
               outside && "cursor-not-allowed",
