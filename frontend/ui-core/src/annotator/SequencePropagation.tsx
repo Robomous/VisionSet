@@ -7,7 +7,7 @@
 
 import { Button, cn } from "@robomous/ui-core";
 import { Waypoints } from "lucide-react";
-import { useMemo, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useMemo, useRef, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { useConnections, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
@@ -115,6 +115,8 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
         <PropagationReview
           set={answer.set}
           statuses={answer.statuses}
+          reviewRead={answer.review.data !== undefined && !answer.review.isError}
+          jobAssets={props.jobAssets}
           reviewError={answer.review.isError ? propagationRefusal(answer.review.error) : null}
           session={session}
           onSession={onSession}
@@ -147,6 +149,8 @@ function usePropagationActions(
   const cancelJob = useCancelBackgroundJob();
   const cancelled = useCancelledRun(jobId);
   const acceptMutation = useAcceptSequenceProposals(jobId, batchId);
+  // Two presses during the page's save each queue an accept; only the first is sent.
+  const acceptInFlight = useRef(false);
 
   function launch(connection: Connection): void {
     if (!check.ok) return;
@@ -195,17 +199,24 @@ function usePropagationActions(
     if (set === null || chosen.length === 0) return;
     const ids = new Set(chosen.map((one) => one.id));
     onSession((now) => ({ ...now, outcome: null }));
-    saveThen(() =>
-      acceptMutation.mutateAsync({ origin: set.origin, proposals: chosen }).then(
-        (result) =>
-          onSession((now) => ({
-            ...now,
-            selected: new Set([...now.selected].filter((id) => !ids.has(id))),
-            outcome: { tone: "done", text: propagationAcceptanceWords(result) },
-          })),
-        (cause: unknown) => onSession((now) => ({ ...now, outcome: { tone: "error", text: `Nothing was stored. ${propagationRefusal(cause)}` } })),
-      ),
-    );
+    saveThen(() => {
+      if (acceptInFlight.current) return;
+      acceptInFlight.current = true;
+      acceptMutation
+        .mutateAsync({ origin: set.origin, proposals: chosen })
+        .then(
+          (result) =>
+            onSession((now) => ({
+              ...now,
+              selected: new Set([...now.selected].filter((id) => !ids.has(id))),
+              outcome: { tone: "done", text: propagationAcceptanceWords(result) },
+            })),
+          (cause: unknown) => onSession((now) => ({ ...now, outcome: { tone: "error", text: `Nothing was stored. ${propagationRefusal(cause)}` } })),
+        )
+        .finally(() => {
+          acceptInFlight.current = false;
+        });
+    });
   }
 
   return {

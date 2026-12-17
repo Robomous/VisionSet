@@ -387,6 +387,8 @@ export interface PropagationSession {
   readonly selected: ReadonlySet<string>;
   /** The reviewer's, sent to review and never stored. */
   readonly rejected: ReadonlySet<string>;
+  /** The proposals the last *Reject selected* rejected, so it can be undone at once. */
+  readonly lastRejected: ReadonlySet<string>;
   readonly outcome: PropagationOutcome | null;
 }
 
@@ -399,16 +401,17 @@ export const IDLE_PROPAGATION: PropagationSession = {
   cancelAsked: false,
   selected: NONE,
   rejected: NONE,
+  lastRejected: NONE,
   outcome: null,
 };
 
 export function propagationLaunched(session: PropagationSession, launch: PropagationLaunch): PropagationSession {
-  return { ...session, launch, launchRefusal: null, cancelAsked: false, selected: NONE, rejected: NONE, outcome: null };
+  return { ...session, launch, launchRefusal: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, outcome: null };
 }
 
 /** Forget the run. Nothing was written, so nothing is undone. */
 export function propagationDiscarded(session: PropagationSession): PropagationSession {
-  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, outcome: null };
+  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, outcome: null };
 }
 
 export function toggledSeed(session: PropagationSession, seed: SeedCandidate): PropagationSession {
@@ -439,11 +442,53 @@ export function selectedOnly(session: PropagationSession, ids: readonly string[]
   return { ...session, selected: new Set(ids) };
 }
 
+/** Add to the selection, keeping one proposal per picture: a picture already chosen keeps its choice. */
+export function selectedToo(session: PropagationSession, proposals: readonly PropagationProposal[], ids: readonly string[]): PropagationSession {
+  const assetOf = new Map(proposals.map((one) => [one.id, one.asset_id]));
+  const taken = new Set([...session.selected].map((id) => assetOf.get(id)));
+  const selected = new Set(session.selected);
+  for (const id of ids) {
+    const asset = assetOf.get(id);
+    if (asset === undefined || taken.has(asset)) continue;
+    taken.add(asset);
+    selected.add(id);
+  }
+  return { ...session, selected };
+}
+
+/** Swap the selected and unselected pending proposals; nothing else is selectable. */
+export function invertedSelection(
+  session: PropagationSession,
+  proposals: readonly PropagationProposal[],
+  statuses: ReadonlyMap<string, ProposalStatus>,
+): PropagationSession {
+  const pending = proposals.filter((one) => statuses.get(one.id) === "pending").map((one) => one.id);
+  return { ...session, selected: new Set(pending.filter((id) => !session.selected.has(id))) };
+}
+
+/** Reject every selected pending proposal at once. Never stored; `undoneRejection` takes it back. */
+export function rejectedSelection(session: PropagationSession, statuses: ReadonlyMap<string, ProposalStatus>): PropagationSession {
+  const ids = [...session.selected].filter((id) => statuses.get(id) === "pending");
+  if (ids.length === 0) return session;
+  const selected = new Set(session.selected);
+  for (const id of ids) selected.delete(id);
+  return { ...session, selected, rejected: new Set([...session.rejected, ...ids]), lastRejected: new Set(ids) };
+}
+
+/** Take back the last *Reject selected*, selecting again what it rejected and is still rejected. */
+export function undoneRejection(session: PropagationSession): PropagationSession {
+  const ids = [...session.lastRejected].filter((id) => session.rejected.has(id));
+  const rejected = new Set(session.rejected);
+  for (const id of ids) rejected.delete(id);
+  return { ...session, rejected, selected: new Set([...session.selected, ...ids]), lastRejected: NONE };
+}
+
 /** Why the chosen proposals cannot be sent together, or null. */
 export function selectionProblem(chosen: readonly PropagationProposal[]): string | null {
   const byAsset = new Map<string, number>();
   for (const one of chosen) {
     const other = byAsset.get(one.asset_id);
+    if (other === one.position) return `Frame ${other} holds two proposals — keep one.`;
     if (other !== undefined) return `Frames ${other} and ${one.position} show the same picture — keep one proposal there.`;
     byAsset.set(one.asset_id, one.position);
   }
@@ -465,6 +510,7 @@ export const PROPAGATION_PROSE: Readonly<Record<string, string>> = {
     "This model cannot carry an object through a sequence — only the SAM 2.1 checkpoints admitted for propagation can. Choose one of those and run again.",
   PROPOSAL_STALE: "A keyframe, the schema or the model changed since this run — those proposals no longer stand. Propagate again.",
   PROPOSAL_MISMATCH: "These proposals no longer match what the run proposed. Propagate again.",
+  STALE_WRITE: "A frame changed while the proposals were being stored. Accept again once the list has reread.",
   INVALID_SEQUENCE_RANGE: "The range must hold every keyframe, end on a frame of the sequence and span at most 300 frames.",
   INVALID_SEQUENCE_REQUEST: "Only a box or a mask, each named once, can seed propagation.",
   SEQUENCE_LIMIT_EXCEEDED: `At most ${MAX_SEEDS} keyframes seed one run.`,
@@ -571,6 +617,9 @@ export function spreadWords(set: PropagationProposalSet): string {
 /** What an acceptance stored, in words. */
 export function propagationAcceptanceWords(result: SequenceAcceptance): string {
   const stored = result.written.length;
+  if (stored === 0 && result.already_accepted > 0) {
+    return `Nothing new was stored — ${result.already_accepted === 1 ? "it was" : `all ${result.already_accepted} were`} already accepted.`;
+  }
   const parts = [stored === 0 ? "Nothing new was stored" : `Stored ${plural(stored, "label", "labels")}`];
   if (result.already_accepted > 0) parts.push(`${result.already_accepted} already accepted`);
   return `${parts.join(" · ")}.`;
@@ -599,17 +648,152 @@ export function statusesOf(
   );
 }
 
-/** Every pending nearest-keyframe proposal, one per picture: what a reviewer most often keeps. */
-export function defaultSelection(proposals: readonly PropagationProposal[], statuses: ReadonlyMap<string, ProposalStatus>): readonly string[] {
-  const taken = new Set<string>();
-  const ids: string[] = [];
-  for (const proposal of proposals) {
-    if (proposal.rank !== 0 || statuses.get(proposal.id) !== "pending" || taken.has(proposal.asset_id)) continue;
-    taken.add(proposal.asset_id);
-    ids.push(proposal.id);
+/**
+ * The pending proposals among `pool`, one per picture: where a picture holds
+ * several, the nearest keyframe's. In the list's order.
+ */
+export function pendingPerPicture(pool: readonly PropagationProposal[], statuses: ReadonlyMap<string, ProposalStatus>): readonly string[] {
+  const best = new Map<string, PropagationProposal>();
+  for (const proposal of pool) {
+    if (statuses.get(proposal.id) !== "pending") continue;
+    const held = best.get(proposal.asset_id);
+    if (held === undefined || proposal.rank < held.rank) best.set(proposal.asset_id, proposal);
   }
-  return ids;
+  const chosen = new Set([...best.values()].map((one) => one.id));
+  return pool.filter((one) => chosen.has(one.id)).map((one) => one.id);
 }
+
+/** The pending proposals at positions `start` to `end`, one per picture. */
+export function pendingInFrames(
+  proposals: readonly PropagationProposal[],
+  statuses: ReadonlyMap<string, ProposalStatus>,
+  range: SequenceRange,
+): readonly string[] {
+  return pendingPerPicture(
+    proposals.filter((one) => one.position >= range.start && one.position <= range.end),
+    statuses,
+  );
+}
+
+/** The pending proposals one keyframe answered, one per picture. */
+export function pendingFromKeyframe(
+  proposals: readonly PropagationProposal[],
+  statuses: ReadonlyMap<string, ProposalStatus>,
+  seedOccurrenceId: string,
+): readonly string[] {
+  return pendingPerPicture(
+    proposals.filter((one) => one.seed_occurrence_id === seedOccurrenceId),
+    statuses,
+  );
+}
+
+/** A range of frames typed to select by, or why it cannot be used yet. */
+export function frameRange(start: string, end: string): SequenceRange | string {
+  const first = wholeNumber(start);
+  const last = wholeNumber(end);
+  if (first === null || last === null) return "Type a first and a last frame";
+  if (first > last) return "The range ends before it starts";
+  return { start: first, end: last };
+}
+
+/**
+ * What accepting the selection would do, from the statuses the server's review
+ * answered. Only pending proposals are sent; the selection keeps the rest so
+ * the reviewer sees what became of them.
+ */
+export interface AcceptancePreview {
+  /** The server's review has answered, so the statuses are its own. */
+  readonly read: boolean;
+  readonly sending: readonly PropagationProposal[];
+  /** Positions of the sent proposals whose picture already holds labels in this job. */
+  readonly holding: readonly number[];
+  /** Why the sent proposals cannot go together, or null. */
+  readonly conflict: string | null;
+  /** Positions of selected proposals already stored: not sent again. */
+  readonly accepted: readonly number[];
+  /** Positions of selected proposals the review reads stale: not sent. */
+  readonly stale: readonly number[];
+}
+
+export function acceptancePreview(input: {
+  readonly proposals: readonly PropagationProposal[];
+  readonly selected: ReadonlySet<string>;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
+  readonly read: boolean;
+}): AcceptancePreview {
+  const chosen = input.proposals.filter((one) => input.selected.has(one.id));
+  const having = (status: ProposalStatus): PropagationProposal[] => chosen.filter((one) => input.statuses.get(one.id) === status);
+  const sending = having("pending");
+  return {
+    read: input.read,
+    sending,
+    holding: sending.filter((one) => (input.jobAssets.get(one.asset_id)?.annotations ?? 0) > 0).map((one) => one.position),
+    conflict: selectionProblem(sending),
+    accepted: having("accepted").map((one) => one.position),
+    stale: having("stale").map((one) => one.position),
+  };
+}
+
+/** Why the selection cannot be accepted, or null. Each reason is the server's own refusal, said before it is asked. */
+export function acceptWithheld(preview: AcceptancePreview): string | null {
+  if (preview.sending.length > 0) return preview.conflict;
+  if (preview.stale.length > 0) return "The selected proposals went stale — propagate again for those frames";
+  if (preview.accepted.length > 0) return "Every selected proposal is already stored — nothing to accept";
+  return "Select the proposals to keep";
+}
+
+/** Positions in words, consecutive ones as a span: `frames 2–4, 7`. */
+export function positionsWords(positions: readonly number[]): string {
+  const sorted = [...new Set(positions)].sort((a, b) => a - b);
+  const spans: string[] = [];
+  for (let at = 0; at < sorted.length; ) {
+    let to = at;
+    while (to + 1 < sorted.length && sorted[to + 1] === sorted[to]! + 1) to += 1;
+    spans.push(to === at ? `${sorted[at]}` : `${sorted[at]}–${sorted[to]}`);
+    at = to + 1;
+  }
+  return `${sorted.length === 1 ? "frame" : "frames"} ${spans.join(", ")}`;
+}
+
+export interface PreviewLine {
+  readonly key: "sending" | "holding" | "conflict" | "accepted" | "stale" | "unread";
+  readonly tone: "plain" | "warning" | "error";
+  readonly text: string;
+}
+
+/** The preview in words, one line per fact, the conflict first. */
+export function previewLines(preview: AcceptancePreview): readonly PreviewLine[] {
+  const lines: PreviewLine[] = [];
+  if (preview.conflict !== null) lines.push({ key: "conflict", tone: "error", text: preview.conflict });
+  if (preview.sending.length > 0) {
+    const count = preview.sending.length;
+    lines.push({
+      key: "sending",
+      tone: "plain",
+      text: `Accepting stores ${plural(count, "label", "labels")} on ${positionsWords(preview.sending.map((one) => one.position))}, all or none.`,
+    });
+  }
+  if (preview.holding.length > 0) {
+    lines.push({
+      key: "holding",
+      tone: "plain",
+      text: `${capitalised(positionsWords(preview.holding))} already ${preview.holding.length === 1 ? "holds" : "hold"} labels — each proposal is added beside them; nothing stored is changed.`,
+    });
+  }
+  if (preview.accepted.length > 0) {
+    lines.push({ key: "accepted", tone: "plain", text: `${capitalised(positionsWords(preview.accepted))}: already accepted — not sent again.` });
+  }
+  if (preview.stale.length > 0) {
+    lines.push({ key: "stale", tone: "warning", text: `${capitalised(positionsWords(preview.stale))}: stale — not sent; propagate again for ${preview.stale.length === 1 ? "it" : "them"}.` });
+  }
+  if (!preview.read && preview.sending.length > 0) {
+    lines.push({ key: "unread", tone: "warning", text: "Where each proposal stands is not read yet — the server judges each again when you accept." });
+  }
+  return lines;
+}
+
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const STALE_BESIDE_ACCEPTED = "Stale: another proposal for this picture was accepted, so this one stays a suggestion.";
 export const STALE_CHANGED = "Stale: a keyframe, this frame or a confirmed label changed since the run — propagate again for it.";
