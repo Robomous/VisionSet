@@ -1182,6 +1182,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/subset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Subset
+         * @description Preview `budget` diverse stored vectors; changes nothing. Class limits need `kind=region`.
+         *
+         *     Unsatisfiable limits are 422 `INVALID_SUBSET_PARAMETERS`; an unknown dataset is
+         *     `DATASET_NOT_FOUND`. See `docs/content/quality.md#embedding-subsets`.
+         */
+        get: operations["dataset_subset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/suspect-annotations": {
         parameters: {
             query?: never;
@@ -7794,6 +7817,52 @@ export interface components {
          */
         EmbeddingSubjectKind: "asset" | "region";
         /**
+         * EmbeddingSubsetReportOut
+         * @description A recommended subset of the trunk's vectors: a preview only.
+         */
+        EmbeddingSubsetReportOut: {
+            /** Baselines */
+            baselines: components["schemas"]["SubsetQualityOut"][];
+            /** Classes */
+            classes: components["schemas"]["SubsetClassOut"][];
+            /** Compared */
+            compared: number;
+            /** Current */
+            current: number;
+            /** Digest */
+            digest: string;
+            /** Evidence Version */
+            evidence_version: number;
+            extraction: components["schemas"]["RegionExtractionOut"];
+            /** Kind */
+            kind: string;
+            /** Missing */
+            missing: number;
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Note */
+            note: string;
+            parameters: components["schemas"]["SubsetParametersOut"];
+            /** Picks */
+            picks: components["schemas"]["SubsetPickOut"][];
+            /** Preview */
+            preview: boolean;
+            quality: components["schemas"]["SubsetQualityOut"] | null;
+            /** Reason */
+            reason: string | null;
+            /** Selected */
+            selected: number;
+            /** Stale */
+            stale: number;
+            /** Status */
+            status: string;
+            /** Subject Id */
+            subject_id: string;
+            /** Unusable */
+            unusable: number;
+            /** Version */
+            version: number;
+        };
+        /**
          * ErrorBody
          * @description The one error shape this API emits, at every status.
          */
@@ -11501,6 +11570,84 @@ export interface components {
             version: number | null;
         };
         /**
+         * SubsetClassOut
+         * @description One class of the compared vectors.
+         */
+        SubsetClassOut: {
+            /** Label */
+            label: string;
+            /** Members */
+            members: number;
+            /** Selected */
+            selected: number;
+            /** Short */
+            short: boolean;
+        };
+        /**
+         * SubsetMethod
+         * @enum {string}
+         */
+        SubsetMethod: "kcenter" | "facility";
+        /**
+         * SubsetParametersOut
+         * @description How the subset was chosen.
+         */
+        SubsetParametersOut: {
+            /** Budget */
+            budget: number;
+            /** Max Per Class */
+            max_per_class: number | null;
+            /** Method */
+            method: string;
+            /** Min Per Class */
+            min_per_class: number | null;
+            /** Seed */
+            seed: number;
+        };
+        /**
+         * SubsetPickOut
+         * @description One recommended subject.
+         */
+        SubsetPickOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Distance */
+            distance: number | null;
+            /** Key */
+            key: string;
+            /** Label Class */
+            label_class: string | null;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Rank */
+            rank: number;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * SubsetQualityOut
+         * @description How well a set stands for the compared vectors.
+         */
+        SubsetQualityOut: {
+            /** Classes Present */
+            classes_present: number;
+            /** Classes Selected */
+            classes_selected: number;
+            /** Coverage Radius */
+            coverage_radius: number;
+            /** Mean Distance */
+            mean_distance: number;
+            /** Name */
+            name: string;
+            /** Redundancy */
+            redundancy: number;
+        };
+        /**
          * SuggestParameter
          * @description A setting that shapes a suggestion. Order is display order.
          * @enum {string}
@@ -15064,6 +15211,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetStatsOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_subset: {
+        parameters: {
+            query: {
+                budget: number;
+                kind?: components["schemas"]["EmbeddingSubjectKind"];
+                method?: components["schemas"]["SubsetMethod"] | null;
+                seed?: number | null;
+                min_per_class?: number | null;
+                max_per_class?: number | null;
+                context_margin?: number;
+                min_side?: number;
+                square?: boolean;
+                mask_outside?: boolean;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingSubsetReportOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

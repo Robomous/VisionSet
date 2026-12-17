@@ -159,6 +159,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (embeddings.get_embedding_evidence, READS),
     (embeddings.get_embedding_outliers, READS),
     (embeddings.get_embedding_representativeness, READS),
+    (embeddings.get_embedding_subset, READS),
     (annotations.list_asset_annotations, READS),
     (annotations.add_annotations, WRITES),
     (annotations.update_annotations, WRITES),

@@ -738,12 +738,172 @@ neighbours and a cluster has company. A smaller group is not scored: its `status
   pulls a medoid. Read the quality report's `DUPLICATE_CONTENT` first.
 - **Only as good as the embedding model**, and the browser does not show it.
 
+## Embedding subsets
+
+The subset preview recommends a diverse, representative subset of a dataset's stored vectors under
+a budget, for a person to review. It is a read-only report beside the
+[uniqueness and representativeness](#embedding-uniqueness-and-representativeness) report, and
+**only a preview**: the dataset is never changed, nothing is deleted, moved or reassigned to a
+split, and no call offers to apply the subset. Applying it, if ever, is a separate action a person
+takes on purpose, and every report says so in `preview` and `note`. Every default below is
+uncalibrated: chosen to be reasonable on synthetic data, not fitted to real embeddings.
+
+```python
+quality.preview_embedding_subset(dataset.id, model, SubsetParameters(budget=50))
+quality.preview_embedding_subset(
+    dataset.id,
+    model,
+    SubsetParameters(budget=50, method=SubsetMethod.FACILITY, min_per_class=2, max_per_class=10),
+    kind=EmbeddingSubjectKind.REGION,
+)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.preview_embedding_subset(dataset_id, model, parameters, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
+| REST | `GET /datasets/{id}/subset?budget=&kind=&method=&seed=&min_per_class=&max_per_class=&context_margin=&min_side=&square=&mask_outside=` |
+| CLI | `visionset dataset subset -p PROJECT --budget N [--kind asset\|region] [--method kcenter\|facility] [--seed N] [--min-per-class N] [--max-per-class N] [--json]` |
+| MCP | `get_embedding_subset(project, budget, kind?, method?, seed?, min_per_class?, max_per_class?, ...)` |
+
+All four return the same report for the same state and parameters; the CLI exits 0 whenever the
+preview was produced. The model rules are those of [embedding outliers](#embedding-outliers): the
+SDK chooses among the vectors of the `EmbeddingModel` it is given, whose revision must be pinned,
+and REST, the CLI and MCP among those of the curated SigLIP 2 model. It runs no model: vectors must
+already be stored.
+
+### Which vectors are chosen among
+
+Currency, `kind`, `stale` and `unusable` mean what they do for
+[embedding uniqueness and representativeness](#which-vectors-are-scored-and-in-which-group): only
+current vectors of one kind are chosen among, a stale one is counted and never chosen, and one that
+cannot be compared is counted in `unusable`. `missing` counts the members that hold no current
+vector under the model (every asset without one for `kind=asset`, every confirmed 2D region without
+one for `kind=region`), so a dataset that was only partly embedded says how much the preview could
+not see. A subject is a vector: for regions it is one annotation, and a pick names its `asset_id`,
+`annotation_id`, `occurrence_id` and `key`.
+
+### How a subset is chosen
+
+Distances are cosine distances over unit-normalised vectors, computed pairwise in pure Python as
+for [embedding outliers](#embedding-outliers). Vectors are ordered by subject name, every tie goes
+to the earlier one, and `budget` subjects are chosen one at a time:
+
+- **`kcenter`** (the default) is farthest-first traversal. The first centre is drawn from `seed`
+  (the SplitMix64 stream described under
+  [representativeness](#embedding-uniqueness-and-representativeness): a draw below `n` is the output modulo `n`, over the
+  eligible subjects in name order), and each next is the subject whose distance to the nearest
+  chosen one is largest.
+- **`facility`** is greedy facility location. The similarity of two subjects is `1 - d / 2`; a
+  subject is covered by its most similar chosen one, and each next pick is the subject that adds the
+  most total coverage. It is evaluated lazily, which gives the same picks as scanning every
+  candidate every time. It is deterministic and ignores `seed`.
+
+The same vectors, parameters and `seed` give the same picks, whatever order the vectors came in.
+
+**Class constraints** apply to region vectors, by the class of each annotation. They are enforced in
+two phases. While any class is owed picks, only the members of owed classes compete, still by the
+method's own criterion; then everyone under the cap competes until the budget is spent.
+
+- `min_per_class` is **rare-class protection**: every class gets at least this many picks, or all of
+  its members when it has fewer, in which case the class is reported `short`. The default is 1 for
+  region vectors, so no class is dropped from the preview; it also refuses a budget smaller than
+  the number of classes, which `min_per_class=0` (allowed) turns off.
+- `max_per_class` caps the picks of any one class.
+
+Whole-image vectors have no single class, so `kind=asset` with either constraint is refused with
+`INVALID_SUBSET_PARAMETERS`; it has no class default either, and `min_per_class` reads as null.
+
+**Constraints are never relaxed silently.** A request the vectors cannot satisfy is refused with
+`INVALID_SUBSET_PARAMETERS` (422 over REST, exit 1 on the CLI), and the message names the constraint
+and the numbers it was judged against: `budget=40 is more than the 9 comparable vectors`,
+`min_per_class=2 over 3 class(es) needs 6 picks, more than budget=3`, `max_per_class=2 over 3
+class(es) allows 6 picks, fewer than budget=8`, or `min_per_class=4 is above max_per_class=2`.
+Nothing is read before the parameters and the kind are validated.
+
+**Split and sequence constraints are not offered.** A split exists only on a published release,
+and this report reads the trunk, so it has none to constrain. A sequence is a source's frame
+occurrences, which the services this report reads through do not expose for a set of assets, and one
+asset can sit in several sequences; a sequence constraint would have to be invented. Frames of one
+sequence are near-duplicates of each other, so the redundancy measured below is the nearest thing to
+one.
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `budget` | required | 1 to 500 |
+| `method` | `kcenter` | `kcenter` or `facility` |
+| `seed` | 0 | 0 to 2147483647 |
+| `min_per_class` | 1 for `region`, none for `asset` | 0 to 500; at most `max_per_class` |
+| `max_per_class` | none | 1 to 500 |
+
+A value out of range is refused with `INVALID_SUBSET_PARAMETERS` before any vector is read.
+
+### When nothing is chosen
+
+`status` is `judged` when `budget` subjects were chosen, `not_enough_vectors` when no vector can be
+compared (nothing is chosen, with a `reason`), and `too_many_vectors` when more than 500 current
+vectors exist, in which case none is read and nothing is chosen. A budget above the comparable
+vectors is not a status: it is refused as above.
+
+### What the report carries
+
+`version` (currently 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction` and
+`parameters` (with the class minimum resolved: null for `asset`), `preview` (always true), `note`,
+`status`, `reason`, `current`, `stale`, `unusable`, `compared`, `missing`, `digest` (a SHA-256 of
+the sorted subjects and keys compared), `selected`, `picks`, `classes`, `quality` and `baselines`.
+
+Each pick, in the order it was chosen, has `asset_id`, `annotation_id`, `occurrence_id`, `key`,
+`label_class` (null for whole-image vectors), `rank` from 1, `distance` (the cosine distance to the
+nearest subject chosen before it, null for the first, rounded to 4 places) and a `reason`. All the
+picks are listed: there are at most `budget`, which is at most 500. `classes` lists every class
+among the compared region vectors with its `members`, `selected` and `short`, those `short` first.
+The report carries no time. Adding a field does not change `version`; removing, renaming or
+re-meaning a field, a score or a status does.
+
+`quality` measures the selection, and `baselines` two samples of the same size drawn from a stream
+of the same `seed` that is distinct from the selection's (the seed with a fixed salt), so they are
+deterministic yet never replay the selection's draws: `random`, and among region vectors `stratified`, which gives
+each class its proportional share (largest remainders, ties by class name). Each has:
+
+- `coverage_radius`, the largest distance from any compared vector to the nearest member (lower is
+  better; k-center minimises it greedily);
+- `mean_distance`, the mean of those nearest distances;
+- `classes_selected` of `classes_present`;
+- `redundancy`, the share of the set with another member within a cosine distance of 0.1 (lower is
+  better).
+
+### Limits
+
+- **Every default is uncalibrated.** The radius of 0.1 for redundancy, `kcenter` as the method and a
+  class minimum of 1 are starting points evaluated on synthetic data (see
+  [Evaluation protocol](#evaluation-protocol)), not measured on real embeddings, whose distances
+  depend on the model.
+- **K-center is outlier-sensitive.** Farthest-first reaches the most isolated vectors first, so
+  rare scenes, and anything that is an artefact of the model or the data, are picked early: in the
+  evaluation, half of the injected outliers (6 of 12) were among a budget of five picks. It protects coverage,
+  not typicality. Pair it with the [outliers](#embedding-outliers) report and review the picks.
+- **Facility location trades diversity for typicality.** It goes where the data is, so it has lower
+  mean distances and, on the evaluation, picks neighbours of what it already holds (higher
+  redundancy). Its cost is quadratic in the vectors per
+  pick before the lazy evaluation, so it is bounded by the same 500 vectors.
+- **A preview is not a split.** The subset says which vectors stand for the rest under one model; it
+  does not know which images are leaked, labelled wrongly or duplicated. Read the quality report
+  first.
+- **At most 500 vectors per call, by design for now.** The pairwise distances dominate: 500 vectors
+  of 768 dimensions take about 3 seconds on a laptop with either method and any budget up to 500,
+  besides reading them, and about 17 MiB beyond the vectors themselves. Above the bound the call
+  answers `too_many_vectors` rather than sampling.
+- **Class constraints are of region vectors only**, and split and sequence constraints are not
+  offered, for the reasons above.
+- **Exact duplicates** are legitimate picks when the budget outruns the distinct vectors, and `distance`
+  is then 0. Read the quality report's `DUPLICATE_CONTENT` first.
+- **Only as good as the embedding model**, and the browser does not show it.
+
 ## Evaluation protocol
 
 The diagnostics were evaluated on deterministic synthetic data with known labels, at their
 documented defaults. The kernel's tests rebuild the data, recompute every number below and fail
-when one no longer matches this page (`tests/kernel/test_quality_signal_evaluation.py` and
-`tests/kernel/test_representativeness_evaluation.py`).
+when one no longer matches this page (`tests/kernel/test_quality_signal_evaluation.py`,
+`tests/kernel/test_representativeness_evaluation.py` and `tests/kernel/test_subset_evaluation.py`).
 
 ### Embedding outliers
 
@@ -803,6 +963,68 @@ spreads representatives over the data instead of piling them on the densest part
 what the limits above name: the count must be chosen, spherical clusters are assumed, and the
 partition depends on the seed. The comparison is synthetic and the alternative untuned, so it
 justifies the choice for this fixture and nothing more.
+
+### Diverse subsets
+
+The issue behind the preview asked to compare seeded greedy k-center with facility-location
+coverage against seeded random and stratified sampling. **Data.** For each of the seeds 1, 2 and 3,
+vectors of 32 dimensions around four random unit directions, each a class: `road`, 60 members with
+per-coordinate Gaussian spread 0.02; `car`, 60 with 0.05; `tree`, 40 with 0.08; and `sign`, 8 with
+0.02, the rare one. **Methods.** The shipped report at the given budget over region vectors with the
+default class minimum of 1 and the scene's seed as the subset seed, for `kcenter` and `facility`,
+and its own `random` and `stratified` baselines of the same size, so each baseline is the mean of
+three different samples. Coverage radius, mean distance and redundancy are the
+means over the three seeds; classes is the total over the seeds of the classes holding a pick, of
+the four per seed.
+
+| Budget | Method | Coverage radius | Mean distance | Classes | Redundancy |
+| --- | --- | --- | --- | --- | --- |
+| 4 | kcenter | 0.26 | 0.075 | 12 of 12 | 0.00 |
+| 4 | facility | 0.20 | 0.059 | 12 of 12 | 0.00 |
+| 4 | random | 0.94 | 0.247 | 8 of 12 | 0.00 |
+| 4 | stratified | 0.87 | 0.103 | 9 of 12 | 0.50 |
+| 8 | kcenter | 0.19 | 0.062 | 12 of 12 | 0.00 |
+| 8 | facility | 0.18 | 0.046 | 12 of 12 | 0.33 |
+| 8 | random | 0.64 | 0.082 | 10 of 12 | 0.50 |
+| 8 | stratified | 0.85 | 0.095 | 9 of 12 | 0.75 |
+| 16 | kcenter | 0.15 | 0.051 | 12 of 12 | 0.00 |
+| 16 | facility | 0.14 | 0.038 | 12 of 12 | 0.50 |
+| 16 | random | 0.42 | 0.062 | 11 of 12 | 0.71 |
+| 16 | stratified | 0.19 | 0.048 | 12 of 12 | 0.69 |
+
+Both methods reach every class at every budget, which the default class minimum guarantees, while
+random sampling leaves classes without a pick until the budget is 16 (a coverage radius near 0.9
+is a scene left unrepresented) and stratified sampling does until the budget is large enough to
+give every class a share. Random sampling closes in on the average coverage of the selection as the
+budget grows but not on its radius, which is the worst case over the scenes. Facility location has the lower coverage radius and mean distance throughout; k-center has
+none of the redundancy here, because farthest-first spreads its picks, while facility
+location piles several picks into the dense, tight scenes. That is why `kcenter` is the default:
+the preview is for reviewing a diverse set, so a set without near-duplicates that never leaves a
+scene out wins over the slightly tighter average. Facility location is there for when the
+distances to the typical vector matter more.
+
+**Outlier sensitivity.** The same scenes with 4 further vectors, each a random direction, per seed,
+whole-image vectors, a budget of 5, and the number of the 12 injected outliers among the picks:
+
+| Method | Outliers picked |
+| --- | --- |
+| kcenter | 5 of 12 |
+| facility | 2 of 12 |
+| random | 0 of 12 |
+
+K-center puts about a third of its picks on vectors that are unlike everything, because farthest-first
+reaches them first; facility location mostly spends the budget on the scenes. That is the limit
+named above, and why the preview is for a person to read.
+
+**Runtime and memory.** 500 vectors of 768 dimensions, 8 classes, a budget of 250, measured once on
+a laptop: about 3 seconds for either method, nearly all of it the pairwise distances, and a budget
+of 50 or of 500 changed it by less than a second; about 17 MiB of allocations beyond the vectors
+(the process peaked near 130 MiB, the generated input included). The test asserts only a loose
+ceiling, so a slow machine does not fail it.
+
+The data is synthetic and the numbers are for these scenes: they show that the preview computes
+what this page describes and that the defaults separate the cases built here, not an accuracy on
+real images.
 
 ### Image signals
 

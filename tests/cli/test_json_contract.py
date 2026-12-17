@@ -133,6 +133,7 @@ from visionset.kernel.domain import (
     EmbeddingProvenance,
     EmbeddingRepresentativenessReport,
     EmbeddingSubjectKind,
+    EmbeddingSubsetReport,
     EnvironmentDifference,
     ExecutorStatus,
     ExecutorVariable,
@@ -184,6 +185,12 @@ from visionset.kernel.domain import (
     SplitAssignment,
     StaleEmbedding,
     StaleReason,
+    SubsetClass,
+    SubsetMethod,
+    SubsetParameters,
+    SubsetPick,
+    SubsetQuality,
+    SubsetStatus,
     Task,
     Track,
     TrackDetail,
@@ -390,6 +397,55 @@ EMBEDDING_REPRESENTATIVENESS = EmbeddingRepresentativenessReport(
         ),
     ),
     truncated=True,
+)
+
+_PICKED = SubsetPick(
+    asset_id=ASSET.id,
+    annotation_id=uuid4(),
+    occurrence_id=uuid4(),
+    key="k",
+    label_class="sign",
+    rank=2,
+    distance=0.5,
+    reason="farthest from the chosen (0.5000)",
+)
+
+EMBEDDING_SUBSET = EmbeddingSubsetReport(
+    subject_id=str(ASSET.id),
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    kind=EmbeddingSubjectKind.REGION,
+    extraction=RegionExtraction(context_margin=0.2, mask_outside=True),
+    parameters=SubsetParameters(
+        budget=2, method=SubsetMethod.FACILITY, seed=7, min_per_class=1, max_per_class=3
+    ),
+    status=SubsetStatus.JUDGED,
+    current=6,
+    stale=1,
+    unusable=1,
+    compared=5,
+    missing=2,
+    digest="d" * 64,
+    selected=1,
+    picks=(_PICKED,),
+    classes=(SubsetClass(label="sign", members=5, selected=1, short=True),),
+    quality=SubsetQuality(
+        name="facility",
+        coverage_radius=0.5,
+        mean_distance=0.25,
+        classes_present=1,
+        classes_selected=1,
+        redundancy=0.0,
+    ),
+    baselines=(
+        SubsetQuality(
+            name="random",
+            coverage_radius=0.75,
+            mean_distance=0.5,
+            classes_present=1,
+            classes_selected=1,
+            redundancy=0.5,
+        ),
+    ),
 )
 
 #: A plan with both halves populated and one class carrying both reasons at
@@ -821,6 +877,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         embedding_evidence_models.EmbeddingRepresentativenessReportOut,
     ),
     (
+        "embedding_subset_report",
+        wire.embedding_subset_report(EMBEDDING_SUBSET),
+        embedding_evidence_models.EmbeddingSubsetReportOut,
+    ),
+    (
         "embedding_outlier_report",
         wire.embedding_outlier_report(EMBEDDING_OUTLIERS),
         embedding_evidence_models.EmbeddingOutlierReportOut,
@@ -1040,6 +1101,12 @@ def test_embedding_representativeness_agrees_value_for_value_with_the_rest_model
     assert wire.embedding_representativeness_report(
         EMBEDDING_REPRESENTATIVENESS
     ) == served.model_dump(mode="json")
+
+
+def test_embedding_subset_agrees_value_for_value_with_the_rest_model() -> None:
+    served = embedding_evidence_models.EmbeddingSubsetReportOut.of(EMBEDDING_SUBSET)
+
+    assert wire.embedding_subset_report(EMBEDDING_SUBSET) == served.model_dump(mode="json")
 
 
 @pytest.mark.parametrize("has_depth", [False, True])
@@ -1451,6 +1518,7 @@ SHAPES: dict[str, Any] = {
     "embedding_evidence": shapes.EmbeddingEvidence,
     "embedding_outlier_report": shapes.EmbeddingOutlierReport,
     "embedding_representativeness_report": shapes.EmbeddingRepresentativenessReport,
+    "embedding_subset_report": shapes.EmbeddingSubsetReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

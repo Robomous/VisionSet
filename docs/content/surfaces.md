@@ -60,6 +60,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Image-quality signals of a dataset | **no** | `GET /datasets/{id}/image-signals` | `dataset image-signals` | `get_image_signals` |
 | Embedding outliers of a dataset | **no** | `GET /datasets/{id}/outliers` | `dataset outliers` | `get_embedding_outliers` |
 | Embedding uniqueness and representativeness of a dataset | **no** | `GET /datasets/{id}/representativeness` | `dataset representativeness` | `get_embedding_representativeness` |
+| Preview a diverse subset of a dataset's embeddings | **no** | `GET /datasets/{id}/subset` | `dataset subset` | `get_embedding_subset` |
 | Analytics of a dataset or a release, a comparison of two, and the occurrences behind a count (the catalogue of a release: CLI and MCP only) | **no** | `GET /datasets/{id}/analytics/metrics`, `POST /datasets/{id}/analytics/query`, `POST /releases/{id}/analytics/query`, `POST /analytics/compare`, `GET /analytics/selections/{token}/occurrences` | `analytics metrics`, `analytics query`, `analytics compare`, `analytics occurrences` | `list_analytics_metrics`, `query_analytics`, `compare_analytics`, `list_selection_occurrences` |
 | Suspect annotations of a dataset | **no** | `POST /datasets/{id}/suspect-annotations` | `dataset suspect-annotations` | `get_suspect_annotations` |
 | Preview a split before publishing | **no** | **no** | `release split-preview` | `preview_split` |

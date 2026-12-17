@@ -438,6 +438,21 @@ export const checkEmbeddingOutcomeOut: Check<Schemas["EmbeddingOutcomeOut"]> =
 export const checkEmbeddingRunOut: Check<Schemas["EmbeddingRunOut"]> =
   /*#__PURE__*/ object({ "computed": [true, isInteger], "excluded": [true, isInteger], "model": [true, checkEmbeddingModelOut], "outcomes": [true, arrayOf(checkEmbeddingOutcomeOut)], "reused": [true, isInteger] } as const);
 
+export const checkSubsetClassOut: Check<Schemas["SubsetClassOut"]> =
+  /*#__PURE__*/ object({ "label": [true, isString], "members": [true, isInteger], "selected": [true, isInteger], "short": [true, isBoolean] } as const);
+
+export const checkSubsetParametersOut: Check<Schemas["SubsetParametersOut"]> =
+  /*#__PURE__*/ object({ "budget": [true, isInteger], "max_per_class": [true, either([isInteger, isNull] as const)], "method": [true, isString], "min_per_class": [true, either([isInteger, isNull] as const)], "seed": [true, isInteger] } as const);
+
+export const checkSubsetPickOut: Check<Schemas["SubsetPickOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "distance": [true, either([isNumber, isNull] as const)], "key": [true, isString], "label_class": [true, either([isString, isNull] as const)], "occurrence_id": [true, either([isString, isNull] as const)], "rank": [true, isInteger], "reason": [true, isString] } as const);
+
+export const checkSubsetQualityOut: Check<Schemas["SubsetQualityOut"]> =
+  /*#__PURE__*/ object({ "classes_present": [true, isInteger], "classes_selected": [true, isInteger], "coverage_radius": [true, isNumber], "mean_distance": [true, isNumber], "name": [true, isString], "redundancy": [true, isNumber] } as const);
+
+export const checkEmbeddingSubsetReportOut: Check<Schemas["EmbeddingSubsetReportOut"]> =
+  /*#__PURE__*/ object({ "baselines": [true, arrayOf(checkSubsetQualityOut)], "classes": [true, arrayOf(checkSubsetClassOut)], "compared": [true, isInteger], "current": [true, isInteger], "digest": [true, isString], "evidence_version": [true, isInteger], "extraction": [true, checkRegionExtractionOut], "kind": [true, isString], "missing": [true, isInteger], "model": [true, checkEmbeddingModelOut], "note": [true, isString], "parameters": [true, checkSubsetParametersOut], "picks": [true, arrayOf(checkSubsetPickOut)], "preview": [true, isBoolean], "quality": [true, either([checkSubsetQualityOut, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "selected": [true, isInteger], "stale": [true, isInteger], "status": [true, isString], "subject_id": [true, isString], "unusable": [true, isInteger], "version": [true, isInteger] } as const);
+
 export const checkClassExportStatus: Check<Schemas["ClassExportStatus"]> =
   /*#__PURE__*/ oneOf(["supported", "degraded", "dropped"] as const);
 
@@ -987,6 +1002,7 @@ export const checkDatasetOutliers = checkEmbeddingOutlierReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetRepresentativeness = checkEmbeddingRepresentativenessReportOut;
 export const checkDatasetStats = checkDatasetStatsOut;
+export const checkDatasetSubset = checkEmbeddingSubsetReportOut;
 export const checkDatasetSuspectAnnotations = checkSuspectAnnotationReportOut;
 export const checkDeleteAnnotations = checkNoContent;
 export const checkDeleteBatch = checkNoContent;

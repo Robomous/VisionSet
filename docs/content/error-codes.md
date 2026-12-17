@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-199 codes, alphabetical.
+200 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -120,6 +120,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_SCHEMA` | 422 | A proposed schema version is not a valid schema. |  |  |
 | `INVALID_SEQUENCE_RANGE` | 422 | A sequence range does not start and end at held positions, or covers too many. |  |  |
 | `INVALID_SEQUENCE_REQUEST` | 422 | A sequence request is malformed, or not one source's ordered frames, seeded on them. |  |  |
+| `INVALID_SUBSET_PARAMETERS` | 422 | A subset-selection parameter is out of range, contradicts another, contradicts the kind (class constraints need region vectors), or asks for more than the vectors can give. |  |  |
 | `INVALID_SUSPICION_THRESHOLDS` | 422 | A suspect-annotation threshold is out of range, not finite, or contradicts another. |  |  |
 | `INVALID_TRANSITION` | 409 | A state machine was asked to make a move that is not in its table. |  |  |
 | `JOB_FINISHED` | 409 | Work was attempted on a job that has already been completed. |  |  |

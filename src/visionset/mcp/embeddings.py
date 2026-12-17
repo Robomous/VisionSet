@@ -23,6 +23,8 @@ from visionset.kernel.domain import (
     RegionExtraction,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    SubsetMethod,
+    SubsetParameters,
 )
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
 from visionset.kernel.services import EmbeddingService, ProjectService, QualityService
@@ -314,3 +316,66 @@ def get_embedding_representativeness(
             ),
         )
         return wire.embedding_representativeness_report(report)
+
+
+def get_embedding_subset(
+    project: ProjectRef,
+    budget: Annotated[int, Field(description="How many subjects to recommend, 1 to 500.")],
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        Field(description="`asset` chooses among whole-image vectors, `region` region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    method: Annotated[
+        SubsetMethod | None,
+        Field(description="`kcenter` (default, farthest-first) or `facility` (coverage gain)."),
+    ] = None,
+    seed: Annotated[int | None, Field(description="Seed of the first k-center; default 0.")] = None,
+    min_per_class: Annotated[
+        int | None,
+        Field(
+            description="Region vectors only: picks each class is owed; default 1 refuses a "
+            "budget below the class count, 0 turns it off."
+        ),
+    ] = None,
+    max_per_class: Annotated[
+        int | None, Field(description="Region vectors only: most picks one class may take.")
+    ] = None,
+    context_margin: ContextMargin = _DEFAULTS.context_margin,
+    min_side: MinSide = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.EmbeddingSubsetReport | Refusal:
+    """Recommend `budget` diverse stored vectors under the curated model, as a preview.
+
+    `picks` lists each subject in the order chosen with its `rank`, `label_class`, `distance` to
+    the nearest earlier pick and a `reason`; `quality` and `baselines` compare the coverage radius,
+    mean nearest distance, class coverage and redundancy of the selection with a seeded random and
+    a class-stratified sample of the same size. `classes` shows each class's picks and whether it
+    is `short` of `min_per_class`. `missing` counts members with no current vector. A request the
+    vectors cannot satisfy is refused with `INVALID_SUBSET_PARAMETERS`, naming the numbers. This
+    only recommends: nothing is selected, moved, deleted or reassigned, and no tool applies it.
+    More than 500 vectors are not read. Reads stored vectors, runs no model.
+    """
+    with opened_workspace() as workspace:
+        parameters = SubsetParameters.overriding(
+            budget=budget,
+            method=method,
+            seed=seed,
+            min_per_class=min_per_class,
+            max_per_class=max_per_class,
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        report = QualityService(workspace).preview_embedding_subset(
+            dataset.id,
+            workspace_embedder(workspace).model,
+            parameters,
+            kind=kind,
+            extraction=RegionExtraction(
+                context_margin=context_margin,
+                min_side=min_side,
+                square=square,
+                mask_outside=mask_outside,
+            ),
+        )
+        return wire.embedding_subset_report(report)

@@ -6408,6 +6408,145 @@
         "title": "EmbeddingSubjectKind",
         "type": "string"
       },
+      "EmbeddingSubsetReportOut": {
+        "additionalProperties": false,
+        "description": "A recommended subset of the trunk's vectors: a preview only.",
+        "properties": {
+          "baselines": {
+            "items": {
+              "$ref": "#/components/schemas/SubsetQualityOut"
+            },
+            "title": "Baselines",
+            "type": "array"
+          },
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/SubsetClassOut"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "evidence_version": {
+            "title": "Evidence Version",
+            "type": "integer"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/RegionExtractionOut"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/SubsetParametersOut"
+          },
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/SubsetPickOut"
+            },
+            "title": "Picks",
+            "type": "array"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubsetQualityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "unusable": {
+            "title": "Unusable",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "evidence_version",
+          "subject_id",
+          "model",
+          "kind",
+          "extraction",
+          "parameters",
+          "preview",
+          "note",
+          "status",
+          "reason",
+          "current",
+          "stale",
+          "unusable",
+          "compared",
+          "missing",
+          "digest",
+          "selected",
+          "picks",
+          "classes",
+          "quality",
+          "baselines"
+        ],
+        "title": "EmbeddingSubsetReportOut",
+        "type": "object"
+      },
       "ErrorBody": {
         "description": "The one error shape this API emits, at every status.",
         "properties": {
@@ -14343,6 +14482,214 @@
         "title": "StepCompatibilityOut",
         "type": "object"
       },
+      "SubsetClassOut": {
+        "additionalProperties": false,
+        "description": "One class of the compared vectors.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "integer"
+          },
+          "short": {
+            "title": "Short",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "members",
+          "selected",
+          "short"
+        ],
+        "title": "SubsetClassOut",
+        "type": "object"
+      },
+      "SubsetMethod": {
+        "enum": [
+          "kcenter",
+          "facility"
+        ],
+        "title": "SubsetMethod",
+        "type": "string"
+      },
+      "SubsetParametersOut": {
+        "additionalProperties": false,
+        "description": "How the subset was chosen.",
+        "properties": {
+          "budget": {
+            "title": "Budget",
+            "type": "integer"
+          },
+          "max_per_class": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Class"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "min_per_class": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Per Class"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "budget",
+          "method",
+          "seed",
+          "min_per_class",
+          "max_per_class"
+        ],
+        "title": "SubsetParametersOut",
+        "type": "object"
+      },
+      "SubsetPickOut": {
+        "additionalProperties": false,
+        "description": "One recommended subject.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Class"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "key",
+          "label_class",
+          "rank",
+          "distance",
+          "reason"
+        ],
+        "title": "SubsetPickOut",
+        "type": "object"
+      },
+      "SubsetQualityOut": {
+        "additionalProperties": false,
+        "description": "How well a set stands for the compared vectors.",
+        "properties": {
+          "classes_present": {
+            "title": "Classes Present",
+            "type": "integer"
+          },
+          "classes_selected": {
+            "title": "Classes Selected",
+            "type": "integer"
+          },
+          "coverage_radius": {
+            "title": "Coverage Radius",
+            "type": "number"
+          },
+          "mean_distance": {
+            "title": "Mean Distance",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "redundancy": {
+            "title": "Redundancy",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "coverage_radius",
+          "mean_distance",
+          "classes_present",
+          "classes_selected",
+          "redundancy"
+        ],
+        "title": "SubsetQualityOut",
+        "type": "object"
+      },
       "SuggestParameter": {
         "description": "A setting that shapes a suggestion. Order is display order.",
         "enum": [
@@ -20442,6 +20789,221 @@
         "summary": "Dataset Stats",
         "tags": [
           "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/subset": {
+      "get": {
+        "description": "Preview `budget` diverse stored vectors; changes nothing. Class limits need `kind=region`.\n\nUnsatisfiable limits are 422 `INVALID_SUBSET_PARAMETERS`; an unknown dataset is\n`DATASET_NOT_FOUND`. See `docs/content/quality.md#embedding-subsets`.",
+        "operationId": "dataset_subset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "budget",
+            "required": true,
+            "schema": {
+              "title": "Budget",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EmbeddingSubjectKind",
+              "default": "asset"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SubsetMethod"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_per_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Per Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_per_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Per Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context_margin",
+            "required": false,
+            "schema": {
+              "default": 0.1,
+              "maximum": 4.0,
+              "minimum": 0.0,
+              "title": "Context Margin",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_side",
+            "required": false,
+            "schema": {
+              "default": 32,
+              "maximum": 4096,
+              "minimum": 1,
+              "title": "Min Side",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "square",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Square",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mask_outside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mask Outside",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingSubsetReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Subset",
+        "tags": [
+          "embeddings"
         ]
       }
     },

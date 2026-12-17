@@ -229,7 +229,7 @@ def _dot(left: Sequence[float], right: Sequence[float]) -> float:
     return math.fsum(map(mul, left, right))
 
 
-class _Draws:
+class Draws:
     """SplitMix64: the same seed gives the same stream on every platform and Python version."""
 
     _MASK = (1 << 64) - 1
@@ -257,7 +257,7 @@ def _seed_centres(
     """k-means++: the first centre uniformly, each next with weight the squared distance to the
     nearest chosen one. When every remaining vector duplicates a chosen one, the lowest unchosen
     position is taken."""
-    draws = _Draws(seed)
+    draws = Draws(seed)
     chosen = [draws.below(len(units))]
     closest = list(distance[chosen[0]])
     while len(chosen) < count:

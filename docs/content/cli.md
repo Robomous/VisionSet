@@ -108,6 +108,7 @@ visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
 visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--json]   # info only, always exit 0 when produced
 visionset dataset representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N] [--json]   # info only, always exit 0 when produced
+visionset dataset subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N] [--min-per-class N] [--max-per-class N] [--json]   # a preview, always exit 0 when produced
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset analytics metrics --project P [--release TAG] [--json]
 visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
@@ -966,6 +967,17 @@ more than 500 vectors, is not scored and says so in the status (see
 [quality.md](quality.md#embedding-uniqueness-and-representativeness)). It runs no model. An omitted
 parameter takes its default; one out of range, or `--group-by label_class` with `--kind asset`, exits 1
 with `INVALID_REPRESENTATIVENESS_PARAMETERS`.
+`subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N]
+[--min-per-class N] [--max-per-class N] [--context-margin F] [--min-side N] [--no-square]
+[--mask-outside]` → `QualityService.preview_embedding_subset`: `budget` diverse stored vectors of one
+kind, chosen by seeded farthest-first (`kcenter`, the default) or greedy facility location, each pick
+with its rank, class, distance to the nearest earlier pick and reason, and the selection measured
+against a seeded random and a class-stratified sample of the same size. For region vectors
+`--min-per-class` (default 1) protects rare classes and `--max-per-class` caps one. It is a preview:
+nothing is selected, moved, deleted or reassigned. Stale vectors are counted and never chosen, and
+more than 500 vectors are not read (see [quality.md](quality.md#embedding-subsets)). It runs no
+model. A constraint the vectors cannot satisfy, or a class constraint with `--kind asset`, exits 1
+with `INVALID_SUBSET_PARAMETERS`.
 `suspect-annotations --project P [--predictions FILE] [--min-confidence X] [--match-iou X]
 [--geometry-iou X] [--duplicate-iou X]` → `QualityService.assess_suspect_annotations`: the trunk's
 reviewed labels ranked by evidence that they may be wrong, each a suspicion and never a confirmed

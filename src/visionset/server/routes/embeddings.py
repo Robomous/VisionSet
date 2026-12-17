@@ -25,6 +25,8 @@ from visionset.kernel.domain import (
     RegionExtraction,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    SubsetMethod,
+    SubsetParameters,
 )
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
 from visionset.kernel.services import EmbeddingService, QualityService
@@ -33,6 +35,7 @@ from visionset.server.embedding_evidence_models import (
     EmbeddingEvidenceOut,
     EmbeddingOutlierReportOut,
     EmbeddingRepresentativenessReportOut,
+    EmbeddingSubsetReportOut,
 )
 from visionset.server.embedding_models import (
     AssetEmbedRequest,
@@ -255,3 +258,47 @@ def dataset_representativeness(
         ),
     )
     return EmbeddingRepresentativenessReportOut.of(report)
+
+
+@dataset_router.get("/subset", responses=documented(404))
+def dataset_subset(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    budget: int,
+    kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+    method: SubsetMethod | None = None,
+    seed: int | None = None,
+    min_per_class: int | None = None,
+    max_per_class: int | None = None,
+    context_margin: Annotated[
+        float, Query(ge=0.0, le=MAX_CONTEXT_MARGIN)
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[int, Query(ge=1, le=MAX_MIN_SIDE)] = _DEFAULTS.min_side,
+    square: bool = _DEFAULTS.square,
+    mask_outside: bool = _DEFAULTS.mask_outside,
+) -> EmbeddingSubsetReportOut:
+    """Preview `budget` diverse stored vectors; changes nothing. Class limits need `kind=region`.
+
+    Unsatisfiable limits are 422 `INVALID_SUBSET_PARAMETERS`; an unknown dataset is
+    `DATASET_NOT_FOUND`. See `docs/content/quality.md#embedding-subsets`.
+    """
+    parameters = SubsetParameters.overriding(
+        budget=budget,
+        method=method,
+        seed=seed,
+        min_per_class=min_per_class,
+        max_per_class=max_per_class,
+    )
+    report = QualityService(workspace).preview_embedding_subset(
+        dataset_id,
+        workspace_embedder(workspace).model,
+        parameters,
+        kind=kind,
+        extraction=RegionExtraction(
+            context_margin=context_margin,
+            min_side=min_side,
+            square=square,
+            mask_outside=mask_outside,
+        ),
+    )
+    return EmbeddingSubsetReportOut.of(report)

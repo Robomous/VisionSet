@@ -29,6 +29,7 @@ from visionset.cli._quality import (
     print_outliers,
     print_quality,
     print_representativeness,
+    print_subset,
     print_suspects,
 )
 from visionset.cli._resolve import ProjectOption
@@ -51,6 +52,8 @@ from visionset.kernel.domain import (
     OutlierParameters,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    SubsetMethod,
+    SubsetParameters,
     SuspectPredictions,
     SuspicionThresholds,
 )
@@ -414,6 +417,64 @@ def dataset_representativeness(
             extraction=extraction,
         )
     print_representativeness(report, json_out=json_out)
+
+
+@dataset_app.command("subset")
+def dataset_subset(
+    project: ProjectOption,
+    budget: Annotated[int, typer.Option(help="How many subjects to recommend, 1 to 500.")],
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        typer.Option(help="asset chooses among whole-image vectors, region the region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    method: Annotated[
+        SubsetMethod | None,
+        _threshold("kcenter (farthest-first) or facility (coverage gain)."),
+    ] = None,
+    seed: Annotated[int | None, _threshold("Seed of the first k-center.")] = None,
+    min_per_class: Annotated[
+        int | None,
+        _threshold(
+            "Region vectors only: picks each class is owed; default 1 refuses a budget below "
+            "the class count, 0 turns it off."
+        ),
+    ] = None,
+    max_per_class: Annotated[
+        int | None, _threshold("Region vectors only: most picks one class may take.")
+    ] = None,
+    context_margin: ContextMarginOption = DEFAULT_REGION_EXTRACTION.context_margin,
+    min_side: MinSideOption = DEFAULT_REGION_EXTRACTION.min_side,
+    no_square: NoSquareOption = False,
+    mask_outside: MaskOutsideOption = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Preview a diverse subset of this dataset's stored vectors under a budget.
+
+    Judged against the curated SigLIP 2 model; stale vectors are counted, never chosen. A
+    preview only: nothing is selected, moved, deleted or reassigned, and no model runs. More than
+    500 vectors are not read. A constraint the vectors cannot satisfy exits 1 with
+    INVALID_SUBSET_PARAMETERS. Exits 0 whenever the preview was produced.
+    """
+    extraction = _extraction(context_margin, min_side, no_square, mask_outside)
+    with opened_workspace(workspace) as service:
+        parameters = SubsetParameters.overriding(
+            budget=budget,
+            method=method,
+            seed=seed,
+            min_per_class=min_per_class,
+            max_per_class=max_per_class,
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        report = QualityService(service).preview_embedding_subset(
+            dataset.id,
+            workspace_embedder(service).model,
+            parameters,
+            kind=kind,
+            extraction=extraction,
+        )
+    print_subset(report, json_out=json_out)
 
 
 @dataset_app.command("embeddings")

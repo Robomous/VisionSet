@@ -2092,6 +2092,71 @@ class EmbeddingRepresentativenessReport(TypedDict):
 
 
 @closed
+class SubsetParameters(TypedDict):
+    budget: int
+    method: str
+    seed: int
+    min_per_class: int | None
+    max_per_class: int | None
+
+
+@closed
+class SubsetPick(TypedDict):
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    key: str
+    label_class: str | None
+    rank: int
+    distance: float | None
+    reason: str
+
+
+@closed
+class SubsetClass(TypedDict):
+    label: str
+    members: int
+    selected: int
+    short: bool
+
+
+@closed
+class SubsetQuality(TypedDict):
+    name: str
+    coverage_radius: float
+    mean_distance: float
+    classes_present: int
+    classes_selected: int
+    redundancy: float
+
+
+@closed
+class EmbeddingSubsetReport(TypedDict):
+    version: int
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelIdentity
+    kind: str
+    extraction: RegionExtractionRule
+    parameters: SubsetParameters
+    preview: bool
+    note: str
+    status: str
+    reason: str | None
+    current: int
+    stale: int
+    unusable: int
+    compared: int
+    missing: int
+    digest: str
+    selected: int
+    picks: list[SubsetPick]
+    classes: list[SubsetClass]
+    quality: SubsetQuality | None
+    baselines: list[SubsetQuality]
+
+
+@closed
 class EmbeddingEvidence(TypedDict):
     version: int
     subject_id: str
