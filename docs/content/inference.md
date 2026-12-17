@@ -2475,13 +2475,15 @@ value - the model, the device, the precision - the card says the current one.
   the abilities - *Segment — click to mask*, *Detect — describe in text* - because a driver says
   which question its model answers and never how that question is named on screen. Each entry
   carries its id, its line, the tasks it answers as quiet labels, the commit the driver that offers
-  it pinned, and the id of that driver - a checkpoint serving two tasks is one row listing both,
-  never two; and what the cache holds and set-up would fetch (`weights_cache`, `bytes_needed`):
+  it pinned, and the id of that driver - a checkpoint serving two tasks is one choice under each task's heading; and what the cache holds and set-up would fetch (`weights_cache`, `bytes_needed`):
   *In the shared cache · 0 B to download* as a quiet badge, partial, unconfirmed, damaged or absent as
   muted words, nothing if the server cannot look, from one listing. Picking an entry records its
-  driver on the connection - a value that rides along with a choice somebody already made, so
-  there is no control to operate. The list is one stop for the keyboard and the arrow keys move
-  the choice, as radio buttons do. **Custom model...** is the last row and reveals the free model
+  driver on the connection, with no control of its own. The list is one stop for the keyboard and the arrow keys move
+  the choice, as radio buttons do. Past six models a search narrows it by model id, and with
+  two tasks or more a **Task** dropdown narrows it to one task's headings; an entry
+  declaring no task is under *All tasks* only. Filters never move the choice: a hidden choice, or a
+  list left empty, is said with **Clear filters**. Escape empties the search before closing the
+  dialog; each opening starts unfiltered. **Custom model...** is the last row and reveals the free model
   id and revision fields: the list guides, it does not restrict, and any model this build has an
   adapter for remains typeable. A custom model records no driver - nobody offered it - and is
   served by whichever installed driver declares the family its downloaded config names. Under the
@@ -2489,9 +2491,8 @@ value - the model, the device, the precision - the card says the current one.
   selects; the precision follows the device, because half precision applies on CUDA only - so
   picking Apple GPU leaves `fp32` as the only precision offered. One line above the buttons says
   what creating it commits to: that it downloads nothing, what fetching the chosen pair would
-  cost, read while you are still deciding, and - for a gated entry - that access has to be
-  requested first, with a link to the page where it is, read while choosing rather than met as a
-  refused download. If this machine's runtime cannot read it the size is not shown, and the form says why, in the server's own
+  cost, and - for a gated entry - that access has to be
+  requested first, with a link to the page where it is, read while choosing. If this machine's runtime cannot read it the size is not shown, and the form says why, in the server's own
   words. **It stays usable**: creating a connection downloads nothing.
 - **Remote**, when an existing one is edited, asks for the endpoint URL, the model id and revision the endpoint runs and,
   optionally, the **Credential variable** - the name of an environment variable holding the
@@ -2508,7 +2509,7 @@ back, and the server's own refusal of a clash still renders as prose.
 
 Because that list is a request rather than a constant, the model field has four states and says
 which one it is in. While the answer is in flight it says it is reading and shows nothing else
-there: neither a disabled grey list nor a free model id field the server has not answered. A refusal is
+there. A refusal is
 rendered as prose, in the server's own words, with another attempt beside it. An installation that
 offers nothing by name is invited to install a driver rather than shown an empty list. Those last
 two leave the free model id and revision fields on screen, because a model id typed by hand needs
@@ -2521,7 +2522,7 @@ connection - a connection serving two abilities is one row, not two. Its columns
 with an icon and a word: **Model**, the connection's name; **Weights**, `model @ revision` on one
 line behind the logo of where the weights come from, the revision being the part a short column
 gives up - Hugging Face's own mark for a hub checkpoint, a blue wrench for the user's own, the
-Robomous robot head, in the Robomous coral, for the registry, each named for a screen reader by
+Robomous robot head for the registry, each named for a screen reader by
 its plain word (**Hugging Face**, **Customized**, **Robomous**), which the sheet's **Origin** row and the
 Origin filter say in full; **What it does**, one quiet label per *offer* the connection declares, in a
 person's words - **Detect from words**, **Segment from a click** - a task and the prompt it is asked
@@ -2545,12 +2546,10 @@ menu, at **All** until somebody chooses, and a choice returns to the dimensions 
 row is shown only while it answers every chosen value, and the icon counts how many are chosen. A filter offers only the values on the page, named in a person's
 words where this build knows them and printed raw where it does not; and a dimension on which
 every connection agrees is not offered at all, because a choice that shows the
-same rows is a control in a useless state - a workspace with one connection shows no filter, and
-one whose connections differ only in ability shows exactly one. A connection that has declared no
+same rows is a control in a useless state. A connection that has declared no
 ability answers **All** only. While anything is chosen the menu ends with **Clear**, which puts every filter back,
 and the status bar says how many rows the choice left of how many there are; an empty result says
-*nothing here matches the filter* in the grid's place - where *Connect a model* stands, 4rem under
-the toolbar - with **Clear filters** under it, and invites nothing else,
+*nothing here matches the filter* in the grid's place - where *Connect a model* stands - with **Clear filters** under it, and invites nothing else,
 because every choice on offer is one some row answers, so what left nothing is the combination.
 Above twenty connections the toolbar also grows a search, an icon that unfolds into a field, which
 matches a name substring.

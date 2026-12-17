@@ -90,6 +90,7 @@ import {
   FieldError,
   Input,
   Label,
+  SearchInput,
   Select,
   SelectContent,
   SelectItem,
@@ -116,6 +117,15 @@ import {
   type Precision,
 } from "./inferenceCatalog";
 import { bytes, offerLabel } from "./modelCopy";
+import {
+  NO_MODEL_FILTERS,
+  SEARCH_PAST,
+  filterModels,
+  isNarrowing,
+  modelsIn,
+  taskChoices,
+  type ModelFilters,
+} from "./modelListFilter";
 import { CacheStanding } from "./modelRuns";
 import { OriginLogo } from "./OriginLogo";
 
@@ -134,8 +144,14 @@ const PRECISION_MEANS: Record<Precision, string> = {
   fp16: "Half the memory, faster",
 };
 
+/** The model list's one tab stop: the selected row, or the first while nothing is. */
+const MODEL_STOP = '[role=radio][tabindex="0"]';
+
 /** A field a person sets, in document order — never a field's info button. */
-const FIRST_CONTROL = '[role=radio][tabindex="0"], input:not([type=hidden]), button[role=combobox], textarea';
+const FIRST_CONTROL = 'input:not([type=hidden]), button[role=combobox], textarea';
+
+/** The Task dropdown's value for All tasks; a task is an identifier, so it never reads as this. */
+const ALL_TASKS = "*";
 
 /**
  * The dialog itself, which owns no form state at all.
@@ -181,10 +197,16 @@ export function ConnectionDialog({
         onOpenAutoFocus={(event) => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           const root = document.querySelector('[data-testid="connection-dialog"]');
-          const first = root?.querySelector<HTMLElement>(FIRST_CONTROL) ?? null;
+          // The model before the filters above it: the list is the decision.
+          const first = root?.querySelector<HTMLElement>(MODEL_STOP) ?? root?.querySelector<HTMLElement>(FIRST_CONTROL) ?? null;
           if (first === null) return;
           event.preventDefault();
           focusQuietly(first);
+        }}
+        // Escape in a search holding a query empties it rather than closing the dialog.
+        onEscapeKeyDown={(event) => {
+          const target = event.target;
+          if (target instanceof HTMLInputElement && target.dataset.escapeClears !== undefined && target.value !== "") event.preventDefault();
         }}
         // Back where it was opened from, without opening that button's tooltip.
         onCloseAutoFocus={(event) => {
@@ -696,6 +718,26 @@ function ModelField({
   const label = useId();
   const groups = groupsOf(entries);
   const chosen = choice === CUSTOM_MODEL ? undefined : entries.find((one) => one.model_id === choice);
+  // View state only: it narrows what is drawn and never reaches the choice or its fallback.
+  const [filters, setFilters] = useState<ModelFilters>(NO_MODEL_FILTERS);
+  const tasks = taskChoices(entries);
+  const searchable = entries.length > SEARCH_PAST;
+  const narrowable = tasks.length >= 2;
+  const applied: ModelFilters = {
+    query: searchable ? filters.query : "",
+    task: narrowable && tasks.some((one) => one.value === filters.task) ? filters.task : null,
+  };
+  const shown = filterModels(groups, applied);
+  const narrowing = isNarrowing(applied);
+  const visible = modelsIn(shown);
+  const hidden = chosen !== undefined && !visible.includes(chosen);
+  const searchId = useId();
+  const taskId = useId();
+  function clear(): void {
+    setFilters(NO_MODEL_FILTERS);
+    // The control pressed leaves with what it cleared; the focus goes to the filters, not the page.
+    document.getElementById(searchable ? searchId : taskId)?.focus();
+  }
   return (
     <div className="flex flex-col gap-1.5">
       <FieldLabel
@@ -737,7 +779,68 @@ function ModelField({
           one, or name a model below and pin its revision yourself.
         </FieldDescription>
       ) : (
-        <ModelList labelledBy={label} groups={groups} choice={choice} onChoose={onChoose} />
+        <>
+          {(searchable || narrowable) && (
+            <div className="flex gap-2" data-testid="model-filters">
+              {searchable && (
+                <SearchInput
+                  value={filters.query}
+                  onValueChange={(query) => setFilters((now) => ({ ...now, query }))}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && filters.query !== "") setFilters((now) => ({ ...now, query: "" }));
+                  }}
+                  placeholder="Search models…"
+                  aria-label="Search models by id"
+                  id={searchId}
+                  data-testid="model-search"
+                  data-escape-clears=""
+                  className="min-w-0 flex-1"
+                />
+              )}
+              {narrowable && (
+                <Select
+                  value={applied.task ?? ALL_TASKS}
+                  onValueChange={(next) => setFilters((now) => ({ ...now, task: next === ALL_TASKS ? null : next }))}
+                >
+                  <SelectTrigger id={taskId} aria-label="Task" data-testid="model-task" className={cn("w-44", !searchable && "ml-auto")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_TASKS}>All tasks</SelectItem>
+                    {tasks.map((one) => (
+                      <SelectItem key={one.value} value={one.value}>
+                        {one.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          )}
+          <p role="status" aria-live="polite" data-testid="model-count" className="text-xs text-muted-foreground tabular-nums empty:hidden">
+            {narrowing ? `${visible.length} of ${entries.length} models` : ""}
+          </p>
+          {hidden && (
+            <p className="text-xs text-muted-foreground" data-testid="model-hidden">
+              The selected model, <span className="font-mono text-foreground">{chosen.model_id}</span>, is hidden by the filters.
+              {shown.length > 0 && (
+                <>
+                  {" "}
+                  <Button variant="link" className="h-auto p-0 align-baseline text-xs" data-testid="model-hidden-clear" onClick={clear}>
+                    Clear filters
+                  </Button>
+                </>
+              )}
+            </p>
+          )}
+          <ModelList
+            labelledBy={label}
+            groups={shown}
+            choice={choice}
+            onChoose={onChoose}
+            {...(narrowing && shown.length === 0 ? { onClear: clear } : {})}
+          />
+        </>
       )}
     </div>
   );
@@ -836,11 +939,14 @@ function ModelList({
   groups,
   choice,
   onChoose,
+  onClear,
 }: {
   readonly labelledBy: string;
   readonly groups: readonly CatalogGroup<OfferedEntry>[];
   readonly choice: string;
   readonly onChoose: (next: string) => void;
+  /** Set when the filters leave no model: the list says so and offers to clear them. */
+  readonly onClear?: () => void;
 }): JSX.Element {
   const frame = useRef<HTMLDivElement>(null);
   // In the order the rows are drawn, which is the order the arrows walk.
@@ -890,6 +996,14 @@ function ModelList({
       onKeyDown={onKeyDown}
       className="vs-scroll-fade-y flex max-h-[min(17rem,38dvh)] flex-col overflow-y-auto rounded-xl border border-border p-1"
     >
+      {onClear !== undefined && (
+        <div className="flex flex-col items-center gap-1 px-2.5 py-4 text-center" data-testid="model-none">
+          <p className="text-xs text-muted-foreground">No model matches the filters.</p>
+          <Button variant="link" className="h-auto p-0 text-xs" data-testid="model-clear-filters" onClick={onClear}>
+            Clear filters
+          </Button>
+        </div>
+      )}
       {groups.map((group, at) => (
         <div key={group.key} className="flex flex-col">
           <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">{group.label}</p>

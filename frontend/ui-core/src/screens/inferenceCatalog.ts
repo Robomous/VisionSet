@@ -143,6 +143,8 @@ function groupKey(task: string | undefined, prompt: string): string {
 export interface CatalogGroup<T extends OfferedEntry = OfferedEntry> {
   /** The `task:prompt` pair the group holds, or the bare capability of a legacy entry with no task. */
   readonly key: string;
+  /** The task the heading names, or `undefined` for a legacy capability no heading names a task for. */
+  readonly task: string | undefined;
   readonly label: string;
   readonly entries: readonly T[];
 }
@@ -187,10 +189,11 @@ export function entriesOf(providers: readonly InstalledProvider[]): readonly Off
  * actually run.
  */
 export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonly CatalogGroup<T>[] {
-  const held = new Map<string, { label: string; entries: T[] }>();
-  function hold(key: string, label: string, entry: T): void {
+  const held = new Map<string, { task: string | undefined; label: string; entries: T[] }>();
+  function hold(task: string | undefined, prompt: string, label: string, entry: T): void {
+    const key = groupKey(task, prompt);
     const group = held.get(key);
-    if (group === undefined) held.set(key, { label, entries: [entry] });
+    if (group === undefined) held.set(key, { task, label, entries: [entry] });
     else if (!group.entries.includes(entry)) group.entries.push(entry);
   }
 
@@ -198,7 +201,7 @@ export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonl
     const offers = offersOf(entry);
     if (offers.length === 0) {
       const heading = headingFor(entry.capability);
-      hold(groupKey(heading?.task, entry.capability), heading?.label ?? entry.capability, entry);
+      hold(heading?.task, entry.capability, heading?.label ?? entry.capability, entry);
       continue;
     }
     for (const offer of offers) {
@@ -209,7 +212,7 @@ export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonl
           : heading?.task === offer.task
             ? heading.label
             : offerLabel(offer);
-      hold(groupKey(offer.task, offer.prompt), label, entry);
+      hold(offer.task, offer.prompt, label, entry);
     }
   }
 
