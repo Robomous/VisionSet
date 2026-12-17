@@ -600,6 +600,18 @@ the cell as a model score of 1 and not a probability. A cell whose propagated pr
 for their run carries a `ChevronsDown` beside its mark and *score low for this run* in its name, with its own
 legend entry; a previewed track's frames are never marked low.
 
+A help button (`CircleHelp`, *What the marks mean*) ends the legend row and opens a popover that
+explains every sign a cell can draw, each beside the same icon or swatch and the same words the
+legend and the cell's name use: the progress strip with each progress tint; on the cell, *on the
+track*, *not on it*, *other job*, *on the track, other job*, *dimmed* (not writable here; the cell's
+name says why), *this frame* (ringed), *frames missing* (a hairline before a cell where the source
+holds no frames in between) and *run stopped: frame already has work* (a warning notch); the
+previewed proposal's dashed bar; each mark; *score low for this run*; and the *run range* line under
+the cells that the tracking run's range covers. Under the list it says the score rules: a raw model
+score from 0 to 1, never a percent or a probability; low is relative to its run; low and stale are
+separate signs. Enter or Space opens it, focus moves into it, and Escape closes only the popover and
+returns focus to the button.
+
 **Correcting the followed track from this frame**: *Split here* cuts it at this occurrence (`POST
 /jobs/{id}/tracks/{id}/split`), *Merge…* takes another track of the same source into it (`…/merge`),
 and *Reset from here* takes its observations at this frame and after off the track in one request
