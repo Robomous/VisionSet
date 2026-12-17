@@ -305,6 +305,12 @@ describe("a score low for its run", () => {
     expect(ids([0.4, 0.5, 0.5, 0.9, 0.9, 0.9, 0.9, 0.9])).toEqual(["s0"]);
   });
 
+  it("leaves a score that is not a finite number out of the run", () => {
+    expect(ids([Number.NaN, 0.9, 0.92, 0.2, 0.95])).toEqual(["s3"]);
+    expect(ids([Number.NaN, Number.POSITIVE_INFINITY, 0.1, 0.9, 0.95])).toEqual([]);
+    expect(ids([Number.NEGATIVE_INFINITY, 0.5, 0.9, 0.92, 0.95])).toEqual(["s1"]);
+  });
+
   it("flags an occurrence on the timeline only when every proposal there is low", () => {
     const at = (id: string, position: number, confidence: number, rank = 0) => ({ ...proposal(id, position, rank), confidence });
     const set = { ...SET, proposals: [

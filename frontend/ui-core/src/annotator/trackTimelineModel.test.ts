@@ -104,23 +104,19 @@ describe("a proposal's score", () => {
     expect(scoreWords(1)).not.toContain("%");
   });
 
-  it("says a low score for its run on the cell, from a previewed frame or a propagated occurrence", () => {
+  it("says a low score for its run on a propagated occurrence's cell only", () => {
     const cells = timelineCells({
       occurrences: OCCURRENCES,
       track: null,
       jobAssets: JOB,
       currentPosition: null,
-      ghost: [
-        { occurrenceId: "o2", confidence: 0.4, low: true },
-        { occurrenceId: "o3", confidence: 0.9, low: false },
-      ],
+      ghost: [{ occurrenceId: "o2", confidence: 0.1 }],
       low: new Set(["o6"]),
     });
     const by = new Map(cells.map((one) => [one.position, one]));
-    expect(cells.filter((one) => one.low).map((one) => one.position)).toEqual([2, 6]);
-    expect(cellWords(by.get(2)!)).toContain(`score ${LOW_FOR_RUN}`);
+    expect(cells.filter((one) => one.low).map((one) => one.position)).toEqual([6]);
     expect(cellWords(by.get(6)!)).toContain(`score ${LOW_FOR_RUN}`);
-    expect(cellWords(by.get(3)!)).not.toContain(LOW_FOR_RUN);
+    expect(cellWords(by.get(2)!)).not.toContain(LOW_FOR_RUN);
   });
 });
 

@@ -652,10 +652,12 @@ export const LOW_SCORE_MIN_SPREAD = 0.05;
 /**
  * The ids whose score is among the lowest quarter of this run's — relative to
  * the run, never a threshold, because the score is uncalibrated. Nothing is low
- * in a run under four proposals or one whose scores do not spread. Tied scores
+ * in a run under four proposals or one whose scores do not spread, and a score
+ * that is not a finite number is left out of the run. Tied scores
  * are treated alike: a tie that would overfill the quarter is left out whole.
  */
-export function lowForRun(proposals: readonly { readonly id: string; readonly confidence: number }[]): ReadonlySet<string> {
+export function lowForRun(all: readonly { readonly id: string; readonly confidence: number }[]): ReadonlySet<string> {
+  const proposals = all.filter((one) => Number.isFinite(one.confidence));
   if (proposals.length < LOW_SCORE_MIN_PROPOSALS) return new Set();
   const scores = proposals.map((one) => one.confidence).sort((a, b) => a - b);
   // A spread of exactly 0.05 survives floating point: 0.95 - 0.9 is 0.04999….

@@ -152,6 +152,7 @@ interface World {
   revision: string;
   /** While set, an acceptance is held until it settles. */
   acceptGate: Promise<void> | null;
+  proposals: typeof PROPOSALS;
 }
 
 let world: World;
@@ -174,7 +175,7 @@ function answer(method: string, path: string): Response {
     world.run = { ...world.run, cancel_requested: true };
     return json(world.run);
   }
-  if (method === "GET" && path === `/jobs/${JOB}/track-proposals/${RUN}`) return json(PROPOSALS);
+  if (method === "GET" && path === `/jobs/${JOB}/track-proposals/${RUN}`) return json(world.proposals);
   if (method === "POST" && path === `/jobs/${JOB}/track-proposals/accept`) {
     if (world.refuseAccept !== null) return json(world.refuseAccept.body, world.refuseAccept.status);
     return json({ tracks: [{ ...TRACK, id: "prop-1" }], annotations_written: 2, already_accepted: 0 });
@@ -183,7 +184,7 @@ function answer(method: string, path: string): Response {
 }
 
 beforeEach(() => {
-  world = { run: backgroundJob("running"), refuseLaunch: null, refuseAccept: null, revision: "main", acceptGate: null };
+  world = { run: backgroundJob("running"), refuseLaunch: null, refuseAccept: null, revision: "main", acceptGate: null, proposals: PROPOSALS };
   sent.length = 0;
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -416,6 +417,16 @@ describe("reviewing what a run proposed", () => {
     expect(screen.getByTestId("track-ghost-occ-3")).toBeTruthy();
     expect(screen.queryByTestId("track-ghost-occ-1")).toBeNull();
     expect(screen.getByTestId("track-cell-occ-3").dataset["state"]).toBe("gap");
+  });
+
+  it("says a previewed frame's score without a percent and never marks a track's frames low for the run", async () => {
+    world.proposals = { ...PROPOSALS, tracks: [{ id: "prop-1", label_class: "car", frames: [frame(0, 0.9), frame(1, 0.92), frame(2, 0.2), frame(3, 0.95)] }] };
+    await reviewing();
+    await userEvent.click(screen.getByTestId("track-proposal-prop-1-preview"));
+    const cell = screen.getByTestId("track-cell-occ-2").getAttribute("aria-label");
+    expect(cell).toContain("proposed, model score 0.20 of 1, not a probability");
+    expect(cell).not.toContain("low for this run");
+    expect(screen.getByTestId("track-timeline").querySelector("[data-low]")).toBeNull();
   });
 
   it("rejecting and discarding send nothing", async () => {

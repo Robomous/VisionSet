@@ -67,8 +67,6 @@ export const LOW_FOR_RUN_NOTE =
 export interface GhostFrame {
   readonly occurrenceId: string;
   readonly confidence: number;
-  /** Its score is among the lowest of the proposal it belongs to. */
-  readonly low?: boolean;
 }
 
 export type CellState = "observed" | "gap" | "outside";
@@ -126,7 +124,6 @@ export function timelineCells(input: TimelineInput): readonly TimelineCell[] {
     const on = observed.has(occurrence.id);
     const missingBefore = previous === null ? 0 : Math.max(0, occurrence.position - previous - 1);
     previous = occurrence.position;
-    const ghost = ghosts.get(occurrence.id) ?? null;
     return {
       key: occurrence.id,
       occurrenceId: occurrence.id,
@@ -139,11 +136,11 @@ export function timelineCells(input: TimelineInput): readonly TimelineCell[] {
       progress: asset?.progress ?? null,
       current: occurrence.position === input.currentPosition,
       missingBefore,
-      ghost,
+      ghost: ghosts.get(occurrence.id) ?? null,
       inRange: range !== null && occurrence.position >= range.start && occurrence.position <= range.end,
       stop: input.stoppedAt != null && occurrence.position === input.stoppedAt,
       mark: input.marks?.get(occurrence.id) ?? null,
-      low: ghost?.low === true || input.low?.has(occurrence.id) === true,
+      low: input.low?.has(occurrence.id) === true,
     };
   });
 }

@@ -44,7 +44,7 @@ import {
   type TrackRunOutcome,
   type TrackRunSession,
 } from "./trackRunModel";
-import { lowForRun, lowOccurrences, sequenceMarks, type PropagationSession, type SelectedSeed } from "./propagationModel";
+import { lowOccurrences, sequenceMarks, type PropagationSession, type SelectedSeed } from "./propagationModel";
 import {
   adjacentTrack,
   timelineCells,
@@ -271,21 +271,21 @@ function useCells(
 ): readonly TimelineCell[] {
   const rangeStart = range?.start ?? null;
   const rangeEnd = range?.end ?? null;
-  return useMemo(() => {
-    const frames = previewed?.frames.map((one) => ({ id: one.occurrence_id, confidence: one.confidence })) ?? null;
-    const lowFrames = frames === null ? null : lowForRun(frames);
-    return timelineCells({
-      occurrences,
-      track,
-      jobAssets,
-      currentPosition,
-      ghost: frames?.map((one) => ({ occurrenceId: one.id, confidence: one.confidence, low: lowFrames?.has(one.id) === true })) ?? null,
-      range: rangeStart === null || rangeEnd === null ? null : { start: rangeStart, end: rangeEnd },
-      stoppedAt,
-      marks,
-      low,
-    });
-  }, [occurrences, track, jobAssets, currentPosition, previewed, rangeStart, rangeEnd, stoppedAt, marks, low]);
+  return useMemo(
+    () =>
+      timelineCells({
+        occurrences,
+        track,
+        jobAssets,
+        currentPosition,
+        ghost: previewed?.frames.map((one) => ({ occurrenceId: one.occurrence_id, confidence: one.confidence })) ?? null,
+        range: rangeStart === null || rangeEnd === null ? null : { start: rangeStart, end: rangeEnd },
+        stoppedAt,
+        marks,
+        low,
+      }),
+    [occurrences, track, jobAssets, currentPosition, previewed, rangeStart, rangeEnd, stoppedAt, marks, low],
+  );
 }
 
 /** Launching a run, cancelling it, and accepting what the reviewer kept. */

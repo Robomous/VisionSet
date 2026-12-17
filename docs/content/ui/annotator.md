@@ -596,9 +596,9 @@ chevrons follow the previous or next track. The keys are `b` / `f` along the fol
 its gaps, and `m` / `shift+m` to the next or previous track, listed on the shortcut sheet while the
 frame sits in a sequence; each answers nothing where there is nowhere to go. A score is said only
 where the wire carries it: a stored observation has none, a proposed box has its detector's, named in
-the cell as a model score of 1 and not a probability. A cell whose proposals all score low for their
-run carries a `ChevronsDown` beside its mark and *score low for this run* in its name, with its own
-legend entry.
+the cell as a model score of 1 and not a probability. A cell whose propagated proposals all score low
+for their run carries a `ChevronsDown` beside its mark and *score low for this run* in its name, with its own
+legend entry; a previewed track's frames are never marked low.
 
 **Correcting the followed track from this frame**: *Split here* cuts it at this occurrence (`POST
 /jobs/{id}/tracks/{id}/split`), *Merge…* takes another track of the same source into it (`…/merge`),

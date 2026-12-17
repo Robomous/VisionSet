@@ -466,11 +466,11 @@ function ProposalRow({
             </span>
           )}
         </span>
-        <span className="break-words text-muted-foreground" data-testid={`${id}-source`}>
+        <span className="break-words text-muted-foreground" id={`${id}-source`} data-testid={`${id}-source`}>
           {proposalSource(proposal, seedPosition)}
         </span>
         {stale !== null && (
-          <span className="break-words text-muted-foreground" data-testid={`${id}-stale`}>
+          <span className="break-words text-muted-foreground" id={`${id}-stale`} data-testid={`${id}-stale`}>
             {stale}
           </span>
         )}
@@ -513,14 +513,14 @@ function ProposalRow({
 /** The score as a number of 1 and a meter's length, so neither colour nor a percent carries it. */
 function Score({ score, id }: { readonly score: number; readonly id: string }): JSX.Element {
   const words = scoreWords(score);
-  const share = Math.max(0, Math.min(1, score));
+  const share = Number.isFinite(score) ? Math.max(0, Math.min(1, score)) : 0;
   return (
     <span
       role="meter"
       aria-valuemin={0}
       aria-valuemax={1}
-      aria-valuenow={score}
-      aria-valuetext={formatScore(score)}
+      aria-valuenow={share}
+      aria-valuetext={`${formatScore(score)} of 1`}
       aria-label={words}
       title={words}
       className="flex shrink-0 items-center gap-1 pt-px text-xs tabular-nums"
