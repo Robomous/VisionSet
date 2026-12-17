@@ -103,7 +103,7 @@ export interface TrackRegionProps {
   /** The server's id for a shape on this frame, or null while it is not stored. */
   readonly serverIdOf: (localId: string) => string | null;
   /** Save first, then run `then` — only if the save stored everything. */
-  readonly saveThen: (then: () => void) => void;
+  readonly saveThen: (then: () => void, failed?: () => void) => void;
   /** Open the job's asset at that position, saving first, then run `then`. */
   readonly openAsset: (index: number, then: () => void) => void;
   readonly focus: TrackFocus | null;

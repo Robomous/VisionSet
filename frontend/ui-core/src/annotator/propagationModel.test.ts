@@ -9,6 +9,7 @@ import {
   IDLE_PROPAGATION,
   acceptWithheld,
   acceptancePreview,
+  previewSummary,
   fitRange,
   frameRange,
   invertedSelection,
@@ -352,15 +353,32 @@ describe("reviewing in bulk", () => {
   });
 
   it("adds to the selection without a second proposal on a picture already chosen", () => {
-    const next = selectedToo(reviewing(["p5b"]), SET.proposals, ["p4", "p5", "p7"]);
+    const next = selectedToo(reviewing(["p5b"]), SET.proposals, PENDING, ["p4", "p5", "p7"]);
     expect([...next.selected].sort()).toEqual(["p4", "p5b", "p7"]);
+  });
+
+  it("lets a selected proposal that went stale or was accepted hold no picture, so its picture can still be added", () => {
+    for (const status of ["stale", "accepted"] as const) {
+      const statuses = new Map([...PENDING, ["p5b", status]]);
+      const next = selectedToo(reviewing(["p5b"]), SET.proposals, statuses, ["p5"]);
+      expect([...next.selected].sort()).toEqual(["p5", "p5b"]);
+    }
   });
 
   it("inverts within the pending proposals only, and leaves the rejects alone", () => {
     const statuses = new Map([...PENDING, ["p7", "rejected" as const], ["p4", "accepted" as const]]);
     const next = invertedSelection(reviewing(["p5"], ["p7"]), SET.proposals, statuses);
-    expect([...next.selected]).toEqual(["p5b"]);
+    expect([...next.selected]).toEqual([]);
     expect([...next.rejected]).toEqual(["p7"]);
+  });
+
+  it("inverts picture by picture, never choosing two proposals on one picture", () => {
+    const fromNone = invertedSelection(reviewing([]), SET.proposals, PENDING);
+    expect([...fromNone.selected]).toEqual(["p4", "p5", "p7"]);
+    const fromOne = invertedSelection(reviewing(["p4"]), SET.proposals, PENDING);
+    expect([...fromOne.selected]).toEqual(["p5", "p7"]);
+    const fromAlternative = invertedSelection(reviewing(["p5b"]), SET.proposals, PENDING);
+    expect([...fromAlternative.selected]).toEqual(["p4", "p7"]);
   });
 
   it("rejects the selected pending proposals together, and one undo takes exactly those back, selected again", () => {
@@ -368,11 +386,21 @@ describe("reviewing in bulk", () => {
     const rejected = rejectedSelection(reviewing(["p4", "p5", "p7"], ["p5b"]), statuses);
     expect([...rejected.rejected].sort()).toEqual(["p4", "p5", "p5b"]);
     expect([...rejected.selected]).toEqual(["p7"]);
-    const undone = undoneRejection(rejected);
+    const after = new Map([...statuses, ["p4", "rejected" as const], ["p5", "rejected" as const], ["p5b", "rejected" as const]]);
+    const undone = undoneRejection(rejected, SET.proposals, after);
     expect([...undone.rejected]).toEqual(["p5b"]);
     expect([...undone.selected].sort()).toEqual(["p4", "p5", "p7"]);
     expect(undone.lastRejected.size).toBe(0);
     expect(rejectedSelection(reviewing(["p7"]), statuses)).toEqual(reviewing(["p7"]));
+  });
+
+  it("undoes a rejection one proposal per picture, and selects nothing the kernel has since made stale", () => {
+    const rejected = rejectedSelection(reviewing(["p5", "p7"]), PENDING);
+    const meanwhile = { ...rejected, selected: new Set(["p5b"]) };
+    const after = new Map([...PENDING, ["p5", "rejected" as const], ["p7", "stale" as const]]);
+    const undone = undoneRejection(meanwhile, SET.proposals, after);
+    expect([...undone.selected]).toEqual(["p5b"]);
+    expect(undone.rejected.size).toBe(0);
   });
 
   it("previews what an acceptance stores from the review's statuses: frames, labels already there, conflicts, accepted and stale", () => {
@@ -400,6 +428,9 @@ describe("reviewing in bulk", () => {
     expect(acceptWithheld(gone)).toBe("The selected proposals went stale — propagate again for those frames");
     const unread = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p7"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: false });
     expect(previewLines(unread).map((one) => one.key)).toEqual(["sending", "unread"]);
+    expect(previewSummary(unread)).toBe("Stores 1 label · statuses not read yet.");
+    expect(previewSummary(both)).toBe("Stores 2 labels · two proposals on one picture.");
+    expect(previewSummary(gone)).toBe("Nothing to store · 1 selected not sent.");
   });
 
   it("says frame spans compactly, and an acceptance that found everything already stored as nothing new", () => {

@@ -442,10 +442,19 @@ export function selectedOnly(session: PropagationSession, ids: readonly string[]
   return { ...session, selected: new Set(ids) };
 }
 
-/** Add to the selection, keeping one proposal per picture: a picture already chosen keeps its choice. */
-export function selectedToo(session: PropagationSession, proposals: readonly PropagationProposal[], ids: readonly string[]): PropagationSession {
+/**
+ * Add to the selection, keeping one proposal per picture: a picture already
+ * holding a selected pending proposal keeps it. A selected proposal that went
+ * stale or was accepted holds no picture, since it is not sent.
+ */
+export function selectedToo(
+  session: PropagationSession,
+  proposals: readonly PropagationProposal[],
+  statuses: ReadonlyMap<string, ProposalStatus>,
+  ids: readonly string[],
+): PropagationSession {
   const assetOf = new Map(proposals.map((one) => [one.id, one.asset_id]));
-  const taken = new Set([...session.selected].map((id) => assetOf.get(id)));
+  const taken = new Set([...session.selected].filter((id) => statuses.get(id) === "pending").map((id) => assetOf.get(id)));
   const selected = new Set(session.selected);
   for (const id of ids) {
     const asset = assetOf.get(id);
@@ -456,14 +465,19 @@ export function selectedToo(session: PropagationSession, proposals: readonly Pro
   return { ...session, selected };
 }
 
-/** Swap the selected and unselected pending proposals; nothing else is selectable. */
+/**
+ * Invert picture by picture: a picture holding a selected pending proposal is
+ * left with none, and every other picture takes its pending proposal — the
+ * nearest keyframe's where it has two — so an inversion never chooses two on one picture.
+ */
 export function invertedSelection(
   session: PropagationSession,
   proposals: readonly PropagationProposal[],
   statuses: ReadonlyMap<string, ProposalStatus>,
 ): PropagationSession {
-  const pending = proposals.filter((one) => statuses.get(one.id) === "pending").map((one) => one.id);
-  return { ...session, selected: new Set(pending.filter((id) => !session.selected.has(id))) };
+  const pending = proposals.filter((one) => statuses.get(one.id) === "pending");
+  const chosenPictures = new Set(pending.filter((one) => session.selected.has(one.id)).map((one) => one.asset_id));
+  return { ...session, selected: new Set(pendingPerPicture(pending.filter((one) => !chosenPictures.has(one.asset_id)), statuses)) };
 }
 
 /** Reject every selected pending proposal at once. Never stored; `undoneRejection` takes it back. */
@@ -475,12 +489,21 @@ export function rejectedSelection(session: PropagationSession, statuses: Readonl
   return { ...session, selected, rejected: new Set([...session.rejected, ...ids]), lastRejected: new Set(ids) };
 }
 
-/** Take back the last *Reject selected*, selecting again what it rejected and is still rejected. */
-export function undoneRejection(session: PropagationSession): PropagationSession {
+/**
+ * Take back the last *Reject selected*: what it rejected and is still rejected
+ * is pending again, and selected again one per picture where no other selected
+ * pending proposal took the picture meanwhile.
+ */
+export function undoneRejection(
+  session: PropagationSession,
+  proposals: readonly PropagationProposal[],
+  statuses: ReadonlyMap<string, ProposalStatus>,
+): PropagationSession {
   const ids = [...session.lastRejected].filter((id) => session.rejected.has(id));
   const rejected = new Set(session.rejected);
   for (const id of ids) rejected.delete(id);
-  return { ...session, rejected, selected: new Set([...session.selected, ...ids]), lastRejected: NONE };
+  const back = ids.filter((id) => statuses.get(id) === "rejected");
+  return selectedToo({ ...session, rejected, lastRejected: NONE }, proposals, statuses, back);
 }
 
 /** Why the chosen proposals cannot be sent together, or null. */
@@ -791,6 +814,16 @@ export function previewLines(preview: AcceptancePreview): readonly PreviewLine[]
     lines.push({ key: "unread", tone: "warning", text: "Where each proposal stands is not read yet — the server judges each again when you accept." });
   }
   return lines;
+}
+
+/** The preview in one short line, the part read aloud when it changes. */
+export function previewSummary(preview: AcceptancePreview): string {
+  const parts = [preview.sending.length === 0 ? "Nothing to store" : `Stores ${plural(preview.sending.length, "label", "labels")}`];
+  if (preview.conflict !== null) parts.push("two proposals on one picture");
+  const notSent = preview.accepted.length + preview.stale.length;
+  if (notSent > 0) parts.push(`${notSent} selected not sent`);
+  if (!preview.read) parts.push("statuses not read yet");
+  return `${parts.join(" · ")}.`;
 }
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

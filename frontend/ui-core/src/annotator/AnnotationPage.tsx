@@ -2400,11 +2400,12 @@ function Workspace({
    * the save's and stays loud.
    */
   const attempt = useCallback(
-    (then?: () => void): void => {
+    (then?: () => void, failed?: () => void): void => {
       commit().then(
         () => then?.(),
         () => {
-          // Rendered off `save.error`. Nothing to do here but stop.
+          // Rendered off `save.error`; `failed` only lets a caller release what it held.
+          failed?.();
         },
       );
     },

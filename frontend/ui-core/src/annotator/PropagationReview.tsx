@@ -24,6 +24,7 @@ import {
   pendingInFrames,
   pendingPerPicture,
   previewLines,
+  previewSummary,
   propagationDiscarded,
   proposalSource,
   proposalWords,
@@ -63,6 +64,8 @@ export interface PropagationReviewProps {
 
 const BUTTON = "h-8 text-xs pointer-coarse:h-10";
 
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
   const { origin } = set;
@@ -79,6 +82,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const selectedPending = [...session.selected].filter((id) => statuses.get(id) === "pending").length;
   const lastRejected = [...session.lastRejected].filter((id) => session.rejected.has(id)).length;
   const counts = countOf(statuses);
+  const [said, setSaid] = useState("");
 
   return (
     <section className="flex flex-col gap-2" aria-label="Proposed by propagation" data-testid="propagation-review">
@@ -151,30 +155,38 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
             className={BUTTON}
             data-testid="propagation-reject-selected"
             onClick={() => {
-              if (!accepting && selectedPending > 0) onSession((now) => rejectedSelection(now, statuses));
+              if (accepting || selectedPending === 0) return;
+              onSession((now) => rejectedSelection(now, statuses));
+              setSaid(`Rejected ${plural(selectedPending, "proposal", "proposals")} — never stored. Undo reject takes it back.`);
             }}
           >
             <X className="size-3.5" aria-hidden="true" />
             Reject {selectedPending === 0 ? "" : selectedPending} selected
           </Button>
         </Withheld>
-        {lastRejected > 0 && (
+        <Withheld reason={accepting ? "Accepting…" : lastRejected === 0 ? "No rejection of a selection to undo" : null}>
           <Button
             variant="ghost"
             size="sm"
             className={BUTTON}
             data-testid="propagation-undo-reject"
-            disabled={accepting}
-            onClick={() => onSession(undoneRejection)}
+            onClick={() => {
+              if (accepting || lastRejected === 0) return;
+              onSession((now) => undoneRejection(now, set.proposals, statuses));
+              setSaid(`Rejection undone — ${plural(lastRejected, "proposal is", "proposals are")} pending again.`);
+            }}
           >
             <Undo2 className="size-3.5" aria-hidden="true" />
-            Undo reject ({lastRejected})
+            Undo reject{lastRejected === 0 ? "" : ` (${lastRejected})`}
           </Button>
-        )}
+        </Withheld>
         <Button variant="ghost" size="sm" className={BUTTON} data-testid="propagation-discard" disabled={accepting} onClick={() => onSession(propagationDiscarded)}>
           Discard all
         </Button>
       </div>
+      <p className="sr-only" role="status" aria-live="polite" data-testid="propagation-said">
+        {said}
+      </p>
       <p className="text-xs text-muted-foreground">
         Accepted labels are stored at once — undo does not take them back. A rejection stays on this screen and is never
         stored; discarding the run forgets it. A stale proposal says why; propagate again for those frames.
@@ -238,16 +250,19 @@ function SelectionTools({
         >
           Invert
         </Button>
+        <Withheld reason={accepting ? "Accepting…" : session.selected.size === 0 ? "Nothing is selected" : null}>
         <Button
           variant="ghost"
           size="sm"
           className={BUTTON}
           data-testid="propagation-select-clear"
-          disabled={accepting || session.selected.size === 0}
-          onClick={() => onSession((now) => selectedOnly(now, []))}
+          onClick={() => {
+            if (!accepting && session.selected.size > 0) onSession((now) => selectedOnly(now, []));
+          }}
         >
           Clear
         </Button>
+        </Withheld>
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <fieldset className="flex items-end gap-1.5" disabled={accepting}>
@@ -286,7 +301,7 @@ function SelectionTools({
             className={BUTTON}
             data-testid="propagation-select-frames"
             onClick={() => {
-              if (rangeReason === null) onSession((now) => selectedToo(now, set.proposals, inRange));
+              if (rangeReason === null) onSession((now) => selectedToo(now, set.proposals, statuses, inRange));
             }}
           >
             Add these frames
@@ -306,7 +321,7 @@ function SelectionTools({
                   className={BUTTON}
                   data-testid={`propagation-select-seed-${seed.occurrence_id}`}
                   onClick={() => {
-                    if (!accepting && answered.length > 0) onSession((now) => selectedToo(now, set.proposals, answered));
+                    if (!accepting && answered.length > 0) onSession((now) => selectedToo(now, set.proposals, statuses, answered));
                   }}
                 >
                   <SequenceMarkIcon mark="keyframe" className="size-3" />
@@ -330,8 +345,13 @@ function Preview({ preview }: { readonly preview: AcceptancePreview }): JSX.Elem
   const lines = previewLines(preview);
   if (lines.length === 0) return null;
   return (
-    <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-preview" role="status">
-      <span className="font-medium">If you accept</span>
+    <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-preview">
+      <span className="font-medium">
+        If you accept:{" "}
+        <span className="font-normal" role="status" data-testid="propagation-preview-summary">
+          {previewSummary(preview)}
+        </span>
+      </span>
       <ul className="flex flex-col gap-0.5">
         {lines.map((line) => (
           <li key={line.key} className={cn("flex items-start gap-1 break-words", LINE_TONE[line.tone])} data-testid={`propagation-preview-${line.key}`}>

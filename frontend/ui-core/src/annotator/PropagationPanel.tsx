@@ -61,6 +61,8 @@ export interface PropagationPanelProps {
   readonly run: SequenceRun | undefined;
   readonly runError: Error | null;
   readonly launching: boolean;
+  /** Proposals are being accepted, so no run may start. */
+  readonly accepting: boolean;
   readonly cancelling: boolean;
   readonly onLaunch: (connection: Connection) => void;
   readonly onCancel: () => void;
@@ -76,7 +78,7 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
   const connection = form.connectionId === null ? models.candidates[0] : models.candidates.find((one) => one.id === form.connectionId);
   const busy = props.launching || runInFlight(session, props.run, props.runError);
   const launchReason =
-    props.withheld ?? (busy ? "A run is in progress" : connection === undefined ? "Choose a model" : check.ok ? null : check.reason);
+    props.withheld ?? (busy ? "A run is in progress" : props.accepting ? "Accepting…" : connection === undefined ? "Choose a model" : check.ok ? null : check.reason);
 
   const action = (
     <div className="ml-auto">
