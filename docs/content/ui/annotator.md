@@ -658,12 +658,40 @@ only with the review, never stored, and can be taken back; the list shows a reje
 once, while only the kernel's accepted and stale stand over it. The kernel names no reason for a
 stale proposal, so its row says the one the review shows: another proposal for the same picture was
 accepted, and a picture holding a label propagated from these keyframes takes no other; otherwise a
-keyframe, the frame or a confirmed label changed since the run. *Select nearest pending* takes each
-picture's nearest-keyframe proposal; two on one picture, a stale one or an accepted one cannot be
-sent. *Accept selected* saves first, then stores the chosen proposals unchanged with their origin,
-all or none, and says how many were stored; a refusal stores nothing and is said. The keyframes
-and every other stored label are never changed. Recomputing a run after a keyframe correction has no
-REST route and is not offered.
+keyframe, the frame or a confirmed label changed since the run.
+
+**Reviewing in bulk** chooses proposals one at a time by their checkboxes, or several at once:
+*All pending* takes every pending proposal, one per picture — the nearest keyframe's where a picture
+has two; *Invert* swaps the selected and unselected pending proposals; *Clear* empties the
+selection; *Frames from … to …* with *Add these frames* adds that range's pending proposals; and,
+when a run has more than one keyframe, *Add from keyframe* adds the pending proposals one keyframe
+answered, each button counting them. Adding keeps one proposal per picture: a picture already chosen
+keeps its choice. A proposal that is accepted, stale or rejected cannot be selected. One run carries
+one object, so selecting by object is selecting the whole run; the review offers no grouping
+across runs. *If you accept* previews the acceptance from the review's own statuses, never from a
+rule of the client's: how many labels it stores on which frames, all or none; which of those frames
+already hold labels in this job — each proposal is added beside them and nothing stored is changed;
+two proposals on one picture, which the server refuses (`PROPOSAL_MISMATCH`), so *Accept selected*
+is withheld with that reason; and, of the selection, what is already accepted and is not sent again,
+and what reads stale and is not sent. Until the review answers, the preview says the statuses are
+not read yet and the server judges each proposal again. *Reject selected* rejects every selected
+pending proposal at once and *Undo reject* takes exactly that rejection back, selecting those
+proposals again. A rejection — one row's or the selection's — is the reviewer's: it lives on this
+screen, travels only with the review request (`rejected`), is never stored, and is forgotten when
+the run is discarded or another is launched.
+
+*Accept selected* saves first, then sends only the selected pending proposals, unchanged with their
+origin (`POST .../sequence-proposals/accept`); the server stores them all or none. A partial
+acceptance leaves every proposal it did not send as it was: unselected proposals stay pending and
+unselected, and rejections stay rejected. Pressing *Accept* again while the page saves or the
+request is in flight sends no second request. The acceptance is idempotent on the server: a
+proposal already stored is counted, not written again, and the answer says so — *Nothing new was
+stored — all N were already accepted* — while a selection that is all accepted withholds *Accept*
+as nothing to do. A refused acceptance stores nothing and says why in words (`PROPOSAL_STALE`: a
+keyframe, the schema or the model changed; `STALE_WRITE`: a frame changed while storing); the
+selection is kept, the review rereads, and the preview then names the selected frames that went
+stale, so accepting again sends the rest. The keyframes and every other stored label are never
+changed. Recomputing a run after a keyframe correction has no REST route and is not offered.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and
