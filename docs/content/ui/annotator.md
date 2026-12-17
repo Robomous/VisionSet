@@ -579,8 +579,15 @@ are not offered in the editor; splitting and merging are, below.
 followed track's observations fill the cell, a frame not on it is a muted cell, and a frame another
 job holds is a dashed outline that cannot be opened (`Another job holds this frame`). A thin strip
 above each cell carries the frame's progress in the frame dock's tints, and a frame that does not
-declare `annotate` says why in its name. The cell of the occurrence on screen is ringed. A press, or
-Enter after moving with the arrow keys, opens that occurrence through the same save-first path as a
+declare `annotate` says why in its name. The cell of the occurrence on screen is ringed. A row of
+marks under the cells says, by a lucide icon and in the cell's name, never by colour alone: a
+**reviewed keyframe** (`Diamond`: a frame carrying labels at a progress a person judged —
+`annotated`, `review_pending` or `accepted`, the kernel's keyframe rule; no new concept), and, once a
+propagation answered, each occurrence's proposal as **pending** (`CircleDashed`), **accepted**
+(`Check`), **stale** (`TriangleAlert`) or **rejected** (`X`), and a **gap** (`Minus`) where the run
+reached a frame and proposed nothing; the legend names each mark shown. A repeated frame's two
+occurrences carry their own marks. The strip is one tab stop: the arrow keys, Home and End move
+between cells, and a press, or Enter, opens that occurrence through the same save-first path as a
 step. Beside it, `‹ gap ›` steps to the followed track's previous or next frame it misses (only
 between its first and last observation, passing over frames outside the job), and the up and down
 chevrons follow the previous or next track. The keys are `b` / `f` along the followed track, `shift+b` / `shift+f` to
@@ -616,6 +623,32 @@ rejects are held. A change of job, pinned schema, the detector's revision or the
 again on its own. A run still working is never dropped — its answer is judged once it has one — and
 another sequence on screen only hides the review until the run's sequence is back. The run and the
 review are held above the frame, so stepping keeps them.
+
+**Propagating from keyframes** (*Propagate from keyframes*) carries one object from its reviewed
+keyframes through a range of the sequence with a model's [sequence
+session](../annotations.md#propagating-from-keyframes), over the [REST
+routes](../surfaces.md#sequence-auto-labeling-over-rest). The seeds are offered from the followed
+track's observations and the object selected on this frame once it is saved; one on a frame nobody
+judged here, on another job's frame, or that is not a box or a mask is listed disabled with why.
+The direction — *Backward*, *Both ways*, *Forward* — has no default, as the kernel has none. The
+range is a first and last frame (*Fit to the keyframes* fills at most 300 occurrences on the side
+the direction names, or *From this frame* / *To this frame*), and the panel counts the frames the
+seeds reach — a walk stops before another keyframe or a seed's own picture — and those the server
+will skip. *Propagate* is withheld, with the first thing to fix, for no keyframe, keyframes of two
+classes, no direction, a range that does not hold every keyframe, runs off the sequence or spans more
+than 300 frames, and a range in which the seeds reach nothing. The model list puts the SAM 2.1
+checkpoints first; no model capability declares a sequence session, so another model stays offered
+with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The run's progress
+is a bar and `done` of `total` frames; *Cancel the run* asks the queue to stop it, and a cancelled
+run keeps the proposals of the frames it answered for review and says how many were never asked.
+The review lists every proposal with its frame, its keyframe, its confidence and the kernel's status
+(`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
+only with the review, never stored, and can be taken back. *Select nearest pending* takes each
+picture's nearest-keyframe proposal; two on one picture, a stale one or an accepted one cannot be
+sent. *Accept selected* saves first, then stores the chosen proposals unchanged with their origin,
+all or none, and says how many were stored; a refusal stores nothing and is said. The keyframes
+and every other stored label are never changed. Recomputing a run after a keyframe correction has no
+REST route and is not offered.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and
