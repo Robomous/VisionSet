@@ -1,29 +1,44 @@
 /**
  * What a propagation proposed, for a person to keep or leave. Each proposal
  * carries the kernel's status — pending, accepted, stale or rejected — by icon
- * and in words; rejecting or discarding sends nothing, and only Accept writes,
- * all or none.
+ * and in words. Proposals are chosen one at a time, by frames, by keyframe, all
+ * pending, inverted or cleared; a preview says what accepting would store from
+ * the review's own statuses. Rejecting or discarding sends nothing, and only
+ * Accept writes, all or none.
  */
 
-import { Alert, AlertDescription, Badge, Button, Checkbox, cn } from "@robomous/ui-core";
-import { Undo2, X } from "lucide-react";
-import type { Dispatch, JSX, SetStateAction } from "react";
+import { Alert, AlertDescription, Badge, Button, Checkbox, Input, Label, cn } from "@robomous/ui-core";
+import { TriangleAlert, Undo2, X } from "lucide-react";
+import { useId, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
 
+import type { TimelineAsset } from "./trackTimelineModel";
 import { SequenceMarkIcon } from "./TrackTimeline";
 import { Withheld } from "./Withheld";
 import {
-  defaultSelection,
+  acceptWithheld,
+  acceptancePreview,
+  frameRange,
+  invertedSelection,
   originWords,
+  pendingFromKeyframe,
+  pendingInFrames,
+  pendingPerPicture,
+  previewLines,
+  previewSummary,
   propagationDiscarded,
   proposalSource,
   proposalWords,
   rejectedProposal,
+  rejectedSelection,
   restoredProposal,
   selectedOnly,
-  selectionProblem,
+  selectedToo,
   spreadWords,
   staleReason,
   toggledProposal,
+  undoneRejection,
+  undoWords,
+  type AcceptancePreview,
   type PropagationProposal,
   type PropagationProposalSet,
   type PropagationSession,
@@ -33,8 +48,11 @@ import {
 export interface PropagationReviewProps {
   readonly set: PropagationProposalSet;
   readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  /** The server's review has answered, so the statuses are its own. */
+  readonly reviewRead: boolean;
   /** The kernel's statuses could not be read; the list still shows, without them. */
   readonly reviewError: string | null;
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
   readonly session: PropagationSession;
   readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
   /** Why accepting is withheld here, or null. */
@@ -45,15 +63,33 @@ export interface PropagationReviewProps {
   readonly openOccurrence: ((occurrenceId: string) => void) | null;
 }
 
+const BUTTON = "h-8 text-xs pointer-coarse:h-10";
+
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
   const { origin } = set;
   const seedPosition = new Map(origin.seeds.map((one) => [one.occurrence_id, one.position]));
-  const chosen = set.proposals.filter((one) => session.selected.has(one.id) && statuses.get(one.id) === "pending");
-  const pending = defaultSelection(set.proposals, statuses);
-  const acceptReason =
-    props.withheld ?? (accepting ? "Accepting…" : chosen.length === 0 ? "Select the proposals to keep" : selectionProblem(chosen));
+  const preview = acceptancePreview({
+    proposals: set.proposals,
+    selected: session.selected,
+    statuses,
+    jobAssets: props.jobAssets,
+    read: props.reviewRead,
+  });
+  const acceptReason = props.withheld ?? (accepting ? "Accepting…" : acceptWithheld(preview));
+  const pending = pendingPerPicture(set.proposals, statuses);
+  const selectedPending = [...session.selected].filter((id) => statuses.get(id) === "pending").length;
+  const lastRejected = [...session.lastRejected].filter((id) => session.rejected.has(id)).length;
   const counts = countOf(statuses);
+  const [said, setSaid] = useState("");
+  const rejectButton = useRef<HTMLButtonElement>(null);
+  // Every review action replaces the last notice and outcome, so neither outlives the state it described.
+  const act: Dispatch<SetStateAction<PropagationSession>> = (update) => {
+    setSaid("");
+    onSession((now) => ({ ...(typeof update === "function" ? update(now) : update), outcome: null }));
+  };
 
   return (
     <section className="flex flex-col gap-2" aria-label="Proposed by propagation" data-testid="propagation-review">
@@ -83,64 +119,270 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
           The run proposed nothing over these frames.
         </p>
       ) : (
-        <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
-          {set.proposals.map((proposal) => (
-            <ProposalRow
-              key={proposal.id}
-              proposal={proposal}
-              status={statuses.get(proposal.id) ?? "pending"}
-              seedPosition={seedPosition.get(proposal.seed_occurrence_id) ?? null}
-              stale={staleReason(proposal, set.proposals, statuses)}
-              selected={session.selected.has(proposal.id)}
-              accepting={accepting}
-              onToggle={() => onSession((now) => toggledProposal(now, proposal.id))}
-              onReject={() => onSession((now) => rejectedProposal(now, proposal.id))}
-              onRestore={() => onSession((now) => restoredProposal(now, proposal.id))}
-              onOpen={props.openOccurrence === null ? null : () => props.openOccurrence?.(proposal.occurrence_id)}
-            />
-          ))}
-        </ul>
+        <>
+          <SelectionTools set={set} statuses={statuses} session={session} onSession={act} accepting={accepting} pending={pending} />
+          <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
+            {set.proposals.map((proposal) => (
+              <ProposalRow
+                key={proposal.id}
+                proposal={proposal}
+                status={statuses.get(proposal.id) ?? "pending"}
+                seedPosition={seedPosition.get(proposal.seed_occurrence_id) ?? null}
+                stale={staleReason(proposal, set.proposals, statuses)}
+                selected={session.selected.has(proposal.id)}
+                accepting={accepting}
+                onToggle={() => act((now) => toggledProposal(now, proposal.id))}
+                onReject={() => act((now) => rejectedProposal(now, proposal.id))}
+                onRestore={() => act((now) => restoredProposal(now, proposal.id))}
+                onOpen={props.openOccurrence === null ? null : () => props.openOccurrence?.(proposal.occurrence_id)}
+              />
+            ))}
+          </ul>
+          <Preview preview={preview} />
+        </>
       )}
 
       <div className="flex flex-wrap items-center gap-1">
         <Withheld reason={acceptReason}>
           <Button
             size="sm"
-            className="h-8 text-xs pointer-coarse:h-10"
+            className={BUTTON}
             data-testid="propagation-accept"
             onClick={() => {
-              if (acceptReason === null) props.onAccept(chosen);
+              if (acceptReason !== null) return;
+              setSaid("");
+              props.onAccept(preview.sending);
             }}
           >
-            Accept {chosen.length === 0 ? "" : chosen.length} selected
+            Accept {preview.sending.length === 0 ? "" : preview.sending.length} selected
           </Button>
         </Withheld>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 text-xs pointer-coarse:h-10"
-          data-testid="propagation-select-pending"
-          disabled={accepting || pending.length === 0}
-          onClick={() => onSession((now) => selectedOnly(now, pending))}
-        >
-          Select nearest pending
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 text-xs pointer-coarse:h-10"
-          data-testid="propagation-discard"
-          disabled={accepting}
-          onClick={() => onSession(propagationDiscarded)}
-        >
+        <Withheld reason={accepting ? "Accepting…" : selectedPending === 0 ? "Select pending proposals to reject" : null}>
+          <Button
+            variant="outline"
+            size="sm"
+            className={BUTTON}
+            ref={rejectButton}
+            data-testid="propagation-reject-selected"
+            onClick={() => {
+              if (accepting || selectedPending === 0) return;
+              act((now) => rejectedSelection(now, statuses));
+              setSaid(`Rejected ${plural(selectedPending, "proposal", "proposals")} — never stored. Undo reject takes it back.`);
+            }}
+          >
+            <X className="size-3.5" aria-hidden="true" />
+            Reject {selectedPending === 0 ? "" : selectedPending} selected
+          </Button>
+        </Withheld>
+        {lastRejected > 0 && (
+          <Withheld reason={accepting ? "Accepting…" : null}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={BUTTON}
+              data-testid="propagation-undo-reject"
+              onClick={() => {
+                if (accepting) return;
+                const next = undoneRejection(session, set.proposals, statuses);
+                const again = [...next.selected].filter((id) => !session.selected.has(id)).length;
+                act(() => next);
+                setSaid(undoWords(again, lastRejected - again));
+                // The button unmounts with nothing left to undo; focus goes to the control beside it.
+                rejectButton.current?.focus();
+              }}
+            >
+              <Undo2 className="size-3.5" aria-hidden="true" />
+              Undo reject ({lastRejected})
+            </Button>
+          </Withheld>
+        )}
+        <Button variant="ghost" size="sm" className={BUTTON} data-testid="propagation-discard" disabled={accepting} onClick={() => act(propagationDiscarded)}>
           Discard all
         </Button>
       </div>
+      <p className="sr-only" role="status" aria-live="polite" data-testid="propagation-said">
+        {said}
+      </p>
       <p className="text-xs text-muted-foreground">
-        Accepted labels are stored at once — undo does not take them back. A stale proposal says why; propagate again for
-        those frames.
+        Accepted labels are stored at once — undo does not take them back. A rejection stays on this screen and is never
+        stored; discarding the run forgets it. A stale proposal says why; propagate again for those frames.
       </p>
     </section>
+  );
+}
+
+function SelectionTools({
+  set,
+  statuses,
+  session,
+  onSession,
+  accepting,
+  pending,
+}: {
+  readonly set: PropagationProposalSet;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly session: PropagationSession;
+  readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
+  readonly accepting: boolean;
+  readonly pending: readonly string[];
+}): JSX.Element {
+  const ids = useId();
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const range = frameRange(start, end);
+  const inRange = typeof range === "string" ? [] : pendingInFrames(set.proposals, statuses, range);
+  const rangeReason = accepting
+    ? "Accepting…"
+    : typeof range === "string"
+      ? range
+      : inRange.length === 0
+        ? `No pending proposal in frames ${range.start}–${range.end}`
+        : null;
+  const anyPending = set.proposals.some((one) => statuses.get(one.id) === "pending");
+  const seeds = set.origin.seeds;
+
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="propagation-selection">
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Select proposals">
+        <span className="mr-1 text-xs font-medium text-muted-foreground">Select</span>
+        <Button
+          variant="outline"
+          size="sm"
+          className={BUTTON}
+          data-testid="propagation-select-pending"
+          title="Every pending proposal, one per picture — the nearest keyframe's where a picture has two"
+          disabled={accepting || pending.length === 0}
+          onClick={() => onSession((now) => selectedOnly(now, pending))}
+        >
+          All pending
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={BUTTON}
+          data-testid="propagation-select-invert"
+          disabled={accepting || !anyPending}
+          onClick={() => onSession((now) => invertedSelection(now, set.proposals, statuses))}
+        >
+          Invert
+        </Button>
+        <Withheld reason={accepting ? "Accepting…" : session.selected.size === 0 ? "Nothing is selected" : null}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={BUTTON}
+          data-testid="propagation-select-clear"
+          onClick={() => {
+            if (!accepting && session.selected.size > 0) onSession((now) => selectedOnly(now, []));
+          }}
+        >
+          Clear
+        </Button>
+        </Withheld>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <fieldset className="flex min-w-0 flex-wrap items-end gap-1.5" disabled={accepting}>
+          <legend className="sr-only">Select by frames</legend>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${ids}-from`} className="text-xs font-medium text-muted-foreground">
+              Frames from
+            </Label>
+            <Input
+              id={`${ids}-from`}
+              data-testid="propagation-select-from"
+              inputMode="numeric"
+              className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
+              value={start}
+              onChange={(event) => setStart(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${ids}-to`} className="text-xs font-medium text-muted-foreground">
+              to
+            </Label>
+            <Input
+              id={`${ids}-to`}
+              data-testid="propagation-select-to"
+              inputMode="numeric"
+              className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
+              value={end}
+              onChange={(event) => setEnd(event.target.value)}
+            />
+          </div>
+        </fieldset>
+        <Withheld reason={rangeReason}>
+          <Button
+            variant="outline"
+            size="sm"
+            className={BUTTON}
+            data-testid="propagation-select-frames"
+            onClick={() => {
+              if (rangeReason === null) onSession((now) => selectedToo(now, set.proposals, statuses, inRange));
+            }}
+          >
+            Add these frames
+          </Button>
+        </Withheld>
+      </div>
+      {seeds.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Select by keyframe">
+          <span className="mr-1 text-xs font-medium text-muted-foreground">Add from keyframe</span>
+          {seeds.map((seed) => {
+            const answered = pendingFromKeyframe(set.proposals, statuses, seed.occurrence_id);
+            return (
+              <Withheld key={seed.occurrence_id} reason={accepting ? "Accepting…" : answered.length === 0 ? "No pending proposal from this keyframe" : null}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={BUTTON}
+                  data-testid={`propagation-select-seed-${seed.occurrence_id}`}
+                  onClick={() => {
+                    if (!accepting && answered.length > 0) onSession((now) => selectedToo(now, set.proposals, statuses, answered));
+                  }}
+                >
+                  <SequenceMarkIcon mark="keyframe" className="size-3" />
+                  {seed.position} ({answered.length})
+                </Button>
+              </Withheld>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Frames and keyframes add to the selection, one proposal per picture; a picture already chosen keeps its choice.
+      </p>
+    </div>
+  );
+}
+
+const LINE_TONE = { plain: "text-muted-foreground", warning: "text-foreground" } as const;
+
+function Preview({ preview }: { readonly preview: AcceptancePreview }): JSX.Element | null {
+  const lines = previewLines(preview);
+  const blocked = preview.conflict !== null;
+  if (preview.sending.length === 0 && lines.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-preview">
+      <p className={cn("flex items-start gap-1 break-words", blocked && "text-destructive")}>
+        {blocked && <TriangleAlert className="mt-px size-3 shrink-0" aria-hidden="true" />}
+        <span className="min-w-0">
+          <span className="font-medium">{blocked ? "Accept is withheld: " : "If you accept: "}</span>
+          <span role="status" data-testid="propagation-preview-summary">
+            {previewSummary(preview)}
+          </span>
+        </span>
+      </p>
+      {lines.length > 0 && (
+        <ul className="flex flex-col gap-0.5">
+          {lines.map((line) => (
+            <li key={line.key} className={cn("flex items-start gap-1 break-words", LINE_TONE[line.tone])} data-testid={`propagation-preview-${line.key}`}>
+              {line.tone !== "plain" && <TriangleAlert className="mt-px size-3 shrink-0 text-warning" aria-hidden="true" />}
+              <span className="min-w-0">{line.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -183,6 +425,7 @@ function ProposalRow({
         id={`${id}-select`}
         checked={selected && pending}
         disabled={accepting || !pending}
+        className="focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         onCheckedChange={onToggle}
         aria-label={`Keep ${words}`}
         data-testid={`${id}-select`}
@@ -230,8 +473,10 @@ function ProposalRow({
         >
           <Undo2 className="size-3.5" aria-hidden="true" />
         </Button>
+      ) : !pending ? (
+        <span aria-hidden="true" className="size-5 shrink-0 pointer-coarse:size-10" data-testid={`${id}-no-reject`} />
       ) : (
-        <Withheld reason={accepting ? "Accepting…" : pending ? null : `Only a pending proposal can be rejected`}>
+        <Withheld reason={accepting ? "Accepting…" : null}>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -239,7 +484,7 @@ function ProposalRow({
             aria-label={`Reject ${words} — it is never written`}
             data-testid={`${id}-reject`}
             onClick={() => {
-              if (!accepting && pending) onReject();
+              if (!accepting) onReject();
             }}
           >
             <X className="size-3.5" aria-hidden="true" />

@@ -15,7 +15,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
-import { IDLE_PROPAGATION, STALE_CHANGED, type SelectedSeed } from "./propagationModel";
+import { ACCEPT_DROPPED } from "./SequencePropagation";
+import { IDLE_PROPAGATION, STALE_CHANGED, rejectedProposal, type SelectedSeed } from "./propagationModel";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
@@ -150,6 +151,12 @@ interface World {
   saveHolds: boolean;
   /** While set, a review is held until it settles. */
   reviewGate: Promise<void> | null;
+  /** While set, each save's continuation waits here until the test runs it. */
+  deferredSaves: (() => void)[] | null;
+  /** While set, the page's save is refused: `failed` runs and `then` never does. */
+  saveFails: boolean;
+  /** While set, an acceptance is held until it settles. */
+  acceptGate: Promise<void> | null;
 }
 
 let world: World;
@@ -183,8 +190,9 @@ function answer(method: string, path: string, body: unknown): Response {
   if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/accept`) {
     if (world.refuseAccept !== null) return json(world.refuseAccept.body, world.refuseAccept.status);
     const asked = body as { proposals: { id: string }[] };
+    const already = asked.proposals.filter((one) => world.accepted.has(one.id)).length;
     for (const one of asked.proposals) world.accepted.add(one.id);
-    return json({ written: [], already_accepted: 0 });
+    return json({ written: [], already_accepted: already });
   }
   return json({ code: "NOT_FOUND", message: `no ${path}` }, 404);
 }
@@ -200,6 +208,9 @@ beforeEach(() => {
     onCancel: sequenceRun("cancelled", { done: 1, total: 4, outcome: "cancelled", proposals: proposalSet([2]), unanswered: 3 }),
     saveHolds: false,
     reviewGate: null,
+    deferredSaves: null,
+    saveFails: false,
+    acceptGate: null,
   };
   sent.length = 0;
   stubResizeObserver();
@@ -209,6 +220,7 @@ beforeEach(() => {
     const body = text === "" ? null : (JSON.parse(text) as unknown);
     sent.push({ method: request.method, path, body });
     if (path.endsWith("/sequence-proposals/review") && world.reviewGate !== null) await world.reviewGate;
+    if (path.endsWith("/sequence-proposals/accept") && world.acceptGate !== null) await world.acceptGate;
     return answer(request.method, path, body);
   });
 });
@@ -219,9 +231,11 @@ afterEach(() => {
 
 const openAsset = vi.fn((_index: number, then: () => void) => then());
 /** The page's save-first path: it records that it ran, then lets `then` run unless a save is held. */
-const saveThen = vi.fn((then: () => void) => {
+const saveThen = vi.fn((then: () => void, failed?: () => void) => {
   sent.push({ method: "SAVE", path: "save", body: null });
-  if (!world.saveHolds) then();
+  if (world.saveFails) failed?.();
+  else if (world.deferredSaves !== null) world.deferredSaves.push(then);
+  else if (!world.saveHolds) then();
 });
 
 const LAUNCHED: TrackRunSession = {
@@ -249,6 +263,11 @@ function Harness({
   return (
     <>
     <button type="button" data-testid="harness-step" onClick={() => setOnSelection(false)} />
+    <button
+      type="button"
+      data-testid="harness-reject-p3"
+      onClick={() => setSession((now) => ({ ...now, propagation: rejectedProposal(now.propagation, "p3") }))}
+    />
     <TrackSequenceTools
       jobId={JOB}
       batchId="batch"
@@ -530,5 +549,212 @@ describe("reviewing what a propagation proposed", () => {
     await userEvent.click(screen.getByTestId("propagation-discard"));
     expect(screen.queryByTestId("propagation-review")).toBeNull();
     expect(writes()).toHaveLength(before);
+  });
+});
+
+const accepts = (): { proposals: { id: string }[] }[] =>
+  writes()
+    .filter((one) => one.path.endsWith("/accept"))
+    .map((one) => one.body as { proposals: { id: string }[] });
+const status = (id: string): string | undefined => screen.getByTestId(`propagation-proposal-${id}`).dataset["status"];
+
+describe("reviewing in bulk", () => {
+  it("accepts only the selected proposals and leaves every other one, and every rejection, as it was", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on frame 2, all or none.");
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await waitFor(() => expect(status("p2")).toBe("accepted"));
+    expect(accepts().map((one) => one.proposals.map((p) => p.id))).toEqual([["p2"]]);
+    expect(status("p3")).toBe("pending");
+    expect(status("p4")).toBe("rejected");
+    expect(screen.getByTestId("propagation-proposal-p3-select").getAttribute("data-state")).toBe("unchecked");
+    expect(reviews().at(-1)?.rejected).toEqual(["p4"]);
+  });
+
+  it("sends one acceptance however many times Accept is pressed, during the save and while the request is in flight", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    world.deferredSaves = [];
+    let release = (): void => {};
+    world.acceptGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).toBe("Accepting…");
+    expect(screen.getByTestId("propagation-discard").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("propagation-proposal-p2-select").hasAttribute("disabled")).toBe(true);
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    const queued = world.deferredSaves;
+    expect(queued).toHaveLength(1);
+    world.deferredSaves = null;
+    queued[0]!();
+    await waitFor(() => expect(accepts()).toHaveLength(1));
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).toBe("Accepting…");
+    release();
+    await screen.findByTestId("propagation-done");
+    world.acceptGate = null;
+    expect(accepts()).toHaveLength(1);
+  });
+
+  it("gives Accept back when the page's save is refused, having sent nothing", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    world.saveFails = true;
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).toBeNull();
+    expect(accepts()).toHaveLength(0);
+  });
+
+  it("drops an acceptance whose selection changed while the frame saved, and says so", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    world.deferredSaves = [];
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    const queued = world.deferredSaves;
+    world.deferredSaves = null;
+    await userEvent.click(screen.getByTestId("harness-reject-p3"));
+    queued[0]!();
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(ACCEPT_DROPPED);
+    expect(accepts()).toHaveLength(0);
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).toBeNull();
+  });
+
+  it("rejects the selection at once, sends it only to the review, and one undo selects it again", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    expect(["p2", "p3", "p4"].map(status)).toEqual(["rejected", "rejected", "rejected"]);
+    await waitFor(() => expect(reviews().at(-1)?.rejected).toEqual(["p2", "p3", "p4"]));
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).toBe("Select the proposals to keep");
+    await userEvent.click(screen.getByTestId("propagation-undo-reject"));
+    expect(["p2", "p3", "p4"].map(status)).toEqual(["pending", "pending", "pending"]);
+    expect(screen.getByTestId("propagation-accept").textContent).toBe("Accept 3 selected");
+    expect(screen.queryByTestId("propagation-undo-reject")).toBeNull();
+    expect(accepts()).toHaveLength(0);
+  });
+
+  it("moves focus to Reject selected when Undo reject goes, keeps Clear in place, and announces a bulk reject and its undo politely", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    const said = screen.getByTestId("propagation-said");
+    expect(said.getAttribute("aria-live")).toBe("polite");
+    expect(said.textContent).toBe("Rejected 3 proposals — never stored. Undo reject takes it back.");
+    const undo = screen.getByTestId("propagation-undo-reject");
+    await userEvent.click(undo);
+    expect(said.textContent).toBe("Rejection undone — 3 proposals selected again.");
+    expect(screen.queryByTestId("propagation-undo-reject")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("propagation-reject-selected"));
+    const clear = screen.getByTestId("propagation-select-clear");
+    await userEvent.click(clear);
+    expect(document.activeElement).toBe(clear);
+    expect(clear.getAttribute("data-reason")).toBe("Nothing is selected");
+  });
+
+  it("makes only the preview's summary live, not its list", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    const preview = screen.getByTestId("propagation-preview");
+    expect(preview.getAttribute("role")).toBeNull();
+    expect(within(preview).getAllByRole("status")).toEqual([screen.getByTestId("propagation-preview-summary")]);
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 3 labels on frames 2–4, all or none.");
+  });
+
+  it("says truthfully what an undo left pending, and clears the notice and the outcome on the next action", async () => {
+    const alternative = { ...proposal(2), id: "p2b", rank: 1 };
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: { ...proposalSet([2, 3]), proposals: [proposal(2), alternative, proposal(3)] } });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    await waitFor(() => expect(reviews().length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2b-select"));
+    await userEvent.click(screen.getByTestId("propagation-undo-reject"));
+    const said = screen.getByTestId("propagation-said");
+    expect(said.textContent).toBe("Rejection undone — 1 proposal selected again; 1 is left pending because its picture already has a chosen proposal.");
+    expect(status("p2")).toBe("pending");
+    expect(screen.getByTestId("propagation-proposal-p2-select").getAttribute("data-state")).toBe("unchecked");
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect(await screen.findByTestId("propagation-done")).toBeTruthy();
+    expect(said.textContent).toBe("");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    expect(screen.queryByTestId("propagation-done")).toBeNull();
+  });
+
+  it("offers no reject on an accepted or stale row, and withholds a conflicting acceptance without saying what it would store", async () => {
+    world.accepted = new Set(["p2"]);
+    world.stale = new Set(["p3"]);
+    const alternative = { ...proposal(4), id: "p4b", rank: 1 };
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: { ...proposalSet([2, 3, 4]), proposals: [proposal(2), proposal(3), proposal(4), alternative] } });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await waitFor(() => expect(status("p2")).toBe("accepted"));
+    expect(screen.queryByTestId("propagation-proposal-p2-reject")).toBeNull();
+    expect(screen.queryByTestId("propagation-proposal-p3-reject")).toBeNull();
+    expect(screen.getByTestId("propagation-proposal-p4-reject")).toBeTruthy();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-select"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4b-select"));
+    const preview = screen.getByTestId("propagation-preview");
+    expect(preview.textContent).toBe("Accept is withheld: Frame 4 holds two proposals — keep one.");
+    expect(preview.querySelector("svg")).not.toBeNull();
+  });
+
+  it("says the statuses are not read while the review shown is the answer to an earlier request", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    await waitFor(() => expect(screen.queryByTestId("propagation-preview-unread")).toBeNull());
+    world.reviewGate = new Promise(() => {});
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
+    expect(await screen.findByTestId("propagation-preview-unread")).toBeTruthy();
+    world.reviewGate = null;
+  });
+
+  it("adds a range of frames to the selection, inverts it and clears it", async () => {
+    await reviewing();
+    await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
+    await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
+    await userEvent.click(screen.getByTestId("propagation-select-frames"));
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 2 labels on frames 3–4, all or none.");
+    await userEvent.click(screen.getByTestId("propagation-select-invert"));
+    expect(screen.getByTestId("propagation-accept").textContent).toBe("Accept 1 selected");
+    expect(screen.getByTestId("propagation-proposal-p2-select").getAttribute("data-state")).toBe("checked");
+    await userEvent.click(screen.getByTestId("propagation-select-clear"));
+    expect(screen.queryByTestId("propagation-preview")).toBeNull();
+  });
+
+  it("says a refused stale acceptance stored nothing, then shows which selected proposal went stale and sends the rest", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    world.stale = new Set(["p3"]);
+    world.refuseAccept = { status: 409, body: { code: "PROPOSAL_STALE", message: "stale" } };
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toContain("Nothing was stored.");
+    await waitFor(() => expect(status("p3")).toBe("stale"));
+    expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Frame 3: stale — not sent; propagate again for it.");
+    expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(STALE_CHANGED);
+    world.refuseAccept = null;
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await waitFor(() => expect(accepts()).toHaveLength(2));
+    expect(accepts()[1]!.proposals.map((one) => one.id)).toEqual(["p2", "p4"]);
+  });
+
+  it("previews a frame that already holds labels, and says an acceptance the server found already stored is nothing new", async () => {
+    world.run = sequenceRun("succeeded", { done: 4, total: 4, outcome: "completed", proposals: proposalSet([1, 2]) });
+    world.reviewGate = new Promise(() => {});
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    world.accepted = new Set(["p2"]);
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    expect(screen.getByTestId("propagation-preview-holding").textContent).toBe(
+      "Frame 1 already holds labels — each proposal is added beside them; nothing stored is changed.",
+    );
+    expect(screen.getByTestId("propagation-preview-unread")).toBeTruthy();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Nothing new was stored — it was already accepted.");
+    world.reviewGate = null;
   });
 });

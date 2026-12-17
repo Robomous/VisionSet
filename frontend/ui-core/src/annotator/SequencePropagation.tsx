@@ -7,7 +7,7 @@
 
 import { Button, cn } from "@robomous/ui-core";
 import { Waypoints } from "lucide-react";
-import { useMemo, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { useConnections, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
@@ -32,6 +32,8 @@ import type { FrameOccurrence, Track } from "./trackQueries";
 import type { TimelineAsset } from "./trackTimelineModel";
 
 const NOTHING: readonly never[] = [];
+
+export const ACCEPT_DROPPED = "Nothing was sent — the run or the selection changed while the frame was saving. Review the selection and accept again.";
 
 /** The launched run, what it proposed once it settled, and where each proposal stands now. */
 export function usePropagationAnswer(jobId: string, sourceId: string, session: PropagationSession) {
@@ -60,7 +62,8 @@ export interface SequencePropagationProps {
   readonly answer: PropagationAnswer;
   /** Why the job takes no propagation now, from its own declaration, or null. Each frame is the server's to judge. */
   readonly withheld: string | null;
-  readonly saveThen: (then: () => void) => void;
+  /** The page's save-first path; `failed` runs when the save is refused and `then` never will. */
+  readonly saveThen: (then: () => void, failed?: () => void) => void;
   readonly openOccurrence: (occurrenceId: string) => void;
 }
 
@@ -105,6 +108,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
           run={session.launch === null ? undefined : answer.run.data}
           runError={answer.run.error}
           launching={actions.launching}
+          accepting={actions.accepting}
           cancelling={actions.cancelling}
           onLaunch={actions.launch}
           onCancel={actions.cancel}
@@ -115,6 +119,8 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
         <PropagationReview
           set={answer.set}
           statuses={answer.statuses}
+          reviewRead={answer.review.data !== undefined && !answer.review.isError && !answer.review.isPlaceholderData}
+          jobAssets={props.jobAssets}
           reviewError={answer.review.isError ? propagationRefusal(answer.review.error) : null}
           session={session}
           onSession={onSession}
@@ -147,6 +153,18 @@ function usePropagationActions(
   const cancelJob = useCancelBackgroundJob();
   const cancelled = useCancelledRun(jobId);
   const acceptMutation = useAcceptSequenceProposals(jobId, batchId);
+  // Held from the press until the request settles or the save fails, so a second press is refused at once.
+  const acceptInFlight = useRef(false);
+  const [acceptAsked, setAcceptAsked] = useState(false);
+  const latest = useRef(session);
+  useLayoutEffect(() => {
+    latest.current = session;
+  });
+
+  function acceptSettled(): void {
+    acceptInFlight.current = false;
+    setAcceptAsked(false);
+  }
 
   function launch(connection: Connection): void {
     if (!check.ok) return;
@@ -192,26 +210,41 @@ function usePropagationActions(
 
   function accept(chosen: readonly PropagationProposal[]): void {
     const set = answer.set;
-    if (set === null || chosen.length === 0) return;
+    const runId = session.launch?.runId;
+    if (set === null || runId === undefined || chosen.length === 0 || acceptInFlight.current) return;
     const ids = new Set(chosen.map((one) => one.id));
+    acceptInFlight.current = true;
+    setAcceptAsked(true);
     onSession((now) => ({ ...now, outcome: null }));
-    saveThen(() =>
-      acceptMutation.mutateAsync({ origin: set.origin, proposals: chosen }).then(
-        (result) =>
-          onSession((now) => ({
-            ...now,
-            selected: new Set([...now.selected].filter((id) => !ids.has(id))),
-            outcome: { tone: "done", text: propagationAcceptanceWords(result) },
-          })),
-        (cause: unknown) => onSession((now) => ({ ...now, outcome: { tone: "error", text: `Nothing was stored. ${propagationRefusal(cause)}` } })),
-      ),
+    saveThen(
+      () => {
+        const now = latest.current;
+        if (now.launch?.runId !== runId || chosen.some((one) => !now.selected.has(one.id) || now.rejected.has(one.id))) {
+          acceptSettled();
+          onSession((later) => ({ ...later, outcome: { tone: "error", text: ACCEPT_DROPPED } }));
+          return;
+        }
+        acceptMutation
+          .mutateAsync({ origin: set.origin, proposals: chosen })
+          .then(
+            (result) =>
+              onSession((later) => ({
+                ...later,
+                selected: new Set([...later.selected].filter((id) => !ids.has(id))),
+                outcome: { tone: "done", text: propagationAcceptanceWords(result) },
+              })),
+            (cause: unknown) => onSession((later) => ({ ...later, outcome: { tone: "error", text: `Nothing was stored. ${propagationRefusal(cause)}` } })),
+          )
+          .finally(acceptSettled);
+      },
+      acceptSettled,
     );
   }
 
   return {
     launching: propose.isPending,
     cancelling: cancelJob.isPending,
-    accepting: acceptMutation.isPending,
+    accepting: acceptAsked || acceptMutation.isPending,
     launch,
     cancel,
     accept,

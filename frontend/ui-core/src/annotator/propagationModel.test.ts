@@ -6,8 +6,22 @@ import {
   NO_LONGER_OFFERED,
   checkPropagation,
   checkWords,
-  defaultSelection,
+  IDLE_PROPAGATION,
+  acceptWithheld,
+  acceptancePreview,
+  previewSummary,
   fitRange,
+  frameRange,
+  invertedSelection,
+  pendingFromKeyframe,
+  pendingInFrames,
+  pendingPerPicture,
+  positionsWords,
+  previewLines,
+  propagationAcceptanceWords,
+  rejectedSelection,
+  selectedToo,
+  undoneRejection,
   propagationModels,
   propagationStanding,
   reachEach,
@@ -299,10 +313,11 @@ describe("choosing proposals", () => {
     expect(Object.fromEntries(statuses)).toEqual({ p4: "rejected", p5: "pending", p5b: "stale", p7: "accepted" });
   });
 
-  it("selects the nearest keyframe's pending proposal, one per picture", () => {
+  it("selects every pending proposal, one per picture, the nearest keyframe's where a picture has two", () => {
     const statuses = new Map(SET.proposals.map((one) => [one.id, "pending" as const]));
-    expect(defaultSelection(SET.proposals, statuses)).toEqual(["p4", "p5", "p7"]);
-    expect(defaultSelection([proposal("q1", 1), proposal("q5", 5)], new Map([["q1", "pending"], ["q5", "pending"]]))).toEqual(["q1"]);
+    expect(pendingPerPicture(SET.proposals, statuses)).toEqual(["p4", "p5", "p7"]);
+    expect(pendingPerPicture([proposal("q1", 1), proposal("q5", 5)], new Map([["q1", "pending"], ["q5", "pending"]]))).toEqual(["q1"]);
+    expect(pendingPerPicture(SET.proposals, new Map([...statuses, ["p5", "rejected" as const]]))).toEqual(["p4", "p5b", "p7"]);
   });
 
   it("says a stale proposal beside an accepted one on its picture stays a suggestion, and any other stale one changed", () => {
@@ -320,6 +335,110 @@ describe("choosing proposals", () => {
   it("refuses two proposals on one picture", () => {
     expect(selectionProblem([proposal("q1", 1), proposal("q5", 5)])).toBe("Frames 1 and 5 show the same picture — keep one proposal there.");
     expect(selectionProblem([proposal("p4", 4), proposal("p7", 7)])).toBeNull();
+  });
+});
+
+const PENDING = new Map(SET.proposals.map((one) => [one.id, "pending" as const]));
+const reviewing = (selected: readonly string[], rejected: readonly string[] = []) => ({ ...IDLE_PROPAGATION, selected: new Set(selected), rejected: new Set(rejected) });
+
+describe("reviewing in bulk", () => {
+  it("selects the pending proposals of a range of frames or of one keyframe, one per picture", () => {
+    expect(pendingInFrames(SET.proposals, PENDING, { start: 5, end: 7 })).toEqual(["p5", "p7"]);
+    expect(pendingInFrames(SET.proposals, new Map([...PENDING, ["p7", "stale" as const]]), { start: 6, end: 7 })).toEqual([]);
+    const other = { ...proposal("k7", 7, 1), seed_occurrence_id: "o1" };
+    expect(pendingFromKeyframe([...SET.proposals, other], new Map([...PENDING, ["k7", "pending" as const]]), "o1")).toEqual(["k7"]);
+    expect(frameRange("5", "2")).toBe("The range ends before it starts");
+    expect(frameRange(" 2", "x")).toBe("Type a first and a last frame");
+    expect(frameRange("2", "5")).toEqual({ start: 2, end: 5 });
+  });
+
+  it("adds to the selection without a second proposal on a picture already chosen", () => {
+    const next = selectedToo(reviewing(["p5b"]), SET.proposals, PENDING, ["p4", "p5", "p7"]);
+    expect([...next.selected].sort()).toEqual(["p4", "p5b", "p7"]);
+  });
+
+  it("lets a selected proposal that went stale or was accepted hold no picture, so its picture can still be added", () => {
+    for (const status of ["stale", "accepted"] as const) {
+      const statuses = new Map([...PENDING, ["p5b", status]]);
+      const next = selectedToo(reviewing(["p5b"]), SET.proposals, statuses, ["p5"]);
+      expect([...next.selected].sort()).toEqual(["p5", "p5b"]);
+    }
+  });
+
+  it("inverts within the pending proposals only, and leaves the rejects alone", () => {
+    const statuses = new Map([...PENDING, ["p7", "rejected" as const], ["p4", "accepted" as const]]);
+    const next = invertedSelection(reviewing(["p5"], ["p7"]), SET.proposals, statuses);
+    expect([...next.selected]).toEqual([]);
+    expect([...next.rejected]).toEqual(["p7"]);
+  });
+
+  it("inverts picture by picture, never choosing two proposals on one picture", () => {
+    const fromNone = invertedSelection(reviewing([]), SET.proposals, PENDING);
+    expect([...fromNone.selected]).toEqual(["p4", "p5", "p7"]);
+    const fromOne = invertedSelection(reviewing(["p4"]), SET.proposals, PENDING);
+    expect([...fromOne.selected]).toEqual(["p5", "p7"]);
+    const fromAlternative = invertedSelection(reviewing(["p5b"]), SET.proposals, PENDING);
+    expect([...fromAlternative.selected]).toEqual(["p4", "p7"]);
+  });
+
+  it("rejects the selected pending proposals together, and one undo takes exactly those back, selected again", () => {
+    const statuses = new Map([...PENDING, ["p7", "accepted" as const]]);
+    const rejected = rejectedSelection(reviewing(["p4", "p5", "p7"], ["p5b"]), statuses);
+    expect([...rejected.rejected].sort()).toEqual(["p4", "p5", "p5b"]);
+    expect([...rejected.selected]).toEqual(["p7"]);
+    const after = new Map([...statuses, ["p4", "rejected" as const], ["p5", "rejected" as const], ["p5b", "rejected" as const]]);
+    const undone = undoneRejection(rejected, SET.proposals, after);
+    expect([...undone.rejected]).toEqual(["p5b"]);
+    expect([...undone.selected].sort()).toEqual(["p4", "p5", "p7"]);
+    expect(undone.lastRejected.size).toBe(0);
+    expect(rejectedSelection(reviewing(["p7"]), statuses)).toEqual(reviewing(["p7"]));
+  });
+
+  it("undoes a rejection one proposal per picture, and selects nothing the kernel has since made stale", () => {
+    const rejected = rejectedSelection(reviewing(["p5", "p7"]), PENDING);
+    const meanwhile = { ...rejected, selected: new Set(["p5b"]) };
+    const after = new Map([...PENDING, ["p5", "rejected" as const], ["p7", "stale" as const]]);
+    const undone = undoneRejection(meanwhile, SET.proposals, after);
+    expect([...undone.selected]).toEqual(["p5b"]);
+    expect(undone.rejected.size).toBe(0);
+  });
+
+  it("previews what an acceptance stores from the review's statuses: frames, labels already there, conflicts, accepted and stale", () => {
+    const statuses = new Map([...PENDING, ["p4", "accepted" as const], ["p7", "stale" as const]]);
+    const jobAssets = new Map([...JOB_ASSETS, ["a1", asset(1, "annotated", 2)]]);
+    const preview = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4", "p5", "p7"]), statuses, jobAssets, read: true });
+    expect(preview.sending.map((one) => one.id)).toEqual(["p5"]);
+    expect(preview).toMatchObject({ holding: [5], conflict: null, accepted: [4], stale: [7] });
+    expect(acceptWithheld(preview)).toBeNull();
+    expect(previewSummary(preview)).toBe("Stores 1 label on frame 5, all or none.");
+    expect(Object.fromEntries(previewLines(preview).map((one) => [one.key, one.text]))).toEqual({
+      holding: "Frame 5 already holds labels — each proposal is added beside them; nothing stored is changed.",
+      accepted: "Frame 4: already accepted — not sent again.",
+      stale: "Frame 7: stale — not sent; propagate again for it.",
+    });
+  });
+
+  it("withholds an acceptance two proposals on one picture would have refused, and says an all-accepted selection is nothing to do", () => {
+    const both = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p5", "p5b"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: true });
+    expect(acceptWithheld(both)).toBe("Frame 5 holds two proposals — keep one.");
+    expect(previewSummary(both)).toBe("Frame 5 holds two proposals — keep one.");
+    expect(previewLines(both)).toEqual([]);
+    const done = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4"]), statuses: new Map([["p4", "accepted" as const]]), jobAssets: JOB_ASSETS, read: true });
+    expect(acceptWithheld(done)).toBe("Every selected proposal is already stored — nothing to accept");
+    const gone = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4"]), statuses: new Map([["p4", "stale" as const]]), jobAssets: JOB_ASSETS, read: true });
+    expect(acceptWithheld(gone)).toBe("The selected proposals went stale — propagate again for those frames");
+    const unread = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p7"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: false });
+    expect(previewLines(unread).map((one) => one.key)).toEqual(["unread"]);
+    expect(previewSummary(gone)).toBe("Nothing to store.");
+    const heldAndBoth = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4", "p5", "p5b"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: false });
+    expect(previewLines(heldAndBoth)).toEqual([]);
+  });
+
+  it("says frame spans compactly, and an acceptance that found everything already stored as nothing new", () => {
+    expect(positionsWords([7, 2, 3, 4, 9, 3])).toBe("frames 2–4, 7, 9");
+    expect(positionsWords([5])).toBe("frame 5");
+    expect(propagationAcceptanceWords({ written: [], already_accepted: 3 })).toBe("Nothing new was stored — all 3 were already accepted.");
+    expect(propagationAcceptanceWords({ written: [], already_accepted: 0 })).toBe("Nothing new was stored.");
   });
 });
 

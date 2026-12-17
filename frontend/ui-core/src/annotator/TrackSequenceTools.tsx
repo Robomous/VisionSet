@@ -75,7 +75,7 @@ export interface TrackSequenceToolsProps {
   readonly onSession: Dispatch<SetStateAction<TrackRunSession>>;
   /** Why writing is withheld on this frame, or null. */
   readonly withheld: string | null;
-  readonly saveThen: (then: () => void) => void;
+  readonly saveThen: (then: () => void, failed?: () => void) => void;
   /** The object selected on this frame, to seed a propagation from. */
   readonly selectedSeed?: SelectedSeed | null;
   /** Why the job takes no propagation now, from the job's own declaration, or null. */

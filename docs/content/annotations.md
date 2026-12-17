@@ -979,6 +979,11 @@ holds a label propagated from any of the same seeds, whichever run made it. Each
 `PropagationService.review(job_id, origin, proposals, rejected=())` reads `accepted`, `stale`,
 `rejected` or `pending` as interpolation's review does; a seed deleted, moved or no longer judged
 reads `stale` rather than refusing.
+A proposal already stored under its id counts in `already_accepted` and is not written again, so
+accepting the same selection twice writes once; a proposal not sent is untouched, so a partial
+acceptance leaves the rest `pending` and a rejection stays the caller's. [The
+annotator](ui/annotator.md) reviews in bulk over these two calls alone: its selection, its reject
+list and its preview are the client's, and every status it shows is `review`'s.
 
 #### Recomputing after a correction
 

@@ -61,6 +61,8 @@ export interface PropagationPanelProps {
   readonly run: SequenceRun | undefined;
   readonly runError: Error | null;
   readonly launching: boolean;
+  /** Proposals are being accepted, so no run may start. */
+  readonly accepting: boolean;
   readonly cancelling: boolean;
   readonly onLaunch: (connection: Connection) => void;
   readonly onCancel: () => void;
@@ -76,7 +78,7 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
   const connection = form.connectionId === null ? models.candidates[0] : models.candidates.find((one) => one.id === form.connectionId);
   const busy = props.launching || runInFlight(session, props.run, props.runError);
   const launchReason =
-    props.withheld ?? (busy ? "A run is in progress" : connection === undefined ? "Choose a model" : check.ok ? null : check.reason);
+    props.withheld ?? (busy ? "A run is in progress" : props.accepting ? "Accepting…" : connection === undefined ? "Choose a model" : check.ok ? null : check.reason);
 
   const action = (
     <div className="ml-auto">
@@ -166,7 +168,7 @@ function SeedFields({
   readonly onToggle: (seed: SeedCandidate) => void;
 }): JSX.Element {
   return (
-    <fieldset className="flex flex-col gap-1" disabled={busy} data-testid="propagation-seeds">
+    <fieldset className="flex min-w-0 flex-col gap-1" disabled={busy} data-testid="propagation-seeds">
       <legend className="mb-1 text-xs font-medium text-muted-foreground">Start from these keyframes</legend>
       {candidates.length === 0 ? (
         <p className="text-xs text-muted-foreground" data-testid="propagation-no-seed">
@@ -214,7 +216,7 @@ function DirectionField({
   readonly setForm: SetForm;
 }): JSX.Element {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <span className="text-xs font-medium text-muted-foreground" id={`${ids}-direction`}>
         Direction
       </span>
@@ -273,7 +275,7 @@ function RangeFields({
   const fitted = form.direction === null ? null : fitRange(occurrences, chosen, form.direction);
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         {direction}
         <fieldset className="grid w-36 shrink-0 grid-cols-2 gap-2" disabled={busy}>
           <legend className="sr-only">Frames</legend>
@@ -353,7 +355,7 @@ function ModelField({
     );
   }
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1">
       <Label htmlFor={`${ids}-model`} className="text-xs">
         Model
       </Label>
