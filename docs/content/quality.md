@@ -392,7 +392,9 @@ the ordinary correction-batch workflow.
 ```python
 evidence = MissingEvidence(predictions=(...), negatives=(...), ignored=(...))
 quality.assess_missing_annotations(dataset.id, evidence)
-quality.assess_missing_annotations(dataset.id, evidence, MissingThresholds(class_confidence={"person": 0.7}))
+quality.assess_missing_annotations(
+    dataset.id, evidence, MissingThresholds(class_confidence={"person": 0.7})
+)
 ```
 
 | Surface | Call |
