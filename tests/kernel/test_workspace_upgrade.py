@@ -13,25 +13,31 @@ import json
 import re
 import sqlite3
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
+from sqlalchemy import event
 from tests.cli._flow import RENDERING, run, runner
+from tests.fixtures import workspace_state as state
 from tests.fixtures.released_workspaces import (
     ReleasedWorkspace,
     png,
     released_workspaces,
     sha256,
 )
+from tests.kernel.test_workspace_activation import FAULTS
 
 from visionset.cli.main import app
 from visionset.kernel import (
     BackupDestinationRefused,
+    WorkspaceDiskFull,
     WorkspaceFormatTooNew,
     WorkspaceSchemaMismatch,
 )
-from visionset.kernel.adapters import SqliteDatabaseArchive
+from visionset.kernel.adapters import SqliteDatabaseArchive, SqliteMetadataStore
 from visionset.kernel.adapters._tables import META_TABLE
 from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BboxGeometry
@@ -57,7 +63,7 @@ RELEASED_TAGS = (
     "v0.2.0",
 )
 
-HEAD_FORMAT = FORMATS[-1][1]
+HEAD, HEAD_FORMAT = FORMATS[-1]
 
 RELEASE_TAG = re.compile(r"v\d+\.\d+\.\d+(-beta\.\d+)?")
 
@@ -412,3 +418,239 @@ def test_the_cli_names_the_refusal_of_a_damaged_beta(materialize: Materialize) -
     assert error["code"] == "WORKSPACE_SCHEMA_MISMATCH"
     assert "0.0.1b1 and 0.0.1b2" in error["message"]
     assert not (root / BACKUPS_DIRNAME).exists()
+
+
+# --- the cutover matrix: a populated workspace through the upgrade, a restore and a failure ----
+
+CUTOVER = [pytest.param(FIXTURES[tag], id=tag) for tag in ("v0.1.0", "v0.2.0")]
+HEAD_MARKERS = ([(HEAD,)], [(1, HEAD_FORMAT)])
+UPGRADE_FAULTS = [*sorted(FAULTS), "the backup"]
+
+
+@contextmanager
+def _injected(fault: str, monkeypatch: pytest.MonkeyPatch, db: Path) -> Iterator[type[Exception]]:
+    if fault != "the backup":
+        with FAULTS[fault](monkeypatch, db) as raised:
+            yield raised
+        return
+
+    def full(*_: object, **__: object) -> None:
+        raise WorkspaceDiskFull("injected: the backup's disk is full")
+
+    monkeypatch.setattr(SqliteDatabaseArchive, "snapshot", full)
+    yield WorkspaceDiskFull
+
+
+def _reference_constraints(tmp_path: Path) -> dict[str, object]:
+    root = tmp_path / "reference"
+    WorkspaceService.init(root).close()
+    return state.constraints(root)
+
+
+def _assert_untouched(root: Path, fixture: ReleasedWorkspace, before: dict[str, Any]) -> None:
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    assert state.dump(root) == before["dump"]
+    assert state.blob_hashes(root) == before["blobs"]
+    assert state.constraints(root) == before["constraints"]
+
+
+def _snapshot(root: Path) -> dict[str, Any]:
+    return {
+        "constraints": state.constraints(root),
+        "dump": state.dump(root),
+        "blobs": state.blob_hashes(root),
+        "rows": state.rows(root),
+        "columns": state.columns(root),
+    }
+
+
+def _assert_upgraded_intact(
+    root: Path, fixture: ReleasedWorkspace, before: dict[str, Any], reference: object
+) -> None:
+    assert state.markers(root) == HEAD_MARKERS
+    assert state.blob_hashes(root) == before["blobs"]
+    assert state.integrity(root) == ([], [("ok",)])
+    assert state.constraints(root) == reference
+    assert _read_back(root) == _expected(fixture)
+
+
+@pytest.mark.parametrize("fixture", CUTOVER)
+def test_a_released_workspace_upgrades_with_content_blobs_constraints_and_markers(
+    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(fixture)
+    before = _snapshot(root)
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
+
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.format_version == HEAD_FORMAT
+
+    _assert_upgraded_intact(root, fixture, before, _reference_constraints(tmp_path))
+    assert state.rows(root, before["columns"]) == before["rows"], (
+        "the upgrade altered a row it was not meant to touch"
+    )
+
+
+@pytest.mark.parametrize("fixture", CUTOVER)
+def test_the_published_release_still_verifies_after_the_upgrade(
+    fixture: ReleasedWorkspace, materialize: Materialize
+) -> None:
+    root = materialize(fixture)
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    WorkspaceService.open(root).close()
+    assert state.markers(root) == HEAD_MARKERS
+
+    with WorkspaceService.open(root) as workspace:
+        (project,) = ProjectService(workspace).list()
+        dataset = ProjectService(workspace).get_dataset(project.id)
+        releases = ReleaseService(workspace)
+        published = releases.list(dataset.id)
+        assert [(r.tag, r.manifest_hash) for r in published] == [
+            (r["tag"], r["manifest_hash"]) for r in fixture.expected["releases"]
+        ]
+        for release in published:
+            assert releases.verify(release.id).ok
+            assert release.manifest_hash in state.blob_hashes(root).values()
+
+
+def test_a_fresh_workspace_is_created_at_the_head_and_repeats_nothing(tmp_path: Path) -> None:
+    root = tmp_path / "fresh"
+    with WorkspaceService.init(root) as workspace:
+        assert workspace.format_version == HEAD_FORMAT
+    assert state.markers(root) == HEAD_MARKERS
+    assert state.integrity(root) == ([], [("ok",)])
+    created = state.dump(root)
+
+    for _ in range(2):
+        with WorkspaceService.open(root) as workspace:
+            assert workspace.format_version == HEAD_FORMAT
+    assert state.dump(root) == created
+    assert _backups(root) == []
+
+
+@pytest.mark.parametrize("fixture", CUTOVER)
+def test_a_second_open_does_no_work(
+    fixture: ReleasedWorkspace, materialize: Materialize, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = materialize(fixture)
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    WorkspaceService.open(root).close()
+    assert state.markers(root) == HEAD_MARKERS
+    upgraded = state.dump(root)
+    blobs = state.blob_hashes(root)
+    backups = _backups(root)
+    assert len(backups) == 1
+
+    written: list[str] = []
+    real = SqliteMetadataStore.__init__
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        words = statement.split()
+        if words and words[0].upper() not in {"SELECT", "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK"}:
+            written.append(" ".join(words))
+
+    def init(self: SqliteMetadataStore, *args: Any, **kwargs: Any) -> None:
+        real(self, *args, **kwargs)
+        event.listen(self.engine, "before_cursor_execute", record)
+
+    monkeypatch.setattr(SqliteMetadataStore, "__init__", init)
+    for _ in range(3):
+        with WorkspaceService.open(root) as workspace:
+            assert workspace.format_version == HEAD_FORMAT
+    monkeypatch.undo()
+
+    assert written == [], "an open at the head wrote"
+    assert state.dump(root) == upgraded
+    assert state.markers(root) == HEAD_MARKERS
+    assert state.blob_hashes(root) == blobs
+    assert _backups(root) == backups
+
+
+@pytest.mark.parametrize("fixture", CUTOVER)
+def test_a_write_after_the_upgrade_survives_a_reopen_beside_the_released_content(
+    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(fixture)
+    before = _snapshot(root)
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    WorkspaceService.open(root).close()
+    assert state.markers(root) == HEAD_MARKERS
+    backups = _backups(root)
+    incoming = tmp_path / "incoming"
+    incoming.mkdir()
+    (incoming / "after-upgrade.png").write_bytes(png(99))
+
+    with WorkspaceService.open(root) as workspace:
+        (project,) = ProjectService(workspace).list()
+        source = SourceService(workspace).register_images(project.id, incoming)
+        IngestService(workspace).ingest(source.id, batch_name="after-upgrade")
+
+    read = _read_back(root)
+    expected = _expected(fixture)
+    assert read["annotations"] == expected["annotations"]
+    assert read["releases"] == expected["releases"]
+    assert read["assets"] == sorted([*expected["assets"], sha256(png(99))])
+    assert state.markers(root) == HEAD_MARKERS
+    assert state.integrity(root) == ([], [("ok",)])
+    assert state.constraints(root) == _reference_constraints(tmp_path)
+    after = state.blob_hashes(root)
+    assert {path: after[path] for path in before["blobs"]} == before["blobs"]
+    assert _backups(root) == backups
+
+
+@pytest.mark.parametrize("fixture", CUTOVER)
+def test_the_pre_upgrade_backup_restores_the_released_workspace_and_upgrades_again(
+    fixture: ReleasedWorkspace, materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(fixture)
+    before = _snapshot(root)
+    WorkspaceService.open(root).close()
+    (taken,) = _backups(root)
+    assert WorkspaceService.backups().verify(taken).ok
+
+    restored = tmp_path / "restored"
+    summary = WorkspaceService.backups().restore(taken, restored)
+
+    assert summary.format_version == fixture.format_version
+    assert summary.migrates_on_open is True
+    _assert_untouched(restored, fixture, before)
+    assert state.rows(restored) == before["rows"]
+
+    with WorkspaceService.open(restored) as workspace:
+        assert workspace.format_version == HEAD_FORMAT
+    _assert_upgraded_intact(restored, fixture, before, _reference_constraints(tmp_path))
+    assert state.rows(restored, before["columns"]) == before["rows"]
+
+
+@pytest.mark.parametrize("fault", UPGRADE_FAULTS)
+@pytest.mark.parametrize("fixture", CUTOVER)
+def test_an_interrupted_upgrade_leaves_the_released_workspace_whole_and_a_retry_completes(
+    fixture: ReleasedWorkspace,
+    fault: str,
+    materialize: Materialize,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = materialize(fixture)
+    before = _snapshot(root)
+    reference = _reference_constraints(tmp_path)
+
+    with (
+        _injected(fault, monkeypatch, root / "visionset.db") as raised,
+        pytest.raises(raised, match="injected"),
+    ):
+        WorkspaceService.open(root)
+    monkeypatch.undo()
+
+    _assert_untouched(root, fixture, before)
+    assert state.rows(root) == before["rows"]
+
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.format_version == HEAD_FORMAT
+    _assert_upgraded_intact(root, fixture, before, reference)
+    assert state.rows(root, before["columns"]) == before["rows"]
+    settled = state.dump(root)
+    taken = len(_backups(root))
+    WorkspaceService.open(root).close()
+    assert state.dump(root) == settled
+    assert len(_backups(root)) == taken
