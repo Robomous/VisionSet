@@ -117,6 +117,7 @@ SHIPPED = {
     "list_dataset_changes",
     "get_image_signals",
     "get_suspect_annotations",
+    "get_missing_annotations",
     "list_analytics_metrics",
     "query_analytics",
     "compare_analytics",

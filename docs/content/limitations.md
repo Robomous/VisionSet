@@ -48,6 +48,9 @@ until dataset embeddings exist, and only boxes are measured; see
 confidence, and their ranking quality is
 [measured on a synthetic fixture](quality.md#measured-on-a-synthetic-fixture) only, never on a
 real detector.
+Missing-annotation suggestions come from predictions the caller passes in, only boxes are measured,
+nothing is offered over REST or in the browser, and nothing is ever written; see
+[missing annotations](quality.md#missing-annotations).
 Which sequence and curation capabilities each surface carries, and which are experimental or
 unavailable, is the [support tiers](surfaces.md#support-tiers) table.
 Dataset analytics have no browser view, read the whole dataset or release on every call, decode

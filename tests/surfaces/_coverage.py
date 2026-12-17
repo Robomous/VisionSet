@@ -100,6 +100,11 @@ LIMITS: Final[dict[str, Limit]] = {
         "**A sequence propose run is not cancelled by a tool**",
         "`propose_sequence` blocks, so cancelling its request stops the run it recorded",
     ),
+    "missing-annotations-not-rest": Limit(
+        "surfaces.md",
+        "No missing-annotation suggestions over REST or in the browser.",
+        "the browser has no consumer for it, and a route would grow the published API for none",
+    ),
     "split-preview-not-rest": Limit(
         "surfaces.md",
         "No split preview over REST or in the browser.",
@@ -535,6 +540,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "dataset_image_signals": Operation(
         _o("dataset image-signals"), _o("get_image_signals"), _v("image_signals")
+    ),
+    "dataset_missing_annotations": Operation(
+        _o("dataset missing-annotations"),
+        _o("get_missing_annotations"),
+        _v("missing_annotations"),
+        rest=_no("missing-annotations-not-rest"),
     ),
     "dataset_suspect_annotations": Operation(
         _o("dataset suspect-annotations"),

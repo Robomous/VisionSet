@@ -69,3 +69,30 @@ def test_an_unknown_release_exits_one_with_its_code(root: Path, tmp_path: Path) 
 
     assert result.exit_code == 1, result.output
     assert json.loads(result.stdout)["error"]["code"] == "RELEASE_NOT_FOUND"
+
+
+@pytest.mark.parametrize("given", ["car", "car=high", "=0.5"])
+def test_a_malformed_class_confidence_is_a_usage_error(
+    root: Path, tmp_path: Path, given: str
+) -> None:
+    name = promoted_project(root, tmp_path)
+
+    result = run(root, "dataset", "missing-annotations", "-p", name, "--class-confidence", given)
+
+    assert result.exit_code == 2, result.output
+
+
+def test_missing_annotations_without_evidence_suggest_nothing_and_exit_zero(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+
+    document = payload(
+        root, "dataset", "missing-annotations", "-p", name, "--class-confidence", "a=b=0.25"
+    )
+    result = run(root, "dataset", "missing-annotations", "-p", name)
+
+    assert document["thresholds"]["class_confidence"] == {"a=b": 0.25}
+    assert (document["predictions"], document["count"]) == (0, 0)
+    assert result.exit_code == 0, result.output
+    assert "Suggestions, not confirmed omissions." in result.stdout

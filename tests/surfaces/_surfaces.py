@@ -46,6 +46,8 @@ from visionset.kernel.domain import (
     ImportConsent,
     ImportLossKind,
     LabelClass,
+    MissingEvidence,
+    MissingThresholds,
     SampleRange,
     SuspectPredictions,
     SuspicionThresholds,
@@ -355,6 +357,38 @@ def _suspect_predictions(world: World, evidence: str) -> list[dict[str, Any]]:
     ]
 
 
+def _missing_evidence(world: World, evidence: str) -> dict[str, Any]:
+    """Asset 0: one object missed and one covered; asset 1: one inside a stated negative;
+    asset 2: one inside an ignored region and one below the default confidence."""
+    far = {"type": "bbox", "x": 16.0, "y": 4.0, "width": 10.0, "height": 8.0}
+    label = {"type": "bbox", "x": 1.0, "y": 2.0, "width": 10.0, "height": 8.0}
+    right = {"type": "bbox", "x": 14.0, "y": 0.0, "width": 18.0, "height": 24.0}
+    said = [
+        (world.assets[0], far, 0.9),
+        (world.assets[0], label, 0.8),
+        (world.assets[1], far, 0.7),
+        (world.assets[2], far, 0.6),
+        (world.assets[2], {**label, "y": 14.0}, 0.4),
+    ]
+    if evidence == "stray":
+        said = [(UUID(int=99), far, 0.9)]
+    return {
+        "predictions": [
+            {
+                "model": "detector@1",
+                "id": str(UUID(int=n + 1)),
+                "unit_id": str(unit_id),
+                "label_class": "sign",
+                "bbox": bbox,
+                "confidence": confidence,
+            }
+            for n, (unit_id, bbox, confidence) in enumerate(said)
+        ],
+        "negatives": [{"unit_id": str(world.assets[1]), "label_class": "sign", "bbox": right}],
+        "ignored": [{"unit_id": str(world.assets[2]), "bbox": right}],
+    }
+
+
 def _signals(report: dict[str, Any]) -> Outcome:
     """Evidence is sorted by asset id, which differs per world; compare it by scrubbed name."""
     for signal in report["signals"]:
@@ -617,6 +651,21 @@ class Sdk(Surface):
                 self.world.dataset_id, given, limits
             )
             return ok(report=self._scrub(plain(wire.suspect_annotation_report(report))))
+
+        return self._try(act)
+
+    def missing_annotations(
+        self, evidence: str, min_confidence: float | None, class_confidence: dict[str, float]
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            given = MissingEvidence.model_validate(_missing_evidence(self.world, evidence))
+            limits = MissingThresholds.overriding(
+                min_confidence=min_confidence, class_confidence=class_confidence
+            )
+            report = QualityService(ws).assess_missing_annotations(
+                self.world.dataset_id, given, limits
+            )
+            return ok(report=self._scrub(plain(wire.missing_annotation_report(report))))
 
         return self._try(act)
 
@@ -1174,6 +1223,25 @@ class Cli(Surface):
         )
         return self._fold(code, body, lambda found: ok(report=self._scrub(found)))
 
+    def missing_annotations(
+        self, evidence: str, min_confidence: float | None, class_confidence: dict[str, float]
+    ) -> Outcome:
+        document = self.scratch / "evidence.json"
+        document.write_text(json.dumps(_missing_evidence(self.world, evidence)))
+        extra = [] if min_confidence is None else ["--min-confidence", str(min_confidence)]
+        for name, value in class_confidence.items():
+            extra += ["--class-confidence", f"{name}={value}"]
+        code, body = self._run(
+            "dataset",
+            "missing-annotations",
+            "--project",
+            PROJECT,
+            "--predictions",
+            str(document),
+            *extra,
+        )
+        return self._fold(code, body, lambda found: ok(report=self._scrub(found)))
+
     def dataset_changes(self) -> Outcome:
         code, body = self._run("dataset", "changes", "--project", PROJECT)
         return self._fold(code, body, lambda document: _changes_fields(document, self.names))
@@ -1409,6 +1477,20 @@ class Mcp(Surface):
             lambda body: ok(report=self._scrub(body)),
             project=PROJECT,
             predictions=_suspect_predictions(self.world, evidence),
+            **extra,
+        )
+
+    def missing_annotations(
+        self, evidence: str, min_confidence: float | None, class_confidence: dict[str, float]
+    ) -> Outcome:
+        extra: dict[str, Any] = {} if min_confidence is None else {"min_confidence": min_confidence}
+        if class_confidence:
+            extra["class_confidence"] = class_confidence
+        return self._fold(
+            "get_missing_annotations",
+            lambda body: ok(report=self._scrub(body)),
+            project=PROJECT,
+            **_missing_evidence(self.world, evidence),
             **extra,
         )
 

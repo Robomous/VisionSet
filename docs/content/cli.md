@@ -110,6 +110,7 @@ visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] 
 visionset dataset representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N] [--json]   # info only, always exit 0 when produced
 visionset dataset subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N] [--min-per-class N] [--max-per-class N] [--json]   # a preview, always exit 0 when produced
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
+visionset dataset missing-annotations --project P [--predictions FILE] [--json]   # suggestions only, always exit 0 when produced
 visionset analytics metrics --project P [--release TAG] [--json]
 visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
 visionset analytics compare --project P --metric M [--baseline-release TAG | --baseline-selection TOKEN] [--proposed-release TAG | --proposed-selection TOKEN] [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--json]   # read-only
@@ -984,6 +985,14 @@ reviewed labels ranked by evidence that they may be wrong, each a suspicion and 
 error (see [quality.md](quality.md#suspect-annotations)). `FILE` is a JSON document
 `{"predictions": [...]}` of predictions a model already made; without it only duplicates are
 weighed. A threshold out of range exits 1 with `INVALID_SUSPICION_THRESHOLDS`; a prediction naming no
+dataset asset or frame occurrence of one exits 1 with `ASSET_NOT_IN_DATASET`.
+`missing-annotations --project P [--predictions FILE] [--min-confidence X] [--class-confidence CLASS=X]...
+[--match-iou X] [--duplicate-iou X] [--region-cover X] [--min-area X]` →
+`QualityService.assess_missing_annotations`: objects a model found that no label in the trunk
+covers, each a suggestion and never written (see [quality.md](quality.md#missing-annotations)).
+`FILE` is a JSON document `{"predictions": [...], "negatives": [...], "ignored": [...]}`; without it
+nothing is suggested. A threshold out of range exits 1 with `INVALID_MISSING_THRESHOLDS`; a
+`--class-confidence` that is not `CLASS=VALUE` is a usage error; a prediction or region naming no
 dataset asset or frame occurrence of one exits 1 with `ASSET_NOT_IN_DATASET`.
 
 ### `visionset release` and `visionset export`
