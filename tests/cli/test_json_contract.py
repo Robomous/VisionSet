@@ -131,6 +131,7 @@ from visionset.kernel.domain import (
     EmbeddingOutlier,
     EmbeddingOutlierReport,
     EmbeddingProvenance,
+    EmbeddingRepresentativenessReport,
     EmbeddingSubjectKind,
     EnvironmentDifference,
     ExecutorStatus,
@@ -172,6 +173,12 @@ from visionset.kernel.domain import (
     ReleaseDigest,
     ReplayOutcome,
     ReplayResult,
+    RepresentativenessCluster,
+    RepresentativenessGroup,
+    RepresentativenessGrouping,
+    RepresentativenessParameters,
+    RepresentativenessStatus,
+    RepresentativenessSubject,
     RestoreSummary,
     SelectionRef,
     SplitAssignment,
@@ -324,6 +331,65 @@ EMBEDDING_OUTLIERS = EmbeddingOutlierReport(
             reason="far. A signal, not a confirmed defect.",
         ),
     ),
+)
+
+_REPRESENTED = RepresentativenessSubject(
+    asset_id=ASSET.id,
+    annotation_id=uuid4(),
+    occurrence_id=uuid4(),
+    key="k",
+    uniqueness=0.75,
+    representativeness=0.5,
+    cluster=1,
+    reason="rarer than most, which is not a defect",
+)
+
+EMBEDDING_REPRESENTATIVENESS = EmbeddingRepresentativenessReport(
+    subject_id=str(ASSET.id),
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    kind=EmbeddingSubjectKind.REGION,
+    extraction=RegionExtraction(context_margin=0.2, mask_outside=True),
+    parameters=RepresentativenessParameters(
+        k=3,
+        clusters=2,
+        min_group_size=4,
+        coverage_radius=0.25,
+        seed=7,
+        group_by=RepresentativenessGrouping.LABEL_CLASS,
+    ),
+    status=RepresentativenessStatus.JUDGED,
+    current=6,
+    stale=1,
+    unusable=1,
+    compared=5,
+    missing=2,
+    digest="d" * 64,
+    groups_total=2,
+    groups=(
+        RepresentativenessGroup(
+            label="sign",
+            status=RepresentativenessStatus.JUDGED,
+            compared=5,
+            missing=1,
+            coverage=0.8,
+            clusters=(
+                RepresentativenessCluster(
+                    id=1, size=5, share=1.0, medoid=_REPRESENTED, mean_distance=0.125
+                ),
+            ),
+            most_unique=(_REPRESENTED,),
+            least_represented=(_REPRESENTED,),
+            truncated=True,
+        ),
+        RepresentativenessGroup(
+            label="car",
+            status=RepresentativenessStatus.NOT_ENOUGH_VECTORS,
+            reason="too few",
+            compared=0,
+            missing=1,
+        ),
+    ),
+    truncated=True,
 )
 
 #: A plan with both halves populated and one class carrying both reasons at
@@ -750,6 +816,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         embedding_evidence_models.EmbeddingEvidenceOut,
     ),
     (
+        "embedding_representativeness_report",
+        wire.embedding_representativeness_report(EMBEDDING_REPRESENTATIVENESS),
+        embedding_evidence_models.EmbeddingRepresentativenessReportOut,
+    ),
+    (
         "embedding_outlier_report",
         wire.embedding_outlier_report(EMBEDDING_OUTLIERS),
         embedding_evidence_models.EmbeddingOutlierReportOut,
@@ -959,6 +1030,16 @@ def test_embedding_outliers_agree_value_for_value_with_the_rest_model() -> None:
     served = embedding_evidence_models.EmbeddingOutlierReportOut.of(EMBEDDING_OUTLIERS)
 
     assert wire.embedding_outlier_report(EMBEDDING_OUTLIERS) == served.model_dump(mode="json")
+
+
+def test_embedding_representativeness_agrees_value_for_value_with_the_rest_model() -> None:
+    served = embedding_evidence_models.EmbeddingRepresentativenessReportOut.of(
+        EMBEDDING_REPRESENTATIVENESS
+    )
+
+    assert wire.embedding_representativeness_report(
+        EMBEDDING_REPRESENTATIVENESS
+    ) == served.model_dump(mode="json")
 
 
 @pytest.mark.parametrize("has_depth", [False, True])
@@ -1369,6 +1450,7 @@ SHAPES: dict[str, Any] = {
     "suspect_annotation_report": shapes.SuspectAnnotationReport,
     "embedding_evidence": shapes.EmbeddingEvidence,
     "embedding_outlier_report": shapes.EmbeddingOutlierReport,
+    "embedding_representativeness_report": shapes.EmbeddingRepresentativenessReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

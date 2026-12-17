@@ -1347,6 +1347,14 @@ class InvalidOutlierParameters(VisionSetError):
     """
 
 
+class InvalidRepresentativenessParameters(VisionSetError):
+    """An embedding-representativeness parameter is out of range, not finite, or contradicts
+    the kind (grouping by class needs region vectors).
+
+    The message names the parameter and its allowed range. Nothing is read.
+    """
+
+
 class InvalidSuspicionThresholds(VisionSetError):
     """A suspect-annotation threshold is out of range, not finite, or contradicts another.
 

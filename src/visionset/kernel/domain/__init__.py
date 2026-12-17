@@ -311,6 +311,17 @@ from visionset.kernel.domain.embedding_region import (
     RegionExtraction,
     region_crop,
 )
+from visionset.kernel.domain.embedding_representativeness import (
+    EMBEDDING_REPRESENTATIVENESS_VERSION,
+    EmbeddingRepresentativenessReport,
+    GroupedSubject,
+    RepresentativenessCluster,
+    RepresentativenessGroup,
+    RepresentativenessGrouping,
+    RepresentativenessParameters,
+    RepresentativenessStatus,
+    RepresentativenessSubject,
+)
 from visionset.kernel.domain.events import (
     AnnotationOperation,
     AnnotationsWritten,
@@ -1692,6 +1703,15 @@ __all__ = [
     "OutlierMethod",
     "OutlierParameters",
     "OutlierStatus",
+    "EMBEDDING_REPRESENTATIVENESS_VERSION",
+    "EmbeddingRepresentativenessReport",
+    "GroupedSubject",
+    "RepresentativenessCluster",
+    "RepresentativenessGroup",
+    "RepresentativenessGrouping",
+    "RepresentativenessParameters",
+    "RepresentativenessStatus",
+    "RepresentativenessSubject",
     "depth_dropped_by",
     "depth_resampled_by",
     "recipe_reads_donors",

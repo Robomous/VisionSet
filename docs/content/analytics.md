@@ -241,8 +241,9 @@ are values of the unit `groups`: a singleton is a group of one. `provenance.thre
 `min_cosine`, `provenance.embedding_model` the model and its revision, and both are bound into
 `params_hash` and every token. A near-duplicate is a finding for a person to review: nothing is
 deleted, merged or moved to another fold. Uniqueness, representativeness and outlier scores, and
-their histograms, are not analytics metrics; per-vector outlier scores are the separate
-[embedding-outlier report](quality.md#embedding-outliers).
+their histograms, are not analytics metrics; per-vector scores are the separate
+[embedding-outlier report](quality.md#embedding-outliers) and
+[uniqueness and representativeness report](quality.md#embedding-uniqueness-and-representativeness).
 
 **Vector bound.** Every pair of vectors is compared in pure Python, so the time grows with the
 square of their number: 500 vectors of 768 dimensions take about 3 seconds on a laptop, per

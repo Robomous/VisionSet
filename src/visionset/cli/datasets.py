@@ -28,6 +28,7 @@ from visionset.cli._quality import (
     print_image_signals,
     print_outliers,
     print_quality,
+    print_representativeness,
     print_suspects,
 )
 from visionset.cli._resolve import ProjectOption
@@ -48,6 +49,8 @@ from visionset.kernel.domain import (
     ImageSignalThresholds,
     OutlierMethod,
     OutlierParameters,
+    RepresentativenessGrouping,
+    RepresentativenessParameters,
     SuspectPredictions,
     SuspicionThresholds,
 )
@@ -350,6 +353,67 @@ def dataset_outliers(
             extraction=extraction,
         )
     print_outliers(report, json_out=json_out)
+
+
+@dataset_app.command("representativeness")
+def dataset_representativeness(
+    project: ProjectOption,
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        typer.Option(help="asset scores whole-image vectors, region the region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    k: Annotated[int | None, _threshold("Neighbours weighed for uniqueness, 1 to 50.")] = None,
+    clusters: Annotated[
+        int | None, _threshold("Clusters per group, 1 to 50; default min(8, compared // size).")
+    ] = None,
+    min_group_size: Annotated[
+        int | None,
+        _threshold(
+            "Fewest vectors a group needs, 2 to 500; a group needs max(min_group_size, k + 1)."
+        ),
+    ] = None,
+    coverage_radius: Annotated[
+        float | None, _threshold("Cosine distance to a medoid that counts as covered.")
+    ] = None,
+    seed: Annotated[int | None, _threshold("Seed of the clustering.")] = None,
+    group_by: Annotated[
+        RepresentativenessGrouping | None,
+        _threshold("none, or label_class to score each class of region vectors on its own."),
+    ] = None,
+    context_margin: ContextMarginOption = DEFAULT_REGION_EXTRACTION.context_margin,
+    min_side: MinSideOption = DEFAULT_REGION_EXTRACTION.min_side,
+    no_square: NoSquareOption = False,
+    mask_outside: MaskOutsideOption = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Report how unique and how representative this dataset's stored vectors are.
+
+    Judged against the curated SigLIP 2 model; stale vectors are counted, never scored. Every
+    score is info: a rare vector is not a defective one. Nothing is rejected or changed, and no
+    model runs. A group with too few vectors, or more than 500 vectors in all, is not scored
+    and the status says why. Exits 0 whenever the report was produced.
+    """
+    extraction = _extraction(context_margin, min_side, no_square, mask_outside)
+    with opened_workspace(workspace) as service:
+        parameters = RepresentativenessParameters.overriding(
+            k=k,
+            clusters=clusters,
+            min_group_size=min_group_size,
+            coverage_radius=coverage_radius,
+            seed=seed,
+            group_by=group_by,
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        report = QualityService(service).assess_embedding_representativeness(
+            dataset.id,
+            workspace_embedder(service).model,
+            parameters,
+            kind=kind,
+            extraction=extraction,
+        )
+    print_representativeness(report, json_out=json_out)
 
 
 @dataset_app.command("embeddings")

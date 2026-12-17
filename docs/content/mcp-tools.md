@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-129 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+130 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -69,6 +69,7 @@ error envelope, and the three gate words.
 | `list_asset_embeddings` | `project`, `asset_id`, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | List the vectors an asset carries, and whether each is still current. |
 | `get_embedding_evidence` | `project`, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Report which dataset members carry vectors and which stored vectors are stale, and why. |
 | `get_embedding_outliers` | `project`, `kind`?, `method`?, `k`?, `max_lof`?, `max_knn_distance`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | List the dataset's stored vectors that are unlike their neighbours, under the curated model. |
+| `get_embedding_representativeness` | `project`, `kind`?, `k`?, `clusters`?, `min_group_size`?, `coverage_radius`?, `seed`?, `group_by`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Score how unique and representative stored vectors are, under the curated model. |
 | `list_asset_annotations` | `job_id`, `asset_id` | List the annotations already written on one asset of a job. |
 | `add_annotations` | `job_id`, `annotations` | Write new annotations into a job. All succeed together or none are written. |
 | `update_annotations` | `job_id`, `annotations` | Replace existing annotations wholesale. All succeed together or none are written. |

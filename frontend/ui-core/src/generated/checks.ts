@@ -417,6 +417,21 @@ export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
 export const checkEmbeddingOutlierReportOut: Check<Schemas["EmbeddingOutlierReportOut"]> =
   /*#__PURE__*/ object({ "compared": [true, isInteger], "current": [true, isInteger], "digest": [true, isString], "evidence_version": [true, isInteger], "extraction": [true, checkRegionExtractionOut], "flagged": [true, isInteger], "kind": [true, isString], "limits": [true, checkQualityLimitsOut], "model": [true, checkEmbeddingModelOut], "outliers": [true, arrayOf(checkEmbeddingOutlierOut)], "parameters": [true, checkOutlierParametersOut], "reason": [true, either([isString, isNull] as const)], "stale": [true, isInteger], "status": [true, isString], "subject_id": [true, isString], "truncated": [true, isBoolean], "unusable": [true, isInteger], "version": [true, isInteger] } as const);
 
+export const checkRepresentativenessSubjectOut: Check<Schemas["RepresentativenessSubjectOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "cluster": [true, isInteger], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "reason": [true, isString], "representativeness": [true, isNumber], "severity": [true, isString], "uniqueness": [true, isNumber] } as const);
+
+export const checkRepresentativenessClusterOut: Check<Schemas["RepresentativenessClusterOut"]> =
+  /*#__PURE__*/ object({ "id": [true, isInteger], "mean_distance": [true, isNumber], "medoid": [true, checkRepresentativenessSubjectOut], "share": [true, isNumber], "size": [true, isInteger] } as const);
+
+export const checkRepresentativenessGroupOut: Check<Schemas["RepresentativenessGroupOut"]> =
+  /*#__PURE__*/ object({ "clusters": [true, arrayOf(checkRepresentativenessClusterOut)], "compared": [true, isInteger], "coverage": [true, either([isNumber, isNull] as const)], "label": [true, either([isString, isNull] as const)], "least_represented": [true, arrayOf(checkRepresentativenessSubjectOut)], "missing": [true, isInteger], "most_unique": [true, arrayOf(checkRepresentativenessSubjectOut)], "reason": [true, either([isString, isNull] as const)], "status": [true, isString], "truncated": [true, isBoolean] } as const);
+
+export const checkRepresentativenessParametersOut: Check<Schemas["RepresentativenessParametersOut"]> =
+  /*#__PURE__*/ object({ "clusters": [true, either([isInteger, isNull] as const)], "coverage_radius": [true, isNumber], "group_by": [true, isString], "k": [true, isInteger], "min_group_size": [true, isInteger], "seed": [true, isInteger] } as const);
+
+export const checkEmbeddingRepresentativenessReportOut: Check<Schemas["EmbeddingRepresentativenessReportOut"]> =
+  /*#__PURE__*/ object({ "compared": [true, isInteger], "current": [true, isInteger], "digest": [true, isString], "evidence_version": [true, isInteger], "extraction": [true, checkRegionExtractionOut], "groups": [true, arrayOf(checkRepresentativenessGroupOut)], "groups_total": [true, isInteger], "kind": [true, isString], "limits": [true, checkQualityLimitsOut], "missing": [true, isInteger], "model": [true, checkEmbeddingModelOut], "parameters": [true, checkRepresentativenessParametersOut], "reason": [true, either([isString, isNull] as const)], "stale": [true, isInteger], "status": [true, isString], "subject_id": [true, isString], "truncated": [true, isBoolean], "unusable": [true, isInteger], "version": [true, isInteger] } as const);
+
 export const checkEmbeddingOutcomeOut: Check<Schemas["EmbeddingOutcomeOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, either([isString, isNull] as const)], "kind": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "status": [true, isString] } as const);
 
@@ -970,6 +985,7 @@ export const checkDatasetEmbeddingEvidence = checkEmbeddingEvidenceOut;
 export const checkDatasetImageSignals = checkImageSignalReportOut;
 export const checkDatasetOutliers = checkEmbeddingOutlierReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
+export const checkDatasetRepresentativeness = checkEmbeddingRepresentativenessReportOut;
 export const checkDatasetStats = checkDatasetStatsOut;
 export const checkDatasetSuspectAnnotations = checkSuspectAnnotationReportOut;
 export const checkDeleteAnnotations = checkNoContent;

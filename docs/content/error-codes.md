@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-198 codes, alphabetical.
+199 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_NAME` | 422 | A name was blank once surrounding whitespace was removed, too long, held a control character, or — for a release tag — was not a slug. |  |  |
 | `INVALID_OUTLIER_PARAMETERS` | 422 | An embedding-outlier parameter is out of range or not finite. |  |  |
 | `INVALID_PARTITION` | 422 | The proposed segments are not an exact partition of the batch. |  |  |
+| `INVALID_REPRESENTATIVENESS_PARAMETERS` | 422 | An embedding-representativeness parameter is out of range, not finite, or contradicts the kind (grouping by class needs region vectors). |  |  |
 | `INVALID_SCHEMA` | 422 | A proposed schema version is not a valid schema. |  |  |
 | `INVALID_SEQUENCE_RANGE` | 422 | A sequence range does not start and end at held positions, or covers too many. |  |  |
 | `INVALID_SEQUENCE_REQUEST` | 422 | A sequence request is malformed, or not one source's ordered frames, seeded on them. |  |  |

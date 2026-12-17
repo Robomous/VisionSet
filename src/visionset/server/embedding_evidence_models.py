@@ -12,7 +12,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from visionset.kernel.domain import EmbeddingEvidence, EmbeddingOutlierReport
+from visionset.kernel.domain import (
+    EmbeddingEvidence,
+    EmbeddingOutlierReport,
+    EmbeddingRepresentativenessReport,
+)
 from visionset.server.embedding_models import EmbeddingModelOut
 from visionset.server.models import QualityLimitsOut
 
@@ -149,4 +153,105 @@ class EmbeddingOutlierReportOut(BaseModel):
 
     @classmethod
     def of(cls, report: EmbeddingOutlierReport) -> Self:
+        return cls.model_validate(report.model_dump(mode="json"))
+
+
+class RepresentativenessParametersOut(BaseModel):
+    """How the vectors were scored; none of the defaults is calibrated."""
+
+    model_config = _FORBID
+
+    k: int
+    #: Null means `min(8, compared // min_group_size)` for each group.
+    clusters: int | None
+    min_group_size: int
+    coverage_radius: float
+    seed: int
+    #: `none` or `label_class`.
+    group_by: str
+
+
+class RepresentativenessSubjectOut(BaseModel):
+    """One vector and its scores: a signal for a person to look at, never a defect."""
+
+    model_config = _FORBID
+
+    asset_id: UUID
+    annotation_id: UUID | None
+    occurrence_id: UUID | None
+    key: str
+    #: Always `info`.
+    severity: str
+    #: Mean cosine distance to its `k` nearest neighbours, 0 to 2; higher is rarer.
+    uniqueness: float
+    #: `1 - d / 2` for `d` its distance to its cluster's medoid, 0 to 1; higher is more typical.
+    representativeness: float
+    cluster: int
+    reason: str
+
+
+class RepresentativenessClusterOut(BaseModel):
+    """A cluster of a group; a small one is a minority, never a defect."""
+
+    model_config = _FORBID
+
+    id: int
+    size: int
+    share: float
+    medoid: RepresentativenessSubjectOut
+    mean_distance: float
+
+
+class RepresentativenessGroupOut(BaseModel):
+    """The vectors of one group (one class when grouped by class), judged among themselves."""
+
+    model_config = _FORBID
+
+    label: str | None
+    #: `judged`, `not_enough_vectors` or `too_many_vectors`.
+    status: str
+    reason: str | None
+    compared: int
+    #: Members of the group with no current vector under the model.
+    missing: int
+    #: Share of the group within `coverage_radius` of some medoid; null unless judged.
+    coverage: float | None
+    clusters: list[RepresentativenessClusterOut]
+    #: At most 20, rarest first.
+    most_unique: list[RepresentativenessSubjectOut]
+    #: At most 20, farthest from their medoid first.
+    least_represented: list[RepresentativenessSubjectOut]
+    truncated: bool
+
+
+class EmbeddingRepresentativenessReportOut(BaseModel):
+    """How unique and how representative the trunk's vectors of one kind are. Changes nothing."""
+
+    model_config = _FORBID
+
+    version: int
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelOut
+    kind: str
+    extraction: RegionExtractionOut
+    parameters: RepresentativenessParametersOut
+    #: `judged` when any group was, else `not_enough_vectors`; `too_many_vectors` reads nothing.
+    status: str
+    reason: str | None
+    current: int
+    stale: int
+    unusable: int
+    compared: int
+    #: Members (every asset, or every eligible region) with no current vector under the model.
+    missing: int
+    digest: str
+    groups_total: int
+    #: At most 20, largest first.
+    groups: list[RepresentativenessGroupOut]
+    truncated: bool
+    limits: QualityLimitsOut
+
+    @classmethod
+    def of(cls, report: EmbeddingRepresentativenessReport) -> Self:
         return cls.model_validate(report.model_dump(mode="json"))

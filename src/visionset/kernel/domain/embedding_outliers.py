@@ -171,13 +171,8 @@ def outlier_scores(vectors: Sequence[Sequence[float]], k: int) -> list[OutlierSc
     caller orders the vectors, and that order breaks distance ties.
     """
     count = len(vectors)
-    units = [_unit(one) for one in vectors]
-    distance = [[0.0] * count for _ in range(count)]
-    for left in range(count):
-        for right in range(left + 1, count):
-            apart = max(0.0, 1.0 - math.fsum(map(mul, units[left], units[right])))
-            distance[left][right] = distance[right][left] = apart
-    neighbours = [_nearest(distance[one], one, k) for one in range(count)]
+    distance = cosine_distances([unit_of(one) for one in vectors])
+    neighbours = [nearest(distance[one], one, k) for one in range(count)]
     reach = [distance[one][neighbours[one][-1]] for one in range(count)]
     density = [
         1.0
@@ -196,7 +191,18 @@ def outlier_scores(vectors: Sequence[Sequence[float]], k: int) -> list[OutlierSc
     ]
 
 
-def _nearest(row: list[float], one: int, k: int) -> list[int]:
+def cosine_distances(units: Sequence[Sequence[float]]) -> list[list[float]]:
+    """Every pairwise cosine distance of unit vectors: symmetric, zero on the diagonal."""
+    count = len(units)
+    distance = [[0.0] * count for _ in range(count)]
+    for left in range(count):
+        for right in range(left + 1, count):
+            apart = max(0.0, 1.0 - math.fsum(map(mul, units[left], units[right])))
+            distance[left][right] = distance[right][left] = apart
+    return distance
+
+
+def nearest(row: list[float], one: int, k: int) -> list[int]:
     """The ``k`` indices nearest ``one``, by distance and then by index."""
     return sorted((at for at in range(len(row)) if at != one), key=lambda at: (row[at], at))[:k]
 
@@ -212,7 +218,7 @@ def usable(subjects: Sequence[OutlierSubject]) -> list[OutlierSubject]:
     return [one for one in directed if len(one.values) == kept]
 
 
-def _unit(values: Sequence[float]) -> tuple[float, ...]:
+def unit_of(values: Sequence[float]) -> tuple[float, ...]:
     norm = math.sqrt(math.fsum(value * value for value in values))
     return tuple(value / norm for value in values)
 

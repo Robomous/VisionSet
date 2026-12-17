@@ -145,22 +145,38 @@ def sdk() -> dict[str, Any]:
     }
 
 
+PARAMETER_DEFAULTS: dict[str, Any] = {
+    "secondary_opts": [],
+    "required": False,
+    "multiple": False,
+    "nargs": 1,
+    "envvar": None,
+    "is_flag": False,
+    "hidden": False,
+}
+"""A CLI parameter spells out a key only when its value differs from the one here, so an absent
+key reads as this default and any change to a value still changes the snapshot."""
+
+
 def _parameter(parameter: Any) -> dict[str, Any]:
     default = parameter.default
     annotation = parameter.type_descriptor.annotation
+    attributes: dict[str, Any] = {
+        "secondary_opts": sorted(parameter.secondary_opts),
+        "required": parameter.required,
+        "multiple": parameter.multiple,
+        "nargs": parameter.nargs,
+        "envvar": parameter.envvar,
+        "is_flag": getattr(parameter, "is_flag", False),
+        "hidden": getattr(parameter, "hidden", False),
+    }
     entry: dict[str, Any] = {
         "name": parameter.name,
         "kind": parameter.param_type_name,
         "opts": sorted(parameter.opts),
-        "secondary_opts": sorted(parameter.secondary_opts),
         "type": _annotation(annotation),
-        "required": parameter.required,
-        "multiple": parameter.multiple,
-        "nargs": parameter.nargs,
         "default": "<callable>" if callable(default) else _default(default),
-        "envvar": parameter.envvar,
-        "is_flag": getattr(parameter, "is_flag", False),
-        "hidden": getattr(parameter, "hidden", False),
+        **{key: value for key, value in attributes.items() if value != PARAMETER_DEFAULTS[key]},
     }
     if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
         entry["choices"] = sorted(str(member.value) for member in annotation)
@@ -388,6 +404,7 @@ CLI_JSON: dict[str, Any] = {
     "dataset embeddings": shapes.EmbeddingEvidence,
     "dataset image-signals": shapes.ImageSignalReport,
     "dataset outliers": shapes.EmbeddingOutlierReport,
+    "dataset representativeness": shapes.EmbeddingRepresentativenessReport,
     "dataset quality": shapes.QualityReport,
     "dataset remove-asset": shapes.DatasetAssetRemoval,
     "dataset suspect-annotations": shapes.SuspectAnnotationReport,

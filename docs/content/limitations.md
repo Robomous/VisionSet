@@ -35,6 +35,9 @@ Embedding outliers are scored on every surface but the browser, over at most 500
 per call, by brute force; above that nothing is judged, and every flag is a signal, never a
 defect. They were evaluated on synthetic data only; see
 [embedding outliers](quality.md#embedding-outliers).
+Embedding uniqueness and representativeness are scored on the same surfaces and bounds, with
+uncalibrated defaults, a seed-dependent clustering and no grouping by split or sequence; see
+[embedding uniqueness and representativeness](quality.md#embedding-uniqueness-and-representativeness).
 Suspect annotations are weighed from predictions the caller passes in and from duplicate labels;
 nothing stores predictions, no model runs to produce them, embedding-based suspicion is unavailable
 until dataset embeddings exist, and only boxes are measured; see

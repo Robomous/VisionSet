@@ -2023,6 +2023,75 @@ class EmbeddingOutlierReport(TypedDict):
 
 
 @closed
+class RepresentativenessParameters(TypedDict):
+    k: int
+    clusters: int | None
+    min_group_size: int
+    coverage_radius: float
+    seed: int
+    group_by: str
+
+
+@closed
+class RepresentativenessSubject(TypedDict):
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    key: str
+    severity: str
+    uniqueness: float
+    representativeness: float
+    cluster: int
+    reason: str
+
+
+@closed
+class RepresentativenessCluster(TypedDict):
+    id: int
+    size: int
+    share: float
+    medoid: RepresentativenessSubject
+    mean_distance: float
+
+
+@closed
+class RepresentativenessGroup(TypedDict):
+    label: str | None
+    status: str
+    reason: str | None
+    compared: int
+    missing: int
+    coverage: float | None
+    clusters: list[RepresentativenessCluster]
+    most_unique: list[RepresentativenessSubject]
+    least_represented: list[RepresentativenessSubject]
+    truncated: bool
+
+
+@closed
+class EmbeddingRepresentativenessReport(TypedDict):
+    version: int
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelIdentity
+    kind: str
+    extraction: RegionExtractionRule
+    parameters: RepresentativenessParameters
+    status: str
+    reason: str | None
+    current: int
+    stale: int
+    unusable: int
+    compared: int
+    missing: int
+    digest: str
+    groups_total: int
+    groups: list[RepresentativenessGroup]
+    truncated: bool
+    limits: QualityLimits
+
+
+@closed
 class EmbeddingEvidence(TypedDict):
     version: int
     subject_id: str
