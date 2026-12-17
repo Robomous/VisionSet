@@ -2574,6 +2574,12 @@ function Workspace({
    */
   const canAnnotate = declares(asset, ASSET_ACTION.annotate);
   const readOnly = !canAnnotate;
+  // No action declares propagation. `pre_label` is the job's declaration for an unattended
+  // model run into it — open batch, unfinished job — the two job-wide gates propagation
+  // has; whether each frame takes a proposal is the server's to judge.
+  const propagationWithheld = declares({ allowed_actions: jobActions }, JOB_ACTION.preLabel)
+    ? null
+    : "This job is finished or its batch is not open for annotation.";
   const observeWithheld = readOnly
     ? "Viewing only"
     : declares(asset, ASSET_ACTION.observe)
@@ -3267,6 +3273,7 @@ function Workspace({
         run={trackRun}
         onRun={onTrackRun}
         withheld={readOnly ? "Viewing only" : null}
+        propagationWithheld={propagationWithheld}
         observeWithheld={observeWithheld}
         selectionCount={trackSelectionCount}
         candidate={trackCandidate}
@@ -4221,7 +4228,8 @@ interface RailPopover {
   readonly left: number;
 }
 
-const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags: 288, tracks: 320 };
+// Tracks carries the timeline and the propagation form, which read better with the room; the editor targets tablets and larger.
+const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags: 288, tracks: 560 };
 
 /**
  * Where a popover opens: beside its rail button, at the button's height (the

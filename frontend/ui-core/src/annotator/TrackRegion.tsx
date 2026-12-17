@@ -25,6 +25,7 @@ import { TrackRepair } from "./TrackRepair";
 import { TrackSequenceTools } from "./TrackSequenceTools";
 import { Withheld } from "./Withheld";
 import { useBackgroundJob } from "../screens/queries";
+import type { SelectedSeed } from "./propagationModel";
 import { rangeFrom, runInFlight, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
@@ -92,6 +93,8 @@ export interface TrackRegionProps {
   readonly onRun: Dispatch<SetStateAction<TrackRunSession>>;
   /** Why writing is withheld on this frame, or null when the wire declares `annotate`. */
   readonly withheld: string | null;
+  /** Why the job takes no propagation now, from the job's declaration, or null. */
+  readonly propagationWithheld?: string | null;
   /** Why adding an object to a track is withheld on this frame, or null when the wire declares `observe`. */
   readonly observeWithheld: string | null;
   /** How many objects are selected, and the one object when it is exactly one drawn shape. */
@@ -237,6 +240,8 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           onSession={props.onRun}
           withheld={props.withheld}
           saveThen={props.saveThen}
+          propagationWithheld={props.propagationWithheld ?? null}
+          selectedSeed={selectedSeedOf(activeSequence.here, view.currentPosition, candidate, candidateServerId)}
         />
       )}
 
@@ -245,6 +250,18 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
       {outcome !== null && <OutcomeLine outcome={outcome} />}
     </div>
   );
+}
+
+/** The object selected on this frame, at the occurrence on screen, to seed a propagation from. */
+function selectedSeedOf(
+  here: readonly FrameOccurrence[],
+  position: number | null,
+  candidate: TrackCandidate | null,
+  annotationId: string | null,
+): SelectedSeed | null {
+  const occurrence = here.find((one) => one.position === position) ?? here[0];
+  if (candidate === null || occurrence === undefined) return null;
+  return { occurrence, annotationId, labelClass: candidate.labelClass, geometry: candidate.geometry };
 }
 
 function trackWriteRefusal(cause: unknown): string {

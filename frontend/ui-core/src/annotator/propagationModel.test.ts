@@ -1,0 +1,350 @@
+import { describe, expect, it } from "vitest";
+
+import type { Connection } from "../data/inferenceQueries";
+import {
+  DEFAULT_PROPAGATION_FORM,
+  NO_LONGER_OFFERED,
+  checkPropagation,
+  checkWords,
+  defaultSelection,
+  fitRange,
+  propagationModels,
+  propagationStanding,
+  reachEach,
+  reachOf,
+  seedCandidates,
+  seedList,
+  seedKey,
+  selectionProblem,
+  sequenceMarks,
+  STALE_BESIDE_ACCEPTED,
+  STALE_CHANGED,
+  staleReason,
+  statusesOf,
+  type PropagationForm,
+  type PropagationProposal,
+  type PropagationProposalSet,
+  type SeedCandidate,
+  type SequenceRun,
+} from "./propagationModel";
+import type { FrameOccurrence, Track } from "./trackQueries";
+import type { TimelineAsset } from "./trackTimelineModel";
+
+const SOURCE = "source-a";
+
+/** Positions 0..7; `a1` repeats at 1 and 5; `x` is another job's. */
+const OCCURRENCES: FrameOccurrence[] = [0, 1, 2, 3, 4, 5, 6, 7].map((position) => ({
+  id: `o${position}`,
+  source_id: SOURCE,
+  position,
+  timestamp: null,
+  asset_id: position === 5 ? "a1" : position === 6 ? "x" : `a${position}`,
+}));
+
+function asset(index: number, progress: string, annotations = 1): TimelineAsset {
+  return { index, locked: null, progress, annotations };
+}
+
+const JOB_ASSETS = new Map<string, TimelineAsset>([
+  ["a0", asset(0, "unannotated", 0)],
+  ["a1", asset(1, "annotated")],
+  ["a2", asset(2, "unannotated", 0)],
+  ["a3", asset(3, "accepted")],
+  ["a4", asset(4, "pre_labeled")],
+  ["a7", asset(5, "annotated", 0)],
+]);
+
+function observation(position: number) {
+  const at = OCCURRENCES[position]!;
+  return { occurrence_id: at.id, position, asset_id: at.asset_id, annotation_id: `ann-${position}`, timestamp: null };
+}
+
+const TRACK: Track = {
+  id: "t1",
+  source_id: SOURCE,
+  label_class: "car",
+  external_id: null,
+  geometry_kind: "bbox",
+  observations: [observation(3), observation(1), observation(4), observation(6)],
+};
+
+const SEEDS = seedCandidates(TRACK, null, JOB_ASSETS);
+
+const chosen = (...seeds: SeedCandidate[]): ReadonlyMap<string, SeedCandidate> => new Map(seeds.map((one) => [one.key, one]));
+
+function form(patch: Partial<PropagationForm>): PropagationForm {
+  return { ...DEFAULT_PROPAGATION_FORM, ...patch };
+}
+
+const at = (position: number) => ({ occurrenceId: `o${position}`, assetId: OCCURRENCES[position]!.asset_id, position });
+
+describe("seed candidates", () => {
+  it("lists every observation of the followed track in position order, saying why an unjudged or foreign one cannot seed", () => {
+    expect(SEEDS.map((one) => [one.position, one.unusable])).toEqual([
+      [1, null],
+      [3, null],
+      [4, "A model's labels here have not been judged — confirm or edit them first."],
+      [6, "Another job holds this frame."],
+    ]);
+  });
+
+  it("puts the selected object first, once, and refuses a geometry no session takes", () => {
+    const selected = { occurrence: OCCURRENCES[1]!, annotationId: "ann-1", labelClass: "car", geometry: "polygon" };
+    const seeds = seedCandidates(TRACK, selected, JOB_ASSETS);
+    expect(seeds[0]).toMatchObject({ from: "selection", unusable: "Only a box or a mask can seed propagation." });
+    expect(seeds.filter((one) => one.key === seedKey("o1", "ann-1"))).toHaveLength(1);
+  });
+
+  it("offers nothing for an unsaved selection", () => {
+    const selected = { occurrence: OCCURRENCES[2]!, annotationId: null, labelClass: "car", geometry: "bbox" };
+    expect(seedCandidates(null, selected, JOB_ASSETS)).toEqual([]);
+  });
+});
+
+describe("the reach of the seeds", () => {
+  const range = { start: 0, end: 7 };
+
+  it("walks forward and backward from a seed, never onto it", () => {
+    expect(reachOf(OCCURRENCES, [at(3)], range, "forward").map((one) => one.position)).toEqual([4, 5, 6, 7]);
+    expect(reachOf(OCCURRENCES, [at(3)], range, "backward").map((one) => one.position)).toEqual([0, 1, 2]);
+    expect(reachOf(OCCURRENCES, [at(3)], { start: 2, end: 4 }, "bidirectional").map((one) => one.position)).toEqual([2, 4]);
+  });
+
+  it("stops before another seed and before any occurrence of a seed's picture", () => {
+    expect(reachOf(OCCURRENCES, [at(0), at(3)], range, "forward").map((one) => one.position)).toEqual([1, 2, 4, 5, 6, 7]);
+    expect(reachOf(OCCURRENCES, [at(1)], range, "forward").map((one) => one.position)).toEqual([2, 3, 4]);
+  });
+});
+
+describe("fitting a range", () => {
+  const long: FrameOccurrence[] = Array.from({ length: 400 }, (_, position) => ({
+    id: `l${position}`,
+    source_id: SOURCE,
+    position,
+    timestamp: null,
+    asset_id: `l${position}`,
+  }));
+
+  it("covers at most 300 frames, on the side the direction names", () => {
+    expect(fitRange(long, [100], "forward")).toEqual({ start: 100, end: 399 });
+    expect(fitRange(long, [350], "backward")).toEqual({ start: 51, end: 350 });
+    expect(fitRange(long, [200], "bidirectional")).toEqual({ start: 51, end: 350 });
+    expect(fitRange(long, [10], "bidirectional")).toEqual({ start: 0, end: 299 });
+  });
+
+  it("gives nothing when the seeds alone span more than one run", () => {
+    expect(fitRange(long, [0, 350], "forward")).toBeNull();
+    expect(fitRange(long, [], "forward")).toBeNull();
+  });
+});
+
+describe("checking a run", () => {
+  const ok = form({ seeds: chosen(SEEDS[0]!), direction: "forward", start: "0", end: "7" });
+
+  it("says the first thing to fix, in order", () => {
+    const reasons = [
+      form({}),
+      form({ seeds: chosen(SEEDS[2]!) }),
+      { ...ok, direction: null },
+      { ...ok, start: "" },
+      { ...ok, start: "5", end: "4" },
+      { ...ok, end: "9" },
+      { ...ok, start: "2" },
+      { ...ok, end: "1", start: "0", direction: "forward" as const },
+    ].map((one) => {
+      const check = checkPropagation(OCCURRENCES, one, SEEDS, JOB_ASSETS);
+      return check.ok ? "ok" : check.reason;
+    });
+    expect(reasons).toEqual([
+      "Choose a reviewed keyframe to start from.",
+      "Frame 4: A model's labels here have not been judged — confirm or edit them first.",
+      "Choose a direction.",
+      "Choose a first and a last frame — positions of this sequence.",
+      "The range ends before it starts.",
+      "Frame 9 is not a position of this sequence.",
+      "The keyframe at frame 1 is outside frames 2–7.",
+      "No frame of 0–1 lies after the keyframes before another keyframe — widen the range or change direction.",
+    ]);
+  });
+
+  it("refuses keyframes of two classes", () => {
+    const selected = { occurrence: OCCURRENCES[3]!, annotationId: "other", labelClass: "bus", geometry: "bbox" };
+    const seeds = seedCandidates(TRACK, selected, JOB_ASSETS);
+    const check = checkPropagation(OCCURRENCES, { ...ok, seeds: chosen(seeds[0]!, seeds[1]!) }, seeds, JOB_ASSETS);
+    expect(check).toEqual({ ok: false, reason: "The keyframes chosen are of different classes — one run carries one object." });
+  });
+
+  it("counts the frames it would propagate into and those the server will skip", () => {
+    const check = checkPropagation(OCCURRENCES, ok, SEEDS, JOB_ASSETS);
+    expect(check).toMatchObject({ ok: true, range: { start: 0, end: 7 }, count: 8, targets: 1, proposals: 1, skipped: 2 });
+    if (check.ok) expect(checkWords(check)).toBe("8 frames in range · 1 frame to propagate into · 2 frames skipped: submitted, accepted, unjudged or another job's.");
+  });
+
+  it("says a frame between two keyframes walked both ways gets one proposal from each, so the counts agree with the run", () => {
+    const open = new Map<string, TimelineAsset>(OCCURRENCES.map((one, index) => [one.asset_id, asset(index, "unannotated", 0)]));
+    const seeds = [
+      { key: "s0", occurrenceId: "o0", annotationId: "x0", position: 0, assetId: "a0", labelClass: "car", geometry: "bbox", from: "track", unusable: null },
+      { key: "s3", occurrenceId: "o3", annotationId: "x3", position: 3, assetId: "a3", labelClass: "car", geometry: "bbox", from: "track", unusable: null },
+    ] satisfies SeedCandidate[];
+    expect([...reachEach(OCCURRENCES, seeds, { start: 0, end: 4 }, "bidirectional").values()].map((one) => [one.occurrence.position, one.seeds])).toEqual([
+      [1, 2],
+      [2, 2],
+      [4, 1],
+    ]);
+    const check = checkPropagation(OCCURRENCES, form({ seeds: chosen(...seeds), direction: "bidirectional", start: "0", end: "4" }), seeds, open);
+    expect(check).toMatchObject({ ok: true, targets: 3, proposals: 5 });
+    if (check.ok) expect(checkWords(check)).toBe("5 frames in range · 3 frames to propagate into. Up to 5 proposals: a frame between two keyframes gets one from each.");
+  });
+
+  it("keeps a chosen selection after stepping away from its frame, and blocks on a chosen track keyframe no longer offered", () => {
+    const selected = seedCandidates(null, { occurrence: OCCURRENCES[3]!, annotationId: "sel", labelClass: "car", geometry: "bbox" }, JOB_ASSETS)[0]!;
+    const stepped = form({ seeds: chosen(selected), direction: "backward", start: "0", end: "3" });
+    expect(seedList([], stepped, JOB_ASSETS).map((one) => [one.key, one.unusable])).toEqual([[selected.key, null]]);
+    expect(checkPropagation(OCCURRENCES, stepped, [], JOB_ASSETS)).toMatchObject({ ok: true, seeds: [selected] });
+    const gone = form({ seeds: chosen(SEEDS[1]!), direction: "forward", start: "0", end: "7" });
+    expect(checkPropagation(OCCURRENCES, gone, [], JOB_ASSETS)).toEqual({ ok: false, reason: `Frame 3: ${NO_LONGER_OFFERED}` });
+  });
+});
+
+function connection(id: string, modelId: string, ready = true): Connection {
+  return { id, name: id, model_id: modelId, setup_state: ready ? "ready" : "not_set_up", weights_cache: null } as unknown as Connection;
+}
+
+describe("the models offered", () => {
+  it("puts SAM 2.1 first, keeps the rest offered, and lists a SAM 2.1 not set up as unavailable", () => {
+    const models = propagationModels([
+      connection("det", "org/detector"),
+      connection("sam", "facebook/sam2.1-hiera-tiny"),
+      connection("sam-off", "facebook/sam2.1-hiera-large", false),
+    ]);
+    expect(models.candidates.map((one) => one.id)).toEqual(["sam", "det"]);
+    expect(models.unavailable.map((one) => one.id)).toEqual(["sam-off"]);
+  });
+});
+
+function proposal(id: string, position: number, rank = 0, assetId = OCCURRENCES[position]!.asset_id): PropagationProposal {
+  return {
+    id,
+    occurrence_id: `o${position}`,
+    position,
+    asset_id: assetId,
+    content_hash: "h",
+    seed_annotation_id: "ann-3",
+    seed_occurrence_id: "o3",
+    rank,
+    confidence: 0.8,
+    geometry: { type: "bbox", x: 0, y: 0, width: 1, height: 1 },
+    attributes: {},
+  };
+}
+
+const SET = {
+  origin: {
+    job_id: "j",
+    source_id: SOURCE,
+    start: 0,
+    end: 7,
+    direction: "forward",
+    schema_version: 1,
+    label_class: "car",
+    seeds: [{ source_id: SOURCE, occurrence_id: "o3", position: 3, asset_id: "a3", annotation_id: "ann-3", label_class: "car", geometry_type: "bbox", revision: "r" }],
+    connection_id: "c",
+    model_id: "facebook/sam2.1-hiera-tiny",
+    model_revision: "rev",
+    model_ref: "ref",
+    runtime: "transformers",
+    algorithm: "nearest_seed_v1",
+    known: [],
+  },
+  proposals: [proposal("p4", 4), proposal("p5", 5), proposal("p5b", 5, 1), proposal("p7", 7)],
+  skipped: [],
+  discarded: 0,
+  frames_run: 4,
+} satisfies PropagationProposalSet;
+
+describe("the timeline's marks", () => {
+  it("shows a proposal's status over a keyframe, a keyframe where nothing was proposed, and a gap where the run reached without one", () => {
+    const statuses = new Map([
+      ["p4", "stale" as const],
+      ["p5", "accepted" as const],
+      ["p5b", "pending" as const],
+      ["p7", "rejected" as const],
+    ]);
+    const marks = sequenceMarks({ occurrences: OCCURRENCES, jobAssets: JOB_ASSETS, set: SET, statuses });
+    expect(Object.fromEntries(marks)).toEqual({ o1: "keyframe", o3: "keyframe", o4: "stale", o5: "accepted", o6: "gap", o7: "rejected" });
+  });
+
+  it("marks reviewed keyframes alone when no run is shown, never a frame without labels", () => {
+    const marks = sequenceMarks({ occurrences: OCCURRENCES, jobAssets: JOB_ASSETS, set: null, statuses: new Map() });
+    expect(Object.fromEntries(marks)).toEqual({ o1: "keyframe", o3: "keyframe", o5: "keyframe" });
+  });
+});
+
+describe("choosing proposals", () => {
+  it("reads statuses from the review, else rejected where the reviewer said so, else pending", () => {
+    const statuses = statusesOf({ proposals: [{ proposal: { id: "p4" }, status: "accepted" }] }, SET.proposals, new Set(["p7"]));
+    expect(Object.fromEntries(statuses)).toEqual({ p4: "accepted", p5: "pending", p5b: "pending", p7: "rejected" });
+  });
+
+  it("lets the reviewer's rejects win over a review answered before them, but never over accepted or stale", () => {
+    const earlier = {
+      proposals: [
+        { proposal: { id: "p4" }, status: "pending" as const },
+        { proposal: { id: "p5" }, status: "rejected" as const },
+        { proposal: { id: "p5b" }, status: "stale" as const },
+        { proposal: { id: "p7" }, status: "accepted" as const },
+      ],
+    };
+    const statuses = statusesOf(earlier, SET.proposals, new Set(["p4", "p5b", "p7"]));
+    expect(Object.fromEntries(statuses)).toEqual({ p4: "rejected", p5: "pending", p5b: "stale", p7: "accepted" });
+  });
+
+  it("selects the nearest keyframe's pending proposal, one per picture", () => {
+    const statuses = new Map(SET.proposals.map((one) => [one.id, "pending" as const]));
+    expect(defaultSelection(SET.proposals, statuses)).toEqual(["p4", "p5", "p7"]);
+    expect(defaultSelection([proposal("q1", 1), proposal("q5", 5)], new Map([["q1", "pending"], ["q5", "pending"]]))).toEqual(["q1"]);
+  });
+
+  it("says a stale proposal beside an accepted one on its picture stays a suggestion, and any other stale one changed", () => {
+    const statuses = new Map([
+      ["p4", "stale" as const],
+      ["p5", "accepted" as const],
+      ["p5b", "stale" as const],
+      ["p7", "pending" as const],
+    ]);
+    expect(staleReason(SET.proposals[2]!, SET.proposals, statuses)).toBe(STALE_BESIDE_ACCEPTED);
+    expect(staleReason(SET.proposals[0]!, SET.proposals, statuses)).toBe(STALE_CHANGED);
+    expect(staleReason(SET.proposals[3]!, SET.proposals, statuses)).toBeNull();
+  });
+
+  it("refuses two proposals on one picture", () => {
+    expect(selectionProblem([proposal("q1", 1), proposal("q5", 5)])).toBe("Frames 1 and 5 show the same picture — keep one proposal there.");
+    expect(selectionProblem([proposal("p4", 4), proposal("p7", 7)])).toBeNull();
+  });
+});
+
+function run(patch: Partial<SequenceRun>): SequenceRun {
+  return { id: "r", state: "running", done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, ...patch };
+}
+
+describe("where a run stands", () => {
+  it("counts the frames answered, and says a stop was asked", () => {
+    expect(propagationStanding(run({}), false).text).toBe("Counting the frames…");
+    expect(propagationStanding(run({ done: 2, total: 5 }), false).text).toBe("Propagating — 2 of 5 frames answered…");
+    expect(propagationStanding(run({ done: 2, total: 5 }), true).text).toBe("Stopping after the frame in hand — 2 of 5 frames answered…");
+  });
+
+  it("keeps a cancelled run's answered proposals and says what was never asked", () => {
+    const cancelled = propagationStanding(run({ state: "cancelled", outcome: "cancelled", proposals: SET, unanswered: 3 }), true);
+    expect(cancelled).toEqual({
+      tone: "cancelled",
+      text: "Cancelled — 4 proposals from the frames answered are kept for review; 3 frames were never asked. Nothing was written.",
+    });
+  });
+
+  it("says a model that opens no sequence session as the refusal it is", () => {
+    const failed = propagationStanding(run({ state: "failed", error_code: "SEQUENCE_SESSION_UNSUPPORTED" }), false);
+    expect(failed.tone).toBe("error");
+    expect(failed.text).toContain("only the SAM 2.1 checkpoints admitted for propagation can");
+  });
+});

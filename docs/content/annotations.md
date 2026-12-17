@@ -761,8 +761,11 @@ frame occurrence of a sequence source, with the revision of what was judged. It 
 every read and nothing is persisted, so it lives and dies with the annotation, and reading one
 never modifies the annotation, moves a progress state or stamps `touched_at`.
 
-`KeyframeService.resolve` and `list` (kernel only; no REST, CLI or MCP surface carries them yet)
-name the job acting. Each reads the job, its progress and the annotations from one snapshot of
+`KeyframeService.resolve` and `list` name the job acting. No surface lists keyframes; a
+propagation request names its seeds as `(occurrence_id, annotation_id)`, and REST, the CLI and MCP
+read each through `resolve` ([surfaces.md](surfaces.md#sequence-auto-labeling-over-rest)). The
+annotator marks a reviewed keyframe on the sequence timeline from the same progress rule and offers
+it as a seed (see [the annotator](ui/annotator.md)); the server reads it again when the run is asked. Each reads the job, its progress and the annotations from one snapshot of
 the store, so a label a concurrent pre-label run or edit writes cannot be paired with progress
 read before it. The asset's progress in this job records whether a person judged its labels, so a
 keyframe is admitted at exactly three progress states, `annotated`, `review_pending` and
@@ -926,11 +929,13 @@ the kernel and inference layer (`propose_tracks`, `record_tracking_run`) and in 
 ### Propagating from keyframes
 
 `visionset.inference.propose_propagation(workspace, job_id=, connection_id=, seeds=, sequence=,
-direction=)` (SDK only; no REST, CLI or MCP surface carries it yet) carries one object from one or
-more keyframes, as `KeyframeService` read them, through a bounded `SequenceRange` of one source,
-using the connection's [sequence session](architecture/backend/inference.md#a-sequence-session-carries-reviewed-seeds-through-frames).
-It writes nothing. `PropagationService.plan` reads each seed again under every keyframe rule and
-refuses before any runner is built; the runner is then built through the provider pool, so the
+direction=)` carries one object from one or more keyframes, as `KeyframeService` read them,
+through a bounded `SequenceRange` of one source, using the connection's
+[sequence session](architecture/backend/inference.md#a-sequence-session-carries-reviewed-seeds-through-frames).
+REST, the CLI and MCP reach it through [one contract](#one-contract-for-every-operation), and the
+annotator's *Propagate from keyframes* panel through REST. It writes nothing.
+`PropagationService.plan` reads each seed again under every keyframe rule and refuses before any
+runner is built; the runner is then built through the provider pool, so the
 runtime gate holds, and a model without a sequence session is `SEQUENCE_SESSION_UNSUPPORTED`. The
 SAM 2.1 checkpoints [admitted for propagation](architecture/backend/model-admission.md#sam-21-mask-propagation)
 open one; no other model does.

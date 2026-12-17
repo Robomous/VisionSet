@@ -18,14 +18,30 @@ export interface TimelineAsset {
   /** Why the frame cannot be written here, or null when it declares `annotate`. */
   readonly locked: string | null;
   readonly progress: string | null;
+  /** How many labels the frame carries; a reviewed keyframe needs one. */
+  readonly annotations?: number;
 }
 
 export function timelineAssetsOf(
-  assets: readonly { readonly id: string; readonly progress?: string | null }[],
+  assets: readonly { readonly id: string; readonly progress?: string | null; readonly annotation_count?: number }[],
   lockedOf: (index: number) => string | null,
 ): Map<string, TimelineAsset> {
-  return new Map(assets.map((one, index) => [one.id, { index, progress: one.progress ?? null, locked: lockedOf(index) }]));
+  return new Map(
+    assets.map((one, index) => [one.id, { index, progress: one.progress ?? null, locked: lockedOf(index), annotations: one.annotation_count ?? 0 }]),
+  );
 }
+
+/** What one occurrence shows of keyframes and a propagation: icon and words, never a colour alone. */
+export type SequenceMark = "keyframe" | "pending" | "accepted" | "stale" | "rejected" | "gap";
+
+export const MARK_WORDS: Readonly<Record<SequenceMark, string>> = {
+  keyframe: "reviewed keyframe",
+  pending: "proposal pending",
+  accepted: "proposal accepted",
+  stale: "proposal stale",
+  rejected: "proposal rejected",
+  gap: "gap: reached, no proposal",
+};
 
 /** A proposed box drawn over the timeline, distinct from anything stored. */
 export interface GhostFrame {
@@ -55,6 +71,8 @@ export interface TimelineCell {
   readonly inRange: boolean;
   /** The run stopped before this occurrence: its frame already carries work. */
   readonly stop: boolean;
+  /** A reviewed keyframe, or what a propagation proposed here. */
+  readonly mark: SequenceMark | null;
 }
 
 export interface TimelineInput {
@@ -65,6 +83,7 @@ export interface TimelineInput {
   readonly ghost?: readonly GhostFrame[] | null;
   readonly range?: { readonly start: number; readonly end: number } | null;
   readonly stoppedAt?: number | null;
+  readonly marks?: ReadonlyMap<string, SequenceMark> | null;
 }
 
 export function byPosition<T extends { readonly position: number }>(items: readonly T[]): T[] {
@@ -96,6 +115,7 @@ export function timelineCells(input: TimelineInput): readonly TimelineCell[] {
       ghost: ghosts.get(occurrence.id) ?? null,
       inRange: range !== null && occurrence.position >= range.start && occurrence.position <= range.end,
       stop: input.stoppedAt != null && occurrence.position === input.stoppedAt,
+      mark: input.marks?.get(occurrence.id) ?? null,
     };
   });
 }
@@ -108,6 +128,7 @@ export function cellWords(cell: TimelineCell): string {
   if (cell.locked !== null) parts.push(cell.locked);
   else if (cell.progress !== null && cell.progress !== "unannotated" && cell.jobIndex !== null) parts.push(PROGRESS_LABEL[cell.progress] ?? cell.progress);
   if (cell.ghost !== null) parts.push(`proposed, ${Math.round(cell.ghost.confidence * 100)}% confidence`);
+  if (cell.mark !== null) parts.push(MARK_WORDS[cell.mark]);
   if (cell.stop) parts.push("the run stopped here");
   if (cell.current) parts.push("this frame");
   return parts.join(", ");

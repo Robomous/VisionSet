@@ -579,8 +579,17 @@ are not offered in the editor; splitting and merging are, below.
 followed track's observations fill the cell, a frame not on it is a muted cell, and a frame another
 job holds is a dashed outline that cannot be opened (`Another job holds this frame`). A thin strip
 above each cell carries the frame's progress in the frame dock's tints, and a frame that does not
-declare `annotate` says why in its name. The cell of the occurrence on screen is ringed. A press, or
-Enter after moving with the arrow keys, opens that occurrence through the same save-first path as a
+declare `annotate` says why in its name. The cell of the occurrence on screen is ringed. A row of
+marks under the cells says, by a lucide icon and in the cell's name, never by colour alone: a
+**reviewed keyframe** (`Diamond`: a frame carrying labels at a progress a person judged —
+`annotated`, `review_pending` or `accepted`, the kernel's keyframe rule; no new concept), and, once a
+propagation answered, each occurrence's proposal as **pending** (`CircleDashed`), **accepted**
+(`Check`), **stale** (`TriangleAlert`) or **rejected** (`X`), and a **gap** (`Minus`) where the run
+reached a frame and proposed nothing; the legend names each mark shown. A cell shares the row's width
+at no less than 20px and carries a 16px mark; a long sequence wraps onto more rows and never
+scrolls sideways. A repeated frame's two
+occurrences carry their own marks. The strip is one tab stop: the arrow keys, Home and End move
+between cells, and a press, or Enter, opens that occurrence through the same save-first path as a
 step. Beside it, `‹ gap ›` steps to the followed track's previous or next frame it misses (only
 between its first and last observation, passing over frames outside the job), and the up and down
 chevrons follow the previous or next track. The keys are `b` / `f` along the followed track, `shift+b` / `shift+f` to
@@ -616,6 +625,45 @@ rejects are held. A change of job, pinned schema, the detector's revision or the
 again on its own. A run still working is never dropped — its answer is judged once it has one — and
 another sequence on screen only hides the review until the run's sequence is back. The run and the
 review are held above the frame, so stepping keeps them.
+
+**Propagating from keyframes** (*Propagate from keyframes*) carries one object from its reviewed
+keyframes through a range of the sequence with a model's [sequence
+session](../annotations.md#propagating-from-keyframes), over the [REST
+routes](../surfaces.md#sequence-auto-labeling-over-rest). The seeds are offered from the followed
+track's observations and the object selected on this frame once it is saved; one on a frame nobody
+judged here, on another job's frame, or that is not a box or a mask is listed disabled with why.
+The direction — *Backward*, *Both ways*, *Forward* — has no default, as the kernel has none. The
+range is a first and last frame (*Fit to the keyframes* fills at most 300 occurrences on the side
+the direction names, or *From this frame* / *To this frame*), and the panel counts the frames the
+seeds reach — a walk stops before another keyframe or a seed's own picture — those the server will
+skip, and, since each keyframe answers for itself, how many proposals at most when a frame between
+two keyframes gets one from each. The keyframes and the model share the panel's first row, and the
+direction, the range and *Propagate* its second, so the launch stays in reach on a short screen. A chosen selected object stays chosen after stepping to another
+frame; a chosen track keyframe that is no longer offered stays listed and blocks the launch until it
+is unchecked. *Propagate* is withheld, with the first thing to fix, for no keyframe, keyframes of two
+classes, no direction, a range that does not hold every keyframe, runs off the sequence or spans more
+than 300 frames, and a range in which the seeds reach nothing; what is wrong is said politely once
+the range was edited or a launch pressed. Propagation does not write the frame on screen, so it is
+gated on the job, not the frame: it is withheld while the job does not declare `pre_label` — the
+job's declaration for an unattended model run into it, an open batch and an unfinished job, as no
+action declares propagation itself — and whether each frame takes a proposal is the server's.
+*Propagate* saves first, so a seed drawn or edited on this frame is read as stored. The model list puts the SAM 2.1
+checkpoints first; no model capability declares a sequence session, so another model stays offered
+with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The run's progress
+is a bar and `done` of `total` frames; *Cancel the run* asks the queue to stop it, and a cancelled
+run keeps the proposals of the frames it answered for review and says how many were never asked.
+The review counts proposals over frames, and lists every proposal with its frame, its keyframe, its confidence and the kernel's status
+(`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
+only with the review, never stored, and can be taken back; the list shows a rejection or its undo at
+once, while only the kernel's accepted and stale stand over it. The kernel names no reason for a
+stale proposal, so its row says the one the review shows: another proposal for the same picture was
+accepted, and a picture holding a label propagated from these keyframes takes no other; otherwise a
+keyframe, the frame or a confirmed label changed since the run. *Select nearest pending* takes each
+picture's nearest-keyframe proposal; two on one picture, a stale one or an accepted one cannot be
+sent. *Accept selected* saves first, then stores the chosen proposals unchanged with their origin,
+all or none, and says how many were stored; a refusal stores nothing and is said. The keyframes
+and every other stored label are never changed. Recomputing a run after a keyframe correction has no
+REST route and is not offered.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and
