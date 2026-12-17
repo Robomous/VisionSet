@@ -22,7 +22,9 @@ from tests.fixtures.local_inference import require_local_inference
 from visionset.inference import download_size, evidence, known_sizes, manifests
 from visionset.inference import weights as weights_module
 from visionset.inference.availability import snapshot_inventory
-from visionset.inference.integrity import verify_snapshot
+from visionset.inference.digests import Digest, PublishedDigest, record_digests
+from visionset.inference.hub_cache import digest_records_dir
+from visionset.inference.integrity import IntegrityOutcome, verify_snapshot
 from visionset.kernel.domain import ConnectionType, CuratedModel, WeightsAvailability
 from visionset.kernel.errors import LocalInferenceUnavailable
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
@@ -124,6 +126,70 @@ def test_an_integrity_check_compares_against_the_manifests_digests(hub_cache: Pa
 
     blob = hub_cache / "models--acme--segmenter" / "blobs" / "model-safetensors-blob"
     blob.write_bytes(b"\2" * len(WEIGHTS))
+    assert [one.path for one in verify_snapshot(MODEL, COMMIT).damaged] == ["model.safetensors"]
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_small_file_is_held_to_the_manifests_sha256_not_a_git_object_id(hub_cache: Path) -> None:
+    """The Hub publishes only a git object id for a non-LFS file; the manifest pins its
+    plain SHA-256, so a check against the manifest hashes every file the same way."""
+    manifest = manifests.manifest_for(MODEL, COMMIT)
+    assert manifest is not None
+    assert {one.digest for one in manifests.manifest_digests(manifest)} == {Digest.SHA256}
+    write_file(hub_cache, "config.json", CONFIG)
+    write_file(hub_cache, "model.safetensors", WEIGHTS)
+    assert verify_snapshot(MODEL, COMMIT).outcome is IntegrityOutcome.INTACT
+
+    blob = hub_cache / "models--acme--segmenter" / "blobs" / "config-json-blob"
+    blob.write_bytes(CONFIG.replace(b"sam2", b"sam3"))
+    found = verify_snapshot(MODEL, COMMIT)
+    assert found.outcome is IntegrityOutcome.DAMAGED
+    assert [one.path for one in found.damaged] == ["config.json"]
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_listed_file_absent_from_the_cache_is_incomplete_not_damaged(hub_cache: Path) -> None:
+    write_file(hub_cache, "config.json", CONFIG)
+    found = verify_snapshot(MODEL, COMMIT)
+    assert found.outcome is IntegrityOutcome.INCOMPLETE
+    assert [one.path for one in found.missing] == ["model.safetensors"]
+    assert found.damaged == ()
+    assert (found.files_checked, found.bytes_read) == (2, len(CONFIG))
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_file_the_manifest_does_not_list_is_neither_read_nor_counted(hub_cache: Path) -> None:
+    write_file(hub_cache, "config.json", CONFIG)
+    write_file(hub_cache, "model.safetensors", WEIGHTS)
+    write_file(hub_cache, "extra.safetensors", b"\3" * 128)
+    found = verify_snapshot(MODEL, COMMIT)
+    assert found.outcome is IntegrityOutcome.INTACT
+    assert (found.files_checked, found.bytes_read) == (2, len(CONFIG) + len(WEIGHTS))
+
+
+@pytest.mark.usefixtures("offline")
+def test_the_manifest_wins_over_a_digest_record_that_disagrees(hub_cache: Path) -> None:
+    """A curated revision is checked against its manifest before any record, so a record
+    written by some other download cannot vouch for bytes the manifest does not pin."""
+    write_file(hub_cache, "config.json", CONFIG)
+    write_file(hub_cache, "model.safetensors", WEIGHTS)
+    forged = b"\4" * len(WEIGHTS)
+    recorded = record_digests(
+        digest_records_dir(),
+        MODEL,
+        COMMIT,
+        (
+            PublishedDigest(path="config.json", digest=Digest.SHA256, value=sha256_of(CONFIG)),
+            PublishedDigest(
+                path="model.safetensors", digest=Digest.SHA256, value=sha256_of(forged)
+            ),
+        ),
+    )
+    assert recorded is not None
+    assert verify_snapshot(MODEL, COMMIT).outcome is IntegrityOutcome.INTACT
+
+    blob = hub_cache / "models--acme--segmenter" / "blobs" / "model-safetensors-blob"
+    blob.write_bytes(forged)
     assert [one.path for one in verify_snapshot(MODEL, COMMIT).damaged] == ["model.safetensors"]
 
 

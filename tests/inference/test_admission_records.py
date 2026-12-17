@@ -15,7 +15,11 @@ from typing import Any
 
 import pytest
 from tests.inference.test_curated_admission import ENTRIES, REPO_ROOT, backend_manifests
+from tests.packaging._wheel import WEIGHT_SUFFIXES
 
+from visionset.inference.checkpoints import NOT_FETCHED, fetched
+from visionset.inference.digests import Digest
+from visionset.inference.manifests import manifest_digests, manifest_for
 from visionset.inference.prelabel import (
     RECOGNITION_PROMPT,
     SCHEMA_PROMPTS,
@@ -27,6 +31,7 @@ from visionset.kernel import UnsupportedPrompt, UnsupportedTask
 from visionset.kernel.domain import (
     AdmissionState,
     ArtifactFile,
+    ArtifactKind,
     ArtifactManifest,
     CuratedModel,
     EvidenceVerdict,
@@ -36,14 +41,17 @@ from visionset.kernel.domain import (
     Task,
     VerifiedOffer,
 )
+from visionset.kernel.domain.admission import license_verdict
 from visionset.kernel.domain.admission_record import (
     PICKLE_FORMATS,
     TRUSTED_FORMATS,
+    WEIGHT_FORMATS,
     AdmissionRecord,
     RuntimeEvidence,
     admission_records,
     offer_names,
 )
+from visionset.kernel.domain.artifact import ARTIFACT_SUFFIXES, content_revision
 from visionset.kernel.domain.inference import OFFERED_DEVICES
 from visionset.kernel.domain.offers import RASTER_TASKS, TASK_GEOMETRIES, OfferKey
 
@@ -168,6 +176,123 @@ def test_a_run_asking_for_nothing_in_particular_resolves_only_what_the_manifest_
             resolve_offers(_family_of(record), OutputSelection(), connection_name="audited")
 
 
+@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
+def test_an_admitted_record_is_pinned_to_a_revision_that_cannot_move(
+    record: AdmissionRecord,
+) -> None:
+    manifest = MANIFESTS[(record.model_id, record.revision)]
+    assert re.fullmatch(r"[0-9a-f]{40}", manifest.source.revision)
+    if manifest.kind is ArtifactKind.CHECKPOINT:
+        assert record.revision == manifest.source.revision
+    else:
+        assert record.revision == content_revision(manifest.files)
+
+
+@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
+def test_an_admitted_record_names_the_permissive_weights_licence_it_rests_on(
+    record: AdmissionRecord,
+) -> None:
+    assert record.weights_licenses
+    for licence in record.weights_licenses:
+        assert license_verdict(licence) is EvidenceVerdict.PERMITTED, licence
+
+
+@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
+def test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads(
+    record: AdmissionRecord,
+) -> None:
+    """``verify_snapshot`` reads ``manifest_for`` first, so every listed file is re-read
+    against its pinned SHA-256 and nothing falls back to a Hub listing."""
+    manifest = manifest_for(record.model_id, record.revision)
+    assert manifest is not None
+    checked = [(one.path, one.digest, one.value) for one in manifest_digests(manifest)]
+    assert checked == [(one.path, Digest.SHA256, one.sha256) for one in manifest.files]
+    assert len(checked) == record.file_count
+
+
+def test_no_layer_trusts_a_format_that_can_run_code() -> None:
+    """The record's untrusted formats are what a download never fetches, what a manifest
+    refuses to list, and what the repository, the wheel and the npm packages never carry."""
+    assert not PICKLE_FORMATS & TRUSTED_FORMATS
+    for suffix in PICKLE_FORMATS:
+        assert not fetched(f"weights/model.{suffix}"), suffix
+        assert f".{suffix}" not in ARTIFACT_SUFFIXES, suffix
+        assert f".{suffix}" in WEIGHT_SUFFIXES, suffix
+    for suffix in WEIGHT_FORMATS:
+        assert f".{suffix}" in WEIGHT_SUFFIXES, suffix
+
+
+def test_every_format_a_download_skips_as_weights_is_never_bundled() -> None:
+    skipped = {pattern.removeprefix("*") for pattern in NOT_FETCHED}
+    assert skipped - set(WEIGHT_SUFFIXES) == {".tar"}, (
+        "a weight format the downloader skips is missing from WEIGHT_SUFFIXES"
+    )
+
+
+def _restricted_evidence(entry: CuratedModel) -> CuratedModel:
+    assert entry.evidence is not None
+    read_as_permitted = entry.evidence.weights_license[0].model_copy(
+        update={"license": "CC-BY-NC-4.0", "verdict": EvidenceVerdict.PERMITTED}
+    )
+    return entry.model_copy(
+        update={
+            "evidence": entry.evidence.model_copy(update={"weights_license": (read_as_permitted,)})
+        }
+    )
+
+
+def test_a_restricted_weights_licence_is_denied_even_on_a_runtime_with_a_recorded_run() -> None:
+    """The licence is classified over the verdict recorded beside it, and a recorded run
+    never lifts a denial."""
+    entry = _restricted_evidence(_entry())
+    manifest = _manifest(entry, _file("model.safetensors")).model_copy(
+        update={"runtimes": ("cpu",)}
+    )
+    record = _one(entry, manifest)
+    assert record.weights_license is EvidenceVerdict.RESTRICTED
+    assert record.weights_licenses == ("CC-BY-NC-4.0",)
+    assert record.verdict.state is AdmissionState.DENIED
+    assert record.verdict.reason == "restricted: weights_license"
+    assert record.runtime_evidence is RuntimeEvidence.RECORDED
+    assert record.runtime_verdict.state is AdmissionState.DENIED
+    assert record.findings == ()
+
+
+def test_weights_licence_evidence_read_at_another_revision_leaves_the_record_pending() -> None:
+    entry = _entry()
+    assert entry.evidence is not None
+    stale = tuple(
+        one.model_copy(update={"revision": "f" * 40}) for one in entry.evidence.weights_license
+    )
+    entry = entry.model_copy(
+        update={"evidence": entry.evidence.model_copy(update={"weights_license": stale})}
+    )
+    manifest = _manifest(entry, _file("model.safetensors")).model_copy(
+        update={"runtimes": ("cpu",)}
+    )
+    record = _one(entry, manifest)
+    assert record.weights_license is EvidenceVerdict.UNKNOWN
+    assert record.verdict.state is AdmissionState.PENDING
+    assert record.runtime_verdict.state is AdmissionState.PENDING
+
+
+def test_a_conversions_weights_licence_read_at_its_own_revision_is_stale() -> None:
+    """A conversion's weights were published at its source commit; licence evidence read at
+    the conversion's content revision is not evidence about them."""
+    conversion = next(one for one in ENTRIES if one.source_revision is not None)
+    assert conversion.evidence is not None
+    stale = tuple(
+        one.model_copy(update={"revision": conversion.model_revision})
+        for one in conversion.evidence.weights_license
+    )
+    entry = conversion.model_copy(
+        update={"evidence": conversion.evidence.model_copy(update={"weights_license": stale})}
+    )
+    record = _one(entry, MANIFESTS[(entry.model_id, entry.model_revision)])
+    assert record.weights_license is EvidenceVerdict.UNKNOWN
+    assert record.verdict.state is AdmissionState.PENDING
+
+
 def test_the_named_gaps_only_shrink() -> None:
     ceiling: dict[str, frozenset[OfferKey]] = {}
     for model_id, gaps in UNVERIFIED.items():
@@ -188,6 +313,20 @@ def test_the_published_gap_paragraph_names_exactly_the_named_gaps() -> None:
     questions = set(offer_names(frozenset().union(*UNVERIFIED.values())))
     assert {one for one in named if "/" in one} == set(UNVERIFIED)
     assert {one for one in named if ": " in one} == questions
+
+
+def test_every_test_the_audit_contract_names_exists() -> None:
+    text = DOCS.read_text()
+    section = text[text.index("## The audit contract") :].split("\n## ", 1)[0]
+    files = set(re.findall(r"tests/[\w/]+\.py", section))
+    names = set(re.findall(r"`(test_\w+)`", section))
+    assert files and names
+    assert __file__.removeprefix(f"{REPO_ROOT}/") in files
+    defined = set()
+    for one in files:
+        source = (REPO_ROOT / one).read_text()
+        defined |= set(re.findall(r"^def (test_\w+)\(", source, re.M))
+    assert names <= defined, sorted(names - defined)
 
 
 @pytest.mark.parametrize("record", RECORDS, ids=record_id)

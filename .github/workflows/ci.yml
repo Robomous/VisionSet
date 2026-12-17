@@ -470,6 +470,18 @@ jobs:
       - name: Verify published-package tarballs (Node ESM + TypeScript consumer)
         run: bash scripts/verify_npm_packages.sh
 
+      # The repository-wide gate runs the same test before anything is built, so it sees no
+      # `dist/`. Here every package's build output is on disk.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+
+      - name: No model weights in a built frontend package
+        env:
+          VISIONSET_REQUIRE_BUILT_PACKAGES: "1"
+        run: uvx --with pytest pytest -p no:cacheprovider tests/architecture/test_no_bundled_weights.py
+
       - name: Lint
         run: pnpm -r lint
 

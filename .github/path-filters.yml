@@ -129,6 +129,9 @@ frontend:
   # browser's upload chunk to this route's bound; a change to the bound alone has
   # to wake the job that runs it.
   - "src/visionset/server/routes/video_imports.py"
+  # Run by the frontend job after its build, over every package's `dist/`.
+  - "tests/architecture/test_no_bundled_weights.py"
+  - "tests/packaging/_wheel.py"
   - ".github/workflows/ci.yml"
   - ".github/path-filters.yml"
 
