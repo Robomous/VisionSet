@@ -6,11 +6,24 @@ declared rows, so none builds a second application. A gate that cannot fail prov
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 
 import pytest
 from tests.surfaces import _coverage_check as check
-from tests.surfaces._coverage import LIMITS, OPERATIONS, Limit, Offered, Pending, Verified
+from tests.surfaces._coverage import (
+    LIMITS,
+    OPERATIONS,
+    SEQUENCE_OPERATIONS,
+    SEQUENCE_SDK_ONLY,
+    Limit,
+    NotApplicable,
+    Offered,
+    Operation,
+    Pending,
+    Tracked,
+    Verified,
+)
 from tests.surfaces._sdk_coverage import SDK_BINDINGS, Binding, Implements, Role, SdkOnly
 from tests.surfaces.test_surface_coverage import read_doc, scenario_runs
 
@@ -253,3 +266,104 @@ def test_a_destructive_tool_missing_from_the_registry_fails(live: check.Live) ->
         mcp_destructive=live.mcp_destructive | {"ghost"},
     )
     assert "mcp destructive tool 'ghost' is not a registered tool" in out
+
+
+def _sequence(
+    live: check.Live,
+    *,
+    runs: check.ScenarioRuns | None = None,
+    operations: Mapping[str, Operation] = OPERATIONS,
+    keys: tuple[str, ...] = SEQUENCE_OPERATIONS,
+    sdk_only: Mapping[str, str] = SEQUENCE_SDK_ONLY,
+) -> list[str]:
+    return check.sequence_violations(
+        live, runs or scenario_runs(), operations, check.sdk_members(), keys, sdk_only
+    )
+
+
+def test_every_sequence_entry_on_every_surface_is_found(live: check.Live) -> None:
+    surfaces = {surface for surface, _ in live.sequence}
+    assert surfaces == {"sdk", "rest", "cli", "mcp"}
+    assert _sequence(live) == []
+
+
+def test_a_sequence_operation_left_pending_fails(live: check.Live) -> None:
+    rows = {
+        **OPERATIONS,
+        "get_sequence_run": replace(OPERATIONS["get_sequence_run"], parity=Pending(1)),
+    }
+    out = check.violations(live, scenario_runs(), operations=rows, read_doc=read_doc)
+    assert out == [
+        f"sequence operation get_sequence_run: offered on {surface} with no scenario running it"
+        for surface in ("cli", "mcp", "rest", "sdk")
+    ] + ["scenario verb 'sequence_run' verifies no operation"]
+
+
+def test_a_sequence_operation_one_surface_offers_still_needs_its_scenario(
+    live: check.Live,
+) -> None:
+    row = replace(
+        OPERATIONS["cancel_sequence_run"],
+        parity=None,
+        cli=NotApplicable("narrowed for the test"),
+        rest=NotApplicable("narrowed for the test"),
+    )
+    out = _sequence(live, operations={**OPERATIONS, "cancel_sequence_run": row})
+    assert "sequence operation cancel_sequence_run: offered on sdk with no scenario running it" in (
+        out
+    )
+
+
+def test_a_tracked_gap_is_not_a_reason_for_a_sequence_operation(live: check.Live) -> None:
+    row = replace(OPERATIONS["cancel_sequence_run"], mcp=Tracked(1))
+    out = _sequence(live, operations={**OPERATIONS, "cancel_sequence_run": row})
+    assert out == [
+        "sequence operation cancel_sequence_run: mcp states neither a scenario nor a named reason"
+    ]
+
+
+def test_a_sequence_surface_with_no_scenario_fails(live: check.Live) -> None:
+    runs = {**scenario_runs().surfaces, "sequence_cancel": frozenset({"rest", "cli"})}
+    out = _sequence(live, runs=check.ScenarioRuns(runs))
+    assert out == [
+        "sequence operation cancel_sequence_run: offered on sdk with no scenario running it"
+    ]
+
+
+def test_a_new_sequence_entry_must_join_a_sequence_operation(live: check.Live) -> None:
+    added = {
+        ("cli", "sequence refresh"),
+        ("mcp", "refresh_sequence"),
+        ("sdk", "SequenceLabeling.merge"),
+    }
+    out = _sequence(replace(live, sequence=live.sequence | added))
+    assert out == [
+        "sequence entry cli 'sequence refresh' belongs to no sequence operation",
+        "sequence entry mcp 'refresh_sequence' belongs to no sequence operation",
+        "sequence entry sdk 'SequenceLabeling.merge' belongs to no sequence operation",
+    ]
+
+
+def test_a_sequence_entry_absorbed_by_another_row_still_fails(live: check.Live) -> None:
+    keys = tuple(k for k in SEQUENCE_OPERATIONS if k != "get_sequence_run")
+    out = _sequence(live, keys=keys)
+    assert out == [
+        "sequence entry cli 'sequence show' belongs to no sequence operation",
+        "sequence entry mcp 'get_sequence_run' belongs to no sequence operation",
+        "sequence entry rest 'get_sequence_run' belongs to no sequence operation",
+        "sequence entry sdk 'SequenceLabeling.run' belongs to no sequence operation",
+    ]
+
+
+def test_a_vanished_sequence_sdk_member_is_stale(live: check.Live) -> None:
+    gone = {("sdk", "SequenceLabeling.cancel"), ("sdk", "SequenceLabeling.refresh")}
+    out = _sequence(replace(live, sequence=live.sequence - gone))
+    assert out == [
+        "sequence operation cancel_sequence_run: sdk offers no 'SequenceLabeling.cancel' any more",
+        "sequence sdk-only SequenceLabeling.refresh: no such public method any more",
+    ]
+
+
+def test_a_sequence_sdk_only_member_needs_a_reason(live: check.Live) -> None:
+    out = _sequence(live, sdk_only={**SEQUENCE_SDK_ONLY, "SequenceLabeling.check": " "})
+    assert out == ["sequence sdk-only SequenceLabeling.check states no reason"]

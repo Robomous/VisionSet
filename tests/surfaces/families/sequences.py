@@ -6,40 +6,57 @@ session is ``tests.inference.test_propagation``'s deterministic one, so each sur
 proposes the same boxes. REST queues the run and its inline dispatcher runs it; the CLI
 and MCP run it inline and record it. Each verb answers with the run document, or the
 review or acceptance, beside the clip's tracks and annotations read back through the
-kernel, so a write that reached the store on one surface only changes the outcome.
+kernel, so a write that reached the store on one surface only changes the outcome. A
+propose also answers every run recorded for the job, so a refusal that left a row on one
+surface, or a failure settled differently, changes it too.
 
-The SDK row is ``SequenceLabeling``, outside the governed services, so no scenario runs
-on the SDK surface.
+The SDK row is ``SequenceLabeling``, outside the governed services: it proposes through
+``record_sequence_run``, which records the run as the CLI and MCP do and runs
+``SequenceLabeling.check`` and ``propose``, and calls the other methods directly.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any, Final
 from unittest import mock
+from uuid import UUID
 
 from tests.inference.test_propagation import Pool
-from tests.surfaces._scenario import Scenario
-from tests.surfaces._surfaces import Outcome, Surface, plain
+from tests.surfaces._scenario import ALL, Scenario
+from tests.surfaces._surfaces import Outcome, Surface, plain, refused
 from tests.surfaces._world import World
 from tests.surfaces.families.tracks import _detector, _done, _failed, _id, _is_refusal
 
 import visionset.inference.propagation as propagation_module
 from visionset.inference import SequenceLabeling, keyframe_propose_request, record_sequence_run
-from visionset.kernel.domain import SEQUENCE_PROPOSAL_JOB_TYPE, BackgroundJobSpec, ConnectionType
-from visionset.kernel.services import InferenceConnectionService, WorkspaceService
+from visionset.kernel.domain import (
+    SEQUENCE_PROPOSAL_JOB_TYPE,
+    BackgroundJobSpec,
+    ConnectionType,
+    PropagationOrigin,
+    PropagationProposal,
+)
+from visionset.kernel.services import (
+    AnnotationService,
+    InferenceConnectionService,
+    WorkspaceService,
+)
 from visionset.wire import sequence as wire_sequence
 
-REST_CLI_MCP: Final = ("rest", "cli", "mcp")
-REST_CLI: Final = ("rest", "cli")
+SDK_REST_CLI: Final = ("sdk", "rest", "cli")
 JOB: Final = "job-b"
 SEED: Final = ("occ-3", "spare-3")
 
 
 @contextmanager
-def _sessions() -> Iterator[None]:
+def _sessions(session: bool = True) -> Iterator[None]:
+    """The deterministic session, or with ``session`` false the stub model, which has none."""
+    if not session:
+        yield
+        return
     with mock.patch.object(propagation_module, "resident", Pool):
         yield
 
@@ -106,6 +123,31 @@ def _stale(world: World) -> None:
         InferenceConnectionService(workspace).delete(world.named["connection"])
 
 
+def _seed_deleted(world: World) -> None:
+    """The run is read, then the seed annotation it was made from is deleted."""
+    _proposed(world)
+    with WorkspaceService.open(world.root) as workspace:
+        AnnotationService(workspace).delete(world.named[JOB], [world.named[SEED[1]]])
+
+
+def _recorded(surface: Surface, outcome: Outcome) -> Outcome:
+    """``outcome`` beside every propose run recorded for the job, oldest first."""
+    world = surface.world
+    with WorkspaceService.open(world.root) as workspace:
+        rows = workspace.job_queue.list(types=[SEQUENCE_PROPOSAL_JOB_TYPE])
+        labeling = SequenceLabeling(workspace)
+        runs = [
+            labeling.run(world.named[JOB], row.id)
+            for row in reversed(rows)
+            if row.payload.get("job_id") == str(world.named[JOB])
+        ]
+    for k, run in enumerate(runs):
+        if str(run.id) not in surface.names:
+            taken = "<run>" in surface.names.values()
+            surface.names[str(run.id)] = f"<run-{k}>" if taken else "<run>"
+    return {**outcome, "runs": surface._scrub([plain(wire_sequence.run(r)) for r in runs])}
+
+
 def _held(surface: Surface, run: str) -> dict[str, Any]:
     world = surface.world
     with WorkspaceService.open(world.root) as workspace:
@@ -122,6 +164,20 @@ def _selection(surface: Surface, run: str, edit: str | None) -> dict[str, Any]:
     return held
 
 
+def _typed(
+    surface: Surface, run: str, edit: str | None
+) -> tuple[PropagationOrigin, list[PropagationProposal]]:
+    world = surface.world
+    with WorkspaceService.open(world.root) as workspace:
+        found = SequenceLabeling(workspace).run(world.named[JOB], world.named[run])
+    assert found.result is not None
+    held = found.result.proposals
+    proposals = list(held.proposals)
+    if edit == "confidence":
+        proposals[0] = proposals[0].model_copy(update={"confidence": 0.99})
+    return held.origin, proposals
+
+
 def _rejected(surface: Surface, run: str, rejected: list[int]) -> list[str]:
     proposals = _held(surface, run)["proposals"]
     return [proposals[index]["id"] for index in rejected]
@@ -136,12 +192,92 @@ def _run_named(surface: Surface, shape_key: str) -> Any:
 
 
 class SdkVerbs:
-    """None: ``SequenceLabeling`` is outside the governed SDK services."""
+    def _sequence(self, act: Callable[[WorkspaceService], Any], shape: Any) -> Outcome:
+        answer = self._try(lambda workspace: {"document": plain(act(workspace))})
+        if _is_refusal(answer):
+            return _failed(self, answer)
+        return shape(answer["document"])
+
+    def sequence_propose(
+        self,
+        job: str,
+        connection: str,
+        start: int,
+        end: int,
+        seeds: list[list[str]],
+        direction: str,
+        runtime: str | None = None,
+        session: bool = True,
+    ) -> Outcome:
+        def act(workspace: WorkspaceService) -> Any:
+            with _sessions(session):
+                request = keyframe_propose_request(
+                    workspace,
+                    job_id=UUID(_id(self, job)),
+                    connection_id=UUID(_id(self, connection)),
+                    source_id=UUID(_id(self, "source")),
+                    start=start,
+                    end=end,
+                    seeds=[
+                        (UUID(_id(self, occurrence)), UUID(_id(self, annotation)))
+                        for occurrence, annotation in seeds
+                    ],
+                    direction=direction,
+                    runtime=runtime,
+                )
+                return wire_sequence.run(record_sequence_run(workspace, request))
+
+        return _recorded(self, self._sequence(act, _run_named(self, "run")))
+
+    def sequence_run(self, job: str, run: str) -> Outcome:
+        return self._sequence(
+            lambda workspace: wire_sequence.run(
+                SequenceLabeling(workspace).run(UUID(_id(self, job)), UUID(_id(self, run)))
+            ),
+            lambda doc: _done(self, run=doc),
+        )
+
+    def sequence_cancel(self, job: str, run: str) -> Outcome:
+        return self._sequence(
+            lambda workspace: wire_sequence.run(
+                SequenceLabeling(workspace).cancel(UUID(_id(self, job)), UUID(_id(self, run)))
+            ),
+            lambda doc: _done(self, run=doc),
+        )
+
+    def sequence_review(self, job: str, run: str, rejected: list[int]) -> Outcome:
+        origin, proposals = _typed(self, run, None)
+        return self._sequence(
+            lambda workspace: wire_sequence.review(
+                SequenceLabeling(workspace).review(
+                    {
+                        "job_id": UUID(_id(self, job)),
+                        "origin": origin,
+                        "proposals": proposals,
+                        "rejected": _rejected(self, run, rejected),
+                    }
+                )
+            ),
+            lambda doc: _done(self, review=doc),
+        )
+
+    def sequence_accept(self, job: str, run: str, edit: str | None) -> Outcome:
+        origin, proposals = _typed(self, run, edit)
+        return self._sequence(
+            lambda workspace: wire_sequence.acceptance(
+                SequenceLabeling(workspace).accept(
+                    {"job_id": UUID(_id(self, job)), "origin": origin, "proposals": proposals}
+                )
+            ),
+            lambda doc: _done(self, accepted=doc),
+        )
 
 
 class RestVerbs:
     def _rest(self, response: Any, expected: int, shape: Any) -> Outcome:
-        answer = self._answer(response, expected)
+        return self._fold_rest(self._answer(response, expected), shape)
+
+    def _fold_rest(self, answer: Any, shape: Any) -> Outcome:
         if _is_refusal(answer):
             return _failed(self, answer)
         return shape(answer)
@@ -154,6 +290,8 @@ class RestVerbs:
         end: int,
         seeds: list[list[str]],
         direction: str,
+        runtime: str | None = None,
+        session: bool = True,
     ) -> Outcome:
         body = {
             "connection_id": _id(self, connection),
@@ -165,15 +303,21 @@ class RestVerbs:
                 for occurrence, annotation in seeds
             ],
             "direction": direction,
+            "runtime": runtime,
         }
-        with _sessions():
+        with _sessions(session):
             answer = self._answer(
                 self.client.post(f"/jobs/{_id(self, job)}/sequence-proposals", json=body), 202
             )
         if _is_refusal(answer):
-            return _failed(self, answer)
-        read = self.client.get(f"/jobs/{_id(self, job)}/sequence-proposals/{answer['id']}")
-        return self._rest(read, 200, _run_named(self, "run"))
+            return _recorded(self, _failed(self, answer))
+        read = self._answer(
+            self.client.get(f"/jobs/{_id(self, job)}/sequence-proposals/{answer['id']}"), 200
+        )
+        if not _is_refusal(read) and read["state"] == "failed":
+            # A queued run fails on its row; the inline surfaces refuse the call with its code.
+            return _recorded(self, _failed(self, refused(read["error_code"], None)))
+        return _recorded(self, self._fold_rest(read, _run_named(self, "run")))
 
     def sequence_run(self, job: str, run: str) -> Outcome:
         response = self.client.get(f"/jobs/{_id(self, job)}/sequence-proposals/{_id(self, run)}")
@@ -226,6 +370,8 @@ class CliVerbs:
         end: int,
         seeds: list[list[str]],
         direction: str,
+        runtime: str | None = None,
+        session: bool = True,
     ) -> Outcome:
         argv = (
             *("sequence", "propose", _id(self, job), "--connection", _id(self, connection)),
@@ -236,9 +382,10 @@ class CliVerbs:
                 for arg in ("--seed", f"{_id(self, occurrence)}:{_id(self, annotation)}")
             ),
             *("--direction", direction),
+            *(() if runtime is None else ("--runtime", runtime)),
         )
-        with _sessions():
-            return self._sequence(argv, _run_named(self, "run"))
+        with _sessions(session):
+            return _recorded(self, self._sequence(argv, _run_named(self, "run")))
 
     def sequence_run(self, job: str, run: str) -> Outcome:
         argv = ("sequence", "show", _id(self, job), _id(self, run))
@@ -275,9 +422,11 @@ class McpVerbs:
         end: int,
         seeds: list[list[str]],
         direction: str,
+        runtime: str | None = None,
+        session: bool = True,
     ) -> Outcome:
-        with _sessions():
-            return self._sequence(
+        with _sessions(session):
+            outcome = self._sequence(
                 "propose_sequence",
                 _run_named(self, "run"),
                 job_id=_id(self, job),
@@ -290,7 +439,9 @@ class McpVerbs:
                     for occurrence, annotation in seeds
                 ],
                 direction=direction,
+                runtime=runtime,
             )
+        return _recorded(self, outcome)
 
     def sequence_run(self, job: str, run: str) -> Outcome:
         return self._sequence(
@@ -329,7 +480,7 @@ def _scenario(
     *,
     prepare: Any = _detector,
     refusal: str | None = None,
-    surfaces: tuple[str, ...] = REST_CLI_MCP,
+    surfaces: tuple[str, ...] = ALL,
     expected: dict[str, Any] | None = None,
 ) -> Scenario:
     return Scenario(
@@ -414,6 +565,18 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="INFERENCE_CONNECTION_NOT_SET_UP",
     ),
     _scenario(
+        "propose-another-runtime-is-stale",
+        "sequence_propose",
+        _propose(runtime="another-driver"),
+        refusal="PROPOSAL_STALE",
+    ),
+    _scenario(
+        "propose-session-unsupported",
+        "sequence_propose",
+        _propose(session=False),
+        refusal="SEQUENCE_SESSION_UNSUPPORTED",
+    ),
+    _scenario(
         "run",
         "sequence_run",
         {"job": JOB, "run": "run"},
@@ -439,7 +602,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "sequence_cancel",
         {"job": JOB, "run": "run"},
         prepare=_queued,
-        surfaces=REST_CLI,
+        surfaces=SDK_REST_CLI,
         expected={"run.state": "cancelled", "run.proposals": None},
     ),
     _scenario(
@@ -447,7 +610,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "sequence_cancel",
         {"job": JOB, "run": "run"},
         prepare=_proposed,
-        surfaces=REST_CLI,
+        surfaces=SDK_REST_CLI,
         expected={"run.state": "succeeded", "run.outcome": "completed"},
     ),
     _scenario(
@@ -455,7 +618,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "sequence_cancel",
         {"job": JOB, "run": "unknown"},
         prepare=_proposed,
-        surfaces=REST_CLI,
+        surfaces=SDK_REST_CLI,
         refusal="BACKGROUND_JOB_NOT_FOUND",
     ),
     _scenario(
@@ -471,6 +634,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"job": JOB, "run": "run", "rejected": []},
         prepare=_stale,
         expected={"review.proposals.0.status": "stale"},
+    ),
+    _scenario(
+        "review-seed-deleted",
+        "sequence_review",
+        {"job": JOB, "run": "run", "rejected": []},
+        prepare=_seed_deleted,
+        expected={"review.proposals.0.status": "stale", "review.proposals.1.status": "stale"},
     ),
     _scenario(
         "accept",
@@ -499,5 +669,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"job": JOB, "run": "run", "edit": None},
         prepare=_stale,
         refusal="PROPOSAL_STALE",
+    ),
+    _scenario(
+        "accept-seed-deleted",
+        "sequence_accept",
+        {"job": JOB, "run": "run", "edit": None},
+        prepare=_seed_deleted,
+        refusal="ANNOTATION_NOT_FOUND",
     ),
 )

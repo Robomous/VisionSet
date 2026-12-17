@@ -77,7 +77,8 @@ class Operation:
     """``rest`` is ``None`` for an operation REST really offers (its key is the operationId).
 
     ``sdk`` is ``None`` when `_sdk_coverage.SDK_BINDINGS` binds a public SDK member to the row;
-    a row with no such member states here why the SDK does not offer it.
+    a row with no such member states here why the SDK does not offer it, or, for a sequence
+    row, names the ``SequenceLabeling`` member that does.
     """
 
     cli: Stance
@@ -241,7 +242,6 @@ def _v(*verbs: str) -> Verified:
 
 _FOLDED = _no("mcp-folded-into-parent")
 _OUTSIDE = _na("implemented outside the governed SDK services; adapters call it directly")
-_SEQUENCE_SDK = _na("`SequenceLabeling` in `visionset.inference`, outside the governed services")
 _BROWSER_ONLY = _na("the browser's upload protocol; a clip on the machine is `ingest`")
 
 OPERATIONS: Final[dict[str, Operation]] = {
@@ -459,22 +459,25 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("sequence propose"),
         _o("propose_sequence"),
         _v("sequence_propose"),
-        sdk=_SEQUENCE_SDK,
+        sdk=_o("SequenceLabeling.propose"),
     ),
     "get_sequence_run": Operation(
-        _o("sequence show"), _o("get_sequence_run"), _v("sequence_run"), sdk=_SEQUENCE_SDK
+        _o("sequence show"),
+        _o("get_sequence_run"),
+        _v("sequence_run"),
+        sdk=_o("SequenceLabeling.run"),
     ),
     "review_sequence_proposals": Operation(
         _o("sequence review"),
         _o("review_sequence_proposals"),
         _v("sequence_review"),
-        sdk=_SEQUENCE_SDK,
+        sdk=_o("SequenceLabeling.review"),
     ),
     "accept_sequence_proposals": Operation(
         _o("sequence accept"),
         _o("accept_sequence_proposals"),
         _v("sequence_accept"),
-        sdk=_SEQUENCE_SDK,
+        sdk=_o("SequenceLabeling.accept"),
     ),
     "list_asset_annotations": Operation(
         _o("annotation list"), _o("list_asset_annotations"), _v("annotation_list")
@@ -692,7 +695,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _no("mcp-sequence-cancel"),
         _v("sequence_cancel"),
         rest=_o("cancel_background_job"),
-        sdk=_SEQUENCE_SDK,
+        sdk=_o("SequenceLabeling.cancel"),
     ),
     # Machine-local work with no REST route: the key is a name of ours, not an operationId.
     "import_dataset": Operation(
@@ -761,4 +764,20 @@ OPERATIONS: Final[dict[str, Operation]] = {
         rest=_na("a launcher, not an operation"),
         sdk=_na("a launcher, not an operation"),
     ),
+}
+
+SEQUENCE_OPERATIONS: Final = (
+    "propose_sequence_job",
+    "get_sequence_run",
+    "review_sequence_proposals",
+    "accept_sequence_proposals",
+    "cancel_sequence_run",
+)
+"""Held to a stricter rule: every offering surface runs a scenario, every other states why."""
+
+SEQUENCE_SDK_ONLY: Final[dict[str, str]] = {
+    "SequenceLabeling.check": "the validation `propose` and the REST route run before anything"
+    " is queued or recorded; no surface offers it alone",
+    "SequenceLabeling.refresh": "recomputing after a keyframe correction is SDK-only; the"
+    " support tiers say so",
 }
