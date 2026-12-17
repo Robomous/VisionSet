@@ -1469,6 +1469,155 @@ re-meaning a field, a score or a status does.
 - **The sign and rotation of the plane are conventions**, fixed so that reports compare; do not
   read an axis as a meaning.
 
+## Split leakage
+
+The split-leakage report lists, for one release published with a split recipe, the **pairs of
+assets in two different folds that may be one sample**. The recipe keeps identical bytes in one
+fold, and a grouped recipe keeps a group label or a sequence block together, but nothing keeps
+neighbouring frames of a sequence, one scene, or two near-identical images apart. The report is
+read-only, a separate report beside the quality report and the [split report](releases.md#what-the-cut-came-to):
+it runs no model, reads no weights and reassigns, deletes or moves nothing. A finding is evidence
+for a person to review.
+
+```python
+from visionset.kernel.domain import AnalyticsScopeKind, AnalyticsScopeRef, SplitLeakageQuery
+
+scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
+report = quality.assess_split_leakage(project.id, SplitLeakageQuery(scope=scope), model)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_split_leakage(project_id, SplitLeakageQuery, model=None)` |
+| REST | none: an [intended limit](surfaces.md#intended-limits) |
+| CLI | `visionset release split-leakage TAG -p PROJECT [--threshold F] [--candidates N] [--limit N] [--evidence KIND ...] [--json]` |
+| MCP | `find_split_leakage(project, tag, threshold?, candidates?, limit?, evidence?)` |
+
+The SDK compares the vectors of the `EmbeddingModel` it is given, or none when `model` is
+omitted; the CLI and MCP compare those of the curated SigLIP 2 model. Every surface checks the
+knobs first (`VALIDATION_ERROR`), then the project and the release. A dataset scope has no folds
+and is `NO_SPLIT_RECIPE`, as is a release published without a recipe.
+
+### Evidence, and which pairs are listed
+
+A finding is one pair of assets in two different folds, with every kind of evidence it holds,
+strongest first:
+
+| Evidence | The two assets |
+| --- | --- |
+| `exact_identity` | hold the same content digest. The recipe keeps identical bytes in one fold, so this is a consistency check: it fires only on a forged or corrupt manifest |
+| `shared_sequence` | occur in one sequence (an image or point-cloud sequence source, or the clip a video import cut them from, read from the frozen manifest), or carry one group label |
+| `near_duplicate` | hold current image vectors of the model whose cosine is at least `threshold` |
+
+Listing every pair of a long sequence split across folds would bury the report, so the pairs
+listed are: every pair of identical bytes across folds; every pair of **neighbouring held positions**
+of one sequence whose assets sit in different folds (the same neighbour definition as the split
+report's `sequence_boundaries`, though a pair two sequences share is listed once here); for each group label held in two folds, one pair per pair of folds, the
+lowest asset id of each; and every pair across folds the exact vector index retrieves at least the
+threshold. **Two assets of one fold are never a finding**, whatever they share.
+
+Near duplicates reuse the [near-duplicate](#near-duplicates) retrieval: each current image vector
+retrieves its `candidates` nearest **among the vectors of the other folds**, so same-fold
+neighbours never use up the bound, and each score is the index's own arithmetic. Identical bytes
+share one vector, named by the lowest asset id holding them, in that asset's fold. A listed pair
+whose two images both hold a vector carries its cosine as `similarity`, whether or not it clears
+the threshold, so an adjacent frame that is also a near duplicate says both.
+
+| Knob | Meaning |
+| --- | --- |
+| scope | a release with a split recipe (`TAG` on the CLI, `tag` on MCP) |
+| `threshold` | 0.5 to 1, default 0.95: the lowest cosine of a near pair, inclusive |
+| `candidates` | 1 to 50, default 10: how many nearest vectors of the other folds each vector retrieves |
+| `limit` | 1 to 200, default 50: the most findings listed |
+| `evidence` | the kinds a listed finding must hold at least one of (`--evidence`, repeatable, on the CLI); default all three |
+
+### What a split-leakage report carries
+
+`version` (currently 1), `scope`, `assets` (the release's assets in a fold), `threshold`,
+`candidates`, `evidence` (the filter applied), then:
+
+| Field | Meaning |
+| --- | --- |
+| `near_duplicate_status` | `computed`; `model_absent` (no model given); `no_vectors` (no image of the release holds a current vector of the model); or `too_many_vectors` (more than 1,000, so none were read). Anything but `computed` means no pair was judged by its vectors, and no `near_duplicate` finding says nothing about near duplicates |
+| `model`, `identity` | the model compared, and the identity of the index the candidates came from; null when none was built |
+| `vectors`, `unembedded`, `saturated` | current vectors compared (0 unless `near_duplicate_status` is `computed`), images holding none, and vectors whose last retrieved candidate still cleared the threshold, as for [near duplicates](#what-a-report-carries) |
+| `findings` | each with `split_pair` (`train`, `val`, `test` order), `left` and `right` (`asset_id`, `fold`, `content_hash`; left in the earlier fold), `evidence`, `similarity` (null when either image holds no vector), `sequence` (`source_id` and the nearest `left_position` and `right_position` the two share) and `group_label` |
+| `findings_total` | the findings `evidence` admits, before `limit` |
+| `exact_identity_total`, `shared_sequence_total`, `near_duplicate_total` | every finding holding that kind of evidence, whatever `evidence` admits |
+| `truncated` | the findings were cut at `limit`; the totals are exact |
+
+**Order.** The strongest evidence first (`exact_identity`, then `shared_sequence`, then
+`near_duplicate`), then `similarity` descending with an unscored pair last, then the fold pair,
+then the left and the right asset id. An equal release, equal stored vectors and an equal query
+give an equal report. There are no pages, so a long sequence split across folds can push every
+`near_duplicate`-only finding past the largest `limit`: when `near_duplicate_total` is above the
+near duplicates listed, ask again with `evidence` set to `near_duplicate` alone. A release of 400
+frames alternating between two folds gives 399 sequence findings, and a lone near-duplicate pair
+beside it appears only so.
+
+### Evaluating split leakage
+
+`scripts/eval_split_leakage.py` measures pair precision and recall on labeled synthetic leaks and
+look-alikes. Each seeded scene (drawn as in the [near-duplicate evaluation](#evaluating-near-duplicates))
+gives a clip of four frames of a slow pan, imported as one image sequence, and three standalone
+images: a `crop` and a `reencode` of frame 0, which are leaks with no sequence, and a `sibling`,
+a legitimate look-alike that is another scene. The dataset is published with an **ungrouped**
+0.6/0.2/0.2 recipe, so each clip's frames scatter across folds. Only pairs in two different folds
+are judged: a leak is two images of one scene, neither of them its sibling; a hard negative pairs
+a scene's image with its sibling; every other pair is an easy negative. A predicted pair is any
+finding. Because a sequence lists its neighbouring positions, not every pair of it, the script
+also reports **asset recall**: the share of leaking images named by at least one true finding.
+
+Measured on 2026-12-17, 16 scenes (112 images: train 67, val 23, test 22), `candidates` 10, on
+one Linux machine (Intel Core i7-12700K, 20 logical CPUs), Python 3.13, CPU only. Without a model
+(`--embedder none`), at every threshold:
+
+| Precision | Recall | Asset recall | Hard FP | Easy FP | frame~frame | crop~frame | frame~reencode |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.0 | 0.215 | 0.489 | 0/51 | 0/3340 | 0.519 | 0.0 | 0.0 |
+
+With the model-free pixel baseline (`--embedder pixels`, which lives in the near-duplicate script
+and not in the kernel):
+
+| Threshold | Precision | Recall | Asset recall | Hard FP | Easy FP | frame~frame | crop~frame | frame~reencode |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.85 | 0.94 | 0.723 | 0.911 | 2/51 | 4/3340 | 0.907 | 0.429 | 0.839 |
+| 0.90 | 1.0 | 0.677 | 0.889 | 0/51 | 0/3340 | 0.870 | 0.343 | 0.839 |
+| 0.95 | 1.0 | 0.485 | 0.744 | 0/51 | 0/3340 | 0.667 | 0.114 | 0.710 |
+| 0.99 | 1.0 | 0.285 | 0.600 | 0/51 | 0/3340 | 0.519 | 0.0 | 0.290 |
+
+With SigLIP 2 (`google/siglip2-base-patch16-224`), the reports at 0.85, 0.90 and 0.95 held 803,
+796 and 335 findings and were cut at 200, so they were not scored:
+
+| Threshold | Precision | Recall | Asset recall | Hard FP | Easy FP | frame~frame | crop~frame | frame~reencode |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.97 | 0.824 | 0.646 | 0.822 | 14/51 | 4/3340 | 1.0 | 0.857 | 0.0 |
+| 0.99 | 1.0 | 0.338 | 0.622 | 0/51 | 0/3340 | 0.815 | 0.0 | 0.0 |
+
+**Selected method.** Sequence and group evidence is exact and read from the manifest, so it
+carries no false positive on this fixture; its pair recall is bounded by listing neighbours only.
+Near duplicates reuse the near-duplicate retrieval with exact rescoring and the shared 0.95
+default threshold, restricted to other folds, rather than a new method. What the numbers say, and
+do not: with no model, only clips are caught, and crops and re-encodes are missed; a vector
+comparison adds them at a cost in look-alikes that depends on the method and the threshold, and
+SigLIP 2 scores flat synthetic shapes so alike that its useful range on this fixture starts near
+0.97. **No threshold here is calibrated for real images**, and no real data was measured: choose
+the threshold on labeled pairs from your own data. Each report took under 0.2 s for 112 vectors.
+
+### Split-leakage limits
+
+- **A release with a split recipe only.** Folds exist nowhere else; a dataset is refused.
+- **Images only, by stored vectors only.** Regions are not compared; nothing is embedded, and an
+  image with no current vector is counted in `unembedded`. Over 1,000 vectors none is read, and
+  `near_duplicate_status` says so while the manifest's evidence is still reported.
+- **Neighbours, not every pair.** A sequence split across folds is reported at its boundaries;
+  frames further apart in two folds are implied, not listed. A group label is reported once per
+  pair of folds.
+- **The release as frozen.** Sequences and group labels are the manifest's; a group label is the
+  importer's declaration, and frames ingested as stills carry no sequence.
+- **Nothing acts on it.** No fold changes and nothing is deleted; publish another release with
+  another recipe (`--group-by sequence` or `group_label`) to change the cut.
+
 ## Evaluation protocol
 
 The diagnostics were evaluated on deterministic synthetic data with known labels, at their
@@ -1714,9 +1863,10 @@ not mean the labels are right or the dataset is fit to use.
 
 - **Whether a label is correct.** A box on the wrong object, or the wrong class, is schema-valid.
 - **Near-duplicates and leakage nobody declared.** Only identical bytes are compared, and the split
-  report only keeps declared groups together. The [near-duplicate report](#near-duplicates) and the
-  analytics [`diversity` and `split_leakage`](analytics.md#a-result) metrics compare stored
-  embedding vectors when asked to.
+  report only keeps declared groups together. The [near-duplicate report](#near-duplicates), the
+  [split-leakage report](#split-leakage) and the analytics
+  [`diversity` and `split_leakage`](analytics.md#a-result) metrics compare stored embedding
+  vectors when asked to.
 - **Label noise and inconsistency** between annotators.
 - **Privacy, licensing or safety of the content.**
 - **Whether the dataset covers the real world.** Class counts show what is labeled, not what is

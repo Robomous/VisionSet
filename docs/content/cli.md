@@ -104,6 +104,7 @@ visionset sequence accept JOB_ID FILE|- [--only PROPOSAL_ID]...   # all or none
 visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label|sequence [--block-size N]]] [--allow-unreviewed]
 visionset release split-preview --project P --split TRAIN,VAL,TEST [--seed N] [--group-by group_label|sequence [--block-size N]] [--allow-unreviewed] [--json]
 visionset release split-report TAG --project P [--json]
+visionset release split-leakage TAG --project P [--threshold F] [--candidates N] [--limit N] [--evidence KIND ...] [--json]   # read-only
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
 visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only coverage and stale vectors
@@ -1031,6 +1032,7 @@ and `--json` carries the same count as `unreviewed_asset_count`.
 still committed and reported, stderr names the code, and the exit status is 1, because a check that
 did not run is not a clean cut; any other failure is not swallowed. A release with no recipe makes
 `split-report` exit 1 with `NO_SPLIT_RECIPE`.
+`release split-leakage TAG --project P` → `QualityService.assess_split_leakage`: pairs of the release's assets in two different folds that may be one sample, each with every kind of evidence it holds (identical bytes, one sequence, clip or group label, or current stored image vectors of the curated model at least `--threshold` in cosine) and the fold pair, positions, group label and similarity behind it. Two assets of one fold are never listed. Findings rank by kind of evidence with no pages, so `--evidence near_duplicate` (repeatable for several kinds) lists near duplicates that many sequence findings would push past `--limit`. It reads no weights and reassigns, deletes or moves nothing; a release published without a recipe exits 1 with `NO_SPLIT_RECIPE` (see [split leakage](quality.md#split-leakage)).
 `release split-preview --project P --split TRAIN,VAL,TEST` takes the recipe options of `release publish` and no tag, builds the snapshot a publish would freeze through the same checks and prints what `split-report` would show for it, headed by a line saying nothing was stored. No release, blob, job, event or change-log entry is written, so it is for trying seeds, fractions and block sizes before one publish; `--json` gives the `SplitPreview` document. Whatever `release publish` refuses about the dataset it refuses here with the same code and exit 1 (`--allow-unreviewed` consents as it does there); an unused tag is not checked. The result is provisional, because a change to the dataset before the publish can change it (see [releases.md](releases.md#previewing-a-split)).
 
 `export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resolves the

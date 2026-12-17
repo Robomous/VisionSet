@@ -539,6 +539,8 @@ Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have d
 are not detected, and correlated assets nobody gave a group label are cut apart. Frames of one video
 source are kept apart only under a [sequence split](#keeping-a-sequences-neighbours-apart) or a
 declared group label. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
+The [split-leakage report](quality.md#split-leakage) lists the pairs across folds that one
+sequence, one group label or stored image vectors tie together, for a person to review.
 
 What keeping correlated data together needs from the user, today:
 
