@@ -434,7 +434,7 @@ function ProposalRow({
         id={`${id}-select`}
         checked={selected && pending}
         disabled={accepting || !pending}
-        className="focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+        className="focus-visible:border-foreground focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1 focus-visible:ring-offset-background"
         onCheckedChange={onToggle}
         aria-label={`Keep ${words}`}
         aria-describedby={described}
@@ -447,7 +447,7 @@ function ProposalRow({
           ) : (
             <button
               type="button"
-              className="rounded-sm font-medium tabular-nums underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="rounded-sm font-medium tabular-nums underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-foreground"
               title={`Open frame ${proposal.position}`}
               onClick={onOpen}
             >

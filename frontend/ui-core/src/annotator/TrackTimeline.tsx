@@ -57,6 +57,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
   const strip = useRef<HTMLDivElement>(null);
   const at = Math.min(cursor, cells.length - 1);
   const marked = cells.some((one) => one.mark !== null || one.low);
+  const anyLow = cells.some((one) => one.low);
 
   useEffect(() => {
     const current = strip.current?.querySelector<HTMLElement>('[data-current="true"]');
@@ -121,7 +122,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
               if (!outside) onOpen(cell);
             }}
             className={cn(
-              "flex min-w-0 flex-col gap-px rounded-sm p-px outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "flex min-w-0 flex-col gap-px rounded-sm p-px outline-none focus-visible:ring-2 focus-visible:ring-foreground",
               cell.missingBefore > 0 && "relative before:absolute before:inset-y-0 before:-left-px before:w-px before:bg-muted-foreground before:content-['']",
               cell.current && "ring-2 ring-ring",
               cell.stop && "border-l-2 border-warning",
@@ -150,10 +151,16 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
               />
             )}
             {marked && (
-              <span aria-hidden="true" className="flex h-4 w-full items-center justify-center">
-                {cell.mark !== null && <SequenceMarkIcon mark={cell.mark} className={cell.low ? "size-3" : undefined} />}
-                {cell.low && <LowScoreIcon className="size-2.5" />}
-              </span>
+              <>
+                <span aria-hidden="true" className="flex h-4 w-full items-center justify-center">
+                  {cell.mark !== null && <SequenceMarkIcon mark={cell.mark} />}
+                </span>
+                {anyLow && (
+                  <span aria-hidden="true" className="flex h-3.5 w-full items-center justify-center">
+                    {cell.low && <LowScoreIcon className="size-3.5" />}
+                  </span>
+                )}
+              </>
             )}
             <span aria-hidden="true" className={cn("h-0.5 w-full", cell.inRange ? "bg-foreground/40" : "bg-transparent")} />
           </button>

@@ -632,6 +632,10 @@ describe("a proposal's score and where it came from", () => {
     expect(lowCell.dataset["low"]).toBe("true");
     expect(lowCell.getAttribute("aria-label")).toContain("proposal pending, score low for this run");
     expect(lowCell.querySelector("svg[data-low]")).not.toBeNull();
+    expect(lowCell.querySelector("svg[data-low]")?.parentElement?.querySelector("svg[data-mark]")).toBeNull();
+    expect(lowCell.querySelector('svg[data-mark="pending"]')?.getAttribute("class")).not.toContain("size-3 ");
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 3, from keyframe 1" }).className).toContain("focus-visible:ring-foreground");
+    expect(lowCell.className).toContain("focus-visible:ring-foreground");
     const staleCell = screen.getByTestId("track-cell-occ-4");
     expect(staleCell.dataset["mark"]).toBe("stale");
     expect(staleCell.dataset["low"]).toBeUndefined();
