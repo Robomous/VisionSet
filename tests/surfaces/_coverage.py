@@ -760,3 +760,19 @@ OPERATIONS: Final[dict[str, Operation]] = {
         sdk=_na("a launcher, not an operation"),
     ),
 }
+
+SEQUENCE_OPERATIONS: Final = (
+    "propose_sequence_job",
+    "get_sequence_run",
+    "review_sequence_proposals",
+    "accept_sequence_proposals",
+    "cancel_sequence_run",
+)
+"""Held to a stricter rule: every offering surface runs a scenario, every other states why."""
+
+SEQUENCE_SDK_ONLY: Final[dict[str, str]] = {
+    "SequenceLabeling.check": "the validation `propose` and the REST route run before anything"
+    " is queued or recorded; no surface offers it alone",
+    "SequenceLabeling.refresh": "recomputing after a keyframe correction is SDK-only; the"
+    " support tiers say so",
+}

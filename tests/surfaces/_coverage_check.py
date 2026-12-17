@@ -8,6 +8,7 @@ building a second application.
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ import typer.main
 from tests.surfaces._coverage import (
     LIMITS,
     OPERATIONS,
+    SEQUENCE_OPERATIONS,
+    SEQUENCE_SDK_ONLY,
     Intended,
     Limit,
     NotApplicable,
@@ -50,6 +53,9 @@ class Live:
     ``sdk`` holds ``Service.method`` for every public method of a service class; the generated
     models and value classes are in ``sdk_data``. ``mcp`` is every registered tool and
     ``mcp_destructive`` the subset that exists only when the server is started to allow it.
+    ``sequence`` is every ``(surface, name)`` of sequence auto-labeling: the routes under
+    ``/sequence-proposals``, the ``sequence`` commands, the tools of ``visionset.mcp.sequences``
+    and the public methods of ``SequenceLabeling``.
     """
 
     rest: frozenset[str]
@@ -58,6 +64,7 @@ class Live:
     sdk: frozenset[str] = frozenset()
     sdk_data: frozenset[str] = frozenset()
     mcp_destructive: frozenset[str] = frozenset()
+    sequence: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -67,12 +74,17 @@ class ScenarioRuns:
     surfaces: Mapping[str, frozenset[str]]
 
 
-def live_rest() -> frozenset[str]:
+def _openapi_paths() -> dict[str, Any]:
     from visionset.server.main import create_app
 
+    paths: dict[str, Any] = create_app().openapi()["paths"]
+    return paths
+
+
+def live_rest(paths: Mapping[str, Any] | None = None) -> frozenset[str]:
     return frozenset(
         operation["operationId"]
-        for methods in create_app().openapi()["paths"].values()
+        for methods in (paths or _openapi_paths()).values()
         for operation in methods.values()
     )
 
@@ -121,10 +133,36 @@ def live_sdk() -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(methods), frozenset(data)
 
 
+def live_sequence(paths: Mapping[str, Any], cli: frozenset[str]) -> frozenset[tuple[str, str]]:
+    from visionset.inference import SequenceLabeling
+    from visionset.mcp.main import DESTRUCTIVE_TOOLS, TOOLS
+
+    found = {
+        ("rest", operation["operationId"])
+        for path, methods in paths.items()
+        if "/sequence-proposals" in path
+        for operation in methods.values()
+    }
+    found |= {("cli", name) for name in cli if name.split()[0] == "sequence"}
+    found |= {
+        ("mcp", tool.__name__)
+        for tool, _ in (*TOOLS, *DESTRUCTIVE_TOOLS)
+        if tool.__module__ == "visionset.mcp.sequences"
+    }
+    found |= {
+        ("sdk", f"SequenceLabeling.{name}")
+        for name, _ in inspect.getmembers(SequenceLabeling, inspect.isfunction)
+        if not name.startswith("_")
+    }
+    return frozenset(found)
+
+
 def live() -> Live:
+    paths = _openapi_paths()
+    cli = live_cli()
     mcp, destructive = live_mcp()
     sdk, data = live_sdk()
-    return Live(live_rest(), live_cli(), mcp, sdk, data, destructive)
+    return Live(live_rest(paths), cli, mcp, sdk, data, destructive, live_sequence(paths, cli))
 
 
 def sdk_members(
@@ -164,12 +202,17 @@ def violations(
     bindings: Mapping[str, Mapping[str, Binding]] = SDK_BINDINGS,
     destructive: frozenset[str] = MCP_DESTRUCTIVE,
     data_classes: frozenset[str] = DATA_CLASSES,
+    sequence_operations: tuple[str, ...] = SEQUENCE_OPERATIONS,
+    sequence_sdk_only: Mapping[str, str] = SEQUENCE_SDK_ONLY,
 ) -> list[str]:
     out: list[str] = []
     out += [f"undeclared REST operation: {op}" for op in sorted(found.rest - operations.keys())]
     bound = sdk_members(bindings)
     out += _sdk_violations(found, operations, bindings, bound, data_classes)
     out += _mcp_exposure_violations(found, destructive)
+    out += sequence_violations(
+        found, runs, operations, bound, sequence_operations, sequence_sdk_only
+    )
 
     claimed = {"cli": set[str](), "mcp": set[str]()}
     used_limits: set[str] = set()
@@ -281,6 +324,67 @@ def _mcp_exposure_violations(found: Live, destructive: frozenset[str]) -> list[s
     out += [
         f"mcp destructive tool {n!r} is not a registered tool"
         for n in sorted(found.mcp_destructive - found.mcp)
+    ]
+    return out
+
+
+def sequence_violations(
+    found: Live,
+    runs: ScenarioRuns,
+    operations: Mapping[str, Operation],
+    bound: Mapping[str, tuple[str, ...]],
+    keys: tuple[str, ...],
+    sdk_only: Mapping[str, str],
+) -> list[str]:
+    """Every sequence entry a surface offers runs in a scenario there, or states a reason.
+
+    Stricter than the general rule: a `Pending` parity or a `Tracked` gap is not a reason, an
+    operation one surface offers still needs its scenario, and a live sequence entry that no
+    sequence row claims fails even when another row absorbs it.
+    """
+    out: list[str] = []
+    claimed: set[tuple[str, str]] = set()
+    for key in keys:
+        operation = operations.get(key)
+        if operation is None:
+            out.append(f"sequence operation {key}: no such row")
+            continue
+        offered: set[str] = set()
+        for surface in SURFACES:
+            declared = stance(key, operation, surface, bound)
+            if isinstance(declared, Offered):
+                offered.add(surface)
+                names = declared.name.split(", ") if surface == "sdk" else [declared.name]
+                claimed |= {(surface, name) for name in names}
+                if surface == "sdk":
+                    out += [
+                        f"sequence operation {key}: sdk offers no {name!r} any more"
+                        for name in names
+                        if ("sdk", name) not in found.sequence
+                    ]
+            elif not isinstance(declared, (Intended, NotApplicable)):
+                out.append(
+                    f"sequence operation {key}: {surface} states neither a scenario"
+                    " nor a named reason"
+                )
+        parity = operation.parity
+        ran: set[str] = set()
+        if isinstance(parity, Verified):
+            for verb in parity.verbs:
+                ran |= runs.surfaces.get(verb, frozenset())
+        out += [
+            f"sequence operation {key}: offered on {surface} with no scenario running it"
+            for surface in sorted(offered - ran)
+        ]
+    for member, reason in sorted(sdk_only.items()):
+        if ("sdk", member) not in found.sequence:
+            out.append(f"sequence sdk-only {member}: no such public method any more")
+        if not reason.strip():
+            out.append(f"sequence sdk-only {member} states no reason")
+    unclaimed = found.sequence - claimed - {("sdk", member) for member in sdk_only}
+    out += [
+        f"sequence entry {surface} {name!r} belongs to no sequence operation"
+        for surface, name in sorted(unclaimed)
     ]
     return out
 
