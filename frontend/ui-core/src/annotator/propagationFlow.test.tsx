@@ -18,7 +18,7 @@ import { TrackSequenceTools } from "./TrackSequenceTools";
 import { ACCEPT_DROPPED } from "./SequencePropagation";
 import { IDLE_PROPAGATION, STALE_CHANGED, rejectedProposal, type SelectedSeed } from "./propagationModel";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
-import type { TimelineAsset } from "./trackTimelineModel";
+import { scoreWords, type TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
 
 const JOB = "33333333-3333-4333-8333-333333333333";
@@ -481,7 +481,7 @@ describe("reviewing what a propagation proposed", () => {
     expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-label")).toContain("proposal pending");
     expect(screen.getByTestId("track-cell-occ-5").dataset["mark"]).toBe("keyframe");
     expect(screen.getByTestId("track-cell-occ-0").dataset["mark"]).toBeUndefined();
-    expect(screen.getByTestId("propagation-provenance").textContent).toContain("facebook/sam2.1-hiera-tiny @ rev");
+    expect(screen.getByTestId("propagation-origin-toggle").textContent).toContain("facebook/sam2.1-hiera-tiny");
   });
 
   it("sends a rejection only to the review, and accepts the kept proposals unchanged with their origin, all at once", async () => {
@@ -549,6 +549,93 @@ describe("reviewing what a propagation proposed", () => {
     await userEvent.click(screen.getByTestId("propagation-discard"));
     expect(screen.queryByTestId("propagation-review")).toBeNull();
     expect(writes()).toHaveLength(before);
+  });
+});
+
+describe("a proposal's score and where it came from", () => {
+  /** p3 scores lowest of four; p4 reads stale; p4b is a farther keyframe's answer on frame 4. */
+  async function spreadRun(): Promise<void> {
+    world.stale = new Set(["p4"]);
+    const scored = (one: ReturnType<typeof proposal>, confidence: number) => ({ ...one, confidence });
+    const proposals = [scored(proposal(2), 0.91), scored(proposal(3), 0.62), scored(proposal(4), 0.88), scored({ ...proposal(4), id: "p4b", rank: 1 }, 0.85)];
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: { ...proposalSet([2, 3, 4]), proposals } });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    await waitFor(() => expect(status("p4")).toBe("stale"));
+  }
+
+  it("says the score on a 0–1 scale as an uncalibrated model score, and never as a percent", async () => {
+    await reviewing();
+    const review = screen.getByTestId("propagation-review");
+    expect(review.textContent).not.toMatch(/\d\s*%/);
+    const score = screen.getByTestId("propagation-proposal-p3-score");
+    expect(score.textContent).toBe("Score0.90" + scoreWords(0.9));
+    expect(within(review).getAllByRole("meter", { name: scoreWords(0.9) })).toHaveLength(3);
+    expect(scoreWords(0.9)).toContain("not a probability");
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 3, from keyframe 1", description: /Model score 0\.90 of 1 — a raw model score, not a probability/ })).toBeTruthy();
+    for (const cell of within(screen.getByTestId("track-timeline")).getAllByRole("button")) {
+      expect(cell.getAttribute("aria-label")).not.toMatch(/%|confidence/);
+    }
+  });
+
+  it("marks nothing low when the run's scores do not spread", async () => {
+    await reviewing();
+    expect(screen.queryByTestId("propagation-proposal-p3-low")).toBeNull();
+    expect(screen.getByTestId("track-timeline").querySelector("[data-low]")).toBeNull();
+    expect(screen.queryByTestId("timeline-legend-low")).toBeNull();
+  });
+
+  it("marks the lowest of a spread run as low for this run, apart from stale by icon and words, on its row and its cell", async () => {
+    await spreadRun();
+    const low = screen.getByTestId("propagation-proposal-p3-low");
+    expect(low.textContent).toContain("low for this run");
+    expect(low.textContent).toContain("relative to this run only, not a fixed threshold");
+    expect(low.querySelector("svg[data-low]")).not.toBeNull();
+    expect(screen.queryByTestId("propagation-proposal-p3-stale")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 3, from keyframe 1", description: /low for this run/ })).toBeTruthy();
+
+    const staleRow = screen.getByTestId("propagation-proposal-p4");
+    expect(screen.queryByTestId("propagation-proposal-p4-low")).toBeNull();
+    expect(staleRow.querySelector("svg[data-low]")).toBeNull();
+    expect(within(staleRow).getByTestId("propagation-proposal-p4-status").querySelector('svg[data-mark="stale"]')).not.toBeNull();
+
+    const lowCell = screen.getByTestId("track-cell-occ-3");
+    expect(lowCell.dataset["low"]).toBe("true");
+    expect(lowCell.getAttribute("aria-label")).toContain("proposal pending, score low for this run");
+    expect(lowCell.querySelector("svg[data-low]")).not.toBeNull();
+    const staleCell = screen.getByTestId("track-cell-occ-4");
+    expect(staleCell.dataset["mark"]).toBe("stale");
+    expect(staleCell.dataset["low"]).toBeUndefined();
+    expect(staleCell.getAttribute("aria-label")).not.toContain("low for this run");
+    expect(screen.getByTestId("timeline-legend-low").textContent).toContain("score low for this run");
+  });
+
+  it("opens where the proposals came from by keyboard, Enter and Space alike", async () => {
+    await reviewing();
+    const toggle = screen.getByTestId("propagation-origin-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("propagation-origin-details")).toBeNull();
+    toggle.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const details = screen.getByTestId("propagation-origin-details");
+    for (const fact of ["facebook/sam2.1-hiera-tiny", "rev", "facebook/sam2.1-hiera-tiny@rev", "transformers", "nearest_seed_v1", "Forward", "1–5", "Keyframe1"]) {
+      expect(details.textContent).toContain(fact);
+    }
+    await userEvent.keyboard(" ");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("propagation-origin-details")).toBeNull();
+  });
+
+  it("draws a withheld Accept as disabled while it keeps its focus and its reason", async () => {
+    await reviewing();
+    const accept = screen.getByTestId("propagation-accept") as HTMLButtonElement;
+    expect(accept.getAttribute("aria-disabled")).toBe("true");
+    expect(accept.disabled).toBe(false);
+    expect(accept.getAttribute("data-reason")).not.toBeNull();
+    for (const look of ["opacity-50", "cursor-not-allowed", "data-[variant=default]:hover:bg-primary"]) expect(accept.classList).toContain(look);
+    accept.focus();
+    expect(document.activeElement).toBe(accept);
   });
 });
 

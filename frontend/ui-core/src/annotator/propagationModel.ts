@@ -644,6 +644,36 @@ export function spreadWords(set: PropagationProposalSet): string {
   return `${plural(count, "proposal", "proposals")} over ${plural(frames, "frame", "frames")}`;
 }
 
+/** Fewer proposals than this carry no low marker: a quarter of three is no one. */
+export const LOW_SCORE_MIN_PROPOSALS = 4;
+/** Scores closer together than this read as one score, and nothing is low. */
+export const LOW_SCORE_MIN_SPREAD = 0.05;
+
+/**
+ * The ids whose score is among the lowest quarter of this run's — relative to
+ * the run, never a threshold, because the score is uncalibrated. Nothing is low
+ * in a run under four proposals or one whose scores do not spread. Tied scores
+ * are treated alike: a tie that would overfill the quarter is left out whole.
+ */
+export function lowForRun(proposals: readonly { readonly id: string; readonly confidence: number }[]): ReadonlySet<string> {
+  if (proposals.length < LOW_SCORE_MIN_PROPOSALS) return new Set();
+  const scores = proposals.map((one) => one.confidence).sort((a, b) => a - b);
+  // A spread of exactly 0.05 survives floating point: 0.95 - 0.9 is 0.04999….
+  if (scores[scores.length - 1]! - scores[0]! < LOW_SCORE_MIN_SPREAD - 1e-9) return new Set();
+  const quarter = Math.floor(scores.length / 4);
+  const cutoff = scores[quarter - 1]!;
+  const inclusive = scores.filter((one) => one <= cutoff).length <= quarter;
+  return new Set(proposals.filter((one) => (inclusive ? one.confidence <= cutoff : one.confidence < cutoff)).map((one) => one.id));
+}
+
+/** The occurrences every proposal of which scores low for the run, for the timeline. */
+export function lowOccurrences(set: PropagationProposalSet | null): ReadonlySet<string> {
+  if (set === null) return new Set();
+  const low = lowForRun(set.proposals);
+  const high = new Set(set.proposals.filter((one) => !low.has(one.id)).map((one) => one.occurrence_id));
+  return new Set(set.proposals.filter((one) => low.has(one.id) && !high.has(one.occurrence_id)).map((one) => one.occurrence_id));
+}
+
 /** What an acceptance stored, in words. */
 export function propagationAcceptanceWords(result: SequenceAcceptance): string {
   const stored = result.written.length;

@@ -19,7 +19,7 @@ import { SequencePropagation, usePropagationAnswer } from "./SequencePropagation
 import { TrackProposalReview } from "./TrackProposalReview";
 import type { TrackFocus } from "./TrackRegion";
 import { TrackRunPanel } from "./TrackRunPanel";
-import { SequenceMarkIcon, TrackTimeline } from "./TrackTimeline";
+import { LowScoreIcon, SequenceMarkIcon, TrackTimeline } from "./TrackTimeline";
 import { Withheld } from "./Withheld";
 import {
   useAcceptTrackProposals,
@@ -44,12 +44,14 @@ import {
   type TrackRunOutcome,
   type TrackRunSession,
 } from "./trackRunModel";
-import { sequenceMarks, type PropagationSession, type SelectedSeed } from "./propagationModel";
+import { lowForRun, lowOccurrences, sequenceMarks, type PropagationSession, type SelectedSeed } from "./propagationModel";
 import {
   adjacentTrack,
   timelineCells,
   trackMove,
   trackMoveReason,
+  LOW_FOR_RUN,
+  LOW_FOR_RUN_NOTE,
   MARK_WORDS,
   type SequenceMark,
   type TimelineAsset,
@@ -101,7 +103,8 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
     () => sequenceMarks({ occurrences, jobAssets: props.jobAssets, set: propagation.set, statuses: propagation.statuses }),
     [occurrences, props.jobAssets, propagation.set, propagation.statuses],
   );
-  const cells = useCells(props, occurrences, previewed, range, shownSet?.stopped_at ?? null, marks);
+  const low = useMemo(() => lowOccurrences(propagation.set), [propagation.set]);
+  const cells = useCells(props, occurrences, previewed, range, shownSet?.stopped_at ?? null, marks, low);
   const actions = useRunActions(props, formRange, shownSet);
   const onPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
     (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
@@ -143,7 +146,7 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
       ) : (
         <TrackTimeline cells={cells} ghosted={previewed !== undefined} label="Frames of the sequence" onOpen={openCell} />
       )}
-      <Legend ghosted={previewed !== undefined} stopped={shownSet?.stopped_at != null} marks={marks} />
+      <Legend ghosted={previewed !== undefined} stopped={shownSet?.stopped_at != null} marks={marks} low={cells.some((one) => one.low)} />
 
       <Button
         variant="ghost"
@@ -264,23 +267,25 @@ function useCells(
   range: ChosenRange | null,
   stoppedAt: number | null,
   marks: ReadonlyMap<string, SequenceMark>,
+  low: ReadonlySet<string>,
 ): readonly TimelineCell[] {
   const rangeStart = range?.start ?? null;
   const rangeEnd = range?.end ?? null;
-  return useMemo(
-    () =>
-      timelineCells({
-        occurrences,
-        track,
-        jobAssets,
-        currentPosition,
-        ghost: previewed?.frames.map((one) => ({ occurrenceId: one.occurrence_id, confidence: one.confidence })) ?? null,
-        range: rangeStart === null || rangeEnd === null ? null : { start: rangeStart, end: rangeEnd },
-        stoppedAt,
-        marks,
-      }),
-    [occurrences, track, jobAssets, currentPosition, previewed, rangeStart, rangeEnd, stoppedAt, marks],
-  );
+  return useMemo(() => {
+    const frames = previewed?.frames.map((one) => ({ id: one.occurrence_id, confidence: one.confidence })) ?? null;
+    const lowFrames = frames === null ? null : lowForRun(frames);
+    return timelineCells({
+      occurrences,
+      track,
+      jobAssets,
+      currentPosition,
+      ghost: frames?.map((one) => ({ occurrenceId: one.id, confidence: one.confidence, low: lowFrames?.has(one.id) === true })) ?? null,
+      range: rangeStart === null || rangeEnd === null ? null : { start: rangeStart, end: rangeEnd },
+      stoppedAt,
+      marks,
+      low,
+    });
+  }, [occurrences, track, jobAssets, currentPosition, previewed, rangeStart, rangeEnd, stoppedAt, marks, low]);
 }
 
 /** Launching a run, cancelling it, and accepting what the reviewer kept. */
@@ -522,10 +527,12 @@ function Legend({
   ghosted,
   stopped,
   marks,
+  low,
 }: {
   readonly ghosted: boolean;
   readonly stopped: boolean;
   readonly marks: ReadonlyMap<string, SequenceMark>;
+  readonly low: boolean;
 }): JSX.Element {
   const shown = new Set(marks.values());
   return (
@@ -554,6 +561,11 @@ function Legend({
           <SequenceMarkIcon mark={mark} className="size-3" /> {MARK_WORDS[mark]}
         </li>
       ))}
+      {low && (
+        <li className="flex items-center gap-1" data-testid="timeline-legend-low" title={LOW_FOR_RUN_NOTE}>
+          <LowScoreIcon /> score {LOW_FOR_RUN}
+        </li>
+      )}
     </ul>
   );
 }

@@ -36,6 +36,8 @@ import {
   staleReason,
   statusesOf,
   type PropagationForm,
+  lowForRun,
+  lowOccurrences,
   type PropagationProposal,
   type PropagationProposalSet,
   type SeedCandidate,
@@ -275,6 +277,44 @@ const SET = {
   discarded: 0,
   frames_run: 4,
 } satisfies PropagationProposalSet;
+
+describe("a score low for its run", () => {
+  const scored = (scores: readonly number[]): { id: string; confidence: number }[] => scores.map((confidence, index) => ({ id: `s${index}`, confidence }));
+  const ids = (scores: readonly number[]): string[] => [...lowForRun(scored(scores))].sort();
+
+  it("marks the lowest quarter of a run whose scores spread, whatever order they came in", () => {
+    expect(ids([0.9, 0.2, 0.8, 0.85, 0.7, 0.3, 0.95, 0.88])).toEqual(["s1", "s5"]);
+    expect(ids([0.95, 0.3, 0.88, 0.7, 0.2, 0.85, 0.9, 0.8])).toEqual(["s1", "s4"]);
+    expect(ids([0.62, 0.91, 0.88, 0.85])).toEqual(["s0"]);
+  });
+
+  it("marks nothing in a run under four proposals, however far apart", () => {
+    expect(ids([0.1, 0.9, 0.95])).toEqual([]);
+    expect(ids([])).toEqual([]);
+  });
+
+  it("marks nothing when the scores are equal or nearly so, and counts a spread of exactly 0.05", () => {
+    expect(ids([0.8, 0.8, 0.8, 0.8, 0.8])).toEqual([]);
+    expect(ids([0.8, 0.81, 0.82, 0.84])).toEqual([]);
+    expect(ids([0.9, 0.92, 0.93, 0.95])).toEqual(["s0"]);
+  });
+
+  it("treats tied scores alike: a tie that fits the quarter is marked whole, one that overfills it is left out", () => {
+    expect(ids([0.3, 0.9, 0.3, 0.9, 0.9, 0.9, 0.9, 0.9])).toEqual(["s0", "s2"]);
+    expect(ids([0.5, 0.5, 0.5, 0.9])).toEqual([]);
+    expect(ids([0.4, 0.5, 0.5, 0.9, 0.9, 0.9, 0.9, 0.9])).toEqual(["s0"]);
+  });
+
+  it("flags an occurrence on the timeline only when every proposal there is low", () => {
+    const at = (id: string, position: number, confidence: number, rank = 0) => ({ ...proposal(id, position, rank), confidence });
+    const set = { ...SET, proposals: [
+      at("p0", 0, 0.95), at("p1", 1, 0.93), at("p2", 2, 0.94), at("p4", 4, 0.3),
+      at("p5", 5, 0.9), at("p5b", 5, 0.2, 1), at("p6", 6, 0.92), at("p7", 7, 0.91),
+    ] };
+    expect([...lowOccurrences(set)]).toEqual(["o4"]);
+    expect(lowOccurrences(null).size).toBe(0);
+  });
+});
 
 describe("the timeline's marks", () => {
   it("shows a proposal's status over a keyframe, a keyframe where nothing was proposed, and a gap where the run reached without one", () => {
