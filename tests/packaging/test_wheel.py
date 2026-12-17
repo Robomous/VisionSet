@@ -91,7 +91,13 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: 1835 bytes over the old ceiling, from the example module and its service.
 #: Raised from 3136 to 3280 KiB for the Alembic epic (#1858): the wheel measured 3203209 bytes,
 #: 8055 bytes under the old ceiling, which is a re-base to 5% headroom under the rule above.
-MAX_WHEEL_BYTES = 3280 * 1024
+#: Raised from 3280 to 3440 KiB for the analytics, quality, sequence and migration work since:
+#: the wheel measured 3346732 bytes, 143523 more than at the last re-base and 11988 under the old
+#: ceiling, from about 13000 added source lines (analytics, the sequence benchmark, embedding
+#: representativeness, the Alembic baseline) and the frontend bundle. The bundle carries no
+#: source maps, no duplicate files and nothing outside the app; its 13 font files are 288997
+#: bytes, 217628 of them subsets beyond Latin. This is a re-base to 5% headroom: 175828 bytes.
+MAX_WHEEL_BYTES = 3440 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
