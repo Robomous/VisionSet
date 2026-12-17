@@ -122,6 +122,7 @@ from visionset.kernel.domain import (
     EmbeddingOutcome,
     EmbeddingOutlierReport,
     EmbeddingReport,
+    EmbeddingRepresentativenessReport,
     ExportCompatibility,
     ExportFileMapping,
     ExportPlan,
@@ -177,6 +178,7 @@ from visionset.kernel.domain import (
     Release,
     ReleaseVerification,
     ReplayResult,
+    RepresentativenessSubject,
     ResizeStep,
     RestoreSummary,
     SchemaChange,
@@ -2705,6 +2707,88 @@ def embedding_outlier_report(value: EmbeddingOutlierReport) -> shapes.EmbeddingO
                 "reason": one.reason,
             }
             for one in value.outliers
+        ],
+        "truncated": value.truncated,
+        "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
+
+
+def _representativeness_subject(
+    value: RepresentativenessSubject,
+) -> shapes.RepresentativenessSubject:
+    return {
+        "asset_id": str(value.asset_id),
+        "annotation_id": None if value.annotation_id is None else str(value.annotation_id),
+        "occurrence_id": None if value.occurrence_id is None else str(value.occurrence_id),
+        "key": value.key,
+        "severity": value.severity.value,
+        "uniqueness": value.uniqueness,
+        "representativeness": value.representativeness,
+        "cluster": value.cluster,
+        "reason": value.reason,
+    }
+
+
+def embedding_representativeness_report(
+    value: EmbeddingRepresentativenessReport,
+) -> shapes.EmbeddingRepresentativenessReport:
+    """How unique and how representative a dataset's trunk vectors are: signals, never defects."""
+    rule = value.extraction
+    given = value.parameters
+    return {
+        "version": value.version,
+        "evidence_version": value.evidence_version,
+        "subject_id": value.subject_id,
+        "model": embedding_model(value.model),
+        "kind": value.kind.value,
+        "extraction": {
+            "context_margin": rule.context_margin,
+            "min_side": rule.min_side,
+            "square": rule.square,
+            "mask_outside": rule.mask_outside,
+        },
+        "parameters": {
+            "k": given.k,
+            "clusters": given.clusters,
+            "min_group_size": given.min_group_size,
+            "coverage_radius": given.coverage_radius,
+            "seed": given.seed,
+            "group_by": given.group_by.value,
+        },
+        "status": value.status.value,
+        "reason": value.reason,
+        "current": value.current,
+        "stale": value.stale,
+        "unusable": value.unusable,
+        "compared": value.compared,
+        "missing": value.missing,
+        "digest": value.digest,
+        "groups_total": value.groups_total,
+        "groups": [
+            {
+                "label": group.label,
+                "status": group.status.value,
+                "reason": group.reason,
+                "compared": group.compared,
+                "missing": group.missing,
+                "coverage": group.coverage,
+                "clusters": [
+                    {
+                        "id": one.id,
+                        "size": one.size,
+                        "share": one.share,
+                        "medoid": _representativeness_subject(one.medoid),
+                        "mean_distance": one.mean_distance,
+                    }
+                    for one in group.clusters
+                ],
+                "most_unique": [_representativeness_subject(one) for one in group.most_unique],
+                "least_represented": [
+                    _representativeness_subject(one) for one in group.least_represented
+                ],
+                "truncated": group.truncated,
+            }
+            for group in value.groups
         ],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},

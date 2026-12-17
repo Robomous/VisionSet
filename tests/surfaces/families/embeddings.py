@@ -1,5 +1,5 @@
 """Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844) and their
-outliers (#1776).
+outliers (#1776) and their representativeness (#1775).
 
 Embedding whole images, embedding the regions of confirmed assets, and listing what an asset
 carries, with the same stand-in for the SigLIP 2 driver on every surface. A region's key holds
@@ -26,6 +26,7 @@ from visionset.kernel.domain import (
     EmbeddingSubjectKind,
     OutlierParameters,
     RegionExtraction,
+    RepresentativenessParameters,
 )
 from visionset.kernel.services import (
     EmbeddingService,
@@ -137,6 +138,29 @@ def _outliers(surface: Any, value: dict[str, Any]) -> Outcome:
     )
 
 
+def _represented(surface: Any, value: dict[str, Any]) -> Outcome:
+    """Only the counts, statuses and parameters compare across workspaces: every row names an
+    asset, and a region's key holds its annotation id."""
+    groups = [
+        {
+            "label": one["label"],
+            "status": one["status"],
+            "compared": one["compared"],
+            "missing": one["missing"],
+            "clusters": len(one["clusters"]),
+        }
+        for one in value["groups"]
+    ]
+    return ok(
+        **{
+            k: v
+            for k, v in value.items()
+            if k not in {"subject_id", "digest", "groups", "truncated"}
+        },
+        groups=groups,
+    )
+
+
 def with_a_moved_region(world: World) -> None:
     _embedded(world, regions=True, assets=True)
     with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
@@ -214,6 +238,21 @@ class SdkVerbs:
 
         return self._try(act)
 
+    def embed_representativeness(
+        self: Any, kind: str = "asset", k: int | None = None, group_by: str | None = None
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            dataset = ProjectService(ws).get_dataset(self.world.project_id)
+            report = QualityService(ws).assess_embedding_representativeness(
+                dataset.id,
+                MODEL,
+                RepresentativenessParameters.overriding(k=k, group_by=group_by, min_group_size=2),
+                kind=EmbeddingSubjectKind(kind),
+            )
+            return _represented(self, plain(wire.embedding_representativeness_report(report)))
+
+        return self._try(act)
+
 
 class RestVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -256,6 +295,19 @@ class RestVerbs:
             params["k"] = k
         response = self.client.get(f"/datasets/{self.world.dataset_id}/outliers", params=params)
         return self._fold(self._answer(response, 200), lambda value: _outliers(self, value))
+
+    def embed_representativeness(
+        self: Any, kind: str = "asset", k: int | None = None, group_by: str | None = None
+    ) -> Outcome:
+        params: dict[str, Any] = {"kind": kind, "min_group_size": 2}
+        if k is not None:
+            params["k"] = k
+        if group_by is not None:
+            params["group_by"] = group_by
+        response = self.client.get(
+            f"/datasets/{self.world.dataset_id}/representativeness", params=params
+        )
+        return self._fold(self._answer(response, 200), lambda value: _represented(self, value))
 
 
 class CliVerbs:
@@ -301,6 +353,19 @@ class CliVerbs:
         extra = [] if k is None else ["--k", str(k)]
         code, body = self._run("dataset", "outliers", "--project", PROJECT, "--kind", kind, *extra)
         return self._fold(code, body, lambda value: _outliers(self, value))
+
+    def embed_representativeness(
+        self: Any, kind: str = "asset", k: int | None = None, group_by: str | None = None
+    ) -> Outcome:
+        extra = ["--min-group-size", "2"]
+        if k is not None:
+            extra += ["--k", str(k)]
+        if group_by is not None:
+            extra += ["--group-by", group_by]
+        code, body = self._run(
+            "dataset", "representativeness", "--project", PROJECT, "--kind", kind, *extra
+        )
+        return self._fold(code, body, lambda value: _represented(self, value))
 
 
 class McpVerbs:
@@ -351,6 +416,21 @@ class McpVerbs:
             lambda value: _outliers(self, value),
             project=PROJECT,
             kind=kind,
+            **extra,
+        )
+
+    def embed_representativeness(
+        self: Any, kind: str = "asset", k: int | None = None, group_by: str | None = None
+    ) -> Outcome:
+        extra: dict[str, Any] = {} if k is None else {"k": k}
+        if group_by is not None:
+            extra["group_by"] = group_by
+        return self._fold(
+            "get_embedding_representativeness",
+            lambda value: _represented(self, value),
+            project=PROJECT,
+            kind=kind,
+            min_group_size=2,
             **extra,
         )
 
@@ -531,5 +611,52 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"k": 0},
         ALL,
         refusal="INVALID_OUTLIER_PARAMETERS",
+    ),
+    Scenario(
+        "embed-representativeness-before-any-vector",
+        "promoted",
+        "embed_representativeness",
+        {},
+        ALL,
+        expected={"status": "not_enough_vectors", "current": 0, "missing": 3},
+    ),
+    Scenario(
+        "embed-representativeness-judged",
+        "promoted",
+        "embed_representativeness",
+        {"k": 1},
+        ALL,
+        prepare=with_every_asset_embedded,
+        expected={"status": "judged", "stale": 0, "missing": 0, "parameters.k": 1},
+    ),
+    Scenario(
+        "embed-representativeness-of-regions-by-class",
+        "promoted",
+        "embed_representativeness",
+        {"kind": "region", "k": 1, "group_by": "label_class"},
+        ALL,
+        prepare=with_embedded_regions_and_assets,
+        expected={
+            "kind": "region",
+            "current": 3,
+            "status": "judged",
+            "parameters.group_by": "label_class",
+        },
+    ),
+    Scenario(
+        "embed-representativeness-by-class-needs-regions",
+        "promoted",
+        "embed_representativeness",
+        {"group_by": "label_class"},
+        ALL,
+        refusal="INVALID_REPRESENTATIVENESS_PARAMETERS",
+    ),
+    Scenario(
+        "embed-representativeness-invalid-k",
+        "promoted",
+        "embed_representativeness",
+        {"k": 0},
+        ALL,
+        refusal="INVALID_REPRESENTATIVENESS_PARAMETERS",
     ),
 )

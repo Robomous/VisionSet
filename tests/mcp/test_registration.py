@@ -111,6 +111,7 @@ SHIPPED = {
     "list_asset_embeddings",
     "get_embedding_evidence",
     "get_embedding_outliers",
+    "get_embedding_representativeness",
     "dataset_stats",
     "list_dataset_changes",
     "get_image_signals",

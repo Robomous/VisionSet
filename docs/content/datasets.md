@@ -290,6 +290,7 @@ GET    /datasets/{id}/changes                        → 200 DatasetChangePage
 GET    /datasets/{id}/quality                        → 200 QualityReportOut
 GET    /datasets/{id}/image-signals                  → 200 ImageSignalReportOut
 GET    /datasets/{id}/outliers                       → 200 EmbeddingOutlierReportOut
+GET    /datasets/{id}/representativeness             → 200 EmbeddingRepresentativenessReportOut
 POST   /datasets/{id}/suspect-annotations            → 200 SuspectAnnotationReportOut
 POST   /batches/{id}/promote                         → 200 AssetPage
 ```

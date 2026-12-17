@@ -23,6 +23,8 @@ from visionset.kernel.domain import (
     OutlierMethod,
     OutlierParameters,
     RegionExtraction,
+    RepresentativenessGrouping,
+    RepresentativenessParameters,
 )
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
 from visionset.kernel.services import EmbeddingService, QualityService
@@ -30,6 +32,7 @@ from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.embedding_evidence_models import (
     EmbeddingEvidenceOut,
     EmbeddingOutlierReportOut,
+    EmbeddingRepresentativenessReportOut,
 )
 from visionset.server.embedding_models import (
     AssetEmbedRequest,
@@ -202,3 +205,53 @@ def dataset_outliers(
         ),
     )
     return EmbeddingOutlierReportOut.of(report)
+
+
+@dataset_router.get("/representativeness", responses=documented(404))
+def dataset_representativeness(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+    k: int | None = None,
+    clusters: int | None = None,
+    min_group_size: int | None = None,
+    coverage_radius: float | None = None,
+    seed: int | None = None,
+    group_by: RepresentativenessGrouping | None = None,
+    context_margin: Annotated[
+        float, Query(ge=0.0, le=MAX_CONTEXT_MARGIN)
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[int, Query(ge=1, le=MAX_MIN_SIDE)] = _DEFAULTS.min_side,
+    square: bool = _DEFAULTS.square,
+    mask_outside: bool = _DEFAULTS.mask_outside,
+) -> EmbeddingRepresentativenessReportOut:
+    """How unique and how representative the dataset's stored vectors are, under the curated model.
+
+    Read-only: reads current vectors, runs no model and changes nothing. Every score is `info`: a
+    rare vector is not a defective one. A group with too few vectors, or more than one call
+    scores, is reported in `status` and scored not at all. An omitted parameter takes its
+    default; one out of range, or `group_by=label_class` with `kind=asset`, is 422
+    `INVALID_REPRESENTATIVENESS_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. See
+    `docs/content/quality.md#embedding-uniqueness-and-representativeness`.
+    """
+    parameters = RepresentativenessParameters.overriding(
+        k=k,
+        clusters=clusters,
+        min_group_size=min_group_size,
+        coverage_radius=coverage_radius,
+        seed=seed,
+        group_by=group_by,
+    )
+    report = QualityService(workspace).assess_embedding_representativeness(
+        dataset_id,
+        workspace_embedder(workspace).model,
+        parameters,
+        kind=kind,
+        extraction=RegionExtraction(
+            context_margin=context_margin,
+            min_side=min_side,
+            square=square,
+            mask_outside=mask_outside,
+        ),
+    )
+    return EmbeddingRepresentativenessReportOut.of(report)

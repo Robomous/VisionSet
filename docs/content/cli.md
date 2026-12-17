@@ -107,6 +107,7 @@ visionset dataset quality --project P [--json]
 visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only coverage and stale vectors
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
 visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--json]   # info only, always exit 0 when produced
+visionset dataset representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N] [--json]   # info only, always exit 0 when produced
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset analytics metrics --project P [--release TAG] [--json]
 visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
@@ -954,6 +955,17 @@ under the curated model, each flag `info` and never a defect; stale vectors are 
 judged, and too few or too many vectors flag nothing and say so in the status (see
 [quality.md](quality.md#embedding-outliers)). It runs no model. An omitted parameter takes its
 default; one out of range exits 1 with `INVALID_OUTLIER_PARAMETERS`.
+`representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N]
+[--min-group-size N] [--coverage-radius X] [--seed N] [--context-margin F] [--min-side N]
+[--no-square] [--mask-outside]` → `QualityService.assess_embedding_representativeness`: how unique
+(mean distance to the k nearest vectors) and how representative (closeness to the medoid of a seeded
+k-means cluster) the stored vectors of one kind are, per group, with each cluster's size, share and
+medoid and the share of vectors covered. Every score is `info` and never a defect; stale vectors are
+counted and never scored, members without a vector are counted as missing, and a group too small, or
+more than 500 vectors, is not scored and says so in the status (see
+[quality.md](quality.md#embedding-uniqueness-and-representativeness)). It runs no model. An omitted
+parameter takes its default; one out of range, or `--group-by label_class` with `--kind asset`, exits 1
+with `INVALID_REPRESENTATIVENESS_PARAMETERS`.
 `suspect-annotations --project P [--predictions FILE] [--min-confidence X] [--match-iou X]
 [--geometry-iou X] [--duplicate-iou X]` → `QualityService.assess_suspect_annotations`: the trunk's
 reviewed labels ranked by evidence that they may be wrong, each a suspicion and never a confirmed

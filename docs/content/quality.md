@@ -573,11 +573,177 @@ change `version`; removing, renaming or re-meaning a field, a score or a status 
   neighbours whatever they show.
 - The browser does not show it.
 
+## Embedding uniqueness and representativeness
+
+The uniqueness and representativeness report scores the stored vectors of a dataset's trunk two
+ways, independently, and says which vectors are rare and which are typical. It is a separate,
+read-only report beside the quality report and the [embedding outliers](#embedding-outliers):
+**rarity is not a defect**. A rare vector is often exactly the unusual scene a dataset should
+keep, so every row has severity `info`, nothing refuses, rejects, removes or relabels anything on
+a score, and nothing is ever suggested for deletion. Every default below is uncalibrated: it was
+chosen to be reasonable, not fitted to real data.
+
+```python
+quality.assess_embedding_representativeness(dataset.id, model)  # the defaults below
+quality.assess_embedding_representativeness(
+    dataset.id,
+    model,
+    RepresentativenessParameters(group_by=RepresentativenessGrouping.LABEL_CLASS),
+    kind=EmbeddingSubjectKind.REGION,
+)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_embedding_representativeness(dataset_id, model, parameters=None, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
+| REST | `GET /datasets/{id}/representativeness?kind=&k=&clusters=&min_group_size=&coverage_radius=&seed=&group_by=&context_margin=&min_side=&square=&mask_outside=` |
+| CLI | `visionset dataset representativeness -p PROJECT [--kind asset\|region] [--group-by none\|label_class] [--k N] [--clusters N] [--min-group-size N] [--coverage-radius X] [--seed N] [--json]` |
+| MCP | `get_embedding_representativeness(project, kind?, k?, clusters?, min_group_size?, coverage_radius?, seed?, group_by?, ...)` |
+
+All four return the same report for the same state and parameters; the CLI exits 0 whenever the
+report was produced. The model rules are those of [embedding outliers](#embedding-outliers): the
+SDK scores against the `EmbeddingModel` it is given, whose revision must be pinned, and REST, the
+CLI and MCP against the curated SigLIP 2 model. It runs no model: vectors must already be stored.
+
+### Which vectors are scored, and in which group
+
+Currency, `kind`, `stale` and `unusable` mean what they do for embedding outliers: only current
+vectors of one kind are scored, a stale one is counted and never scored, and a vector that cannot
+be compared (all zero, or of a dimension fewer vectors have) is counted in `unusable`.
+
+`group_by=none` (the default) scores all the vectors as one group. `group_by=label_class` scores the
+region vectors of each annotation class among themselves, so a class is judged against its own
+members only; it needs `kind=region`, because a whole-image vector has no single class, and
+`kind=asset` with `group_by=label_class` is refused with `INVALID_REPRESENTATIVENESS_PARAMETERS`. Every
+group is judged separately and by the same minimum-size rule. The report lists at most 20 groups,
+largest first, and `groups_total` is exact.
+
+**Missing embeddings.** `missing` counts the members that hold no current vector under the model:
+every asset of the dataset without one for `kind=asset`, and every confirmed 2D region without one
+for `kind=region`. It is reported for the whole report and for each group (a region's group is its
+class), including a group with nothing to score, so a class that was never embedded shows up as
+missing rather than not at all.
+
+**Split and sequence are not offered.** A split exists only on a published release, and this
+report reads the trunk, so it has none to group by. A sequence is a source's frame occurrences,
+which the services this report reads through do not expose for a set of assets, and one asset can
+sit in several sequences; grouping by either would have to be invented. They are not.
+
+### How a vector is scored
+
+Distances are cosine distances, as for [embedding outliers](#embedding-outliers), computed
+pairwise in pure Python over the group's unit-normalised vectors.
+
+- **`uniqueness`** is the mean distance to the vector's `k` nearest other vectors (ties by distance,
+  then by subject order), from 0 to 2. Higher is rarer. A vector with `k` or more identical twins
+  scores 0; one with fewer than `k` twins is nearer 0 than a lone vector but not 0.
+- **`representativeness`** comes from a seeded spherical k-means. The group's unit vectors are
+  clustered; each cluster's **medoid** is the member with the smallest mean distance to the cluster's
+  members (ties by subject order), and a vector's representativeness is `1 - d / 2`, where `d` is
+  its cosine distance to its own cluster's medoid. It runs from 0 to 1, higher is more typical, and
+  the medoid scores 1. The row carries its `cluster`.
+- **`coverage`** of a group is the share of its vectors within `coverage_radius` of some medoid.
+
+The two are defined separately: a vector can be unique and well represented (a lone vector that
+seeds a cluster of one is its own medoid, so it scores 1 for representativeness and still ranks
+first for uniqueness), and a typical vector can be far from its medoid in a diffuse cluster. Read
+them side by side.
+
+**The clustering is deterministic.** Vectors are ordered by subject name. Centres are seeded by
+k-means++ from a SplitMix64 stream started afresh from `seed` for each group (the state is `seed`;
+each draw adds `0x9E3779B97F4A7C15` to it modulo 2^64, then takes `z = (z ^ z>>30) * 0xBF58476D1CE4E5B9`,
+`z = (z ^ z>>27) * 0x94D049BB133111EB`, each modulo 2^64, and returns `z ^ z>>31`; the first draw for seed 0 is
+`0xe220a8397b1dcdaf`). A draw below a bound `n` is the output modulo `n`, and a draw in [0, 1) is the
+output shifted right by 11 bits, over 2^53. The first centre is drawn uniformly, each
+next with weight proportional to the squared distance to the nearest chosen one; when every
+remaining vector duplicates a chosen one, the lowest unchosen position is taken. Then at most 30
+rounds of Lloyd's algorithm: each vector goes to the centre of highest cosine (the lower centre on
+a tie), and each centre moves to the normalised sum of its members, keeping its old position when
+that sum is zero. A centre left with no members is moved to the vector farthest from its own
+centre, once per vector; a cluster still empty after the last round is dropped, so fewer clusters
+than asked can come back (identical vectors always make one). Clusters are numbered by their
+lowest-named member. The same vectors, parameters and `seed` give the same bytes; another seed may
+give another partition.
+
+Each cluster reports `id`, `size`, `share` of the group, its `medoid` (a row like the others) and
+`mean_distance`, the mean over its members of the distance to the medoid. A small cluster is a
+**minority**, reported with its size and share and never flagged. Each group lists its
+`most_unique` rows (highest uniqueness first) and its `least_represented` rows (lowest
+representativeness first), then by subject order, at most 20 each; `truncated` says a list was cut.
+Each row carries `asset_id`, `annotation_id` and `occurrence_id` (null for a whole-image vector),
+`key`, `severity` (always `info`), both scores rounded to 4 places, `cluster` and a `reason`.
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `k` | 5 | 1 to 50 |
+| `clusters` | `min(8, compared // min_group_size)` per group | 1 to 50; capped at the group's size |
+| `min_group_size` | 5 | 2 to 500 |
+| `coverage_radius` | 0.3 | 0 to 2 |
+| `seed` | 0 | 0 to 2147483647 |
+| `group_by` | `none` | `none` or `label_class` |
+
+Every parameter is optional. A value out of range or not finite is refused with
+`INVALID_REPRESENTATIVENESS_PARAMETERS` (422 over REST), and no vector is read before the
+parameters are validated; a `group_by` or `kind` outside its vocabulary is a validation error.
+
+### When nothing is scored
+
+A group needs at least `max(min_group_size, k + 1)` comparable vectors, so each vector has `k`
+neighbours and a cluster has company. A smaller group is not scored: its `status` is
+`not_enough_vectors` with a `reason`, and it has no clusters, no coverage and no rows. At the top,
+`status` is:
+
+| `status` | When | Scores |
+| --- | --- | --- |
+| `judged` | at least one group was scored, and there are at most 500 current vectors | per group |
+| `not_enough_vectors` | no group had enough comparable vectors | none |
+| `too_many_vectors` | more than 500 current vectors | none, and no vector is read |
+
+### What the report carries
+
+`version` (currently 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction` and
+`parameters` (what it was scored against), `status`, `reason` (null when `judged`), `current`,
+`stale`, `unusable`, `compared` (the vectors of the groups that were scored), `missing`, `digest`
+(a SHA-256 of the sorted subjects and keys compared), `groups_total`, `groups`, `truncated` and
+`limits`. Each group has `label` (the class, null when not grouped), `status`, `reason`,
+`compared`, `missing`, `coverage` (null unless scored), `clusters`, `most_unique`,
+`least_represented` and `truncated`. The report carries no time. Adding a field does not change
+`version`; removing, renaming or re-meaning a field, a score or a status does.
+
+### Limits
+
+- **Every default is uncalibrated.** `k`, the cluster count, `min_group_size` and
+  `coverage_radius` are reasonable starting points on synthetic data (see
+  [Evaluation protocol](#evaluation-protocol)), not measured on real embeddings, whose distances
+  depend on the model. Treat the scores as a ranking to look at, not a threshold to act on.
+- **The number of clusters must be chosen.** The default is a function of the group's size, not
+  of its structure, and fewer clusters than the data has hide a minority: with the minority scene of
+  the evaluation below left out of the count, no medoid fell in it. Raise `clusters`, or read the
+  `most_unique` rows, which do not depend on it.
+- **Spherical clusters are assumed.** k-means partitions by nearest centre, so elongated or
+  nested groups are cut arbitrarily, and the medoid of such a cluster can be far from many of its
+  members.
+- **The partition depends on the seed.** It is the same for the same seed, and may differ for
+  another; `seed` is a parameter so a run can be repeated, not a claim that one partition is right.
+  An isolated vector can seed a cluster of its own, becoming its own medoid and scoring 1 for
+  representativeness, so a `least_represented` list can miss it; `most_unique` finds it.
+- **Class grouping is of region vectors only**, and a class with fewer than the minimum is listed
+  and not scored. Grouping by split or sequence is not offered, for the reasons above.
+- **At most 500 vectors per call, by design for now**, as for embedding outliers: every pair is
+  compared in pure Python, and the clustering adds a few passes over the vectors. 500 vectors of
+  768 dimensions take about 3 seconds of scoring on a laptop with the default clusters, besides
+  reading them, and a little more with 50 clusters. Above the bound the call answers
+  `too_many_vectors` rather than sampling.
+- **Exact duplicates** weigh on every score: they have uniqueness 0, and a large duplicated group
+  pulls a medoid. Read the quality report's `DUPLICATE_CONTENT` first.
+- **Only as good as the embedding model**, and the browser does not show it.
+
 ## Evaluation protocol
 
-Both diagnostics were evaluated on deterministic synthetic data with known labels, at their
+The diagnostics were evaluated on deterministic synthetic data with known labels, at their
 documented defaults. The kernel's tests rebuild the data, recompute every number below and fail
-when one no longer matches this page (`tests/kernel/test_quality_signal_evaluation.py`).
+when one no longer matches this page (`tests/kernel/test_quality_signal_evaluation.py` and
+`tests/kernel/test_representativeness_evaluation.py`).
 
 ### Embedding outliers
 
@@ -609,6 +775,34 @@ default. The one `lof` false flag is a member of a common scene.
 
 A legitimate scene with fewer than `k` members looks like a cluster of outliers to `lof`, which
 is why an outlier is a signal for a person to look at and never a reason to remove anything.
+
+### Uniqueness and representativeness
+
+The issue behind the report asked to compare seeded k-means with a density-based alternative if
+that is justified. **Data.** For each of the seeds 1, 2 and 3, vectors of 32 dimensions around four
+random unit directions: scenes of 60, 60, 40 and 8 members with per-coordinate Gaussian spreads of
+0.02, 0.05, 0.08 and 0.02, the last being the minority. **Methods.** *Seeded k-means medoids* is the
+shipped report with `clusters` as given and the default seed. *Density peaks* is a deliberately
+simple alternative: a vector's density is the number of vectors within `coverage_radius`, its
+separation the distance to the nearest denser vector, and the peaks are the vectors of largest
+density times separation, with no tuning. Each method picks as many representatives as `clusters`.
+A scene is hit when a representative is one of its members, and coverage is the share of all vectors
+within `coverage_radius` (0.3) of a representative.
+
+| Method | Representatives | Scenes hit | Minority scene hit | Coverage |
+| --- | --- | --- | --- | --- |
+| seeded k-means medoids | 4 | 12 of 12 | 3 of 3 | 1.00 |
+| density peaks | 4 | 9 of 12 | 0 of 3 | 0.95 |
+| seeded k-means medoids | 3 | 9 of 12 | 0 of 3 | 0.95 |
+| density peaks | 3 | 9 of 12 | 0 of 3 | 0.95 |
+
+With the right number of representatives, k-means medoids reached every scene including the
+minority, and the untuned density peaks put several peaks in the dense scenes and none in the
+minority. With one fewer, both missed the minority. That is why the report clusters with k-means: it
+spreads representatives over the data instead of piling them on the densest parts. The price is
+what the limits above name: the count must be chosen, spherical clusters are assumed, and the
+partition depends on the seed. The comparison is synthetic and the alternative untuned, so it
+justifies the choice for this fixture and nothing more.
 
 ### Image signals
 

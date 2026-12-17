@@ -1122,6 +1122,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/representativeness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Representativeness
+         * @description How unique and how representative the dataset's stored vectors are, under the curated model.
+         *
+         *     Read-only: reads current vectors, runs no model and changes nothing. Every score is `info`: a
+         *     rare vector is not a defective one. A group with too few vectors, or more than one call
+         *     scores, is reported in `status` and scored not at all. An omitted parameter takes its
+         *     default; one out of range, or `group_by=label_class` with `kind=asset`, is 422
+         *     `INVALID_REPRESENTATIVENESS_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. See
+         *     `docs/content/quality.md#embedding-uniqueness-and-representativeness`.
+         */
+        get: operations["dataset_representativeness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/stats": {
         parameters: {
             query?: never;
@@ -7707,6 +7734,46 @@ export interface components {
             vectors: number;
         };
         /**
+         * EmbeddingRepresentativenessReportOut
+         * @description How unique and how representative the trunk's vectors of one kind are. Changes nothing.
+         */
+        EmbeddingRepresentativenessReportOut: {
+            /** Compared */
+            compared: number;
+            /** Current */
+            current: number;
+            /** Digest */
+            digest: string;
+            /** Evidence Version */
+            evidence_version: number;
+            extraction: components["schemas"]["RegionExtractionOut"];
+            /** Groups */
+            groups: components["schemas"]["RepresentativenessGroupOut"][];
+            /** Groups Total */
+            groups_total: number;
+            /** Kind */
+            kind: string;
+            limits: components["schemas"]["QualityLimitsOut"];
+            /** Missing */
+            missing: number;
+            model: components["schemas"]["EmbeddingModelOut"];
+            parameters: components["schemas"]["RepresentativenessParametersOut"];
+            /** Reason */
+            reason: string | null;
+            /** Stale */
+            stale: number;
+            /** Status */
+            status: string;
+            /** Subject Id */
+            subject_id: string;
+            /** Truncated */
+            truncated: boolean;
+            /** Unusable */
+            unusable: number;
+            /** Version */
+            version: number;
+        };
+        /**
          * EmbeddingRunOut
          * @description What an embedding request did, per subject in the order asked, with the counts.
          */
@@ -10573,6 +10640,97 @@ export interface components {
              * Format: uuid
              */
             release_id: string;
+        };
+        /**
+         * RepresentativenessClusterOut
+         * @description A cluster of a group; a small one is a minority, never a defect.
+         */
+        RepresentativenessClusterOut: {
+            /** Id */
+            id: number;
+            /** Mean Distance */
+            mean_distance: number;
+            medoid: components["schemas"]["RepresentativenessSubjectOut"];
+            /** Share */
+            share: number;
+            /** Size */
+            size: number;
+        };
+        /**
+         * RepresentativenessGroupOut
+         * @description The vectors of one group (one class when grouped by class), judged among themselves.
+         */
+        RepresentativenessGroupOut: {
+            /** Clusters */
+            clusters: components["schemas"]["RepresentativenessClusterOut"][];
+            /** Compared */
+            compared: number;
+            /** Coverage */
+            coverage: number | null;
+            /** Label */
+            label: string | null;
+            /** Least Represented */
+            least_represented: components["schemas"]["RepresentativenessSubjectOut"][];
+            /** Missing */
+            missing: number;
+            /** Most Unique */
+            most_unique: components["schemas"]["RepresentativenessSubjectOut"][];
+            /** Reason */
+            reason: string | null;
+            /** Status */
+            status: string;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * RepresentativenessGrouping
+         * @enum {string}
+         */
+        RepresentativenessGrouping: "none" | "label_class";
+        /**
+         * RepresentativenessParametersOut
+         * @description How the vectors were scored; none of the defaults is calibrated.
+         */
+        RepresentativenessParametersOut: {
+            /** Clusters */
+            clusters: number | null;
+            /** Coverage Radius */
+            coverage_radius: number;
+            /** Group By */
+            group_by: string;
+            /** K */
+            k: number;
+            /** Min Group Size */
+            min_group_size: number;
+            /** Seed */
+            seed: number;
+        };
+        /**
+         * RepresentativenessSubjectOut
+         * @description One vector and its scores: a signal for a person to look at, never a defect.
+         */
+        RepresentativenessSubjectOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Cluster */
+            cluster: number;
+            /** Key */
+            key: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Reason */
+            reason: string;
+            /** Representativeness */
+            representativeness: number;
+            /** Severity */
+            severity: string;
+            /** Uniqueness */
+            uniqueness: number;
         };
         /**
          * ResizeStepBody
@@ -14773,6 +14931,85 @@ export interface operations {
             };
             /** @description The resource's state refuses this request */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_representativeness: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["EmbeddingSubjectKind"];
+                k?: number | null;
+                clusters?: number | null;
+                min_group_size?: number | null;
+                coverage_radius?: number | null;
+                seed?: number | null;
+                group_by?: components["schemas"]["RepresentativenessGrouping"] | null;
+                context_margin?: number;
+                min_side?: number;
+                square?: boolean;
+                mask_outside?: boolean;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingRepresentativenessReportOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

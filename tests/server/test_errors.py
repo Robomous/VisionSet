@@ -220,6 +220,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "InvalidClassSelection": (422, "INVALID_CLASS_SELECTION"),
     "InvalidImageSignalThresholds": (422, "INVALID_IMAGE_SIGNAL_THRESHOLDS"),
     "InvalidOutlierParameters": (422, "INVALID_OUTLIER_PARAMETERS"),
+    "InvalidRepresentativenessParameters": (422, "INVALID_REPRESENTATIVENESS_PARAMETERS"),
     "InvalidSuspicionThresholds": (422, "INVALID_SUSPICION_THRESHOLDS"),
     "UnknownJobType": (422, "UNKNOWN_JOB_TYPE"),
     "MediaError": (422, "MEDIA_ERROR"),

@@ -9,6 +9,7 @@ from visionset import wire
 from visionset.cli._output import document, note
 from visionset.kernel.domain import (
     EmbeddingOutlierReport,
+    EmbeddingRepresentativenessReport,
     ImageSignalReport,
     QualityReport,
     SuspectAnnotationReport,
@@ -92,6 +93,41 @@ def print_outliers(report: EmbeddingOutlierReport, *, json_out: bool) -> None:
         )
     if report.truncated:
         note("The list is cut; --json carries the count and the cap.")
+
+
+def print_representativeness(report: EmbeddingRepresentativenessReport, *, json_out: bool) -> None:
+    """The representativeness report as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.embedding_representativeness_report(report))
+        return
+    given = report.parameters
+    typer.echo(
+        f"Embedding representativeness v{report.version}, {report.kind.value} vectors of "
+        f"{report.model.model_id}@{report.model.revision[:12]}: {report.current} current, "
+        f"{report.stale} stale (not scored), {report.unusable} unusable, {report.compared} "
+        f"compared, {report.missing} missing; k={given.k}, group by {given.group_by.value}. "
+        "Signals, not confirmed defects."
+    )
+    if report.reason is not None:
+        typer.echo(f"{report.status.value}: {report.reason}")
+    for group in report.groups:
+        name = "all" if group.label is None else group.label
+        if group.reason is not None:
+            typer.echo(f"{name}: {group.status.value}: {group.reason}")
+            continue
+        typer.echo(
+            f"{name}: {group.compared} compared, {group.missing} missing, "
+            f"{len(group.clusters)} clusters, coverage {group.coverage:.4f}"
+        )
+        for cluster in group.clusters:
+            typer.echo(
+                f"  cluster {cluster.id}  size {cluster.size} ({cluster.share:.2%})  "
+                f"mean distance {cluster.mean_distance:.4f}  medoid {cluster.medoid.asset_id}"
+            )
+        for one in group.most_unique:
+            typer.echo(f"  INFO     {one.uniqueness:.4f}  {one.asset_id}  cluster {one.cluster}")
+    if report.truncated:
+        note("Lists are cut; --json carries the counts and the cap.")
 
 
 def print_suspects(report: SuspectAnnotationReport, *, json_out: bool) -> None:

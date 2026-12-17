@@ -6252,6 +6252,117 @@
         "title": "EmbeddingProvenanceOut",
         "type": "object"
       },
+      "EmbeddingRepresentativenessReportOut": {
+        "additionalProperties": false,
+        "description": "How unique and how representative the trunk's vectors of one kind are. Changes nothing.",
+        "properties": {
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "evidence_version": {
+            "title": "Evidence Version",
+            "type": "integer"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/RegionExtractionOut"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RepresentativenessGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "groups_total": {
+            "title": "Groups Total",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/QualityLimitsOut"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/RepresentativenessParametersOut"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unusable": {
+            "title": "Unusable",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "evidence_version",
+          "subject_id",
+          "model",
+          "kind",
+          "extraction",
+          "parameters",
+          "status",
+          "reason",
+          "current",
+          "stale",
+          "unusable",
+          "compared",
+          "missing",
+          "digest",
+          "groups_total",
+          "groups",
+          "truncated",
+          "limits"
+        ],
+        "title": "EmbeddingRepresentativenessReportOut",
+        "type": "object"
+      },
       "EmbeddingRunOut": {
         "additionalProperties": false,
         "description": "What an embedding request did, per subject in the order asked, with the counts.",
@@ -12326,6 +12437,257 @@
           "cache_mismatches"
         ],
         "title": "ReleaseVerificationOut",
+        "type": "object"
+      },
+      "RepresentativenessClusterOut": {
+        "additionalProperties": false,
+        "description": "A cluster of a group; a small one is a minority, never a defect.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "mean_distance": {
+            "title": "Mean Distance",
+            "type": "number"
+          },
+          "medoid": {
+            "$ref": "#/components/schemas/RepresentativenessSubjectOut"
+          },
+          "share": {
+            "title": "Share",
+            "type": "number"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "size",
+          "share",
+          "medoid",
+          "mean_distance"
+        ],
+        "title": "RepresentativenessClusterOut",
+        "type": "object"
+      },
+      "RepresentativenessGroupOut": {
+        "additionalProperties": false,
+        "description": "The vectors of one group (one class when grouped by class), judged among themselves.",
+        "properties": {
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/RepresentativenessClusterOut"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "least_represented": {
+            "items": {
+              "$ref": "#/components/schemas/RepresentativenessSubjectOut"
+            },
+            "title": "Least Represented",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "most_unique": {
+            "items": {
+              "$ref": "#/components/schemas/RepresentativenessSubjectOut"
+            },
+            "title": "Most Unique",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "status",
+          "reason",
+          "compared",
+          "missing",
+          "coverage",
+          "clusters",
+          "most_unique",
+          "least_represented",
+          "truncated"
+        ],
+        "title": "RepresentativenessGroupOut",
+        "type": "object"
+      },
+      "RepresentativenessGrouping": {
+        "enum": [
+          "none",
+          "label_class"
+        ],
+        "title": "RepresentativenessGrouping",
+        "type": "string"
+      },
+      "RepresentativenessParametersOut": {
+        "additionalProperties": false,
+        "description": "How the vectors were scored; none of the defaults is calibrated.",
+        "properties": {
+          "clusters": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clusters"
+          },
+          "coverage_radius": {
+            "title": "Coverage Radius",
+            "type": "number"
+          },
+          "group_by": {
+            "title": "Group By",
+            "type": "string"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "min_group_size": {
+            "title": "Min Group Size",
+            "type": "integer"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "k",
+          "clusters",
+          "min_group_size",
+          "coverage_radius",
+          "seed",
+          "group_by"
+        ],
+        "title": "RepresentativenessParametersOut",
+        "type": "object"
+      },
+      "RepresentativenessSubjectOut": {
+        "additionalProperties": false,
+        "description": "One vector and its scores: a signal for a person to look at, never a defect.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "cluster": {
+            "title": "Cluster",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "representativeness": {
+            "title": "Representativeness",
+            "type": "number"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "uniqueness": {
+            "title": "Uniqueness",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "key",
+          "severity",
+          "uniqueness",
+          "representativeness",
+          "cluster",
+          "reason"
+        ],
+        "title": "RepresentativenessSubjectOut",
         "type": "object"
       },
       "ResizeStepBody": {
@@ -19753,6 +20115,244 @@
         "summary": "Publish Release",
         "tags": [
           "releases"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/representativeness": {
+      "get": {
+        "description": "How unique and how representative the dataset's stored vectors are, under the curated model.\n\nRead-only: reads current vectors, runs no model and changes nothing. Every score is `info`: a\nrare vector is not a defective one. A group with too few vectors, or more than one call\nscores, is reported in `status` and scored not at all. An omitted parameter takes its\ndefault; one out of range, or `group_by=label_class` with `kind=asset`, is 422\n`INVALID_REPRESENTATIVENESS_PARAMETERS`; an unknown dataset is `DATASET_NOT_FOUND`. See\n`docs/content/quality.md#embedding-uniqueness-and-representativeness`.",
+        "operationId": "dataset_representativeness",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EmbeddingSubjectKind",
+              "default": "asset"
+            }
+          },
+          {
+            "in": "query",
+            "name": "k",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "K"
+            }
+          },
+          {
+            "in": "query",
+            "name": "clusters",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Clusters"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_group_size",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Group Size"
+            }
+          },
+          {
+            "in": "query",
+            "name": "coverage_radius",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Coverage Radius"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RepresentativenessGrouping"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group By"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context_margin",
+            "required": false,
+            "schema": {
+              "default": 0.1,
+              "maximum": 4.0,
+              "minimum": 0.0,
+              "title": "Context Margin",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_side",
+            "required": false,
+            "schema": {
+              "default": 32,
+              "maximum": 4096,
+              "minimum": 1,
+              "title": "Min Side",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "square",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Square",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mask_outside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mask Outside",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingRepresentativenessReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Representativeness",
+        "tags": [
+          "embeddings"
         ]
       }
     },

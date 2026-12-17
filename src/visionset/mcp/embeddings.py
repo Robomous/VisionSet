@@ -21,6 +21,8 @@ from visionset.kernel.domain import (
     OutlierMethod,
     OutlierParameters,
     RegionExtraction,
+    RepresentativenessGrouping,
+    RepresentativenessParameters,
 )
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
 from visionset.kernel.services import EmbeddingService, ProjectService, QualityService
@@ -239,3 +241,76 @@ def get_embedding_outliers(
             ),
         )
         return wire.embedding_outlier_report(report)
+
+
+def get_embedding_representativeness(
+    project: ProjectRef,
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        Field(description="`asset` scores whole-image vectors, `region` region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    k: Annotated[int | None, Field(description="Neighbours weighed, 1 to 50; default 5.")] = None,
+    clusters: Annotated[
+        int | None,
+        Field(
+            description="Clusters per group, 1 to 50; default min(8, compared // min_group_size)."
+        ),
+    ] = None,
+    min_group_size: Annotated[
+        int | None,
+        Field(
+            description=(
+                "Fewest vectors a group needs, 2 to 500; a group needs max(min_group_size, k + 1) "
+                "vectors; default 5."
+            )
+        ),
+    ] = None,
+    coverage_radius: Annotated[
+        float | None, Field(description="Cosine distance to a medoid that counts; default 0.3.")
+    ] = None,
+    seed: Annotated[int | None, Field(description="Clustering seed; default 0.")] = None,
+    group_by: Annotated[
+        RepresentativenessGrouping | None,
+        Field(description="`none` (default) or `label_class`: score each class of region vectors."),
+    ] = None,
+    context_margin: ContextMargin = _DEFAULTS.context_margin,
+    min_side: MinSide = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.EmbeddingRepresentativenessReport | Refusal:
+    """Score how unique and representative stored vectors are, under the curated model.
+
+    `uniqueness` is the mean cosine distance to the `k` nearest neighbours (higher is rarer);
+    `representativeness` is 1 minus half the distance to the medoid of the vector's cluster
+    (higher is more typical). Each group (the whole dataset, or one class with
+    `group_by=label_class`) gets `clusters` with size, share and medoid, `coverage`, and at
+    most 20 `most_unique` and `least_represented` rows. `missing` counts members with no
+    current vector. Stale vectors are counted in `stale`. A group below its minimum, or more
+    than 500 vectors, is not scored, and `status` says so. Every score is `info`: a rare
+    vector is not a defective one, so never reject, delete or relabel on one. Reads stored
+    vectors, changes nothing, runs no model.
+    """
+    with opened_workspace() as workspace:
+        parameters = RepresentativenessParameters.overriding(
+            k=k,
+            clusters=clusters,
+            min_group_size=min_group_size,
+            coverage_radius=coverage_radius,
+            seed=seed,
+            group_by=group_by,
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        report = QualityService(workspace).assess_embedding_representativeness(
+            dataset.id,
+            workspace_embedder(workspace).model,
+            parameters,
+            kind=kind,
+            extraction=RegionExtraction(
+                context_margin=context_margin,
+                min_side=min_side,
+                square=square,
+                mask_outside=mask_outside,
+            ),
+        )
+        return wire.embedding_representativeness_report(report)

@@ -82,6 +82,10 @@ from the code itself: names, parameter kinds, annotations, defaults, choices and
 never prose. `tests/surfaces/test_public_surface_snapshots.py` regenerates each in process and
 compares it, so a drifted surface fails with the command to run.
 
+In `cli.json` a parameter lists `secondary_opts`, `required`, `multiple`, `nargs`, `envvar`,
+`is_flag` and `hidden` only when the value is not its default (`[]`, `false`, `1`, `null`), so an
+absent key means the default.
+
 Two more files pin what the surfaces answer:
 
 - `mcp_outputs.json` holds every tool's output schema as the server publishes it, with and

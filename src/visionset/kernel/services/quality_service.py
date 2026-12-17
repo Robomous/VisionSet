@@ -14,7 +14,9 @@ bytes. Release scope reads blobs exactly as ``ReleaseService.verify`` does.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from itertools import islice
 from typing import Final
 from uuid import UUID
@@ -32,6 +34,7 @@ from visionset.kernel.domain import (
     EmbeddingEvidence,
     EmbeddingModel,
     EmbeddingOutlierReport,
+    EmbeddingRepresentativenessReport,
     EmbeddingSubjectKind,
     ExportCompatibility,
     ExportTarget,
@@ -46,6 +49,8 @@ from visionset.kernel.domain import (
     QualitySeverity,
     RegionExtraction,
     RegionNow,
+    RepresentativenessGrouping,
+    RepresentativenessParameters,
     SuspectAnnotationReport,
     SuspectPrediction,
     SuspectPredictions,
@@ -55,6 +60,11 @@ from visionset.kernel.domain import (
     asset_embedding_key,
 )
 from visionset.kernel.domain.embedding_outliers import OutlierSubject, assess_outliers, too_many
+from visionset.kernel.domain.embedding_representativeness import (
+    GroupedSubject,
+    assess_representativeness,
+    too_many_to_score,
+)
 from visionset.kernel.domain.image_signals import (
     Finding,
     assemble_signals,
@@ -73,6 +83,7 @@ from visionset.kernel.errors import (
     AssetNotInDataset,
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    InvalidRepresentativenessParameters,
     MediaError,
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
@@ -507,6 +518,76 @@ class QualityService:
             refused=refused,
         )
 
+    def assess_embedding_representativeness(
+        self,
+        dataset_id: UUID,
+        model: EmbeddingModel,
+        parameters: RepresentativenessParameters | None = None,
+        *,
+        kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> EmbeddingRepresentativenessReport:
+        """Score how unique and how representative the trunk's current stored vectors of
+        ``kind`` are, per group.
+
+        Read-only: reads descriptors and, when there are few enough, the current vectors; runs
+        no model and changes nothing. Currency is as in :meth:`assess_embedding_outliers`. With
+        ``group_by`` of ``label_class`` (region vectors only) each class is scored among itself.
+        Members with no current vector are counted in ``missing``. Every score is ``info``: a
+        rare vector is not a defective one.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            InvalidRepresentativenessParameters: ``group_by`` is ``label_class`` for whole-image
+                vectors, which have no single class.
+            WorkspaceCorrupt: a member names an asset that is not stored, or a current vector's
+                blob is gone or altered.
+        """
+        given = parameters or RepresentativenessParameters()
+        by_class = given.group_by is RepresentativenessGrouping.LABEL_CLASS
+        if by_class and kind is not EmbeddingSubjectKind.REGION:
+            raise InvalidRepresentativenessParameters(
+                "group_by label_class needs kind region: a whole-image vector has no single class"
+            )
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = sorted(assets_of(uow, dataset), key=lambda one: one.id)
+            scan = _scan(uow, members, model, kind, extraction)
+            classes = _classes_of(uow, members) if by_class else {}
+        refused = too_many_to_score(len(scan.current))
+        embeddings = EmbeddingService(self._workspace)
+
+        def group(annotation_id: UUID | None) -> str | None:
+            return classes.get(annotation_id) if by_class and annotation_id else None
+
+        current = [
+            GroupedSubject(
+                OutlierSubject(
+                    asset_id=asset_id,
+                    annotation_id=annotation_id,
+                    occurrence_id=occurrence_id,
+                    key=key,
+                    values=()
+                    if refused
+                    else embeddings.read(dataset.project_id, asset_id, key).values,
+                ),
+                group(annotation_id),
+            )
+            for asset_id, annotation_id, occurrence_id, key in scan.current
+        ]
+        return assess_representativeness(
+            subject_id=str(dataset.id),
+            model=model,
+            kind=kind,
+            extraction=extraction,
+            parameters=given,
+            current=current,
+            missing=Counter(group(one[1]) for one in scan.missing),
+            stale=scan.stale,
+            refused=refused,
+        )
+
     def _content(
         self,
         uow: UnitOfWork,
@@ -588,6 +669,13 @@ def _members_now(
 _Named = tuple[UUID, UUID | None, UUID | None, str]
 
 
+@dataclass(frozen=True, slots=True)
+class _Scan:
+    current: list[_Named]
+    stale: int
+    missing: list[_Named]
+
+
 def _current_vectors(
     uow: UnitOfWork,
     members: Sequence[Asset],
@@ -597,7 +685,21 @@ def _current_vectors(
 ) -> tuple[list[_Named], int]:
     """The current vectors of ``kind`` as ``(asset, annotation, occurrence, key)``, and how many
     stored vectors of ``kind`` are stale. Reads descriptors, never a vector."""
+    scan = _scan(uow, members, model, kind, extraction)
+    return scan.current, scan.stale
+
+
+def _scan(
+    uow: UnitOfWork,
+    members: Sequence[Asset],
+    model: EmbeddingModel,
+    kind: EmbeddingSubjectKind,
+    extraction: RegionExtraction,
+) -> _Scan:
+    """What :func:`_current_vectors` returns, and the subjects (every asset, or every eligible
+    region) that hold no current vector of ``kind``."""
     current: list[_Named] = []
+    missing: list[_Named] = []
     stale = 0
     if kind is EmbeddingSubjectKind.ASSET:
         for start in range(0, len(members), _CHUNK):
@@ -605,16 +707,21 @@ def _current_vectors(
             held = uow.embeddings.for_assets([one.id for one in chunk])
             for asset in chunk:
                 key = asset_embedding_key(asset.content_hash, model)
+                has_current = False
                 for row in held.get(asset.id, ()):
                     if row.kind is not EmbeddingSubjectKind.ASSET:
                         continue
                     if row.key == key:
                         current.append((asset.id, None, None, key))
+                        has_current = True
                     else:
                         stale += 1
-        return current, stale
+                if not has_current:
+                    missing.append((asset.id, None, None, key))
+        return _Scan(current, stale, missing)
     for member in _members_now(uow, members, model, extraction):
         now = {region.key: region for region in member.regions}
+        held_keys: set[str] = set()
         for row in member.held:
             if row.kind is not EmbeddingSubjectKind.REGION:
                 continue
@@ -622,10 +729,25 @@ def _current_vectors(
             if region is None:
                 stale += 1
             else:
+                held_keys.add(row.key)
                 current.append(
                     (member.asset_id, region.annotation_id, region.occurrence_id, row.key)
                 )
-    return current, stale
+        missing.extend(
+            (member.asset_id, region.annotation_id, region.occurrence_id, region.key)
+            for region in member.regions
+            if region.eligible and region.key not in held_keys
+        )
+    return _Scan(current, stale, missing)
+
+
+def _classes_of(uow: UnitOfWork, members: Sequence[Asset]) -> dict[UUID, str]:
+    """The class of every annotation of the members, by annotation id."""
+    return {
+        annotation.id: annotation.label_class
+        for asset in members
+        for annotation in uow.annotations.list(asset.id)
+    }
 
 
 def _lacks_size(asset: ManifestAsset) -> bool:
