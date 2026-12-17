@@ -565,6 +565,18 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="INFERENCE_CONNECTION_NOT_SET_UP",
     ),
     _scenario(
+        "propose-another-runtime-is-stale",
+        "sequence_propose",
+        _propose(runtime="another-driver"),
+        refusal="PROPOSAL_STALE",
+    ),
+    _scenario(
+        "propose-session-unsupported",
+        "sequence_propose",
+        _propose(session=False),
+        refusal="SEQUENCE_SESSION_UNSUPPORTED",
+    ),
+    _scenario(
         "run",
         "sequence_run",
         {"job": JOB, "run": "run"},
@@ -624,6 +636,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         expected={"review.proposals.0.status": "stale"},
     ),
     _scenario(
+        "review-seed-deleted",
+        "sequence_review",
+        {"job": JOB, "run": "run", "rejected": []},
+        prepare=_seed_deleted,
+        expected={"review.proposals.0.status": "stale", "review.proposals.1.status": "stale"},
+    ),
+    _scenario(
         "accept",
         "sequence_accept",
         {"job": JOB, "run": "run", "edit": None},
@@ -650,5 +669,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"job": JOB, "run": "run", "edit": None},
         prepare=_stale,
         refusal="PROPOSAL_STALE",
+    ),
+    _scenario(
+        "accept-seed-deleted",
+        "sequence_accept",
+        {"job": JOB, "run": "run", "edit": None},
+        prepare=_seed_deleted,
+        refusal="ANNOTATION_NOT_FOUND",
     ),
 )
