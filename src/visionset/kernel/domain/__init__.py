@@ -1111,6 +1111,16 @@ from visionset.kernel.domain.source_overlap import (
     SourceOverlapTally,
     overlap_notes,
 )
+from visionset.kernel.domain.split_leakage import (
+    SPLIT_LEAKAGE_REPORT_VERSION,
+    NearDuplicateStatus,
+    SplitLeakageEvidence,
+    SplitLeakageFinding,
+    SplitLeakageQuery,
+    SplitLeakageReport,
+    SplitLeakageSequence,
+    SplitLeakageSubject,
+)
 from visionset.kernel.domain.suggestion import (
     DEFAULT_TOLERANCE,
     MAXIMUM_TOLERANCE,
@@ -2228,6 +2238,14 @@ __all__ = [
     "NearDuplicateQuery",
     "NearDuplicateReport",
     "NearDuplicateSubject",
+    "SPLIT_LEAKAGE_REPORT_VERSION",
+    "NearDuplicateStatus",
+    "SplitLeakageEvidence",
+    "SplitLeakageFinding",
+    "SplitLeakageQuery",
+    "SplitLeakageReport",
+    "SplitLeakageSequence",
+    "SplitLeakageSubject",
     "SingleJob",
     "Source",
     "SourceKind",

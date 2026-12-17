@@ -56,6 +56,7 @@ from visionset.kernel.domain import (
     NearDuplicateGroup,
     NearDuplicateQuery,
     NearDuplicateReport,
+    NearDuplicateStatus,
     NearDuplicateSubject,
     OutlierParameters,
     ProjectionParameters,
@@ -68,6 +69,10 @@ from visionset.kernel.domain import (
     RegionNow,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    SplitFold,
+    SplitLeakageEvidence,
+    SplitLeakageQuery,
+    SplitLeakageReport,
     StoredEmbedding,
     SubsetParameters,
     SuspectAnnotationReport,
@@ -105,26 +110,38 @@ from visionset.kernel.domain.near_duplicates import (
 )
 from visionset.kernel.domain.prediction_comparison import GeometryMetric, measurable
 from visionset.kernel.domain.quality import assemble, capped
+from visionset.kernel.domain.split_leakage import (
+    FOLD_ORDER,
+    AssetPair,
+    assemble_leakage,
+    oriented,
+    sequences_of,
+    structural_pairs,
+)
 from visionset.kernel.domain.suspect_annotations import (
     SuspectFinding,
     assemble_suspects,
     duplicate_suspects,
     model_suspects,
 )
-from visionset.kernel.domain.vector_index import IndexedVector, VectorIndexSpec
+from visionset.kernel.domain.vector_index import IndexedVector, VectorIndexSpec, pair_score
 from visionset.kernel.errors import (
     AssetNotInDataset,
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    DatasetNotFound,
     EmbeddingInvalid,
     InvalidRepresentativenessParameters,
     MediaError,
+    NoSplitRecipe,
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
+    ReleaseNotFound,
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import Exporter, ImageSignalMeter, UnitOfWork
 from visionset.kernel.services._scope_evidence import (
+    NO_SPLITS,
     Evidence,
     _judged,
     project_evidence,
@@ -961,6 +978,82 @@ class QualityService:
             truncated=max(len(exact), len(groups), len(bridges)) > cap,
         )
 
+    def assess_split_leakage(
+        self, project_id: UUID, query: SplitLeakageQuery, model: EmbeddingModel | None = None
+    ) -> SplitLeakageReport:
+        """Pairs of a release's assets in different folds that may be one sample.
+
+        Read-only: runs no model and reassigns, deletes or moves nothing. Folds are the
+        release's own assignment, so the scope must be a release published with a split recipe.
+        Exact identity and shared sequences are read from the frozen manifest. Near duplicates
+        compare the current image vectors of ``model``: each retrieves its
+        ``query.candidates`` nearest among the vectors of the other folds from the exact vector
+        index, and a pair scoring at least ``query.threshold`` is a finding. Without ``model``,
+        with no vector, or with more than ``NEAR_DUPLICATE_MAX_VECTORS`` vectors, no pair is
+        judged by its vectors, ``vectors`` is zero and ``near_duplicate_status`` says why
+        (``split_leakage``). Only findings holding a kind ``query.evidence`` names are listed.
+
+        Raises:
+            ProjectNotFound: no such project in this workspace.
+            DatasetNotFound: the scope names a dataset that is not this project's.
+            ReleaseNotFound: the scope names a release that is not of this project's dataset.
+            AnalyticsScopeUnsupported: the scope kind is ``view``.
+            NoSplitRecipe: the scope is a dataset, which has no folds, or a release published
+                without a split recipe.
+            EmbeddingInvalid: a stored vector an index refuses.
+            WorkspaceCorrupt: the manifest or a stored vector's blob is gone or does not match
+                its name.
+        """
+        trunk = ProjectService(self._workspace).get_dataset(project_id)
+        scope = query.scope
+        refuse_reserved(scope.kind)
+        if scope.kind is AnalyticsScopeKind.DATASET:
+            if scope.id != trunk.id:
+                raise DatasetNotFound(f"no dataset {scope.id} in project {project_id}")
+            raise NoSplitRecipe(NO_SPLITS)
+        release = self._releases.get(scope.id)
+        if release.dataset_id != trunk.id:
+            raise ReleaseNotFound(f"no release {scope.id} in project {project_id}")
+        manifest = self._releases.manifest(release.id)
+        assignment = self._releases.assignment(release.id)
+        folds: dict[UUID, SplitFold] = {
+            asset_id: fold for fold in FOLD_ORDER for asset_id in getattr(assignment, fold)
+        }
+        assets = sorted(
+            (one for one in manifest.assets if one.asset_id in folds),
+            key=lambda one: one.asset_id.int,
+        )
+        sequences = sequences_of(assets, manifest.sources)
+        pairs = structural_pairs(assets, folds, sequences)
+        near = _cross_fold_near(self._workspace, project_id, assets, folds, query, model)
+        pairs.update(near.scores)
+        findings = assemble_leakage(assets, folds, sequences, pairs, near.score, query.threshold)
+        cap = query.limit
+        listed = [one for one in findings if set(one.evidence) & set(query.evidence)]
+
+        def total(kind: SplitLeakageEvidence) -> int:
+            return sum(kind in one.evidence for one in findings)
+
+        return SplitLeakageReport(
+            scope=scope,
+            assets=len(assets),
+            threshold=query.threshold,
+            candidates=query.candidates,
+            evidence=query.evidence,
+            near_duplicate_status=near.status,
+            model=model,
+            identity=near.identity,
+            vectors=near.vectors,
+            unembedded=near.unembedded,
+            saturated=near.saturated,
+            findings=tuple(listed[:cap]),
+            findings_total=len(listed),
+            exact_identity_total=total(SplitLeakageEvidence.EXACT_IDENTITY),
+            shared_sequence_total=total(SplitLeakageEvidence.SHARED_SEQUENCE),
+            near_duplicate_total=total(SplitLeakageEvidence.NEAR_DUPLICATE),
+            truncated=len(listed) > cap,
+        )
+
     def _content(
         self,
         uow: UnitOfWork,
@@ -999,6 +1092,87 @@ class QualityService:
                 )
             )
         return issues
+
+
+@dataclass(frozen=True, slots=True)
+class _Near:
+    status: NearDuplicateStatus
+    scores: dict[AssetPair, float]
+    score: Callable[[UUID, UUID], float | None]
+    identity: str | None = None
+    vectors: int = 0
+    unembedded: int = 0
+    saturated: int = 0
+
+
+def _cross_fold_near(
+    workspace: WorkspaceService,
+    project_id: UUID,
+    assets: Sequence[ManifestAsset],
+    folds: dict[UUID, SplitFold],
+    query: SplitLeakageQuery,
+    model: EmbeddingModel | None,
+) -> _Near:
+    """The pairs across folds whose current image vectors score at least the threshold.
+
+    An image is named by the lowest asset id holding its bytes, since identical bytes share one
+    key, and is in that asset's fold. ``score`` scores any pair whose images both hold a vector.
+    No blob is read unless the vectors are compared.
+    """
+    if model is None:
+        return _Near(NearDuplicateStatus.MODEL_ABSENT, {}, lambda *_: None)
+    spec = VectorIndexSpec.of(model, EmbeddingSubjectKind.ASSET)
+    current = current_embeddings(workspace, project_id, spec, {one.asset_id for one in assets})
+    key_of = {one.asset_id: asset_embedding_key(one.content_hash, model) for one in assets}
+    owners: dict[str, UUID] = {}
+    for asset in assets:
+        owners.setdefault(key_of[asset.asset_id], asset.asset_id)
+    named = {key: owners[key] for key in current if key in owners}
+    unembedded = sum(1 for key in key_of.values() if key not in named)
+    if not named or len(named) > NEAR_DUPLICATE_MAX_VECTORS:
+        status = (
+            NearDuplicateStatus.NO_VECTORS if not named else NearDuplicateStatus.TOO_MANY_VECTORS
+        )
+        return _Near(status, {}, lambda *_: None, unembedded=unembedded)
+    index = index_from(workspace, spec, (current[key] for key in sorted(named)))
+    by_key = {entry.key: entry for entry in index.entries()}
+    fold_of = {key: folds[owner] for key, owner in named.items()}
+    scores: dict[AssetPair, float] = {}
+    saturated = 0
+
+    def elsewhere(me: str) -> Callable[[IndexedVector], bool]:
+        return lambda other: other.key in fold_of and fold_of[other.key] != fold_of[me]
+
+    for key, entry in by_key.items():
+        found = index.query(
+            EmbeddingVector(len(entry.values), array("f", entry.values)),
+            model,
+            query.candidates,
+            accept=elsewhere(key),
+        )
+        near = [hit for hit in found.hits if hit.score >= query.threshold]
+        saturated += len(near) == query.candidates < found.considered
+        for hit in near:
+            scores[oriented(named[key], named[hit.key], folds)] = hit.score
+
+    def score(left: UUID, right: UUID) -> float | None:
+        pair = oriented(left, right, folds)
+        if pair in scores:
+            return scores[pair]
+        held = by_key.get(key_of[left]), by_key.get(key_of[right])
+        if held[0] is None or held[1] is None:
+            return None
+        return pair_score(held[0], held[1])
+
+    return _Near(
+        NearDuplicateStatus.COMPUTED,
+        scores,
+        score,
+        identity=index.identity,
+        vectors=len(by_key),
+        unembedded=unembedded,
+        saturated=saturated,
+    )
 
 
 def content_groups(assets: Iterable[tuple[UUID, str]]) -> dict[str, list[UUID]]:
