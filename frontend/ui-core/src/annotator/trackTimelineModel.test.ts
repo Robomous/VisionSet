@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { FrameOccurrence, Track } from "./trackQueries";
 import {
+  LOW_FOR_RUN,
   adjacentTrack,
   cellWords,
   gapStep,
   resetPlan,
+  scoreWords,
   timelineAssetsOf,
   timelineCells,
   trackMove,
@@ -74,7 +76,7 @@ describe("the timeline's cells", () => {
     expect(by.get(6)?.missingBefore).toBe(0);
   });
 
-  it("draws a previewed proposal's frames with their confidence, and no confidence where none was given", () => {
+  it("draws a previewed proposal's frames with their score, and no score where none was given", () => {
     const cells = timelineCells({
       occurrences: OCCURRENCES,
       track: track("t", ["o1"]),
@@ -88,10 +90,33 @@ describe("the timeline's cells", () => {
     expect(by.get(4)?.ghost?.confidence).toBe(0.83);
     expect(by.get(1)?.ghost).toBeNull();
     expect(by.get(1)?.state).toBe("observed");
-    expect(cellWords(by.get(4)!)).toContain("83% confidence");
-    expect(cellWords(by.get(1)!)).not.toContain("confidence");
+    expect(cellWords(by.get(4)!)).toContain("proposed, model score 0.83 of 1, not a probability");
+    expect(cellWords(by.get(4)!)).not.toMatch(/%|confidence/);
+    expect(cellWords(by.get(1)!)).not.toContain("score");
     expect(cells.filter((one) => one.inRange).map((one) => one.position)).toEqual([2, 3, 4, 5]);
     expect(cells.filter((one) => one.stop).map((one) => one.position)).toEqual([5]);
+  });
+});
+
+describe("a proposal's score", () => {
+  it("is said on a 0–1 scale as an uncalibrated model score, never a percent", () => {
+    expect(scoreWords(0.873)).toBe("Model score 0.87 of 1 — a raw model score, not a probability; it is not calibrated.");
+    expect(scoreWords(1)).not.toContain("%");
+  });
+
+  it("says a low score for its run on a propagated occurrence's cell only", () => {
+    const cells = timelineCells({
+      occurrences: OCCURRENCES,
+      track: null,
+      jobAssets: JOB,
+      currentPosition: null,
+      ghost: [{ occurrenceId: "o2", confidence: 0.1 }],
+      low: new Set(["o6"]),
+    });
+    const by = new Map(cells.map((one) => [one.position, one]));
+    expect(cells.filter((one) => one.low).map((one) => one.position)).toEqual([6]);
+    expect(cellWords(by.get(6)!)).toContain(`score ${LOW_FOR_RUN}`);
+    expect(cellWords(by.get(2)!)).not.toContain(LOW_FOR_RUN);
   });
 });
 

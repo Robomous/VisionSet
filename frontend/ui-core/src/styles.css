@@ -112,6 +112,27 @@
   display: none !important;
 }
 
+/* A native <meter> drawn flat: the engines default to a glossy green fill, and
+   each names its parts differently, so every part is set. */
+.vs-meter {
+  appearance: none;
+  overflow: hidden;
+  background: transparent;
+}
+.vs-meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+.vs-meter::-webkit-meter-optimum-value,
+.vs-meter::-webkit-meter-suboptimum-value,
+.vs-meter::-webkit-meter-even-less-good-value {
+  background: color-mix(in oklab, var(--color-foreground) 70%, transparent);
+}
+.vs-meter::-moz-meter-bar {
+  background: color-mix(in oklab, var(--color-foreground) 70%, transparent);
+}
+
 /*
  * Something arriving in place of what was there — the scan preview's live
  * view over its picture: opacity only, 200ms, a strong ease-out, and nothing

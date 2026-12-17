@@ -7,18 +7,22 @@
  * Accept writes, all or none.
  */
 
-import { Alert, AlertDescription, Badge, Button, Checkbox, Input, Label, cn } from "@robomous/ui-core";
-import { TriangleAlert, Undo2, X } from "lucide-react";
+import { Alert, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, cn } from "@robomous/ui-core";
+import { ChevronRight, TriangleAlert, Undo2, X } from "lucide-react";
 import { useId, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
 
-import type { TimelineAsset } from "./trackTimelineModel";
-import { SequenceMarkIcon } from "./TrackTimeline";
+import { DescriptionRow } from "../patterns/DataDisplay";
+import { formatScore } from "./reviewQueue";
+import { LOW_FOR_RUN, LOW_FOR_RUN_NOTE, scoreWords, type TimelineAsset } from "./trackTimelineModel";
+import { LowScoreIcon, SequenceMarkIcon } from "./TrackTimeline";
 import { Withheld } from "./Withheld";
 import {
   acceptWithheld,
   acceptancePreview,
+  DIRECTIONS,
   frameRange,
   invertedSelection,
+  lowForRun,
   originWords,
   pendingFromKeyframe,
   pendingInFrames,
@@ -83,6 +87,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const selectedPending = [...session.selected].filter((id) => statuses.get(id) === "pending").length;
   const lastRejected = [...session.lastRejected].filter((id) => session.rejected.has(id)).length;
   const counts = countOf(statuses);
+  const low = lowForRun(set.proposals);
   const [said, setSaid] = useState("");
   const rejectButton = useRef<HTMLButtonElement>(null);
   // Every review action replaces the last notice and outcome, so neither outlives the state it described.
@@ -94,10 +99,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   return (
     <section className="flex flex-col gap-2" aria-label="Proposed by propagation" data-testid="propagation-review">
       <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-provenance">
-        <span className="break-words">
-          {origin.model_id} @ {origin.model_revision}
-          {origin.runtime === null ? "" : ` · ${origin.runtime}`}
-        </span>
+        <Origin origin={origin} />
         <span className="break-words text-muted-foreground">{originWords(origin)}</span>
         <span className="text-muted-foreground">
           {spreadWords(set)} · {set.frames_run} asked · {set.skipped.length} skipped
@@ -129,6 +131,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
                 status={statuses.get(proposal.id) ?? "pending"}
                 seedPosition={seedPosition.get(proposal.seed_occurrence_id) ?? null}
                 stale={staleReason(proposal, set.proposals, statuses)}
+                low={low.has(proposal.id)}
                 selected={session.selected.has(proposal.id)}
                 accepting={accepting}
                 onToggle={() => act((now) => toggledProposal(now, proposal.id))}
@@ -204,6 +207,8 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         {said}
       </p>
       <p className="text-xs text-muted-foreground">
+        A score is the model's raw score from 0 to 1, not a probability.{" "}
+        {low.size > 0 && "“Low for this run” compares a score with the rest of this run only. "}
         Accepted labels are stored at once — undo does not take them back. A rejection stays on this screen and is never
         stored; discarding the run forgets it. A stale proposal says why; propagate again for those frames.
       </p>
@@ -397,6 +402,7 @@ function ProposalRow({
   status,
   seedPosition,
   stale,
+  low,
   selected,
   accepting,
   onToggle,
@@ -409,6 +415,8 @@ function ProposalRow({
   readonly seedPosition: number | null;
   /** Why it reads stale, or null. */
   readonly stale: string | null;
+  /** Its score is among the lowest of this run's. */
+  readonly low: boolean;
   readonly selected: boolean;
   readonly accepting: boolean;
   readonly onToggle: () => void;
@@ -419,15 +427,17 @@ function ProposalRow({
   const id = `propagation-proposal-${proposal.id}`;
   const words = proposalWords(proposal, seedPosition);
   const pending = status === "pending";
+  const described = [`${id}-source`, `${id}-score-words`, low ? `${id}-low` : null, stale === null ? null : `${id}-stale`].filter((one) => one !== null).join(" ");
   return (
     <li data-testid={id} data-status={status} className={cn("flex items-start gap-1.5 rounded-md px-1.5 py-1", selected && pending && "bg-muted")}>
       <Checkbox
         id={`${id}-select`}
         checked={selected && pending}
         disabled={accepting || !pending}
-        className="focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="focus-visible:border-foreground focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1 focus-visible:ring-offset-background"
         onCheckedChange={onToggle}
         aria-label={`Keep ${words}`}
+        aria-describedby={described}
         data-testid={`${id}-select`}
       />
       <span className="flex min-w-0 flex-1 flex-col text-xs">
@@ -437,7 +447,7 @@ function ProposalRow({
           ) : (
             <button
               type="button"
-              className="rounded-sm font-medium tabular-nums underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="rounded-sm font-medium tabular-nums underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-foreground"
               title={`Open frame ${proposal.position}`}
               onClick={onOpen}
             >
@@ -448,19 +458,24 @@ function ProposalRow({
             <SequenceMarkIcon mark={status} className="size-3" />
             {status}
           </span>
+          {low && (
+            <span className="flex items-center gap-1 text-foreground" title={LOW_FOR_RUN_NOTE} id={`${id}-low`} data-testid={`${id}-low`}>
+              <LowScoreIcon />
+              {LOW_FOR_RUN}
+              <span className="sr-only">{`. ${LOW_FOR_RUN_NOTE}`}</span>
+            </span>
+          )}
         </span>
-        <span className="break-words text-muted-foreground" data-testid={`${id}-source`}>
+        <span className="break-words text-muted-foreground" id={`${id}-source`} data-testid={`${id}-source`}>
           {proposalSource(proposal, seedPosition)}
         </span>
         {stale !== null && (
-          <span className="break-words text-muted-foreground" data-testid={`${id}-stale`}>
+          <span className="break-words text-muted-foreground" id={`${id}-stale`} data-testid={`${id}-stale`}>
             {stale}
           </span>
         )}
       </span>
-      <Badge variant="outline" className="shrink-0 tabular-nums" title="The model's confidence">
-        {Math.round(proposal.confidence * 100)}%
-      </Badge>
+      <Score score={proposal.confidence} id={id} />
       {status === "rejected" ? (
         <Button
           variant="ghost"
@@ -492,5 +507,64 @@ function ProposalRow({
         </Withheld>
       )}
     </li>
+  );
+}
+
+/** The score as a number of 1 and a meter's length, so neither colour nor a percent carries it. */
+function Score({ score, id }: { readonly score: number; readonly id: string }): JSX.Element {
+  const words = scoreWords(score);
+  const share = Number.isFinite(score) ? Math.max(0, Math.min(1, score)) : 0;
+  return (
+    <span className="flex shrink-0 items-center gap-1 pt-px text-xs tabular-nums">
+      <span className="text-muted-foreground" aria-hidden="true">
+        Score
+      </span>
+      <span aria-hidden="true">{formatScore(score)}</span>
+      <meter
+        min={0}
+        max={1}
+        value={share}
+        aria-valuetext={`${formatScore(score)} of 1`}
+        aria-label={words}
+        title={words}
+        data-testid={`${id}-score`}
+        className="vs-meter h-1.5 w-6 rounded-full border border-foreground/40"
+      />
+      <span id={`${id}-score-words`} hidden>
+        {words}
+      </span>
+    </span>
+  );
+}
+
+/** Where the proposals came from, folded under one line until asked for. */
+function Origin({ origin }: { readonly origin: PropagationProposalSet["origin"] }): JSX.Element {
+  const way = DIRECTIONS.find((one) => one.value === origin.direction)?.label ?? origin.direction;
+  const keyframes = [...origin.seeds].sort((a, b) => a.position - b.position).map((one) => one.position);
+  return (
+    <Collapsible data-testid="propagation-origin">
+      <CollapsibleTrigger
+        className="group flex max-w-full items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+        data-testid="propagation-origin-toggle"
+      >
+        <ChevronRight aria-hidden="true" className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
+        <span className="font-medium">Where these came from</span>
+        <span className="min-w-0 truncate text-muted-foreground">· {origin.model_id}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <dl className="mt-1 grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs" data-testid="propagation-origin-details">
+          <DescriptionRow term="Model">{origin.model_id}</DescriptionRow>
+          <DescriptionRow term="Revision">{origin.model_revision}</DescriptionRow>
+          <DescriptionRow term="Model ref">{origin.model_ref}</DescriptionRow>
+          <DescriptionRow term="Runtime">{origin.runtime ?? "not recorded"}</DescriptionRow>
+          <DescriptionRow term="Algorithm">{origin.algorithm}</DescriptionRow>
+          <DescriptionRow term="Direction">{way}</DescriptionRow>
+          <DescriptionRow term="Frames">
+            {origin.start}–{origin.end}
+          </DescriptionRow>
+          <DescriptionRow term={keyframes.length === 1 ? "Keyframe" : "Keyframes"}>{keyframes.join(", ")}</DescriptionRow>
+        </dl>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

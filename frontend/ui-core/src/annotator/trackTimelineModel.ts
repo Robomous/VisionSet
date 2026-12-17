@@ -9,6 +9,7 @@
 
 import { NEXT_TRACK_GAP, NEXT_TRACK_OBSERVATION, PREV_TRACK_GAP, PREV_TRACK_OBSERVATION } from "@visionset/annotator";
 import { PROGRESS_LABEL } from "../screens/batchState";
+import { formatScore } from "./reviewQueue";
 import { trackStep, type FrameOccurrence, type Track, type TrackObservation } from "./trackQueries";
 
 /** What the job says of one of its frames, as far as the timeline needs it. */
@@ -43,6 +44,25 @@ export const MARK_WORDS: Readonly<Record<SequenceMark, string>> = {
   gap: "gap: reached, no proposal",
 };
 
+/**
+ * A proposal's score in words, said the same on its row, its cell and in the
+ * docs: a raw model score on a 0–1 scale, never a percent, because nothing on
+ * the wire says it is calibrated.
+ */
+export function scoreWords(score: number): string {
+  return `Model score ${formatScore(score)} of 1 — a raw model score, not a probability; it is not calibrated.`;
+}
+
+/** The short form, inside a cell's comma-separated words. */
+export function scorePhrase(score: number): string {
+  return `model score ${formatScore(score)} of 1, not a probability`;
+}
+
+export const LOW_FOR_RUN = "low for this run";
+
+export const LOW_FOR_RUN_NOTE =
+  "Among the lowest quarter of this run's scores — relative to this run only, not a fixed threshold.";
+
 /** A proposed box drawn over the timeline, distinct from anything stored. */
 export interface GhostFrame {
   readonly occurrenceId: string;
@@ -73,6 +93,8 @@ export interface TimelineCell {
   readonly stop: boolean;
   /** A reviewed keyframe, or what a propagation proposed here. */
   readonly mark: SequenceMark | null;
+  /** What was proposed here scores low for its run. */
+  readonly low: boolean;
 }
 
 export interface TimelineInput {
@@ -84,6 +106,8 @@ export interface TimelineInput {
   readonly range?: { readonly start: number; readonly end: number } | null;
   readonly stoppedAt?: number | null;
   readonly marks?: ReadonlyMap<string, SequenceMark> | null;
+  /** Occurrences whose propagated proposals score low for their run. */
+  readonly low?: ReadonlySet<string> | null;
 }
 
 export function byPosition<T extends { readonly position: number }>(items: readonly T[]): T[] {
@@ -116,6 +140,7 @@ export function timelineCells(input: TimelineInput): readonly TimelineCell[] {
       inRange: range !== null && occurrence.position >= range.start && occurrence.position <= range.end,
       stop: input.stoppedAt != null && occurrence.position === input.stoppedAt,
       mark: input.marks?.get(occurrence.id) ?? null,
+      low: input.low?.has(occurrence.id) === true,
     };
   });
 }
@@ -127,8 +152,9 @@ export function cellWords(cell: TimelineCell): string {
   else parts.push(cell.observed ? "on the track" : "not on the track");
   if (cell.locked !== null) parts.push(cell.locked);
   else if (cell.progress !== null && cell.progress !== "unannotated" && cell.jobIndex !== null) parts.push(PROGRESS_LABEL[cell.progress] ?? cell.progress);
-  if (cell.ghost !== null) parts.push(`proposed, ${Math.round(cell.ghost.confidence * 100)}% confidence`);
+  if (cell.ghost !== null) parts.push(`proposed, ${scorePhrase(cell.ghost.confidence)}`);
   if (cell.mark !== null) parts.push(MARK_WORDS[cell.mark]);
+  if (cell.low) parts.push(`score ${LOW_FOR_RUN}`);
   if (cell.stop) parts.push("the run stopped here");
   if (cell.current) parts.push("this frame");
   return parts.join(", ");
