@@ -1,0 +1,260 @@
+"""The members and labels of a dataset's trunk or a release, and the cursors read over them.
+
+Shared by ``AnalyticsService`` and ``VectorIndexService.search``, so a class or split filter
+narrows both the same way and a cursor goes stale on the same evidence revision. A dataset is
+read through ``assets_of`` and the annotation port exactly as ``DatasetService.stats`` walks
+it, and a release through ``ReleaseService.manifest`` and ``assignment``, so a release's frozen
+document is read and never written.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Any, Final
+from uuid import UUID
+
+from visionset.kernel.domain import (
+    AnalyticsFilters,
+    AnalyticsGroupBy,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
+    Annotation,
+    AnnotationJob,
+    Geometry,
+    annotation_revision,
+    decode_token,
+    encode_token,
+)
+from visionset.kernel.errors import (
+    AnalyticsScopeUnsupported,
+    AnalyticsSelectionStale,
+    AnalyticsTokenInvalid,
+    NoSplitRecipe,
+)
+from visionset.kernel.services.dataset_service import DatasetService, assets_of
+from visionset.kernel.services.quality_service import _judged
+from visionset.kernel.services.release_service import ReleaseService
+from visionset.kernel.services.workspace_service import WorkspaceService
+
+NO_SPLITS: Final = "the scope has no split folds; query a release published with a split recipe"
+
+_Line = tuple[str, str, str, float | None, bool | None]
+
+
+@dataclass(frozen=True)
+class Label:
+    label_class: str
+    geometry_kind: str
+    geometry: Geometry
+    provenance: str
+    confidence: float | None
+    #: Whether a person judged it; ``None`` over a release, which does not record it.
+    reviewed: bool | None = None
+    #: The live label, over a dataset only.
+    source: Annotation | None = None
+
+
+@dataclass(frozen=True)
+class Member:
+    asset_id: UUID
+    labels: tuple[Label, ...]
+    fold: str | None
+    width: int | None
+    height: int | None
+    content_hash: str
+    modality: str
+
+
+@dataclass(frozen=True)
+class Evidence:
+    revision: str
+    members: tuple[Member, ...]
+    has_folds: bool
+    project_id: UUID
+    #: A release's frozen schema; ``None`` for a trunk, whose schema is read when compared.
+    schema_version: int | None = None
+    classes: tuple[str, ...] = ()
+
+
+Reads = dict[AnalyticsScopeRef, Evidence]
+
+
+class ScopeEvidence:
+    """Read the evidence of one scope of a workspace."""
+
+    def __init__(self, workspace: WorkspaceService) -> None:
+        self._workspace = workspace
+        self._datasets = DatasetService(workspace)
+        self._releases = ReleaseService(workspace)
+
+    def of(self, scope: AnalyticsScopeRef) -> Evidence:
+        """The members, labels and evidence revision of ``scope``.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            ReleaseNotFound: no such release in this workspace.
+            WorkspaceCorrupt: a member names a missing asset, or a manifest is unreadable.
+        """
+        if scope.kind is AnalyticsScopeKind.DATASET:
+            return self._dataset(scope.id)
+        return self._release(scope.id)
+
+    def read(self, scope: AnalyticsScopeRef, reads: Reads) -> Evidence:
+        """One evidence read per scope per call, so every token in it sees the same revision."""
+        found = reads.get(scope)
+        if found is None:
+            found = reads[scope] = self.of(scope)
+        return found
+
+    def _dataset(self, dataset_id: UUID) -> Evidence:
+        members: list[Member] = []
+        lines: list[tuple[str, str, list[int | str | None], list[_Line]]] = []
+        jobs: dict[UUID, AnnotationJob | None] = {}
+        with self._workspace.unit_of_work() as uow:
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            for asset in assets_of(uow, dataset):
+                found = uow.annotations.list(asset.id)
+                labels = tuple(
+                    Label(
+                        a.label_class,
+                        str(a.geometry.type),
+                        a.geometry,
+                        a.provenance,
+                        a.confidence,
+                        reviewed=_judged(uow, a, asset.id, jobs),
+                        source=a,
+                    )
+                    for a in found
+                )
+                members.append(
+                    Member(
+                        asset_id=asset.id,
+                        labels=labels,
+                        fold=None,
+                        width=asset.width,
+                        height=asset.height,
+                        content_hash=asset.content_hash,
+                        modality=asset.modality,
+                    )
+                )
+                lines.append(
+                    (
+                        str(asset.id),
+                        asset.content_hash,
+                        [asset.width, asset.height, asset.modality],
+                        sorted(
+                            (
+                                (str(one.id), annotation_revision(one))
+                                + (one.provenance, one.confidence, label.reviewed)
+                                for one, label in zip(found, labels, strict=True)
+                            ),
+                            key=lambda line: line[0],
+                        ),
+                    )
+                )
+        document = {"dataset": str(dataset.id), "members": sorted(lines, key=lambda line: line[0])}
+        revision = hashlib.sha256(
+            json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return Evidence(
+            revision=revision,
+            members=tuple(members),
+            has_folds=False,
+            project_id=dataset.project_id,
+        )
+
+    def _release(self, release_id: UUID) -> Evidence:
+        release = self._releases.get(release_id)
+        manifest = self._releases.manifest(release.id)
+        folds: dict[UUID, str] = {}
+        has_folds = True
+        try:
+            assignment = self._releases.assignment(release.id)
+        except NoSplitRecipe:
+            has_folds = False
+        else:
+            for fold in ("train", "val", "test"):
+                folds.update(dict.fromkeys(getattr(assignment, fold), fold))
+        members = tuple(
+            Member(
+                asset_id=asset.asset_id,
+                labels=tuple(
+                    Label(
+                        a.label_class, str(a.geometry.type), a.geometry, a.provenance, a.confidence
+                    )
+                    for a in asset.annotations
+                ),
+                fold=folds.get(asset.asset_id),
+                width=asset.width,
+                height=asset.height,
+                content_hash=asset.content_hash,
+                modality=asset.modality,
+            )
+            for asset in manifest.assets
+        )
+        return Evidence(
+            revision=str(release.id),
+            members=members,
+            has_folds=has_folds,
+            project_id=self._datasets.get(release.dataset_id).project_id,
+            schema_version=manifest.schema_version,
+            classes=tuple(sorted(one.name for one in manifest.classes)),
+        )
+
+
+def needs_folds(group_by: AnalyticsGroupBy | None, filters: AnalyticsFilters) -> bool:
+    return group_by in (AnalyticsGroupBy.SPLIT, AnalyticsGroupBy.SPLIT_PAIR) or bool(filters.splits)
+
+
+def refuse_reserved(kind: AnalyticsScopeKind) -> None:
+    if kind is AnalyticsScopeKind.VIEW:
+        raise AnalyticsScopeUnsupported("the 'view' analytics scope is reserved and not served yet")
+
+
+def label_admitted(label: Label, filters: AnalyticsFilters) -> bool:
+    """Whether the label is of a class and geometry kind the filters name, when they name any."""
+    kinds = {str(kind) for kind in filters.geometry_kinds}
+    return (not filters.classes or label.label_class in filters.classes) and (
+        not kinds or label.geometry_kind in kinds
+    )
+
+
+def member_admitted(member: Member, filters: AnalyticsFilters) -> bool:
+    """Whether the member is in a fold the filters name and holds one label they admit."""
+    if filters.splits and member.fold not in filters.splits:
+        return False
+    if not filters.classes and not filters.geometry_kinds:
+        return True
+    return any(label_admitted(label, filters) for label in member.labels)
+
+
+def bound(document: dict[str, Any]) -> str:
+    """The digest a cursor is bound to: the query's scope and parameters, not its position."""
+    return encode_token(document).rpartition(".")[2]
+
+
+def cursor(after: str, params: str, revision: str) -> str:
+    return encode_token({"after": after, "params": params, "revision": revision})
+
+
+def read_cursor(token: str | None, params: str) -> tuple[str, str] | None:
+    """The cursor's ``(after, revision)``, refusing one malformed or minted for other parameters."""
+    if token is None:
+        return None
+    document = decode_token(token)
+    if (
+        not isinstance(document, dict)
+        or set(document) != {"after", "params", "revision"}
+        or not isinstance(document["after"], str)
+        or not isinstance(document["revision"], str)
+        or document["params"] != params
+    ):
+        raise AnalyticsTokenInvalid("the cursor is malformed or belongs to another query")
+    return document["after"], document["revision"]
+
+
+def check_cursor(read: tuple[str, str] | None, revision: str) -> None:
+    if read is not None and read[1] != revision:
+        raise AnalyticsSelectionStale("the scope's evidence changed since this cursor was issued")

@@ -13956,6 +13956,278 @@
         "title": "SequenceRunOut",
         "type": "object"
       },
+      "SimilarityHitOut": {
+        "additionalProperties": false,
+        "description": "A candidate and its score; a region on a frame occurrence names it.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "score"
+        ],
+        "title": "SimilarityHitOut",
+        "type": "object"
+      },
+      "SimilarityScopeOut": {
+        "additionalProperties": false,
+        "description": "What was searched: the project's dataset trunk or one of its releases.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AnalyticsScopeKind"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "SimilarityScopeOut",
+        "type": "object"
+      },
+      "SimilaritySearchBody": {
+        "additionalProperties": false,
+        "description": "Search by one asset or one annotation's region that already has a current vector.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "context_margin": {
+            "default": 0.1,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Context Margin",
+            "type": "number"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "exclude_self": {
+            "default": true,
+            "title": "Exclude Self",
+            "type": "boolean"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AnalyticsFiltersBody",
+            "default": {
+              "classes": [],
+              "geometry_kinds": [],
+              "splits": []
+            }
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "mask_outside": {
+            "default": false,
+            "title": "Mask Outside",
+            "type": "boolean"
+          },
+          "min_side": {
+            "default": 32,
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Min Side",
+            "type": "integer"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "release_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Id"
+          },
+          "square": {
+            "default": true,
+            "title": "Square",
+            "type": "boolean"
+          }
+        },
+        "title": "SimilaritySearchBody",
+        "type": "object"
+      },
+      "SimilaritySearchOut": {
+        "additionalProperties": false,
+        "description": "One page of the candidates nearest the subject, best first. Changes nothing.",
+        "properties": {
+          "considered": {
+            "title": "Considered",
+            "type": "integer"
+          },
+          "evidence_revision": {
+            "title": "Evidence Revision",
+            "type": "string"
+          },
+          "extraction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegionExtractionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SimilarityHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "identity": {
+            "title": "Identity",
+            "type": "string"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/SimilarityScopeOut"
+          },
+          "score": {
+            "title": "Score",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "identity",
+          "version",
+          "metric",
+          "score",
+          "model",
+          "extraction",
+          "subject_kind",
+          "scope",
+          "evidence_revision",
+          "size",
+          "considered",
+          "hits",
+          "next_cursor"
+        ],
+        "title": "SimilaritySearchOut",
+        "type": "object"
+      },
       "SingleJobBody": {
         "additionalProperties": false,
         "description": "One job for the whole batch.",
@@ -29038,6 +29310,115 @@
           }
         ],
         "summary": "Embed Confirmed Regions",
+        "tags": [
+          "embeddings"
+        ]
+      }
+    },
+    "/projects/{project_id}/embeddings/search": {
+      "post": {
+        "description": "The dataset images, or regions, nearest one asset or region that is already embedded.\n\nThe subject's own current vector under the curated model is the query; nothing is\nuploaded, no model runs and nothing is written. An asset searches asset vectors and a\nregion searches region vectors. Candidates are the dataset's trunk, or a release's images\nwith `release_id`; `filters` and `exclude_self` narrow them before they are ranked by\ncosine, best first, ties by asset, annotation, occurrence and key. Pages run to rank\n1,000. A subject with no current vector is `EMBEDDING_NOT_FOUND`; a region search over\na release, a split filter with no folds or a subject naming both or neither is\n`EMBEDDING_INVALID`; an unknown project, asset, annotation or release is\n`PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `ANNOTATION_NOT_FOUND` or `RELEASE_NOT_FOUND`; a\ncursor of another search is `ANALYTICS_TOKEN_INVALID`, and one issued before a vector or\nlabel changed `ANALYTICS_SELECTION_STALE`. The service also knows `DATASET_NOT_FOUND` and\n`ANALYTICS_SCOPE_UNSUPPORTED`, which a request here, scoped to its project's own dataset or\na release, never raises. See `docs/content/quality.md#similarity-search`.",
+        "operationId": "search_similar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimilaritySearchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilaritySearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search Similar",
         "tags": [
           "embeddings"
         ]

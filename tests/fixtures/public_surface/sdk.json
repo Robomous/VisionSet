@@ -1472,6 +1472,21 @@
         "unobserve_many": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrence_ids"}], "returns": "TrackDetail"}
       }
     },
+    "VectorIndexService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}, {"annotation": "VectorIndexBuilder", "default": "<bound method InMemoryVectorIndex.build of <class 'visionset.kernel.adapters.in_memory_vector_index.InMemoryVectorIndex'>>", "kind": "POSITIONAL_OR_KEYWORD", "name": "builder"}],
+        "returns": "None"
+      },
+      "members": {
+        "build": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "EmbeddingSubjectKind", "default": "<EmbeddingSubjectKind.ASSET: 'asset'>", "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}, {"annotation": "RegionExtraction", "default": "RegionExtraction(context_margin=0.1, min_side=32, square=True, mask_outside=False)", "kind": "POSITIONAL_OR_KEYWORD", "name": "extraction"}], "returns": "VectorIndex"},
+        "query": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "VectorIndex", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "index"}, {"annotation": "EmbeddingVector", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "vector"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "k"}, {"annotation": "Collection[UUID] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "members"}], "returns": "VectorQueryResult"},
+        "rebuild": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "VectorIndex", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "index"}], "returns": "VectorIndex"},
+        "search": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SimilarityQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "SimilarityResult"}
+      }
+    },
     "VideoImportService": {
       "bases": [
         "object"

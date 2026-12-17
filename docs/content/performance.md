@@ -344,6 +344,35 @@ uv run python scripts/bench_vector_index.py --workdir workspace-data/bench-vecto
 `--sizes`, `--service-sizes`, `--dimension`, `--queries` and `--k` change what it measures; it is
 not run in CI.
 
+### Similarity search
+
+The same service children, after the timed build and queries, label every asset with one box and
+promote it into the dataset's trunk (not timed), then time `VectorIndexService.search` by asset,
+top 10 over the trunk, the subject cycling through the assets. A search builds its index on every
+call, so it pays a service build, the scope's evidence read (one annotation list per member, and
+judging each label against the filters) and a ranking each time. One box per asset is the lightest
+labelled trunk; a trunk with more labels per image pays more for the evidence read.
+
+**Host.** The same machine as above, Python 3.13.12, a dirty tree on `6bef3d30` with this change
+applied, 2026-12-14. One run, with other work, including short test runs, beside it (load
+average about 5); these are one machine's measurements, and the build and query columns of this
+run are not the ones recorded in the table above.
+
+| Vectors | Dim | Service build s | Service query p50 ms | Service query p95 ms | Search p50 ms | Search p95 ms | Peak RSS MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 768 | 0.096 | 50.7 | 52.6 | 366.2 | 404.7 | 128.5 |
+| 10,000 | 768 | 0.997 | 570.3 | 594.6 | 4,124.1 | 4,272.2 | 300.5 |
+
+A search took about 2.5 times a service build and a service query together at 1,000 vectors and
+about 2.6 times at 10,000. This run does not divide the remainder between the evidence read, the
+label judging and the project and subject lookups. Neither a region search nor a search at
+100,000 vectors was measured. The run took 758 s, most of it labelling and marking 10,000 assets
+one at a time to promote them.
+
+```sh
+uv run python scripts/bench_vector_index.py --sizes 1 --service-sizes 1000,10000
+```
+
 ## Findings
 
 None of these blocks the envelope above. Each is recorded with its numbers so it is not lost.

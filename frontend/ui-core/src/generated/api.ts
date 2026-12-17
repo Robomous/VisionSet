@@ -3636,6 +3636,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/embeddings/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Similar
+         * @description The dataset images, or regions, nearest one asset or region that is already embedded.
+         *
+         *     The subject's own current vector under the curated model is the query; nothing is
+         *     uploaded, no model runs and nothing is written. An asset searches asset vectors and a
+         *     region searches region vectors. Candidates are the dataset's trunk, or a release's images
+         *     with `release_id`; `filters` and `exclude_self` narrow them before they are ranked by
+         *     cosine, best first, ties by asset, annotation, occurrence and key. Pages run to rank
+         *     1,000. A subject with no current vector is `EMBEDDING_NOT_FOUND`; a region search over
+         *     a release, a split filter with no folds or a subject naming both or neither is
+         *     `EMBEDDING_INVALID`; an unknown project, asset, annotation or release is
+         *     `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `ANNOTATION_NOT_FOUND` or `RELEASE_NOT_FOUND`; a
+         *     cursor of another search is `ANALYTICS_TOKEN_INVALID`, and one issued before a vector or
+         *     label changed `ANALYTICS_SELECTION_STALE`. The service also knows `DATASET_NOT_FOUND` and
+         *     `ANALYTICS_SCOPE_UNSUPPORTED`, which a request here, scoped to its project's own dataset or
+         *     a release, never raises. See `docs/content/quality.md#similarity-search`.
+         */
+        post: operations["search_similar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/preprocessing-preview": {
         parameters: {
             query?: never;
@@ -11324,6 +11358,120 @@ export interface components {
             total: number | null;
             /** Unanswered */
             unanswered: number;
+        };
+        /**
+         * SimilarityHitOut
+         * @description A candidate and its score; a region on a frame occurrence names it.
+         */
+        SimilarityHitOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Key */
+            key: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Score */
+            score: number;
+        };
+        /**
+         * SimilarityScopeOut
+         * @description What was searched: the project's dataset trunk or one of its releases.
+         */
+        SimilarityScopeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["AnalyticsScopeKind"];
+        };
+        /**
+         * SimilaritySearchBody
+         * @description Search by one asset or one annotation's region that already has a current vector.
+         */
+        SimilaritySearchBody: {
+            /** Annotation Id */
+            annotation_id?: string | null;
+            /** Asset Id */
+            asset_id?: string | null;
+            /**
+             * Context Margin
+             * @default 0.1
+             */
+            context_margin: number;
+            /** Cursor */
+            cursor?: string | null;
+            /**
+             * Exclude Self
+             * @default true
+             */
+            exclude_self: boolean;
+            /**
+             * @default {
+             *       "classes": [],
+             *       "geometry_kinds": [],
+             *       "splits": []
+             *     }
+             */
+            filters: components["schemas"]["AnalyticsFiltersBody"];
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Mask Outside
+             * @default false
+             */
+            mask_outside: boolean;
+            /**
+             * Min Side
+             * @default 32
+             */
+            min_side: number;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /** Release Id */
+            release_id?: string | null;
+            /**
+             * Square
+             * @default true
+             */
+            square: boolean;
+        };
+        /**
+         * SimilaritySearchOut
+         * @description One page of the candidates nearest the subject, best first. Changes nothing.
+         */
+        SimilaritySearchOut: {
+            /** Considered */
+            considered: number;
+            /** Evidence Revision */
+            evidence_revision: string;
+            extraction: components["schemas"]["RegionExtractionOut"] | null;
+            /** Hits */
+            hits: components["schemas"]["SimilarityHitOut"][];
+            /** Identity */
+            identity: string;
+            /** Metric */
+            metric: string;
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Next Cursor */
+            next_cursor: string | null;
+            scope: components["schemas"]["SimilarityScopeOut"];
+            /** Score */
+            score: string;
+            /** Size */
+            size: number;
+            /** Subject Kind */
+            subject_kind: string;
+            /** Version */
+            version: number;
         };
         /**
          * SingleJobBody
@@ -21047,6 +21195,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbeddingRunOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    search_similar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimilaritySearchBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilaritySearchOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

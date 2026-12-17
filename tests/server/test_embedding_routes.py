@@ -330,3 +330,89 @@ def test_embedding_evidence_refuses_an_unknown_dataset_and_a_rule_out_of_range(
     assert (missing.status_code, missing.json()["code"]) == (404, "DATASET_NOT_FOUND")
     assert wide.status_code == 422
     assert served.status_code == 200 and served.json()["model"]["model_id"] == MODEL.model_id
+
+
+def _search(client: TestClient, project: str, **body: Any) -> Any:
+    return client.post(f"/projects/{project}/embeddings/search", json=body)
+
+
+def test_a_search_answers_the_index_it_ranked_with_and_reads_no_weights(
+    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
+) -> None:
+    project, _, assets = confirmed
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets})
+    asked = len(embedder.requests)
+
+    response = _search(client, project, asset_id=assets[0], exclude_self=False)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["metric"], body["version"], body["subject_kind"]) == ("cosine", 1, "asset")
+    assert body["scope"]["kind"] == "dataset" and body["extraction"] is None
+    assert body["size"] == 3 and len(body["identity"]) == 64
+    assert len(embedder.requests) == asked
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "code"),
+    [
+        ({"limit": 0}, 422, "VALIDATION_ERROR"),
+        ({"limit": 201}, 422, "VALIDATION_ERROR"),
+        ({"min_side": 0}, 422, "VALIDATION_ERROR"),
+        ({"query": "a"}, 422, "VALIDATION_ERROR"),
+        ({"annotation_id": "both"}, 422, "EMBEDDING_INVALID"),
+        ({"asset_id": None}, 422, "EMBEDDING_INVALID"),
+        ({"asset_id": "unknown"}, 404, "ASSET_NOT_FOUND"),
+        ({"release_id": "unknown"}, 404, "RELEASE_NOT_FOUND"),
+        ({"cursor": "garbage"}, 422, "ANALYTICS_TOKEN_INVALID"),
+        ({"asset_id": "bare"}, 404, "EMBEDDING_NOT_FOUND"),
+    ],
+)
+def test_a_search_refuses_what_it_cannot_answer(
+    client: TestClient,
+    embedder: FakeEmbedder,
+    confirmed: tuple[str, str, list[str]],
+    body: dict[str, Any],
+    status: int,
+    code: str,
+) -> None:
+    project, _, assets = confirmed
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets[:1]})
+    named = {"both": None, "unknown": str(uuid4()), "bare": assets[1]}
+    sent = {"asset_id": assets[0]} | {
+        key: named.get(value, value) if isinstance(value, str) else value
+        for key, value in body.items()
+    }
+    if body.get("annotation_id") == "both":
+        sent["annotation_id"] = str(uuid4())
+
+    response = _search(client, project, **sent)
+
+    assert (response.status_code, response.json()["code"]) == (status, code), response.text
+
+
+def test_a_search_of_an_unknown_project_is_not_found(
+    client: TestClient, embedder: FakeEmbedder
+) -> None:
+    response = _search(client, str(uuid4()), asset_id=str(uuid4()))
+
+    assert (response.status_code, response.json()["code"]) == (404, "PROJECT_NOT_FOUND")
+
+
+def test_a_search_by_a_subject_of_another_project_is_not_found(
+    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
+) -> None:
+    project, batch, assets = confirmed
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets})
+    _regions(client, project, batch_id=batch)
+    job = client.get(f"/batches/{batch}/jobs").json()["items"][0]["id"]
+    label = client.get(f"/jobs/{job}/assets/{assets[0]}/annotations").json()["items"][0]["id"]
+    stranger = client.post("/projects", json={"name": "elsewhere"}).json()["id"]
+
+    by_asset = _search(client, stranger, asset_id=assets[0])
+    by_region = _search(client, stranger, annotation_id=label)
+
+    assert [(r.status_code, r.json()["code"]) for r in (by_asset, by_region)] == [
+        (404, "ASSET_NOT_FOUND"),
+        (404, "ANNOTATION_NOT_FOUND"),
+    ]

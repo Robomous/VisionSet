@@ -389,6 +389,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "dataset_subset": Operation(
         _o("dataset subset"), _o("get_embedding_subset"), _v("embed_subset")
     ),
+    "search_similar": Operation(_o("embed search"), _o("search_similar"), _v("embed_search")),
     "get_asset_depth_data": Operation(
         _o("depth export"), _no("mcp-depth-samples"), _v("depth_data")
     ),

@@ -418,6 +418,7 @@ CLI_JSON: dict[str, Any] = {
     "depth show": shapes.AssetDepth,
     "embed list": shapes.EmbeddingList,
     "embed run": shapes.EmbeddingRun,
+    "embed search": shapes.SimilaritySearch,
     "export": shapes.ExportResult | shapes.ExportCompatibility,
     "format list": shapes.Page[shapes.ExportFormat],
     "format matrix": shapes.FormatMatrix,

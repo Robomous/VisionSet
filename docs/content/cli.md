@@ -54,6 +54,7 @@ visionset depth estimate CONNECTION --project P --asset ASSET_ID
 visionset depth export OUTPUT --project P --asset ASSET_ID
 visionset embed run --project P --batch BATCH_ID|--asset ASSET_ID... [--regions] [--assets] [--model MODEL] [--device DEVICE] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]
 visionset embed list --project P --batch BATCH_ID|--asset ASSET_ID... [--model MODEL] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]
+visionset embed search --project P --asset ID|--annotation ID [--occurrence ID] [--release TAG] [--class C]... [--geometry G]... [--split S]... [--include-self] [--limit N] [--cursor C] [--context-margin F] [--min-side N] [--no-square] [--mask-outside] [--json]   # read-only
 visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...
 visionset batch show BATCH_ID
@@ -651,6 +652,13 @@ exist first, and `visionset inference download CONNECTION` fetches the checkpoin
 cached files the command is refused as not set up and nothing is stored.
 `list` prints each vector an asset carries as `current` or `stale` under the model and region rule
 given, the same flags as `run`; a stale vector stays stored. The commands print no vector values.
+`search` → `VectorIndexService.search`: the dataset's images nearest one asset (`--asset`), or the
+regions nearest one annotation's region (`--annotation`), by the subject's current stored vector
+under the curated model; it runs no model, reads no weights and changes nothing. `--release TAG`
+searches a release's images (asset searches only), `--class`, `--geometry` and `--split` narrow the
+candidates before ranking, and `--include-self` keeps the subject. It prints each hit's cosine score,
+asset, annotation and occurrence, and a next cursor while there are more (see
+[similarity search](quality.md#similarity-search)).
 
 ### `visionset source` and `visionset asset`
 

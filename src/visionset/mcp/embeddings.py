@@ -16,19 +16,31 @@ from visionset import wire
 from visionset.inference import embedding_session, workspace_embedder
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
+    SIMILARITY_DEFAULT_LIMIT,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
     EmbeddingSubject,
     EmbeddingSubjectKind,
+    GeometryType,
     OutlierMethod,
     OutlierParameters,
     RegionExtraction,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    SimilarityQuery,
+    SplitFold,
     SubsetMethod,
     SubsetParameters,
 )
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
-from visionset.kernel.services import EmbeddingService, ProjectService, QualityService
-from visionset.mcp._errors import Refusal
+from visionset.kernel.services import (
+    EmbeddingService,
+    ProjectService,
+    QualityService,
+    ReleaseService,
+    VectorIndexService,
+)
+from visionset.mcp._errors import Refusal, from_arguments
 from visionset.mcp._resolve import ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import shapes
@@ -379,3 +391,104 @@ def get_embedding_subset(
             ),
         )
         return wire.embedding_subset_report(report)
+
+
+def search_similar(
+    project: ProjectRef,
+    asset_id: Annotated[
+        str | None,
+        Field(
+            description="Search with this asset's whole-image vector. Name this or annotation_id."
+        ),
+    ] = None,
+    annotation_id: Annotated[
+        str | None,
+        Field(description="Search regions with this annotation's region vector."),
+    ] = None,
+    occurrence_id: Annotated[
+        str | None,
+        Field(description="A check: the frame occurrence the annotation is observed at now."),
+    ] = None,
+    tag: Annotated[
+        str | None,
+        Field(description="Search this release's images instead of the dataset's trunk."),
+    ] = None,
+    classes: Annotated[
+        list[str] | None,
+        Field(description="Only candidates holding one of these classes; at most 16."),
+    ] = None,
+    geometry_kinds: Annotated[
+        list[GeometryType] | None,
+        Field(description="Only candidates holding a label of one of these geometry kinds."),
+    ] = None,
+    splits: Annotated[
+        list[SplitFold] | None,
+        Field(description="Only these folds of a release published with a split recipe."),
+    ] = None,
+    exclude_self: Annotated[
+        bool, Field(description="Leave the subject's own asset, or its own region, out.")
+    ] = True,
+    limit: Annotated[int, Field(description="How many to return: 1 to 200.")] = (
+        SIMILARITY_DEFAULT_LIMIT
+    ),
+    cursor: Annotated[
+        str | None, Field(description="The previous page's `next_cursor`, to read on.")
+    ] = None,
+    context_margin: Annotated[
+        float,
+        Field(
+            description=f"Share of a region's width and height added on each side of its window: "
+            f"0 to {MAX_CONTEXT_MARGIN}."
+        ),
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[
+        int, Field(description=f"The smallest side, in pixels, of a window: 1 to {MAX_MIN_SIDE}.")
+    ] = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.SimilaritySearch | Refusal:
+    """Find the dataset images, or regions, nearest one asset or region already embedded.
+
+    The subject's own current vector under the curated model is the query: nothing is
+    uploaded, no model runs and nothing is written. An asset searches asset vectors and a
+    region searches region vectors. Filters and `exclude_self` narrow the candidates before
+    they are ranked by cosine in [-1, 1], higher is closer, ties by asset, annotation,
+    occurrence and key; pages run to rank 1000. No current vector is `EMBEDDING_NOT_FOUND`;
+    a region search over a release, a split filter with no folds, or both or neither of
+    `asset_id` and `annotation_id` is `EMBEDDING_INVALID`. A cursor of another search is
+    `ANALYTICS_TOKEN_INVALID`, one issued before a vector or label changed
+    `ANALYTICS_SELECTION_STALE`: search again.
+    """
+    with from_arguments():
+        query = SimilarityQuery.checked(
+            asset_id=None if asset_id is None else identifier(asset_id, what="asset_id"),
+            annotation_id=None
+            if annotation_id is None
+            else identifier(annotation_id, what="annotation_id"),
+            occurrence_id=None
+            if occurrence_id is None
+            else identifier(occurrence_id, what="occurrence_id"),
+            filters={
+                "classes": classes or [],
+                "geometry_kinds": geometry_kinds or [],
+                "splits": splits or [],
+            },
+            exclude_self=exclude_self,
+            extraction={
+                "context_margin": context_margin,
+                "min_side": min_side,
+                "square": square,
+                "mask_outside": mask_outside,
+            },
+            limit=limit,
+            cursor=cursor,
+        )
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        if tag is not None:
+            release = ReleaseService(workspace).resolve(project, tag)
+            scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
+            query = query.model_copy(update={"scope": scope})
+        model = workspace_embedder(workspace).model
+        found = VectorIndexService(workspace).search(resolved.id, query, model)
+        return wire.similarity_search(found)

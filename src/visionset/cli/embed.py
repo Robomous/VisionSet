@@ -4,8 +4,10 @@
 ``run`` embeds the 2D regions of the confirmed assets of a batch or of named assets, and
 with ``--assets`` the whole images too, and stores each vector beside its asset; a vector
 already stored under the same content, model and extraction rule is reused. ``list`` shows
-what an asset carries and whether each vector is still current. Weights are read from the
-local Hugging Face cache only; ``visionset inference download`` is the one way they arrive.
+what an asset carries and whether each vector is still current. ``search`` ranks the dataset's
+images or regions by how near they are to one already embedded, and reads no weights. Weights
+are read from the local Hugging Face cache only; ``visionset inference download`` is the one
+way they arrive.
 """
 
 from __future__ import annotations
@@ -15,26 +17,41 @@ from typing import Annotated
 from uuid import UUID
 
 import typer
+from pydantic import ValidationError
 
 from visionset import wire
-from visionset.cli._errors import refused_input
+from visionset.cli._errors import domain_errors, refused_input, validation_summary
 from visionset.cli._output import JsonOption, document, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.inference.siglip_embedder import DEFAULT_MODEL_ID, SiglipEmbedder, blob_reader
+from visionset.cli.analytics import Fold, ReleaseOption
+from visionset.inference.siglip_embedder import (
+    DEFAULT_MODEL_ID,
+    SiglipEmbedder,
+    blob_reader,
+    workspace_embedder,
+)
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     MAX_EMBEDDING_SUBJECTS,
+    SIMILARITY_DEFAULT_LIMIT,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
     EmbeddingOutcome,
     EmbeddingReport,
     EmbeddingSubject,
+    GeometryType,
     RegionExtraction,
+    SimilarityQuery,
+    SimilarityResult,
 )
 from visionset.kernel.errors import EmbeddingInvalid
 from visionset.kernel.services import (
     BatchService,
     EmbeddingService,
     ProjectService,
+    ReleaseService,
+    VectorIndexService,
     WorkspaceService,
 )
 
@@ -224,6 +241,117 @@ def embed_list(
             for item in found
         ],
     )
+
+
+@embed_app.command("search")
+def embed_search(
+    project: ProjectOption,
+    asset: Annotated[
+        UUID | None,
+        typer.Option("--asset", help="Search with this asset's whole-image vector."),
+    ] = None,
+    annotation: Annotated[
+        UUID | None,
+        typer.Option("--annotation", help="Search regions with this annotation's region vector."),
+    ] = None,
+    occurrence: Annotated[
+        UUID | None,
+        typer.Option(
+            "--occurrence", help="A check: the frame occurrence the annotation is observed at."
+        ),
+    ] = None,
+    release: ReleaseOption = None,
+    classes: Annotated[
+        list[str] | None,
+        typer.Option("--class", help="Only candidates holding this class. Repeat for several."),
+    ] = None,
+    geometry_kinds: Annotated[
+        list[GeometryType] | None,
+        typer.Option("--geometry", help="Only candidates holding this geometry kind."),
+    ] = None,
+    splits: Annotated[
+        list[Fold] | None,
+        typer.Option("--split", help="Only this fold of a release. Repeat for several."),
+    ] = None,
+    include_self: Annotated[
+        bool, typer.Option("--include-self", help="Keep the subject's own asset or region.")
+    ] = False,
+    limit: Annotated[
+        int, typer.Option("--limit", help="How many to return: 1 to 200.")
+    ] = SIMILARITY_DEFAULT_LIMIT,
+    cursor: Annotated[
+        str | None, typer.Option("--cursor", help="The previous page's next cursor.")
+    ] = None,
+    context_margin: ContextMarginOption = DEFAULT_REGION_EXTRACTION.context_margin,
+    min_side: MinSideOption = DEFAULT_REGION_EXTRACTION.min_side,
+    no_square: NoSquareOption = False,
+    mask_outside: MaskOutsideOption = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Rank the dataset's images, or regions, by how near they are to one already embedded.
+
+    The subject's own current vector under the curated model is the query; nothing runs a
+    model and nothing is written. An asset searches images and an annotation searches
+    regions. Filters and --include-self apply before ranking; scores are cosine in [-1, 1],
+    higher is closer. --release searches a release's images, by asset only.
+    """
+    with domain_errors():
+        try:
+            query = SimilarityQuery.checked(
+                asset_id=asset,
+                annotation_id=annotation,
+                occurrence_id=occurrence,
+                filters={
+                    "classes": classes or [],
+                    "geometry_kinds": geometry_kinds or [],
+                    "splits": [str(one) for one in splits or ()],
+                },
+                exclude_self=not include_self,
+                extraction={
+                    "context_margin": context_margin,
+                    "min_side": min_side,
+                    "square": not no_square,
+                    "mask_outside": mask_outside,
+                },
+                limit=limit,
+                cursor=cursor,
+            )
+        except ValidationError as exc:
+            raise refused_input(validation_summary(exc)) from exc
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        if release is not None:
+            found = ReleaseService(service).resolve(project, release)
+            scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=found.id)
+            query = query.model_copy(update={"scope": scope})
+        model = workspace_embedder(service).model
+        result = VectorIndexService(service).search(resolved.id, query, model)
+    if json_out:
+        document(wire.similarity_search(result))
+        return
+    _print_search(result)
+
+
+def _print_search(result: SimilarityResult) -> None:
+    typer.echo(
+        f"{result.subject_kind.value} search over {result.scope.kind.value} {result.scope.id}: "
+        f"{result.considered} considered of {result.size} indexed ({result.score})"
+    )
+    table(
+        ["SCORE", "ASSET", "ANNOTATION", "OCCURRENCE"],
+        [
+            [
+                f"{hit.score:.4f}",
+                str(hit.asset_id),
+                _text(hit.annotation_id) or "-",
+                _text(hit.occurrence_id) or "-",
+            ]
+            for hit in result.hits
+        ],
+    )
+    if result.next_cursor is not None:
+        typer.echo(f"next cursor: {result.next_cursor}")
 
 
 def _text(value: UUID | None) -> str | None:

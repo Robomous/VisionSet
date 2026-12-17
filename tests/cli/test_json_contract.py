@@ -114,6 +114,7 @@ from visionset.kernel.domain import (
     AnalyticsResult,
     AnalyticsScope,
     AnalyticsScopeKind,
+    AnalyticsScopeRef,
     AnalyticsStatus,
     AnnotationSummary,
     AssetCalibration,
@@ -182,6 +183,7 @@ from visionset.kernel.domain import (
     RepresentativenessSubject,
     RestoreSummary,
     SelectionRef,
+    SimilarityResult,
     SplitAssignment,
     StaleEmbedding,
     StaleReason,
@@ -205,6 +207,7 @@ from visionset.kernel.domain import (
     augment_operations,
     recipe_presets,
 )
+from visionset.kernel.domain.vector_index import VectorHit, VectorMetric
 from visionset.kernel.services import ProposalAcceptance
 from visionset.kernel.services.analytics_service import CATALOGUE
 from visionset.server import (
@@ -213,6 +216,7 @@ from visionset.server import (
     inference_models,
     models,
     signal_models,
+    similarity_models,
 )
 from visionset.wire import analytics as wire_analytics
 from visionset.wire import shapes
@@ -278,6 +282,37 @@ OCCURRENCES = OccurrencePage(
         OccurrenceRef(asset_id=uuid4()),
     ),
     total=5,
+)
+
+#: A region search on a tracked occurrence with a next page, so every nested leaf carries a value;
+#: the asset search beside it carries the null extraction.
+SIMILARITY_REGIONS = SimilarityResult(
+    identity="f" * 64,
+    version=1,
+    metric=VectorMetric.COSINE,
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    extraction=RegionExtraction(context_margin=0.2, mask_outside=True),
+    subject_kind=EmbeddingSubjectKind.REGION,
+    scope=AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=uuid4()),
+    evidence_revision="r",
+    size=3,
+    considered=2,
+    hits=(
+        VectorHit(
+            key="k", asset_id=ASSET.id, annotation_id=uuid4(), occurrence_id=uuid4(), score=0.5
+        ),
+    ),
+    next_cursor="c",
+)
+SIMILARITY_ASSETS = SIMILARITY_REGIONS.model_copy(
+    update={
+        "extraction": None,
+        "subject_kind": EmbeddingSubjectKind.ASSET,
+        "hits": (
+            VectorHit(key="a", asset_id=ASSET.id, annotation_id=None, occurrence_id=None, score=-1),
+        ),
+        "next_cursor": None,
+    }
 )
 
 #: One stale region on a tracked occurrence and one provenance row, so every nested leaf,
@@ -886,6 +921,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.embedding_outlier_report(EMBEDDING_OUTLIERS),
         embedding_evidence_models.EmbeddingOutlierReportOut,
     ),
+    (
+        "similarity_search",
+        wire.similarity_search(SIMILARITY_REGIONS),
+        similarity_models.SimilaritySearchOut,
+    ),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
     # reader, and the third-party `dummy` with no evidence at all are all present.
@@ -1079,6 +1119,15 @@ def test_the_catalogue_and_an_occurrence_page_agree_value_for_value_with_the_res
     assert wire_analytics.occurrence_page(OCCURRENCES) == (
         analytics_models.OccurrenceRefPage.of(OCCURRENCES).model_dump(mode="json")
     )
+
+
+@pytest.mark.parametrize("value", [SIMILARITY_REGIONS, SIMILARITY_ASSETS])
+def test_a_similarity_search_agrees_value_for_value_with_the_rest_model(
+    value: SimilarityResult,
+) -> None:
+    served = similarity_models.SimilaritySearchOut.of(value)
+
+    assert wire.similarity_search(value) == served.model_dump(mode="json")
 
 
 def test_embedding_evidence_agrees_value_for_value_with_the_rest_model() -> None:
@@ -1519,6 +1568,7 @@ SHAPES: dict[str, Any] = {
     "embedding_outlier_report": shapes.EmbeddingOutlierReport,
     "embedding_representativeness_report": shapes.EmbeddingRepresentativenessReport,
     "embedding_subset_report": shapes.EmbeddingSubsetReport,
+    "similarity_search": shapes.SimilaritySearch,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,
