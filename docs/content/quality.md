@@ -485,6 +485,54 @@ then by score, highest first, then by unit id, prediction id and model, so equal
 give equal bytes in any input order. At most 20 are listed; the counts are exact and `truncated`
 says when the list was cut. The report carries no time.
 
+### Measured on held-out omissions
+
+The selected method is the one above at its default thresholds. No other method was compared.
+`tests/kernel/test_missing_annotation_evaluation.py` runs it on a seeded synthetic fixture: no
+image content, no real model, no public dataset. The numbers describe that fixture only and say
+nothing about a real detector.
+
+- **Labels:** 80 judged assets of 640 × 480, two to four boxes each of classes `car`, `person` and
+  `van`, one per 160-pixel grid cell. Every fourth asset also holds a crowd of three same-class
+  boxes side by side, neighbours overlapping at IoU 0.29 to 0.54. Ten more assets are confirmed
+  empty.
+- **Held-out omissions:** 24 labels removed, 8 of them from crowds and 16 elsewhere, never an
+  asset's last label. They are the positives.
+- **Simulated detector**, which sees every object, held out or not: it misses 5 %; predicts another
+  class for 4 % at confidence 0.5 to 0.75, otherwise the right class at a triangular confidence
+  over 0.55 to 0.99 (mode 0.9); moves each edge by Gaussian noise (σ 4 % of the side for position,
+  5 % in log scale for size); predicts a second box for 10 % of objects at 0.8 times the
+  confidence; adds one 30-pixel background box to 30 % of assets at confidence 0.3 to 0.7; and
+  fires on a poster in an empty cell of every tenth asset, which is passed as an ignored region.
+- **Scoring:** a `missing` suggestion finds a held-out object of its class on its asset at IoU 0.5
+  or more, each object at most once, greedily by IoU. Precision is the share of suggestions that
+  find one, recall the share of held-out objects found. Suggestions are ranked by score; precision
+  at K (K = 24) and average precision (the step-wise area under the precision-recall curve, ties
+  retrieved together) read that ranking.
+
+| Settings | Suggested | Found | Found in crowds | Precision | Recall | Precision at 24 | Average precision |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| defaults | 45 | 24 of 24 | 8 of 8 | 0.5333 | 1.0 | 0.8333 | 0.9017 |
+| `duplicate_iou` 1.0 (no suppression) | 68 | 24 of 24 | 8 of 8 | 0.3529 | 1.0 | 0.6667 | 0.6442 |
+| `min_confidence` 0.7 | 20 | 20 of 24 | 7 of 8 | 1.0 | 0.8333 | 0.8333 | 0.8333 |
+
+The test pins these numbers and requires the defaults to reach 0.5 precision, 0.8 recall and 0.75
+average precision; a detector that predicts random boxes and classes finds nothing. Suppression
+removes 23 same-class duplicate boxes at the defaults without losing a held-out object. Nothing on a confirmed
+empty frame and nothing in an ignored region became a `missing` suggestion. What the fixture shows
+about the method's limits:
+
+- At the defaults, 18 of the 21 suggestions that find nothing are background boxes scoring 0.5 to
+  0.7. The detector's confidence is the only defence against them, and a per-class
+  `class_confidence` is the knob; at 0.7 they all go, with 4 held-out objects.
+- The other 3 are a labeled object's second box overlapping the first below `duplicate_iou`: the
+  label matches one box, and the other is left over.
+- A held-out object the detector misses, or names with another class beside a label it then pairs
+  with, cannot be suggested. Confidence is not calibrated, so scores from two models are not
+  comparable.
+- Two real objects of one class overlapping at `duplicate_iou` or more collapse into one prediction
+  before matching, so the second is never suggested.
+
 ## Embedding evidence
 
 The embedding-evidence report says which trunk members carry stored embeddings and which stored
