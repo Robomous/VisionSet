@@ -2,13 +2,11 @@
 
 Status: **accepted** ([#1859](https://github.com/Robomous/VisionSet/issues/1859), under the epic
 [#1858](https://github.com/Robomous/VisionSet/issues/1858)). This page is the contract the epic's
-later issues implement. Today a workspace has only the numbered legacy chain described in
-[persistence](../../persistence.md#migrations-and-format_version) - there is no Alembic and no
-`alembic_version` table, and that page and [Recovering a workspace](../../recovery.md#upgrading)
-stay the description of current behavior until the cutover lands. Each rule below is marked
-where it already holds; everything else is prescribed.
+later issues implemented. It was written before the cutover, so "today" and "(today)" below mark
+what held then, some of which still does; [persistence](../../persistence.md#migrations-and-format_version)
+and [Recovering a workspace](../../recovery.md#upgrading) describe the behavior now in force.
 
-Two markers will live in one SQLite file: `_visionset_meta.format_version`, which every
+Two markers live in one SQLite file: `_visionset_meta.format_version`, which every
 VisionSet build reads, and `alembic_version.version_num`, which only builds that carry Alembic
 read. This page fixes how they relate, so that no build - older or newer - changes the schema or
 data of a file whose markers it cannot account for.
@@ -440,8 +438,8 @@ implementation beyond the contract above; each issue may meet a clause another w
     so adding one means a manifest version, and the record keeps the revision id private to the
     ledger. The manifest's `format_version` is the head's format.
 - **#1864**: the transactional-DDL capability as a condition for any future engine.
-- **#1868**: the `migrations.py` module docstring and the persistence page, which say there is no
-  Alembic, rewritten once the cutover lands.
+- **#1868**: the persistence page, which said there was no Alembic, rewritten once the cutover
+  landed, and the `migrations.py` module docstring with it.
 
 ## What this forbids
 

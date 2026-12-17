@@ -237,7 +237,7 @@ change to the commit restarts it. Each step names what a pass means.
 | 1 | Repository gates | `bash scripts/check.sh` | Every group exits 0 and CI is green on the commit |
 | 2 | Artifacts | `bash scripts/build_dist.sh`, then `VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` | The wheel matches `dist/SHA256SUMS` and the installed wheel serves the app |
 | 3 | Public install | `python scripts/verify_public_install.py --report public-install.md` | Plain `pip` resolves the wheel, `pip check` is clean, and init, ingest, `inference providers` and `/app/` answer |
-| 4 | Upgrade from the previous release | Open a workspace written by the previous release with the candidate, then `visionset workspace verify` on the pre-migration backup and `visionset release verify` on each release | The migration runs after its backup, the backup verifies, no release verification regresses ([upgrading](recovery.md#upgrading)) |
+| 4 | Upgrade from the previous release | Open a workspace written by the previous release with the candidate, then `visionset workspace verify` on the pre-migration backup and `visionset release verify` on each release | The migration runs after its backup, the backup verifies, no release verification regresses ([upgrading](recovery.md#upgrading); the [workspace upgrade checks](#the-workspace-upgrade-checks) below) |
 | 5 | Real inference | `python scripts/verify_real_inference.py --out evidence --wheel dist/<wheel> --devices cpu` with the candidate wheel installed ([how](inference.md#real-inference-on-demand)) | Every model passes its IoU floor and its release verifies; add each GPU to `--devices` to claim it |
 | 6 | Real tracking | `python scripts/verify_real_tracking.py --photo <photo> --photo-licence <licence> --phrase <word> --out evidence --devices cpu` | The run proposes one track over every position, a second run proposes the same ids, and accepting twice writes once |
 | 7 | Browser model | `VISIONSET_WEBGPU=1 VISIONSET_REQUIRE_WEBGPU=1 VISIONSET_REQUIRE_BROWSER_MODELS=1 pnpm --filter @visionset/browser-inference test:browser` | Both execution providers pass; without them the matching claim is dropped ([evidence](inference.md#browser-execution-evidence)) |
@@ -247,6 +247,24 @@ change to the commit restarts it. Each step names what a pass means.
 Steps 5 to 7 need downloaded weights and, for GPU and WebGPU claims, that hardware. They are not in
 CI. A step that cannot run is recorded as not run, and the claim it supports is dropped from the
 release notes and the support matrix rather than inferred.
+
+### The workspace upgrade checks
+
+Step 4 covers the Alembic cutover. Run these on the pinned candidate with the rest of the
+checklist; a failure blocks the candidate.
+
+| Check | Command | A pass is |
+| --- | --- | --- |
+| One revision chain | `uv run python scripts/check_revisions.py`, and in CI `--against <base commit>` | One head, a total revision-to-format table, no schema drift, and every revision file matches its recorded hash: a released revision is never edited, renamed or removed ([persistence](persistence.md#changing-the-schema-after-the-baseline)) |
+| The kernel upgrade matrix | `uv run pytest tests/kernel/test_workspace_upgrade.py tests/kernel/test_workspace_activation.py tests/kernel/test_workspace_bridge.py -q` | Every released fixture upgrades with its rows, blobs and both markers intact, a repeated open does no work, the backup restores, and an interrupted upgrade leaves the workspace whole |
+| The installed wheel | `bash scripts/build_dist.sh`, then `VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging/test_installed_released_workspaces.py tests/packaging/test_installed_revision_chain.py -q` | The packaged revisions, not the source tree's, upgrade the released workspaces and match the manifest |
+| Wheel size | the `test_wheel.py` size test in `tests/packaging`, with `MAX_WHEEL_BYTES` re-based in the release-preparation pull request ([the ceiling](../../CONTRIBUTING.md#the-wheel-size-ceiling)) | The wheel, revision files included, is under the ceiling |
+| Boundaries | `uv run pytest tests/architecture` and `uv run lint-imports` | Alembic stays inside the persistence adapter and no revision imports the domain |
+| A real upgrade | Copy a workspace written by the previous release, run `visionset project list` in the copy, then `visionset workspace verify` on the new `backups/pre-migration-*` directory, `visionset workspace restore <backup> <new directory>` and open the restored one | The first open took one backup and a second took none; the backup verifies; the restored workspace carries the previous release's `format_version` and no `alembic_version` table, and the candidate upgrades it again ([recovering](recovery.md#rolling-an-upgrade-back)) |
+| No downgrade | Open the migrated copy with the previous release | `WORKSPACE_FORMAT_TOO_NEW`, the file unchanged ([recovering](recovery.md#opening-a-migrated-workspace-with-an-older-visionset)) |
+
+SQLite is the only supported database in 0.3.0; the candidate claims no other engine
+([SQLite boundary](architecture/backend/sqlite-boundary.md)).
 
 ### Evidence index
 

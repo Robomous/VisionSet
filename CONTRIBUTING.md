@@ -171,6 +171,15 @@ validation. Then read what CI answered: a check nobody read is a check that fail
 pull request has sat red on the annotator chromium suite across several pushes for exactly
 that reason while every narrow signal was green.
 
+### Changing the workspace schema
+
+A schema or data change to a workspace database is an Alembic revision, never a new legacy
+migration. [Changing the schema after the baseline](docs/content/persistence.md#changing-the-schema-after-the-baseline)
+owns the workflow: change `_tables`, read the drift the gate prints, write the revision by hand,
+record it with `uv run python scripts/check_revisions.py --record <id>` in the same pull request,
+and keep to one head. A recorded revision is immutable, and nothing here edits one.
+`uv run python scripts/check_revisions.py` is the local gate and CI runs it with `--against`.
+
 ### Risk-based tests and resource-aware CI
 
 - Reuse and extend existing coverage and fixtures. A new test must protect meaningful behavior,

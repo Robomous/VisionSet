@@ -176,9 +176,24 @@ has to clear it by hand.
 
 ## Migrations and `format_version`
 
-There is no alembic. A local-first, single-file, single-writer store does not need a
-migration framework, and adding one would mean keeping `format_version` in sync with a
-second ledger by hand. Instead:
+A workspace database carries two markers, written in the same transaction: `format_version` in
+`_visionset_meta`, which every VisionSet build reads, and `alembic_version`, which only builds that
+carry Alembic read. Opening a workspace upgrades it forward, in place, after a verified backup; see
+[the upgrade, start to finish](#the-upgrade-start-to-finish). The schema has two histories:
+
+- **The legacy chain**, a numbered `MIGRATIONS` list frozen at format 40. It still runs for a
+  workspace written before the baseline revision and is never appended to or edited.
+- **The Alembic revisions** under `src/visionset/kernel/adapters/revisions/`. The baseline revision
+  maps to format 41 and builds exactly the schema the legacy chain ends at; every later schema or
+  data change is one more revision, and each maps to one format.
+
+Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
+and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported
+runtime in 0.3.0; see [Dialect boundary](#dialect-boundary) and the
+[SQLite boundary](architecture/backend/sqlite-boundary.md). The contract is the decision record
+[A workspace database has one revision and one format](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md).
+
+The frozen legacy list:
 
 ```python
 MIGRATIONS: list[Migration] = [
@@ -392,11 +407,53 @@ model identity of a positive's region; no vector and no blob, so a workspace ver
 for it and a backup carries it inside the database
 ([the decision](architecture/decisions/a-class-example-bank-holds-references-never-copies.md)).
 
-**There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
-tests no longer do either. A downgrade is a compatibility promise and a promise is owed
-to somebody: it comes back when there is a published release whose files this build has
-to keep opening, and not before. That is the trigger to watch for - the first tagged
-release that a user's workspace can outlive.
+**There are no downgrade paths, deliberately.** Nothing walks a file backwards, in the legacy
+chain or in the revisions, and an older build refuses a file a newer one migrated
+(`WORKSPACE_FORMAT_TOO_NEW`, see [Recovering a workspace](recovery.md#opening-a-migrated-workspace-with-an-older-visionset)).
+The way back is the pre-migration backup.
+
+### The upgrade, start to finish
+
+Any surface that opens a workspace - the CLI, the server, MCP, the SDK - runs
+`WorkspaceService.open`, and an open is the only thing that upgrades a workspace; there is no
+separate upgrade command. A workspace is upgraded when its markers say it is behind this build's
+head: a file stamped by a release before the Alembic baseline (`format_version` at or below the
+legacy chain's last, with no `alembic_version` table) or one at an earlier revision. A fresh
+`init` creates the head directly, running every revision from the baseline in one transaction.
+A workspace already at the head is not touched beyond the journal mode, so a second open does no
+work and takes no backup.
+
+```mermaid
+flowchart TD
+    start[open] --> classify["classify both markers<br/>one read-only snapshot"]
+    classify -->|"too new, unknown revision,<br/>markers disagree, not one workspace row"| refused["refused: nothing written,<br/>no backup"]
+    classify -->|at the head| head["compare the schema with the head's<br/>set WAL, the only write"] --> done
+    classify -->|behind the head| rehearse["rehearse the whole upgrade<br/>on a copy outside the workspace"]
+    rehearse -->|fails| refused
+    rehearse -->|passes| lock["writer exclusion:<br/>nothing else may have it open"]
+    lock -->|busy| refused
+    lock --> backup["verified backup into backups/"]
+    backup -->|fails| refused
+    backup --> txn["BEGIN IMMEDIATE, re-read the markers"]
+    txn -->|changed since classified| rollback
+    txn --> kind{"which file?"}
+    kind -->|"legacy: no alembic_version"| legacy["pending legacy steps,<br/>then the bridge stamps the baseline revision"]
+    kind -->|"managed: behind"| revs
+    legacy --> revs["revisions above the baseline,<br/>both markers written"]
+    revs --> check["compare the schema with the head's"]
+    check -->|a gap| rollback["roll back: old markers,<br/>backup kept"]
+    revs -->|a step fails| rollback
+    check -->|matches| commit[COMMIT] --> done[opened at the head]
+    rollback --> retry["raised; the next open starts again,<br/>or restore the backup"]
+```
+
+The two markers move together. Both are written inside the upgrade transaction, so a file is at
+its old markers or at the head, never between; the stamp is checked by the schema comparison
+before `COMMIT`, not trusted ([the stamp is a claim](#the-stamp-is-a-claim-and-it-is-checked)).
+The rehearsal and the backup come before the first write to the workspace, so every refusal
+above them leaves it exactly as it was. The steps are drawn against the files they touch in
+[workspaces.md](workspaces.md#what-open-writes-and-in-what-order), and what to do about each
+refusal is in [Recovering a workspace](recovery.md#when-open-refuses).
 
 ### The backup before a migration
 
@@ -434,8 +491,10 @@ If the backup fails - a full disk, a refused write, a database that fails its qu
 symbolic link under `blobs/` or `exports/` - `open` raises that error, its message saying the
 backup before the migration failed, and the migration does not run: the workspace is left at its old
 generation, untouched, rather than upgraded without a way back. These backups are never deleted
-automatically. To go back, `visionset workspace restore` the backup into a fresh directory and open
-it with the build that wrote it.
+automatically. To go back, `visionset workspace restore` the backup into a fresh directory; the
+restored workspace holds the markers it had before, so the build that wrote it opens it as it is
+and this build upgrades it again, after another backup
+([Rolling an upgrade back](recovery.md#rolling-an-upgrade-back)).
 
 `initialize()` classifies the file from both markers - `alembic_version` and `_visionset_meta` -
 in one read-only snapshot, and only then writes:

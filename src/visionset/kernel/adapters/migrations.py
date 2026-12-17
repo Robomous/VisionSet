@@ -2,9 +2,9 @@
 
 One workspace is one SQLite file, and a ``format_version`` stored inside that
 file says which generation of the schema it holds. Opening a workspace runs
-whatever is missing. There is no alembic here — a local-first, single-file,
-single-writer store does not need a migration framework, and ``format_version``
-would then have to be kept in sync with a second ledger by hand.
+whatever is missing. This module is the frozen legacy chain; every later change is
+an Alembic revision under ``revisions/``, and the two markers are written together
+in one transaction.
 
 **Generation 1 is the baseline; everything after it is an ordinary migration.**
 ``_legacy_tables`` is generation 1, a frozen copy of what ``_tables`` declared
