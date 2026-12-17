@@ -30,6 +30,7 @@ import { Withheld } from "./Withheld";
 import {
   DIRECTIONS,
   OTHER_MODEL_NOTE,
+  checkWords,
   fitRange,
   opensSequence,
   propagationStanding,
@@ -48,6 +49,7 @@ import type { FrameOccurrence } from "./trackQueries";
 export interface PropagationPanelProps {
   readonly occurrences: readonly FrameOccurrence[];
   readonly currentPosition: number | null;
+  /** Every seed to list: those offered now and the chosen ones no longer offered (`seedList`). */
   readonly candidates: readonly SeedCandidate[];
   readonly check: PropagationCheck;
   readonly session: PropagationSession;
@@ -78,7 +80,7 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
 
   return (
     <div className="flex flex-col gap-2" data-testid="propagation-panel">
-      <SeedFields candidates={props.candidates} form={form} busy={busy} onToggle={(key) => onSession((now) => toggledSeed(now, key))} />
+      <SeedFields candidates={props.candidates} form={form} busy={busy} onToggle={(seed) => onSession((now) => toggledSeed(now, seed))} />
       <DirectionField ids={ids} form={form} busy={busy} setForm={setForm} />
       <RangeFields
         ids={ids}
@@ -86,8 +88,8 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
         check={check}
         busy={busy}
         occurrences={props.occurrences}
-        candidates={props.candidates}
         currentPosition={props.currentPosition}
+        speak={form.touched || session.attempted}
         setForm={setForm}
       />
       <ModelField ids={ids} form={form} models={models} loading={props.modelsLoading} connection={connection} busy={busy} setForm={setForm} />
@@ -119,6 +121,7 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
             data-testid="propagation-launch"
             onClick={() => {
               if (launchReason === null && connection !== undefined) props.onLaunch(connection);
+              else onSession((now) => ({ ...now, attempted: true }));
             }}
           >
             Propagate
@@ -152,7 +155,7 @@ function SeedFields({
   readonly candidates: readonly SeedCandidate[];
   readonly form: PropagationForm;
   readonly busy: boolean;
-  readonly onToggle: (key: string) => void;
+  readonly onToggle: (seed: SeedCandidate) => void;
 }): JSX.Element {
   return (
     <fieldset className="flex flex-col gap-1" disabled={busy} data-testid="propagation-seeds">
@@ -162,7 +165,7 @@ function SeedFields({
           No keyframe to start from. Follow a track, or select a saved box or mask on a frame whose labels you reviewed.
         </p>
       ) : (
-        <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto">
+        <ul className="flex flex-col gap-0.5">
           {candidates.map((seed) => {
             const id = `propagation-seed-${seed.key}`;
             const usable = seed.unusable === null;
@@ -172,7 +175,7 @@ function SeedFields({
                   id={id}
                   checked={form.seeds.has(seed.key)}
                   disabled={busy || (!usable && !form.seeds.has(seed.key))}
-                  onCheckedChange={() => onToggle(seed.key)}
+                  onCheckedChange={() => onToggle(seed)}
                   aria-describedby={usable ? undefined : `${id}-why`}
                 />
                 <label htmlFor={id} className={cn("flex min-w-0 flex-col", !usable && "text-muted-foreground")}>
@@ -237,8 +240,8 @@ function RangeFields({
   check,
   busy,
   occurrences,
-  candidates,
   currentPosition,
+  speak,
   setForm,
 }: {
   readonly ids: string;
@@ -246,67 +249,59 @@ function RangeFields({
   readonly check: PropagationCheck;
   readonly busy: boolean;
   readonly occurrences: readonly FrameOccurrence[];
-  readonly candidates: readonly SeedCandidate[];
   readonly currentPosition: number | null;
+  /** The range was edited or a launch was pressed, so what is wrong may be said. */
+  readonly speak: boolean;
   readonly setForm: SetForm;
 }): JSX.Element {
-  const chosen = candidates.filter((one) => form.seeds.has(one.key)).map((one) => one.position);
+  const chosen = [...form.seeds.values()].map((one) => one.position);
+  const edit = (patch: Partial<PropagationForm>): void => setForm({ ...patch, touched: true });
   const fitted = form.direction === null ? null : fitRange(occurrences, chosen, form.direction);
   return (
     <fieldset className="flex flex-col gap-1" disabled={busy}>
       <legend className="mb-1 text-xs font-medium text-muted-foreground">Frames</legend>
       <div className="grid grid-cols-2 gap-2">
-        <NumberField id={`${ids}-start`} label="First" value={form.start} testId="propagation-start" onChange={(start) => setForm({ start })} />
-        <NumberField id={`${ids}-end`} label="Last" value={form.end} testId="propagation-end" onChange={(end) => setForm({ end })} />
+        <NumberField id={`${ids}-start`} label="First" value={form.start} testId="propagation-start" onChange={(start) => edit({ start })} />
+        <NumberField id={`${ids}-end`} label="Last" value={form.end} testId="propagation-end" onChange={(end) => edit({ end })} />
       </div>
-      <div className="flex flex-wrap gap-1">
-        <Withheld reason={fitted === null ? "Choose keyframes and a direction first" : null}>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="pointer-coarse:h-10"
-            data-testid="propagation-fit"
-            onClick={() => fitted !== null && setForm({ start: String(fitted.start), end: String(fitted.end) })}
-          >
-            Fit to the keyframes
-          </Button>
-        </Withheld>
+      <div className="grid grid-cols-2 gap-2">
         <Button
           variant="ghost"
           size="xs"
-          className="pointer-coarse:h-10"
+          className="justify-start pointer-coarse:h-10"
           data-testid="propagation-from-here"
           disabled={currentPosition === null || busy}
-          onClick={() => currentPosition !== null && setForm({ start: String(currentPosition) })}
+          onClick={() => currentPosition !== null && edit({ start: String(currentPosition) })}
         >
           From this frame
         </Button>
         <Button
           variant="ghost"
           size="xs"
-          className="pointer-coarse:h-10"
+          className="justify-start pointer-coarse:h-10"
           data-testid="propagation-to-here"
           disabled={currentPosition === null || busy}
-          onClick={() => currentPosition !== null && setForm({ end: String(currentPosition) })}
+          onClick={() => currentPosition !== null && edit({ end: String(currentPosition) })}
         >
           To this frame
         </Button>
       </div>
-      <p
-        className={cn("text-xs", check.ok ? "text-muted-foreground" : "text-destructive")}
-        data-testid="propagation-check"
-        role={check.ok ? undefined : "alert"}
-      >
-        {check.ok ? checkWords(check) : check.reason}
+      <Withheld reason={fitted === null ? "Choose keyframes and a direction first" : null}>
+        <Button
+          variant="outline"
+          size="xs"
+          className="self-start pointer-coarse:h-10"
+          data-testid="propagation-fit"
+          onClick={() => fitted !== null && edit({ start: String(fitted.start), end: String(fitted.end) })}
+        >
+          Fit to the keyframes
+        </Button>
+      </Withheld>
+      <p className={cn("text-xs", check.ok ? "text-muted-foreground" : "text-destructive")} data-testid="propagation-check" role="status">
+        {check.ok ? checkWords(check) : speak ? check.reason : ""}
       </p>
     </fieldset>
   );
-}
-
-function checkWords(check: PropagationCheck & { readonly ok: true }): string {
-  const parts = [`${check.count} ${check.count === 1 ? "frame" : "frames"} in range`, `${check.targets} to propagate into`];
-  if (check.skipped > 0) parts.push(`${check.skipped} skipped: submitted, accepted, unjudged or another job's`);
-  return parts.join(" · ");
 }
 
 function ModelField({

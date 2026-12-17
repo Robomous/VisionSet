@@ -21,6 +21,7 @@ import {
   propagationModels,
   propagationRefusal,
   seedCandidates,
+  seedList,
   statusesOf,
   type PropagationProposal,
   type PropagationSession,
@@ -57,6 +58,7 @@ export interface SequencePropagationProps {
   readonly session: PropagationSession;
   readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
   readonly answer: PropagationAnswer;
+  /** Why the job takes no propagation now, from its own declaration, or null. Each frame is the server's to judge. */
   readonly withheld: string | null;
   readonly saveThen: (then: () => void) => void;
   readonly openOccurrence: (occurrenceId: string) => void;
@@ -68,6 +70,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
     () => seedCandidates(props.track, props.selectedSeed, props.jobAssets),
     [props.track, props.selectedSeed, props.jobAssets],
   );
+  const listed = seedList(candidates, session.form, props.jobAssets);
   const check = checkPropagation(props.occurrences, session.form, candidates, props.jobAssets);
   const connections = useConnections(session.open || session.launch !== null);
   const items = connections.data?.items ?? NOTHING;
@@ -92,7 +95,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
         <PropagationPanel
           occurrences={props.occurrences}
           currentPosition={props.currentPosition}
-          candidates={candidates}
+          candidates={listed}
           check={check}
           session={session}
           onSession={onSession}
@@ -148,8 +151,10 @@ function usePropagationActions(
   function launch(connection: Connection): void {
     if (!check.ok) return;
     const asked = check;
-    onSession((now) => ({ ...now, launchRefusal: null, outcome: null }));
-    propose
+    onSession((now) => ({ ...now, launchRefusal: null, attempted: false, outcome: null }));
+    // Saved first, so a seed drawn or edited on this frame is read as stored.
+    saveThen(() =>
+      propose
       .mutateAsync({
         connectionId: connection.id,
         sourceId,
@@ -171,7 +176,8 @@ function usePropagationActions(
             }),
           ),
         (cause: unknown) => onSession((now) => ({ ...now, launchRefusal: propagationRefusal(cause) })),
-      );
+      ),
+    );
   }
 
   function cancel(): void {

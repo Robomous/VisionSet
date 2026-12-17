@@ -15,8 +15,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
-import { IDLE_PROPAGATION } from "./propagationModel";
-import { propagationKeys } from "./propagationQueries";
+import { IDLE_PROPAGATION, type SelectedSeed } from "./propagationModel";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
@@ -147,6 +146,10 @@ interface World {
   stale: Set<string>;
   /** What a cancel turns the run into. */
   onCancel: Record<string, unknown>;
+  /** While set, the page's save does not finish, so nothing after it may run. */
+  saveHolds: boolean;
+  /** While set, a review is held until it settles. */
+  reviewGate: Promise<void> | null;
 }
 
 let world: World;
@@ -195,6 +198,8 @@ beforeEach(() => {
     accepted: new Set(),
     stale: new Set(),
     onCancel: sequenceRun("cancelled", { done: 1, total: 4, outcome: "cancelled", proposals: proposalSet([2]), unanswered: 3 }),
+    saveHolds: false,
+    reviewGate: null,
   };
   sent.length = 0;
   stubResizeObserver();
@@ -203,6 +208,7 @@ beforeEach(() => {
     const text = request.method === "GET" ? "" : await request.text();
     const body = text === "" ? null : (JSON.parse(text) as unknown);
     sent.push({ method: request.method, path, body });
+    if (path.endsWith("/sequence-proposals/review") && world.reviewGate !== null) await world.reviewGate;
     return answer(request.method, path, body);
   });
 });
@@ -212,7 +218,11 @@ afterEach(() => {
 });
 
 const openAsset = vi.fn((_index: number, then: () => void) => then());
-const saveThen = vi.fn((then: () => void) => then());
+/** The page's save-first path: it records that it ran, then lets `then` run unless a save is held. */
+const saveThen = vi.fn((then: () => void) => {
+  sent.push({ method: "SAVE", path: "save", body: null });
+  if (!world.saveHolds) then();
+});
 
 const LAUNCHED: TrackRunSession = {
   ...IDLE_TRACK_RUN,
@@ -222,9 +232,23 @@ const LAUNCHED: TrackRunSession = {
   },
 };
 
-function Harness({ initial = IDLE_TRACK_RUN }: { readonly initial?: TrackRunSession }): JSX.Element {
+const SELECTED_ON_5: SelectedSeed = { occurrence: OCCURRENCES[5]!, annotationId: "ann-5", labelClass: "car", geometry: "bbox" };
+
+function Harness({
+  initial = IDLE_TRACK_RUN,
+  propagationWithheld = null,
+  selecting = false,
+}: {
+  readonly initial?: TrackRunSession;
+  readonly propagationWithheld?: string | null;
+  /** Start on frame 5 with its saved box selected; the harness button steps to frame 1. */
+  readonly selecting?: boolean;
+}): JSX.Element {
   const [session, setSession] = useState<TrackRunSession>(initial);
+  const [onSelection, setOnSelection] = useState(selecting);
   return (
+    <>
+    <button type="button" data-testid="harness-step" onClick={() => setOnSelection(false)} />
     <TrackSequenceTools
       jobId={JOB}
       batchId="batch"
@@ -232,7 +256,7 @@ function Harness({ initial = IDLE_TRACK_RUN }: { readonly initial?: TrackRunSess
       sequence={SEQUENCE}
       track={TRACK}
       label={(one) => `${one.label_class} #1`}
-      currentPosition={1}
+      currentPosition={onSelection ? 5 : 1}
       jobAssets={JOB_ASSETS}
       openAsset={openAsset}
       onFocus={() => {}}
@@ -240,12 +264,20 @@ function Harness({ initial = IDLE_TRACK_RUN }: { readonly initial?: TrackRunSess
       onSession={setSession}
       withheld={null}
       saveThen={saveThen}
-      selectedSeed={null}
+      selectedSeed={onSelection ? SELECTED_ON_5 : null}
+      propagationWithheld={propagationWithheld}
     />
+    </>
   );
 }
 
-const writes = (): { method: string; path: string; body: unknown }[] => sent.filter((one) => one.method !== "GET");
+const writes = (): { method: string; path: string; body: unknown }[] => sent.filter((one) => one.method !== "GET" && one.method !== "SAVE");
+/** The request to `suffix` came after a save finished first, and the save before it was the last one. */
+function afterSave(suffix: string): void {
+  const at = sent.findIndex((one) => one.method === "POST" && one.path.endsWith(suffix));
+  expect(at).toBeGreaterThan(0);
+  expect(sent.slice(0, at).some((one) => one.method === "SAVE")).toBe(true);
+}
 const reviews = (): { rejected: string[] }[] =>
   sent.filter((one) => one.path.endsWith("/sequence-proposals/review")).map((one) => one.body as { rejected: string[] });
 const launchReason = (): string | null => screen.getByTestId("propagation-launch").getAttribute("data-reason");
@@ -315,7 +347,7 @@ describe("launching a propagation", () => {
     expect((screen.getByTestId("propagation-start") as HTMLInputElement).value).toBe("1");
     expect((screen.getByTestId("propagation-end") as HTMLInputElement).value).toBe("5");
     expect(screen.getByTestId("propagation-check").textContent).toBe(
-      "5 frames in range · 3 to propagate into · 1 skipped: submitted, accepted, unjudged or another job's",
+      "5 frames in range · 3 frames to propagate into · 1 frame skipped: submitted, accepted, unjudged or another job's.",
     );
     await waitFor(() => expect(launchReason()).toBeNull());
     await userEvent.click(screen.getByTestId("propagation-launch"));
@@ -325,8 +357,51 @@ describe("launching a propagation", () => {
       path: `/jobs/${JOB}/sequence-proposals`,
       body: { connection_id: SAM, source_id: SOURCE, start: 1, end: 5, direction: "forward", seeds: [{ occurrence_id: "occ-1", annotation_id: "ann-1" }] },
     });
+    afterSave("/sequence-proposals");
     expect((await screen.findByTestId("propagation-status")).textContent).toBe("Propagating — 1 of 4 frames answered…");
     expect(screen.getByTestId("propagation-progress")).toBeTruthy();
+  });
+
+  it("waits for the page's save before launching, so the run seeds from the stored label", async () => {
+    world.saveHolds = true;
+    renderWithData(<Harness />);
+    await chooseRun();
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await waitFor(() => expect(sent.some((one) => one.method === "SAVE")).toBe(true));
+    expect(writes()).toEqual([]);
+  });
+
+  it("keeps the selected object chosen as a seed after stepping to another frame", async () => {
+    renderWithData(<Harness selecting />);
+    await openPanel();
+    await userEvent.click(within(screen.getByTestId("propagation-seed-occ-5")).getByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("harness-step"));
+    expect(within(screen.getByTestId("propagation-seed-occ-5")).getByRole("checkbox").getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    await userEvent.click(screen.getByTestId("propagation-fit"));
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]!.body).toMatchObject({ seeds: [{ occurrence_id: "occ-5", annotation_id: "ann-5" }] });
+  });
+
+  it("withholds the launch on the job's own declaration, not the frame's", async () => {
+    renderWithData(<Harness propagationWithheld="This job is finished or its batch is not open for annotation." />);
+    await chooseRun();
+    expect(launchReason()).toBe("This job is finished or its batch is not open for annotation.");
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    expect(writes()).toEqual([]);
+  });
+
+  it("says nothing about the range until it is edited or a launch is pressed, and then politely", async () => {
+    renderWithData(<Harness />);
+    await openPanel();
+    const check = screen.getByTestId("propagation-check");
+    expect(check.getAttribute("role")).toBe("status");
+    expect(check.textContent).toBe("");
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    expect(check.textContent).toBe("Choose a reviewed keyframe to start from.");
   });
 
   it("offers a model that is not SAM 2.1 with a note that the run will refuse it", async () => {
@@ -401,7 +476,7 @@ describe("reviewing what a propagation proposed", () => {
     await waitFor(() => expect(writes().filter((one) => one.path.endsWith("/accept"))).toHaveLength(1));
     const accepted = writes().find((one) => one.path.endsWith("/accept"))!;
     expect(accepted.body).toEqual({ origin: ORIGIN, proposals: [proposal(2), proposal(3)] });
-    expect(saveThen).toHaveBeenCalled();
+    afterSave("/sequence-proposals/accept");
     expect((await screen.findByTestId("propagation-done")).textContent).toBe("Nothing new was stored.");
     await waitFor(() => expect(screen.getByTestId("propagation-proposal-p2").dataset["status"]).toBe("accepted"));
     expect(screen.getByTestId("track-cell-occ-3").dataset["mark"]).toBe("accepted");
@@ -420,7 +495,31 @@ describe("reviewing what a propagation proposed", () => {
     expect((await screen.findByTestId("propagation-error")).textContent).toBe(
       "Nothing was stored. A keyframe, the schema or the model changed since this run — those proposals no longer stand. Propagate again.",
     );
-    expect(queryClient.getQueryData(propagationKeys.run(JOB, RUN))).toBeTruthy();
+    expect(writes().filter((one) => one.path.endsWith("/accept"))).toHaveLength(1);
+    expect(screen.queryByTestId("propagation-done")).toBeNull();
+    expect(screen.getByTestId("propagation-proposal-p2").dataset["status"]).toBe("pending");
+    expect(screen.getByTestId("propagation-proposal-p4").dataset["status"]).toBe("pending");
+  });
+
+  it("shows a rejection at once, before the review that carries it answers", async () => {
+    await reviewing();
+    let release = (): void => {};
+    world.reviewGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
+    expect(screen.getByTestId("propagation-proposal-p4").dataset["status"]).toBe("rejected");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-restore"));
+    expect(screen.getByTestId("propagation-proposal-p4").dataset["status"]).toBe("pending");
+    release();
+    world.reviewGate = null;
+  });
+
+  it("names each row's frame and its keyframe in full, and counts proposals over frames", async () => {
+    await reviewing();
+    expect(screen.getByTestId("propagation-proposal-p3").textContent).toContain("Frame 3");
+    expect(screen.getByTestId("propagation-proposal-p3-source").textContent).toBe("from keyframe 1");
+    expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals over 3 frames");
   });
 
   it("forgets the run on Discard all without sending anything", async () => {

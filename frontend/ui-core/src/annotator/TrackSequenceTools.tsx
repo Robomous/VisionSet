@@ -78,6 +78,8 @@ export interface TrackSequenceToolsProps {
   readonly saveThen: (then: () => void) => void;
   /** The object selected on this frame, to seed a propagation from. */
   readonly selectedSeed?: SelectedSeed | null;
+  /** Why the job takes no propagation now, from the job's own declaration, or null. */
+  readonly propagationWithheld?: string | null;
 }
 
 const NOTHING: readonly never[] = [];
@@ -201,7 +203,7 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
           session={session.propagation}
           onSession={onPropagation}
           answer={propagation}
-          withheld={props.withheld}
+          withheld={props.propagationWithheld ?? null}
           saveThen={props.saveThen}
           openOccurrence={openOccurrence}
         />

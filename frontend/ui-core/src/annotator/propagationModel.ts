@@ -5,9 +5,17 @@
  *
  * A confirmed keyframe is no new concept: it is a label at an occurrence whose
  * asset a person judged in this job (`docs/content/annotations.md`, *Keyframes*).
- * The bounds and sets below are the kernel's, mirrored only so a field can say
- * what is wrong with it; the server judges every request again and its refusal
- * is what is shown.
+ *
+ * The wire declares none of this, so these rules are copied from the kernel and
+ * used only to label, mark and pre-check; the server judges every request again
+ * and its refusal is what is shown. Each copy can drift from the kernel:
+ * - `KEYFRAME_PROGRESS`: the progress at which a frame's labels count as judged
+ *   (the complement of `KEYFRAME_WITHHOLDINGS`), and so a reviewed keyframe;
+ * - `TARGET_PROGRESS`: the progress at which a frame takes a proposal;
+ * - `SEED_GEOMETRIES`: a box or a mask seeds a run;
+ * - `reachOf`: a walk stops before another seed's occurrence or a seed's asset;
+ * - `MAX_SEQUENCE_OCCURRENCES` and `MAX_SEEDS`: the kernel's 300 and 32;
+ * - `opensSequence`: SAM 2.1 by model id, since no capability declares a sequence session.
  */
 
 import { asApiError } from "../data/errors";
@@ -62,7 +70,7 @@ export interface SeedCandidate {
 
 export const seedKey = (occurrenceId: string, annotationId: string): string => `${occurrenceId}|${annotationId}`;
 
-function seedProblem(asset: TimelineAsset | undefined, geometry: string | null): string | null {
+export function seedProblem(asset: TimelineAsset | undefined, geometry: string | null): string | null {
   if (geometry !== null && !SEED_GEOMETRIES.has(geometry)) return "Only a box or a mask can seed propagation.";
   if (asset === undefined) return "Another job holds this frame.";
   if (asset.progress === null || !KEYFRAME_PROGRESS.has(asset.progress)) {
@@ -132,12 +140,47 @@ export interface PropagationForm {
   /** No default: the kernel has none, so a person always says which way. */
   readonly direction: PropagationDirection | null;
   readonly connectionId: string | null;
-  readonly seeds: ReadonlySet<string>;
+  /** The chosen seeds as they were offered, so a selected object stays chosen after stepping away from its frame. */
+  readonly seeds: ReadonlyMap<string, SeedCandidate>;
+  /** The range was edited, so what is wrong with it may be said. */
+  readonly touched: boolean;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 
-export const DEFAULT_PROPAGATION_FORM: PropagationForm = { start: "", end: "", direction: null, connectionId: null, seeds: NONE };
+const NO_SEEDS: ReadonlyMap<string, SeedCandidate> = new Map();
+
+export const DEFAULT_PROPAGATION_FORM: PropagationForm = {
+  start: "",
+  end: "",
+  direction: null,
+  connectionId: null,
+  seeds: NO_SEEDS,
+  touched: false,
+};
+
+export const NO_LONGER_OFFERED = "No longer on the followed track — uncheck it, or follow its track again.";
+
+/**
+ * What the seed list shows: every seed offered now, then every chosen seed no
+ * longer offered. A chosen selection keeps its snapshot, judged again against
+ * the frames as they are now; a chosen track observation that is gone cannot be
+ * resolved and says so, so it blocks the launch rather than dropping out.
+ */
+export function seedList(
+  candidates: readonly SeedCandidate[],
+  form: PropagationForm,
+  jobAssets: ReadonlyMap<string, TimelineAsset>,
+): readonly SeedCandidate[] {
+  const offered = new Set(candidates.map((one) => one.key));
+  const kept = [...form.seeds.values()]
+    .filter((one) => !offered.has(one.key))
+    .map((one) => ({
+      ...one,
+      unusable: one.from === "selection" ? seedProblem(jobAssets.get(one.assetId), one.geometry) : NO_LONGER_OFFERED,
+    }));
+  return [...candidates, ...kept];
+}
 
 export interface SequenceRange {
   readonly start: number;
@@ -155,11 +198,25 @@ export function reachOf(
   range: SequenceRange,
   direction: PropagationDirection,
 ): readonly FrameOccurrence[] {
+  return byPosition([...reachEach(occurrences, seeds, range, direction).values()].map((one) => one.occurrence));
+}
+
+/**
+ * Each reached occurrence and how many seeds reach it. Each seed answers for
+ * itself, so a frame between two keyframes walked both ways is reached twice,
+ * and gets one proposal from each.
+ */
+export function reachEach(
+  occurrences: readonly FrameOccurrence[],
+  seeds: readonly { readonly occurrenceId: string; readonly assetId: string; readonly position: number }[],
+  range: SequenceRange,
+  direction: PropagationDirection,
+): ReadonlyMap<string, { readonly occurrence: FrameOccurrence; readonly seeds: number }> {
   const inRange = byPosition(occurrences).filter((one) => one.position >= range.start && one.position <= range.end);
   const seedOccurrences = new Set(seeds.map((one) => one.occurrenceId));
   const seedAssets = new Set(seeds.map((one) => one.assetId));
   const steps: readonly (1 | -1)[] = direction === "forward" ? [1] : direction === "backward" ? [-1] : [1, -1];
-  const reached = new Map<string, FrameOccurrence>();
+  const reached = new Map<string, { occurrence: FrameOccurrence; seeds: number }>();
   for (const seed of seeds) {
     const from = inRange.findIndex((one) => one.id === seed.occurrenceId);
     if (from === -1) continue;
@@ -167,11 +224,12 @@ export function reachOf(
       for (let at = from + step; at >= 0 && at < inRange.length; at += step) {
         const one = inRange[at]!;
         if (seedOccurrences.has(one.id) || seedAssets.has(one.asset_id)) break;
-        reached.set(one.id, one);
+        const known = reached.get(one.id);
+        reached.set(one.id, { occurrence: one, seeds: (known?.seeds ?? 0) + 1 });
       }
     }
   }
-  return byPosition([...reached.values()]);
+  return reached;
 }
 
 /** A range for the chosen seeds and direction that one run can cover. */
@@ -209,6 +267,8 @@ export type PropagationCheck =
       readonly seeds: readonly SeedCandidate[];
       /** Reached occurrences that take a proposal. */
       readonly targets: number;
+      /** At most this many proposals: one per keyframe reaching each target frame. */
+      readonly proposals: number;
       /** Reached occurrences the server will skip: settled, unjudged or another job's. */
       readonly skipped: number;
     }
@@ -227,7 +287,7 @@ export function checkPropagation(
   candidates: readonly SeedCandidate[],
   jobAssets: ReadonlyMap<string, TimelineAsset>,
 ): PropagationCheck {
-  const seeds = candidates.filter((one) => form.seeds.has(one.key));
+  const seeds = seedList(candidates, form, jobAssets).filter((one) => form.seeds.has(one.key));
   if (seeds.length === 0) return { ok: false, reason: "Choose a reviewed keyframe to start from." };
   if (seeds.length > MAX_SEEDS) return { ok: false, reason: `At most ${MAX_SEEDS} keyframes seed one run.` };
   const unusable = seeds.find((one) => one.unusable !== null);
@@ -254,18 +314,30 @@ export function checkPropagation(
   const outside = seeds.find((one) => one.position < start || one.position > end);
   if (outside !== undefined) return { ok: false, reason: `The keyframe at frame ${outside.position} is outside frames ${start}–${end}.` };
   const range = { start, end };
-  const reached = reachOf(occurrences, seeds, range, form.direction);
-  if (reached.length === 0) {
+  const reach = [...reachEach(occurrences, seeds, range, form.direction).values()];
+  if (reach.length === 0) {
     return {
       ok: false,
       reason: `No frame of ${start}–${end} lies ${WAY[form.direction]} the keyframes before another keyframe — widen the range or change direction.`,
     };
   }
-  const targets = reached.filter((one) => {
-    const progress = jobAssets.get(one.asset_id)?.progress ?? null;
+  const taking = reach.filter(({ occurrence }) => {
+    const progress = jobAssets.get(occurrence.asset_id)?.progress ?? null;
     return progress !== null && TARGET_PROGRESS.has(progress);
-  }).length;
-  return { ok: true, range, count, direction: form.direction, seeds, targets, skipped: reached.length - targets };
+  });
+  const proposals = taking.reduce((sum, one) => sum + one.seeds, 0);
+  return { ok: true, range, count, direction: form.direction, seeds, targets: taking.length, proposals, skipped: reach.length - taking.length };
+}
+
+const frames = (count: number): string => `${count} ${count === 1 ? "frame" : "frames"}`;
+
+/** The range check in words: frames, and proposals where a frame gets one from each of two keyframes. */
+export function checkWords(check: PropagationCheck & { readonly ok: true }): string {
+  const parts = [`${frames(check.count)} in range`, `${frames(check.targets)} to propagate into`];
+  if (check.skipped > 0) parts.push(`${frames(check.skipped)} skipped: submitted, accepted, unjudged or another job's`);
+  const words = parts.join(" · ");
+  if (check.proposals <= check.targets) return `${words}.`;
+  return `${words}. Up to ${check.proposals} proposals: a frame between two keyframes gets one from each.`;
 }
 
 /** SAM 2.1 is the one family admitted to open a sequence session (`model-admission.md`). */
@@ -309,6 +381,8 @@ export interface PropagationSession {
   readonly form: PropagationForm;
   readonly launch: PropagationLaunch | null;
   readonly launchRefusal: string | null;
+  /** A launch was pressed while withheld, so what is wrong with the form may be said. */
+  readonly attempted: boolean;
   readonly cancelAsked: boolean;
   readonly selected: ReadonlySet<string>;
   /** The reviewer's, sent to review and never stored. */
@@ -321,6 +395,7 @@ export const IDLE_PROPAGATION: PropagationSession = {
   form: DEFAULT_PROPAGATION_FORM,
   launch: null,
   launchRefusal: null,
+  attempted: false,
   cancelAsked: false,
   selected: NONE,
   rejected: NONE,
@@ -336,9 +411,9 @@ export function propagationDiscarded(session: PropagationSession): PropagationSe
   return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, outcome: null };
 }
 
-export function toggledSeed(session: PropagationSession, key: string): PropagationSession {
-  const seeds = new Set(session.form.seeds);
-  if (!seeds.delete(key)) seeds.add(key);
+export function toggledSeed(session: PropagationSession, seed: SeedCandidate): PropagationSession {
+  const seeds = new Map(session.form.seeds);
+  if (!seeds.delete(seed.key)) seeds.set(seed.key, seed);
   return { ...session, form: { ...session.form, seeds } };
 }
 
@@ -476,10 +551,21 @@ export function sequenceMarks(input: {
   return marks;
 }
 
+/** Where a proposal came from, beside its frame: its keyframe, and whether another keyframe answered nearer. */
+export function proposalSource(proposal: PropagationProposal, seedPosition: number | null): string {
+  const from = seedPosition === null ? "from a keyframe" : `from keyframe ${seedPosition}`;
+  return proposal.rank === 0 ? from : `${from} · a nearer keyframe also answered`;
+}
+
 export function proposalWords(proposal: PropagationProposal, seedPosition: number | null): string {
-  const from = seedPosition === null ? "" : ` · from frame ${seedPosition}`;
-  const rank = proposal.rank === 0 ? "" : " · another keyframe's suggestion";
-  return `Frame ${proposal.position}${from}${rank}`;
+  return `Frame ${proposal.position}, ${proposalSource(proposal, seedPosition)}`;
+}
+
+/** How many proposals over how many frames: a frame two keyframes reach holds two. */
+export function spreadWords(set: PropagationProposalSet): string {
+  const count = set.proposals.length;
+  const frames = new Set(set.proposals.map((one) => one.occurrence_id)).size;
+  return `${plural(count, "proposal", "proposals")} over ${plural(frames, "frame", "frames")}`;
 }
 
 /** What an acceptance stored, in words. */
@@ -495,14 +581,22 @@ export function originWords(origin: PropagationOrigin): string {
   return `${origin.label_class} · frames ${origin.start}–${origin.end} · ${way.toLowerCase()} · ${plural(origin.seeds.length, "keyframe", "keyframes")}`;
 }
 
-/** Each proposal's status: the kernel's review when read, else pending, or rejected where the reviewer said so. */
+/** Each proposal's status: accepted or stale as the kernel reads it, else rejected where the reviewer said so, else pending. */
 export function statusesOf(
   review: { readonly proposals: readonly { readonly proposal: { readonly id: string }; readonly status: ProposalStatus }[] } | undefined,
   proposals: readonly PropagationProposal[],
   rejected: ReadonlySet<string>,
 ): ReadonlyMap<string, ProposalStatus> {
   const read = new Map(review?.proposals.map((one) => [one.proposal.id, one.status]) ?? []);
-  return new Map(proposals.map((one) => [one.id, read.get(one.id) ?? (rejected.has(one.id) ? "rejected" : "pending")]));
+  // The reviewer's own reject list wins over a review answered before it changed; only
+  // the kernel's accepted and stale, which no reject can undo, stand over it.
+  return new Map(
+    proposals.map((one): [string, ProposalStatus] => {
+      const status = read.get(one.id);
+      if (status === "accepted" || status === "stale") return [one.id, status];
+      return [one.id, rejected.has(one.id) ? "rejected" : "pending"];
+    }),
+  );
 }
 
 /** Every pending nearest-keyframe proposal, one per picture: what a reviewer most often keeps. */

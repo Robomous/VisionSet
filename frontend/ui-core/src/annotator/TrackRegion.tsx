@@ -93,6 +93,8 @@ export interface TrackRegionProps {
   readonly onRun: Dispatch<SetStateAction<TrackRunSession>>;
   /** Why writing is withheld on this frame, or null when the wire declares `annotate`. */
   readonly withheld: string | null;
+  /** Why the job takes no propagation now, from the job's declaration, or null. */
+  readonly propagationWithheld?: string | null;
   /** Why adding an object to a track is withheld on this frame, or null when the wire declares `observe`. */
   readonly observeWithheld: string | null;
   /** How many objects are selected, and the one object when it is exactly one drawn shape. */
@@ -238,6 +240,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           onSession={props.onRun}
           withheld={props.withheld}
           saveThen={props.saveThen}
+          propagationWithheld={props.propagationWithheld ?? null}
           selectedSeed={selectedSeedOf(activeSequence.here, view.currentPosition, candidate, candidateServerId)}
         />
       )}

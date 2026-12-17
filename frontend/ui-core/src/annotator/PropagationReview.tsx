@@ -15,11 +15,13 @@ import {
   defaultSelection,
   originWords,
   propagationDiscarded,
+  proposalSource,
   proposalWords,
   rejectedProposal,
   restoredProposal,
   selectedOnly,
   selectionProblem,
+  spreadWords,
   toggledProposal,
   type PropagationProposal,
   type PropagationProposalSet,
@@ -61,7 +63,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </span>
         <span className="break-words text-muted-foreground">{originWords(origin)}</span>
         <span className="text-muted-foreground">
-          {set.frames_run} asked · {set.skipped.length} skipped
+          {spreadWords(set)} · {set.frames_run} asked · {set.skipped.length} skipped
           {set.discarded > 0 ? ` · ${set.discarded} answers discarded` : ""}
         </span>
         <span className="text-muted-foreground" data-testid="propagation-counts">
@@ -80,7 +82,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
           The run proposed nothing over these frames.
         </p>
       ) : (
-        <ul className="flex max-h-64 flex-col gap-0.5 overflow-y-auto" data-testid="propagation-list">
+        <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
           {set.proposals.map((proposal) => (
             <ProposalRow
               key={proposal.id}
@@ -171,7 +173,7 @@ function ProposalRow({
   const words = proposalWords(proposal, seedPosition);
   const pending = status === "pending";
   return (
-    <li data-testid={id} data-status={status} className={cn("flex items-center gap-1.5 rounded-md px-1.5 py-1", selected && pending && "bg-muted")}>
+    <li data-testid={id} data-status={status} className={cn("flex items-start gap-1.5 rounded-md px-1.5 py-1", selected && pending && "bg-muted")}>
       <Checkbox
         id={`${id}-select`}
         checked={selected && pending}
@@ -180,22 +182,29 @@ function ProposalRow({
         aria-label={`Keep ${words}`}
         data-testid={`${id}-select`}
       />
-      <span className="flex w-24 shrink-0 items-center gap-1 text-xs" data-testid={`${id}-status`}>
-        <SequenceMarkIcon mark={status} className="size-3" />
-        {status}
+      <span className="flex min-w-0 flex-1 flex-col text-xs">
+        <span className="flex flex-wrap items-center gap-x-1.5">
+          {onOpen === null ? (
+            <span className="font-medium tabular-nums">Frame {proposal.position}</span>
+          ) : (
+            <button
+              type="button"
+              className="rounded-sm font-medium tabular-nums underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+              title={`Open frame ${proposal.position}`}
+              onClick={onOpen}
+            >
+              Frame {proposal.position}
+            </button>
+          )}
+          <span className="flex items-center gap-1 text-muted-foreground" data-testid={`${id}-status`}>
+            <SequenceMarkIcon mark={status} className="size-3" />
+            {status}
+          </span>
+        </span>
+        <span className="break-words text-muted-foreground" data-testid={`${id}-source`}>
+          {proposalSource(proposal, seedPosition)}
+        </span>
       </span>
-      {onOpen === null ? (
-        <span className="min-w-0 flex-1 truncate text-xs">{words}</span>
-      ) : (
-        <button
-          type="button"
-          className="min-w-0 flex-1 truncate rounded-sm text-left text-xs underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
-          title={`Open frame ${proposal.position}`}
-          onClick={onOpen}
-        >
-          {words}
-        </button>
-      )}
       <Badge variant="outline" className="shrink-0 tabular-nums" title="The model's confidence">
         {Math.round(proposal.confidence * 100)}%
       </Badge>
