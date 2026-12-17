@@ -758,7 +758,7 @@ export function acceptancePreview(input: {
   };
 }
 
-/** Why the selection cannot be accepted, or null. Each reason is the server's own refusal, said before it is asked. */
+/** Why the selection cannot be accepted, or null. The conflict is the client applying the one-per-picture rule the server refuses by. */
 export function acceptWithheld(preview: AcceptancePreview): string | null {
   if (preview.sending.length > 0) return preview.conflict;
   if (preview.stale.length > 0) return "The selected proposals went stale — propagate again for those frames";
