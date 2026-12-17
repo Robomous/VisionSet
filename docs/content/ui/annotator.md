@@ -633,17 +633,26 @@ judged here, on another job's frame, or that is not a box or a mask is listed di
 The direction — *Backward*, *Both ways*, *Forward* — has no default, as the kernel has none. The
 range is a first and last frame (*Fit to the keyframes* fills at most 300 occurrences on the side
 the direction names, or *From this frame* / *To this frame*), and the panel counts the frames the
-seeds reach — a walk stops before another keyframe or a seed's own picture — and those the server
-will skip. *Propagate* is withheld, with the first thing to fix, for no keyframe, keyframes of two
+seeds reach — a walk stops before another keyframe or a seed's own picture — those the server will
+skip, and, since each keyframe answers for itself, how many proposals at most when a frame between
+two keyframes gets one from each. A chosen selected object stays chosen after stepping to another
+frame; a chosen track keyframe that is no longer offered stays listed and blocks the launch until it
+is unchecked. *Propagate* is withheld, with the first thing to fix, for no keyframe, keyframes of two
 classes, no direction, a range that does not hold every keyframe, runs off the sequence or spans more
-than 300 frames, and a range in which the seeds reach nothing. The model list puts the SAM 2.1
+than 300 frames, and a range in which the seeds reach nothing; what is wrong is said politely once
+the range was edited or a launch pressed. Propagation does not write the frame on screen, so it is
+gated on the job, not the frame: it is withheld while the job does not declare `pre_label` — the
+job's declaration for an unattended model run into it, an open batch and an unfinished job, as no
+action declares propagation itself — and whether each frame takes a proposal is the server's.
+*Propagate* saves first, so a seed drawn or edited on this frame is read as stored. The model list puts the SAM 2.1
 checkpoints first; no model capability declares a sequence session, so another model stays offered
 with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The run's progress
 is a bar and `done` of `total` frames; *Cancel the run* asks the queue to stop it, and a cancelled
 run keeps the proposals of the frames it answered for review and says how many were never asked.
-The review lists every proposal with its frame, its keyframe, its confidence and the kernel's status
+The review counts proposals over frames, and lists every proposal with its frame, its keyframe, its confidence and the kernel's status
 (`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
-only with the review, never stored, and can be taken back. *Select nearest pending* takes each
+only with the review, never stored, and can be taken back; the list shows a rejection or its undo at
+once, while only the kernel's accepted and stale stand over it. *Select nearest pending* takes each
 picture's nearest-keyframe proposal; two on one picture, a stale one or an accepted one cannot be
 sent. *Accept selected* saves first, then stores the chosen proposals unchanged with their origin,
 all or none, and says how many were stored; a refusal stores nothing and is said. The keyframes
