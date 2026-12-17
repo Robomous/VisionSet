@@ -293,7 +293,8 @@ def get_split_report(project: ProjectRef, tag: TagRef) -> shapes.SplitReport:
     is open; tolerate one you do not know.
 
     Near-duplicates and correlated assets nobody gave a group label cannot be
-    detected, so a clean report is not a guarantee of no leakage. Refuses with
+    detected here, so a clean report is not a guarantee of no leakage;
+    `find_split_leakage` lists the pairs across folds that may be one sample. Refuses with
     `NO_SPLIT_RECIPE` when the release was published without a recipe.
     """
     with opened_workspace() as workspace:

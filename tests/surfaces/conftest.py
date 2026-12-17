@@ -12,5 +12,5 @@ def _served_models(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPat
         return
     if scenario.verb == "depth_estimate":
         serve_depth_estimator(monkeypatch)
-    if scenario.verb.startswith("embed_"):
+    if scenario.verb.startswith("embed_") or scenario.verb == "release_split_leakage":
         serve_embedder(monkeypatch, missing_weights=scenario.name == MISSING_WEIGHTS)

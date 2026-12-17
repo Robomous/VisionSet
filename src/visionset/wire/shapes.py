@@ -2370,6 +2370,53 @@ class NearDuplicates(TypedDict):
 
 
 @closed
+class SplitLeakageSubjectRow(TypedDict):
+    asset_id: str
+    fold: str
+    content_hash: str
+
+
+@closed
+class SplitLeakageSequenceRow(TypedDict):
+    source_id: str
+    left_position: int
+    right_position: int
+
+
+@closed
+class SplitLeakageFindingRow(TypedDict):
+    split_pair: list[str]
+    left: SplitLeakageSubjectRow
+    right: SplitLeakageSubjectRow
+    evidence: list[str]
+    similarity: float | None
+    sequence: SplitLeakageSequenceRow | None
+    group_label: str | None
+
+
+@closed
+class SplitLeakage(TypedDict):
+    version: int
+    scope: SimilarityScope
+    assets: int
+    threshold: float
+    candidates: int
+    evidence: list[str]
+    near_duplicate_status: str
+    model: EmbeddingModelIdentity | None
+    identity: str | None
+    vectors: int
+    unembedded: int
+    saturated: int
+    findings: list[SplitLeakageFindingRow]
+    findings_total: int
+    exact_identity_total: int
+    shared_sequence_total: int
+    near_duplicate_total: int
+    truncated: bool
+
+
+@closed
 class EmbeddingEvidence(TypedDict):
     version: int
     subject_id: str

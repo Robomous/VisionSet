@@ -486,6 +486,7 @@ CLI_JSON: dict[str, Any] = {
     "release publish": shapes.Release,
     "release quality": shapes.QualityReport,
     "release show": shapes.Release,
+    "release split-leakage": shapes.SplitLeakage,
     "release split-preview": shapes.SplitPreview,
     "release split-report": shapes.SplitReport,
     "release verify": shapes.ReleaseVerification,

@@ -1,7 +1,8 @@
 # usage: from visionset.cli.releases import release_app
 """``visionset release`` — freezing a dataset, and proving it is still frozen.
 
-Commands: ``publish``, ``list``, ``verify``, ``quality``, ``split-report``, ``split-preview``.
+Commands: ``publish``, ``list``, ``verify``, ``quality``, ``split-report``, ``split-preview``,
+``split-leakage``.
 A release is the
 one truly immutable artifact here, so there is no ``edit`` and no ``delete`` — the fix for
 a wrong release is another release under another tag.
@@ -34,15 +35,35 @@ import typer
 from pydantic import ValidationError
 
 from visionset import wire
-from visionset.cli._errors import EXIT_ANSWER_IS_NO, refused_input, validation_summary
+from visionset.cli._errors import (
+    EXIT_ANSWER_IS_NO,
+    domain_errors,
+    refused_input,
+    validation_summary,
+)
 from visionset.cli._exporters import pick_format, pick_target
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._quality import print_quality
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
+from visionset.inference import workspace_embedder
 from visionset.kernel import NoSplitRecipe, VisionSetError
-from visionset.kernel.domain import SplitGrouping, SplitRecipe, SplitReport, SplitWarning
+from visionset.kernel.domain import (
+    NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    NEAR_DUPLICATE_DEFAULT_LIMIT,
+    NEAR_DUPLICATE_DEFAULT_THRESHOLD,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
+    SplitGrouping,
+    SplitLeakageEvidence,
+    SplitLeakageQuery,
+    SplitLeakageReport,
+    SplitLeakageSequence,
+    SplitRecipe,
+    SplitReport,
+    SplitWarning,
+)
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.services import (
     ProjectService,
@@ -534,6 +555,111 @@ def _print_split_report(report: SplitReport) -> None:
         )
     for warning in report.warnings:
         note(f"Warning: {warning.message} [{warning.code}]")
+
+
+@release_app.command("split-leakage")
+def release_split_leakage(
+    tag: Annotated[str, typer.Argument(help="The release tag, case-sensitively.")],
+    project: ProjectOption,
+    threshold: Annotated[
+        float, typer.Option("--threshold", help="The lowest cosine of a near pair: 0.5 to 1.")
+    ] = NEAR_DUPLICATE_DEFAULT_THRESHOLD,
+    candidates: Annotated[
+        int,
+        typer.Option(
+            "--candidates", help="Nearest vectors of other folds each retrieves: 1 to 50."
+        ),
+    ] = NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    limit: Annotated[
+        int, typer.Option("--limit", help="The most findings shown: 1 to 200.")
+    ] = NEAR_DUPLICATE_DEFAULT_LIMIT,
+    evidence: Annotated[
+        list[SplitLeakageEvidence] | None,
+        typer.Option(
+            "--evidence",
+            help="List only findings holding this kind of evidence; repeatable. Default: all.",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List pairs of a release's assets in different folds that may be one sample.
+
+    Evidence is identical bytes (`exact_identity`), one sequence, clip or group label
+    (`shared_sequence`), or stored image vectors of the curated model at least --threshold
+    apart (`near_duplicate`); a pair lists all it holds. Two assets of one fold are never
+    listed. Reads no weights and moves, reassigns or deletes nothing. When vectors were not
+    compared, `near_duplicate_status` says why. Findings are ranked by kind of evidence, so
+    with many sequence findings a near duplicate can fall past --limit: `--evidence
+    near_duplicate` lists those alone. A release published without a recipe is refused with
+    `NO_SPLIT_RECIPE`.
+    """
+    with domain_errors():
+        try:
+            query = SplitLeakageQuery.model_validate(
+                {
+                    "scope": _UNRESOLVED,
+                    "threshold": threshold,
+                    "candidates": candidates,
+                    "limit": limit,
+                    **({} if evidence is None else {"evidence": evidence}),
+                }
+            )
+        except ValidationError as exc:
+            raise refused_input(validation_summary(exc)) from exc
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        release = ReleaseService(service).resolve(project, tag)
+        scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
+        model = workspace_embedder(service).model
+        report = QualityService(service).assess_split_leakage(
+            resolved.id, query.model_copy(update={"scope": scope}), model
+        )
+    if json_out:
+        document(wire.split_leakage(report))
+        return
+    _print_split_leakage(report)
+
+
+_UNRESOLVED: Final = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=UUID(int=0))
+"""Stands in for the release while the knobs are checked, before any workspace is opened."""
+
+
+def _print_split_leakage(report: SplitLeakageReport) -> None:
+    note(
+        f"{report.assets} asset(s) in folds; {report.findings_total} finding(s) holding "
+        f"{', '.join(kind.value for kind in report.evidence)}"
+    )
+    note(
+        f"Vector comparison {report.near_duplicate_status.value} at cosine >= "
+        f"{report.threshold}: {report.vectors} vector(s) compared, {report.unembedded} "
+        f"image(s) without one, {report.saturated} saturated"
+    )
+    table(
+        ("FOLDS", "EVIDENCE", "SIMILARITY", "LEFT", "RIGHT", "SHARED"),
+        [
+            (
+                ":".join(one.split_pair),
+                ", ".join(kind.value for kind in one.evidence),
+                "-" if one.similarity is None else f"{one.similarity:.4f}",
+                str(one.left.asset_id),
+                str(one.right.asset_id),
+                _shared(one.sequence, one.group_label),
+            )
+            for one in report.findings
+        ],
+    )
+    if report.truncated:
+        note(f"cut to {len(report.findings)} of {report.findings_total} findings; raise --limit")
+
+
+def _shared(sequence: SplitLeakageSequence | None, group_label: str | None) -> str:
+    parts = [] if group_label is None else [f"group {group_label}"]
+    if sequence is not None:
+        parts.append(
+            f"source {sequence.source_id} @{sequence.left_position}/{sequence.right_position}"
+        )
+    return "; ".join(parts) or "-"
 
 
 @release_app.command("split-preview")

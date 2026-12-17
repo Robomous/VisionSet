@@ -9,6 +9,7 @@ are not returned: a descriptor names its stored blob by content hash.
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from pydantic import Field
 
@@ -34,6 +35,8 @@ from visionset.kernel.domain import (
     RepresentativenessParameters,
     SimilarityQuery,
     SplitFold,
+    SplitLeakageEvidence,
+    SplitLeakageQuery,
     SubsetMethod,
     SubsetParameters,
 )
@@ -625,3 +628,62 @@ def get_embedding_projection(
             ),
         )
         return wire.embedding_projection_report(report)
+
+
+def find_split_leakage(
+    project: ProjectRef,
+    tag: Annotated[
+        str,
+        Field(description="The release tag, compared case-sensitively; it needs a split recipe."),
+    ],
+    threshold: Annotated[
+        float, Field(description="The lowest cosine of a near pair: 0.5 to 1.")
+    ] = NEAR_DUPLICATE_DEFAULT_THRESHOLD,
+    candidates: Annotated[
+        int,
+        Field(description="How many nearest vectors of the other folds each retrieves: 1 to 50."),
+    ] = NEAR_DUPLICATE_DEFAULT_CANDIDATES,
+    limit: Annotated[int, Field(description="The most findings returned: 1 to 200.")] = (
+        NEAR_DUPLICATE_DEFAULT_LIMIT
+    ),
+    evidence: Annotated[
+        list[SplitLeakageEvidence] | None,
+        Field(
+            description="List only findings holding one of these kinds of evidence; all when "
+            "omitted. Pass `near_duplicate` alone to reach near duplicates ranked below many "
+            "sequence findings."
+        ),
+    ] = None,
+) -> shapes.SplitLeakage | Refusal:
+    """List pairs of a release's assets in different folds that may be one sample, to review.
+
+    Each finding names its `split_pair`, both assets with their fold, and every kind of
+    `evidence` it holds: `exact_identity` (same bytes), `shared_sequence` (one sequence, clip
+    or group label, with the positions or label in `sequence` and `group_label`) and
+    `near_duplicate` (the curated model's stored image vectors score at least `threshold`;
+    `similarity` is the cosine whenever both hold a vector). Two assets of one fold are never
+    a finding. Unless `near_duplicate_status` is `computed`, no pair was judged by vectors and
+    `vectors` is 0. Findings rank by kind of evidence, so `evidence` narrows the list; the
+    per-kind totals always count every finding.
+    Nothing runs a model, and nothing is reassigned, deleted or moved. Refuses with
+    `NO_SPLIT_RECIPE` for a release published without a recipe.
+    """
+    with from_arguments():
+        query = SplitLeakageQuery.model_validate(
+            {
+                "scope": {"kind": AnalyticsScopeKind.RELEASE, "id": UUID(int=0)},
+                "threshold": threshold,
+                "candidates": candidates,
+                "limit": limit,
+                **({} if evidence is None else {"evidence": evidence}),
+            }
+        )
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        release = ReleaseService(workspace).resolve(project, tag)
+        scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
+        model = workspace_embedder(workspace).model
+        report = QualityService(workspace).assess_split_leakage(
+            resolved.id, query.model_copy(update={"scope": scope}), model
+        )
+        return wire.split_leakage(report)

@@ -163,6 +163,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (embeddings.search_similar, READS),
     (embeddings.find_near_duplicates, READS),
     (embeddings.get_embedding_projection, READS),
+    (embeddings.find_split_leakage, READS),
     (annotations.list_asset_annotations, READS),
     (annotations.add_annotations, WRITES),
     (annotations.update_annotations, WRITES),
