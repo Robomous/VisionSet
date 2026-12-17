@@ -1,0 +1,433 @@
+/**
+ * Propagation from keyframes under the sequence timeline: the keyframe marks,
+ * the launch and what holds it back, progress and cancelling, and a review that
+ * writes nothing until an Accept. Rendered with the page's session held in a
+ * wrapper, because every claim here is about what is sent and what is said.
+ */
+
+import { screen, waitFor, within } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { useState, type JSX } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { QueryClient } from "@tanstack/react-query";
+
+import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
+import { stubResizeObserver } from "../testing/resizeObserver.js";
+import { TrackSequenceTools } from "./TrackSequenceTools";
+import { IDLE_PROPAGATION } from "./propagationModel";
+import { propagationKeys } from "./propagationQueries";
+import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
+import type { TimelineAsset } from "./trackTimelineModel";
+import type { Track, TrackSequence } from "./trackQueries";
+
+const JOB = "33333333-3333-4333-8333-333333333333";
+const SOURCE = "55555555-5555-4555-8555-555555555555";
+const SAM = "77777777-7777-4777-8777-777777777777";
+const DETECTOR = "88888888-8888-4888-8888-888888888888";
+const RUN = "99999999-9999-4999-8999-999999999999";
+
+const OCCURRENCES = [0, 1, 2, 3, 4, 5].map((position) => ({ id: `occ-${position}`, source_id: SOURCE, position, timestamp: null, asset_id: `a${position}` }));
+
+/** `a1` is a reviewed keyframe; `a5` is accepted, so a keyframe a run skips. */
+const JOB_ASSETS = new Map<string, TimelineAsset>(
+  OCCURRENCES.map((one, index) => {
+    const progress = one.asset_id === "a1" ? "annotated" : one.asset_id === "a5" ? "accepted" : "unannotated";
+    const locked = one.asset_id === "a5" ? "accepted, not writable here" : null;
+    return [one.asset_id, { index, locked, progress, annotations: progress === "unannotated" ? 0 : 1 }];
+  }),
+);
+
+const TRACK: Track = {
+  id: "track-1",
+  source_id: SOURCE,
+  label_class: "car",
+  external_id: null,
+  geometry_kind: "bbox",
+  observations: [{ occurrence_id: "occ-1", position: 1, asset_id: "a1", annotation_id: "ann-1", timestamp: null }],
+};
+
+const SEQUENCE: TrackSequence = { sourceId: SOURCE, heading: null, name: null, here: [OCCURRENCES[1]!], tracks: [TRACK], failure: null };
+
+function connection(id: string, modelId: string): Record<string, unknown> {
+  return {
+    id,
+    name: modelId.split("/")[1],
+    connection_type: "local",
+    model_id: modelId,
+    model_revision: "rev",
+    device: "cpu",
+    precision: null,
+    endpoint_url: null,
+    provider_id: "transformers",
+    credential_env: null,
+    origin: "huggingface",
+    setup_state: "ready",
+    allowed_actions: [],
+    capabilities: ["point_suggest"],
+    produces: ["mask"],
+    offers: [],
+    download: null,
+    integrity_check: null,
+    weights_cache: null,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+  };
+}
+
+const QUEUED = {
+  id: RUN,
+  type: "annotation.sequence_proposal",
+  state: "queued",
+  attempt: 1,
+  cancel_requested: false,
+  created_at: "2026-12-01T00:00:00Z",
+  started_at: null,
+  finished_at: null,
+  error: null,
+  error_code: null,
+  failures: [],
+  processed: 0,
+  total: null,
+  result: {},
+};
+
+const ORIGIN = {
+  job_id: JOB,
+  source_id: SOURCE,
+  start: 1,
+  end: 5,
+  direction: "forward",
+  schema_version: 1,
+  label_class: "car",
+  seeds: [
+    { source_id: SOURCE, occurrence_id: "occ-1", position: 1, asset_id: "a1", annotation_id: "ann-1", label_class: "car", geometry_type: "bbox", revision: "r1" },
+  ],
+  connection_id: SAM,
+  model_id: "facebook/sam2.1-hiera-tiny",
+  model_revision: "rev",
+  model_ref: "facebook/sam2.1-hiera-tiny@rev",
+  runtime: "transformers",
+  algorithm: "nearest_seed_v1",
+  known: [],
+};
+
+function proposal(position: number) {
+  return {
+    id: `p${position}`,
+    occurrence_id: `occ-${position}`,
+    position,
+    asset_id: `a${position}`,
+    content_hash: "ab".padEnd(64, "0"),
+    seed_annotation_id: "ann-1",
+    seed_occurrence_id: "occ-1",
+    rank: 0,
+    confidence: 0.9,
+    geometry: { type: "bbox", x: 10, y: 10, width: 20, height: 20 },
+    attributes: {},
+  };
+}
+
+function proposalSet(positions: readonly number[]) {
+  return { origin: ORIGIN, proposals: positions.map(proposal), skipped: [{ occurrence_id: "occ-5", position: 5, asset_id: "a5", progress: "accepted" }], discarded: 0, frames_run: positions.length };
+}
+
+function sequenceRun(state: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { id: RUN, state, done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, ...extra };
+}
+
+type Refusal = { status: number; body: { code: string; message: string } };
+
+interface World {
+  run: Record<string, unknown>;
+  connections: Record<string, unknown>[];
+  refuseLaunch: Refusal | null;
+  refuseAccept: Refusal | null;
+  accepted: Set<string>;
+  stale: Set<string>;
+  /** What a cancel turns the run into. */
+  onCancel: Record<string, unknown>;
+}
+
+let world: World;
+const sent: { method: string; path: string; body: unknown }[] = [];
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+function answer(method: string, path: string, body: unknown): Response {
+  if (path === `/sources/${SOURCE}/occurrences`) return json({ items: OCCURRENCES, total: OCCURRENCES.length });
+  if (path === "/inference/connections") return json({ items: world.connections, total: world.connections.length });
+  if (path === "/inference/providers") return json({ items: [], total: 0 });
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals`) {
+    return world.refuseLaunch === null ? json(QUEUED, 202) : json(world.refuseLaunch.body, world.refuseLaunch.status);
+  }
+  if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${RUN}`) return json(world.run);
+  if (method === "POST" && path === `/background-jobs/${RUN}/cancel`) {
+    world.run = world.onCancel;
+    return json({ ...QUEUED, state: "running", cancel_requested: true });
+  }
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/review`) {
+    const asked = body as { proposals: { id: string }[]; rejected: string[] };
+    return json({
+      proposals: asked.proposals.map((one) => ({
+        proposal: one,
+        status: world.accepted.has(one.id) ? "accepted" : world.stale.has(one.id) ? "stale" : asked.rejected.includes(one.id) ? "rejected" : "pending",
+      })),
+    });
+  }
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/accept`) {
+    if (world.refuseAccept !== null) return json(world.refuseAccept.body, world.refuseAccept.status);
+    const asked = body as { proposals: { id: string }[] };
+    for (const one of asked.proposals) world.accepted.add(one.id);
+    return json({ written: [], already_accepted: 0 });
+  }
+  return json({ code: "NOT_FOUND", message: `no ${path}` }, 404);
+}
+
+beforeEach(() => {
+  world = {
+    run: sequenceRun("running", { done: 1, total: 4 }),
+    connections: [connection(DETECTOR, "org/detector"), connection(SAM, "facebook/sam2.1-hiera-tiny")],
+    refuseLaunch: null,
+    refuseAccept: null,
+    accepted: new Set(),
+    stale: new Set(),
+    onCancel: sequenceRun("cancelled", { done: 1, total: 4, outcome: "cancelled", proposals: proposalSet([2]), unanswered: 3 }),
+  };
+  sent.length = 0;
+  stubResizeObserver();
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    const text = request.method === "GET" ? "" : await request.text();
+    const body = text === "" ? null : (JSON.parse(text) as unknown);
+    sent.push({ method: request.method, path, body });
+    return answer(request.method, path, body);
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const openAsset = vi.fn((_index: number, then: () => void) => then());
+const saveThen = vi.fn((then: () => void) => then());
+
+const LAUNCHED: TrackRunSession = {
+  ...IDLE_TRACK_RUN,
+  propagation: {
+    ...IDLE_PROPAGATION,
+    launch: { runId: RUN, jobId: JOB, sourceId: SOURCE, range: { start: 1, end: 5 }, direction: "forward", connectionName: "sam2.1-hiera-tiny" },
+  },
+};
+
+function Harness({ initial = IDLE_TRACK_RUN }: { readonly initial?: TrackRunSession }): JSX.Element {
+  const [session, setSession] = useState<TrackRunSession>(initial);
+  return (
+    <TrackSequenceTools
+      jobId={JOB}
+      batchId="batch"
+      schemaVersion={1}
+      sequence={SEQUENCE}
+      track={TRACK}
+      label={(one) => `${one.label_class} #1`}
+      currentPosition={1}
+      jobAssets={JOB_ASSETS}
+      openAsset={openAsset}
+      onFocus={() => {}}
+      session={session}
+      onSession={setSession}
+      withheld={null}
+      saveThen={saveThen}
+      selectedSeed={null}
+    />
+  );
+}
+
+const writes = (): { method: string; path: string; body: unknown }[] => sent.filter((one) => one.method !== "GET");
+const reviews = (): { rejected: string[] }[] =>
+  sent.filter((one) => one.path.endsWith("/sequence-proposals/review")).map((one) => one.body as { rejected: string[] });
+const launchReason = (): string | null => screen.getByTestId("propagation-launch").getAttribute("data-reason");
+
+async function openPanel(): Promise<void> {
+  await userEvent.click(await screen.findByTestId("propagation-toggle"));
+  await screen.findByTestId("propagation-panel");
+}
+
+async function chooseRun(): Promise<void> {
+  await openPanel();
+  await userEvent.click(within(screen.getByTestId("propagation-seed-occ-1")).getByRole("checkbox"));
+  await userEvent.click(screen.getByTestId("propagation-direction-forward"));
+  await userEvent.click(screen.getByTestId("propagation-fit"));
+}
+
+describe("the sequence timeline", () => {
+  it("marks each reviewed keyframe by icon and in words, with a legend that names it", async () => {
+    renderWithData(<Harness />);
+    const keyframe = await screen.findByTestId("track-cell-occ-1");
+    expect(keyframe.dataset["mark"]).toBe("keyframe");
+    expect(keyframe.getAttribute("aria-label")).toContain("reviewed keyframe");
+    expect(keyframe.querySelector('svg[data-mark="keyframe"]')).not.toBeNull();
+    expect(screen.getByTestId("track-cell-occ-5").dataset["mark"]).toBe("keyframe");
+    expect(screen.getByTestId("track-cell-occ-2").dataset["mark"]).toBeUndefined();
+    expect(screen.getByTestId("timeline-legend-keyframe").textContent).toContain("reviewed keyframe");
+  });
+
+  it("moves across the cells with Home and End and the arrows, one tab stop, and Enter opens the occurrence", async () => {
+    openAsset.mockClear();
+    renderWithData(<Harness />);
+    const current = await screen.findByTestId("track-cell-occ-1");
+    expect(within(screen.getByTestId("track-timeline")).getAllByRole("button").filter((one) => one.tabIndex === 0)).toEqual([current]);
+    current.focus();
+    await userEvent.keyboard("{End}");
+    expect(document.activeElement).toBe(screen.getByTestId("track-cell-occ-5"));
+    await userEvent.keyboard("{Home}");
+    expect(document.activeElement).toBe(screen.getByTestId("track-cell-occ-0"));
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{Enter}");
+    expect(openAsset).toHaveBeenCalledWith(2, expect.any(Function));
+  });
+});
+
+describe("launching a propagation", () => {
+  it("holds the launch back until a keyframe, a direction and a valid range are chosen, saying why", async () => {
+    renderWithData(<Harness />);
+    await openPanel();
+    expect(launchReason()).toBe("Choose a reviewed keyframe to start from.");
+    await userEvent.click(within(screen.getByTestId("propagation-seed-occ-1")).getByRole("checkbox"));
+    expect(launchReason()).toBe("Choose a direction.");
+    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    await userEvent.type(screen.getByTestId("propagation-start"), "1");
+    await userEvent.type(screen.getByTestId("propagation-end"), "9");
+    expect(launchReason()).toBe("Frame 9 is not a position of this sequence.");
+    await userEvent.clear(screen.getByTestId("propagation-end"));
+    await userEvent.type(screen.getByTestId("propagation-end"), "3");
+    expect(screen.getByTestId("propagation-check").textContent).toBe(
+      "No frame of 1–3 lies before the keyframes before another keyframe — widen the range or change direction.",
+    );
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    expect(writes()).toEqual([]);
+  });
+
+  it("fits the range to the keyframe, counts what it reaches, and sends the seeds, range, direction and SAM 2.1 model", async () => {
+    renderWithData(<Harness />);
+    await chooseRun();
+    expect((screen.getByTestId("propagation-start") as HTMLInputElement).value).toBe("1");
+    expect((screen.getByTestId("propagation-end") as HTMLInputElement).value).toBe("5");
+    expect(screen.getByTestId("propagation-check").textContent).toBe(
+      "5 frames in range · 3 to propagate into · 1 skipped: submitted, accepted, unjudged or another job's",
+    );
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      method: "POST",
+      path: `/jobs/${JOB}/sequence-proposals`,
+      body: { connection_id: SAM, source_id: SOURCE, start: 1, end: 5, direction: "forward", seeds: [{ occurrence_id: "occ-1", annotation_id: "ann-1" }] },
+    });
+    expect((await screen.findByTestId("propagation-status")).textContent).toBe("Propagating — 1 of 4 frames answered…");
+    expect(screen.getByTestId("propagation-progress")).toBeTruthy();
+  });
+
+  it("offers a model that is not SAM 2.1 with a note that the run will refuse it", async () => {
+    world.connections = [connection(DETECTOR, "org/detector")];
+    renderWithData(<Harness />);
+    await openPanel();
+    expect((await screen.findByTestId("propagation-other-model")).textContent).toContain("Only the SAM 2.1 checkpoints");
+  });
+
+  it("says a launch refusal in words", async () => {
+    world.refuseLaunch = { status: 409, body: { code: "ASSET_NOT_JUDGED", message: "not judged" } };
+    renderWithData(<Harness />);
+    await chooseRun();
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    expect((await screen.findByTestId("propagation-refusal")).textContent).toBe(
+      "A keyframe's frame holds a model's labels nobody has judged — confirm or edit them first.",
+    );
+  });
+
+  it("cancels a run, keeps the answered frames' proposals for review, and writes nothing", async () => {
+    renderWithData(<Harness />);
+    await chooseRun();
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await userEvent.click(await screen.findByTestId("propagation-cancel"));
+    await waitFor(() => expect(writes().map((one) => one.path)).toContain(`/background-jobs/${RUN}/cancel`));
+    await waitFor(() =>
+      expect(screen.getByTestId("propagation-status").textContent).toBe(
+        "Cancelled — 1 proposal from the frames answered are kept for review; 3 frames were never asked. Nothing was written.",
+      ),
+    );
+    expect((await screen.findByTestId("propagation-proposal-p2")).dataset["status"]).toBe("pending");
+    expect(writes().some((one) => one.path.endsWith("/accept"))).toBe(false);
+  });
+
+  it("says a model that opens no sequence session as a run-time refusal", async () => {
+    world.run = sequenceRun("failed", { error_code: "SEQUENCE_SESSION_UNSUPPORTED" });
+    renderWithData(<Harness initial={{ ...LAUNCHED, propagation: { ...LAUNCHED.propagation, open: true } }} />);
+    const status = await screen.findByTestId("propagation-status");
+    await waitFor(() => expect(status.textContent).toContain("only the SAM 2.1 checkpoints admitted for propagation can"));
+    expect(status.getAttribute("role")).toBe("alert");
+    expect(screen.queryByTestId("propagation-review")).toBeNull();
+  });
+});
+
+async function reviewing(queryClient: QueryClient = harnessQueryClient()): Promise<void> {
+  world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: proposalSet([2, 3, 4]) });
+  renderWithData(<Harness initial={LAUNCHED} />, { queryClient });
+  await screen.findByTestId("propagation-list");
+  await waitFor(() => expect(reviews().length).toBeGreaterThan(0));
+}
+
+describe("reviewing what a propagation proposed", () => {
+  it("marks each proposal on its own cell, and a reached frame with none as a gap", async () => {
+    await reviewing();
+    await waitFor(() => expect(screen.getByTestId("track-cell-occ-2").dataset["mark"]).toBe("pending"));
+    expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-label")).toContain("proposal pending");
+    expect(screen.getByTestId("track-cell-occ-5").dataset["mark"]).toBe("keyframe");
+    expect(screen.getByTestId("track-cell-occ-0").dataset["mark"]).toBeUndefined();
+    expect(screen.getByTestId("propagation-provenance").textContent).toContain("facebook/sam2.1-hiera-tiny @ rev");
+  });
+
+  it("sends a rejection only to the review, and accepts the kept proposals unchanged with their origin, all at once", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
+    await waitFor(() => expect(reviews().at(-1)?.rejected).toEqual(["p4"]));
+    await waitFor(() => expect(screen.getByTestId("propagation-proposal-p4").dataset["status"]).toBe("rejected"));
+    expect(screen.getByTestId("track-cell-occ-4").dataset["mark"]).toBe("rejected");
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await waitFor(() => expect(writes().filter((one) => one.path.endsWith("/accept"))).toHaveLength(1));
+    const accepted = writes().find((one) => one.path.endsWith("/accept"))!;
+    expect(accepted.body).toEqual({ origin: ORIGIN, proposals: [proposal(2), proposal(3)] });
+    expect(saveThen).toHaveBeenCalled();
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Nothing new was stored.");
+    await waitFor(() => expect(screen.getByTestId("propagation-proposal-p2").dataset["status"]).toBe("accepted"));
+    expect(screen.getByTestId("track-cell-occ-3").dataset["mark"]).toBe("accepted");
+  });
+
+  it("will not select a stale proposal, and says a refused acceptance stored nothing", async () => {
+    world.stale = new Set(["p3"]);
+    world.refuseAccept = { status: 409, body: { code: "PROPOSAL_STALE", message: "stale" } };
+    const queryClient = harnessQueryClient();
+    await reviewing(queryClient);
+    await waitFor(() => expect(screen.getByTestId("propagation-proposal-p3").dataset["status"]).toBe("stale"));
+    expect(screen.getByTestId("propagation-proposal-p3-select").getAttribute("data-disabled")).not.toBeNull();
+    expect(screen.getByTestId("track-cell-occ-3").dataset["mark"]).toBe("stale");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(
+      "Nothing was stored. A keyframe, the schema or the model changed since this run — those proposals no longer stand. Propagate again.",
+    );
+    expect(queryClient.getQueryData(propagationKeys.run(JOB, RUN))).toBeTruthy();
+  });
+
+  it("forgets the run on Discard all without sending anything", async () => {
+    await reviewing();
+    const before = writes().length;
+    await userEvent.click(screen.getByTestId("propagation-discard"));
+    expect(screen.queryByTestId("propagation-review")).toBeNull();
+    expect(writes()).toHaveLength(before);
+  });
+});

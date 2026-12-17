@@ -10,15 +10,16 @@
 
 import { Alert, AlertDescription, Button, cn } from "@robomous/ui-core";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ScanSearch } from "lucide-react";
-import { useEffect, useMemo, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { useConnections, useProviders, type Connection } from "../data/inferenceQueries";
 import { entriesOf } from "../screens/inferenceCatalog";
 import { useBackgroundJob } from "../screens/queries";
+import { SequencePropagation, usePropagationAnswer } from "./SequencePropagation";
 import { TrackProposalReview } from "./TrackProposalReview";
 import type { TrackFocus } from "./TrackRegion";
 import { TrackRunPanel } from "./TrackRunPanel";
-import { TrackTimeline } from "./TrackTimeline";
+import { SequenceMarkIcon, TrackTimeline } from "./TrackTimeline";
 import { Withheld } from "./Withheld";
 import {
   useAcceptTrackProposals,
@@ -43,11 +44,14 @@ import {
   type TrackRunOutcome,
   type TrackRunSession,
 } from "./trackRunModel";
+import { sequenceMarks, type PropagationSession, type SelectedSeed } from "./propagationModel";
 import {
   adjacentTrack,
   timelineCells,
   trackMove,
   trackMoveReason,
+  MARK_WORDS,
+  type SequenceMark,
   type TimelineAsset,
   type TimelineCell,
   type TrackMoveKind,
@@ -72,6 +76,8 @@ export interface TrackSequenceToolsProps {
   /** Why writing is withheld on this frame, or null. */
   readonly withheld: string | null;
   readonly saveThen: (then: () => void) => void;
+  /** The object selected on this frame, to seed a propagation from. */
+  readonly selectedSeed?: SelectedSeed | null;
 }
 
 const NOTHING: readonly never[] = [];
@@ -88,15 +94,35 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
   useDropStaleRun(props, answer, connections.data?.items, range);
   const shownSet = session.invalidated === null && launch?.sourceId === sequence.sourceId ? answer.proposals.data : undefined;
   const previewed = shownSet?.tracks.find((one) => one.id === session.preview);
-  const cells = useCells(props, occurrences, previewed, range, shownSet?.stopped_at ?? null);
+  const propagation = usePropagationAnswer(props.jobId, sequence.sourceId, session.propagation);
+  const marks = useMemo(
+    () => sequenceMarks({ occurrences, jobAssets: props.jobAssets, set: propagation.set, statuses: propagation.statuses }),
+    [occurrences, props.jobAssets, propagation.set, propagation.statuses],
+  );
+  const cells = useCells(props, occurrences, previewed, range, shownSet?.stopped_at ?? null, marks);
   const actions = useRunActions(props, formRange, shownSet);
+  const onPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
+    (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
+    [onSession],
+  );
+
+  function openPosition(position: number, assetId: string): void {
+    const index = props.jobAssets.get(assetId)?.index;
+    if (index === undefined) return;
+    props.openAsset(index, () => {
+      onSession((now) => ({ ...now, at: position }));
+      if (track !== null) props.onFocus({ trackId: track.id, position, passed: 0 });
+    });
+  }
 
   function openCell(cell: TimelineCell): void {
     if (cell.jobIndex === null) return;
-    props.openAsset(cell.jobIndex, () => {
-      onSession((now) => ({ ...now, at: cell.position }));
-      if (track !== null) props.onFocus({ trackId: track.id, position: cell.position, passed: 0 });
-    });
+    openPosition(cell.position, cell.assetId);
+  }
+
+  function openOccurrence(occurrenceId: string): void {
+    const occurrence = occurrences.find((one) => one.id === occurrenceId);
+    if (occurrence !== undefined) openPosition(occurrence.position, occurrence.asset_id);
   }
 
   return (
@@ -115,7 +141,7 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
       ) : (
         <TrackTimeline cells={cells} ghosted={previewed !== undefined} label="Frames of the sequence" onOpen={openCell} />
       )}
-      <Legend ghosted={previewed !== undefined} stopped={shownSet?.stopped_at != null} />
+      <Legend ghosted={previewed !== undefined} stopped={shownSet?.stopped_at != null} marks={marks} />
 
       <Button
         variant="ghost"
@@ -161,6 +187,25 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
       )}
 
       {session.outcome !== null && <RunOutcome outcome={session.outcome} />}
+
+      {occurrencesRead.data !== undefined && (
+        <SequencePropagation
+          jobId={props.jobId}
+          batchId={props.batchId}
+          sourceId={sequence.sourceId}
+          occurrences={occurrences}
+          track={track}
+          selectedSeed={props.selectedSeed ?? null}
+          jobAssets={props.jobAssets}
+          currentPosition={props.currentPosition}
+          session={session.propagation}
+          onSession={onPropagation}
+          answer={propagation}
+          withheld={props.withheld}
+          saveThen={props.saveThen}
+          openOccurrence={openOccurrence}
+        />
+      )}
     </section>
   );
 }
@@ -216,6 +261,7 @@ function useCells(
   previewed: TrackProposal | undefined,
   range: ChosenRange | null,
   stoppedAt: number | null,
+  marks: ReadonlyMap<string, SequenceMark>,
 ): readonly TimelineCell[] {
   const rangeStart = range?.start ?? null;
   const rangeEnd = range?.end ?? null;
@@ -229,8 +275,9 @@ function useCells(
         ghost: previewed?.frames.map((one) => ({ occurrenceId: one.occurrence_id, confidence: one.confidence })) ?? null,
         range: rangeStart === null || rangeEnd === null ? null : { start: rangeStart, end: rangeEnd },
         stoppedAt,
+        marks,
       }),
-    [occurrences, track, jobAssets, currentPosition, previewed, rangeStart, rangeEnd, stoppedAt],
+    [occurrences, track, jobAssets, currentPosition, previewed, rangeStart, rangeEnd, stoppedAt, marks],
   );
 }
 
@@ -467,7 +514,18 @@ function NavButton({
   );
 }
 
-function Legend({ ghosted, stopped }: { readonly ghosted: boolean; readonly stopped: boolean }): JSX.Element {
+const MARK_ORDER: readonly SequenceMark[] = ["keyframe", "pending", "accepted", "stale", "rejected", "gap"];
+
+function Legend({
+  ghosted,
+  stopped,
+  marks,
+}: {
+  readonly ghosted: boolean;
+  readonly stopped: boolean;
+  readonly marks: ReadonlyMap<string, SequenceMark>;
+}): JSX.Element {
+  const shown = new Set(marks.values());
   return (
     <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" aria-label="What the timeline shows">
       <li className="flex items-center gap-1">
@@ -489,6 +547,11 @@ function Legend({ ghosted, stopped }: { readonly ghosted: boolean; readonly stop
           <span aria-hidden="true" className="h-2.5 w-0.5 bg-warning" /> run stopped: frame already has work
         </li>
       )}
+      {MARK_ORDER.filter((mark) => shown.has(mark)).map((mark) => (
+        <li key={mark} className="flex items-center gap-1" data-testid={`timeline-legend-${mark}`}>
+          <SequenceMarkIcon mark={mark} className="size-3" /> {MARK_WORDS[mark]}
+        </li>
+      ))}
     </ul>
   );
 }

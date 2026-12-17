@@ -25,6 +25,7 @@ import { TrackRepair } from "./TrackRepair";
 import { TrackSequenceTools } from "./TrackSequenceTools";
 import { Withheld } from "./Withheld";
 import { useBackgroundJob } from "../screens/queries";
+import type { SelectedSeed } from "./propagationModel";
 import { rangeFrom, runInFlight, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
@@ -237,6 +238,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           onSession={props.onRun}
           withheld={props.withheld}
           saveThen={props.saveThen}
+          selectedSeed={selectedSeedOf(activeSequence.here, view.currentPosition, candidate, candidateServerId)}
         />
       )}
 
@@ -245,6 +247,18 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
       {outcome !== null && <OutcomeLine outcome={outcome} />}
     </div>
   );
+}
+
+/** The object selected on this frame, at the occurrence on screen, to seed a propagation from. */
+function selectedSeedOf(
+  here: readonly FrameOccurrence[],
+  position: number | null,
+  candidate: TrackCandidate | null,
+  annotationId: string | null,
+): SelectedSeed | null {
+  const occurrence = here.find((one) => one.position === position) ?? here[0];
+  if (candidate === null || occurrence === undefined) return null;
+  return { occurrence, annotationId, labelClass: candidate.labelClass, geometry: candidate.geometry };
 }
 
 function trackWriteRefusal(cause: unknown): string {

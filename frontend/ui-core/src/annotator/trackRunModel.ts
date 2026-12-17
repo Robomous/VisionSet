@@ -14,6 +14,7 @@ import { jobFailureProse, refusalProse } from "../data/refusals";
 import type { components } from "../generated/api";
 import { PROGRESS_LABEL } from "../screens/batchState";
 import { unavailableFor, type Unavailable } from "../screens/modelAvailability";
+import { IDLE_PROPAGATION, type PropagationSession } from "./propagationModel";
 import type { FrameOccurrence } from "./trackQueries";
 import { byPosition } from "./trackTimelineModel";
 
@@ -235,6 +236,8 @@ export interface TrackRunSession {
   /** Why the shown proposals were dropped; nothing is retried on its own. */
   readonly invalidated: string | null;
   readonly outcome: TrackRunOutcome | null;
+  /** Propagation from keyframes, kept beside the tracking run so stepping keeps it too. */
+  readonly propagation: PropagationSession;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -251,6 +254,7 @@ export const IDLE_TRACK_RUN: TrackRunSession = {
   preview: null,
   invalidated: null,
   outcome: null,
+  propagation: IDLE_PROPAGATION,
 };
 
 export function launched(session: TrackRunSession, launch: TrackRunLaunch): TrackRunSession {
