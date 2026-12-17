@@ -9,6 +9,7 @@ from visionset import wire
 from visionset.cli._output import document, note
 from visionset.kernel.domain import (
     EmbeddingOutlierReport,
+    EmbeddingProjectionReport,
     EmbeddingRepresentativenessReport,
     EmbeddingSubsetReport,
     ImageSignalReport,
@@ -130,6 +131,42 @@ def print_representativeness(report: EmbeddingRepresentativenessReport, *, json_
             typer.echo(f"  INFO     {one.uniqueness:.4f}  {one.asset_id}  cluster {one.cluster}")
     if report.truncated:
         note("Lists are cut; --json carries the counts and the cap.")
+
+
+def print_projection(report: EmbeddingProjectionReport, *, json_out: bool) -> None:
+    """The projection as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.embedding_projection_report(report))
+        return
+    given = report.parameters
+    typer.echo(
+        f"Embedding projection v{report.version}, {report.kind.value} vectors of "
+        f"{report.model.model_id}@{report.model.revision[:12]}: {report.current} current, "
+        f"{report.sampled} sampled, {report.stale} stale (not projected), {report.unusable} "
+        f"unusable, {report.compared} projected, {report.missing} missing; {given.method.value}, "
+        f"limit {given.limit}, seed {given.seed}."
+    )
+    note(report.note)
+    if report.reason is not None:
+        typer.echo(f"{report.status.value}: {report.reason}")
+        return
+    for point in report.points:
+        label = "" if point.label_class is None else f"  {point.label_class}"
+        region = "" if point.annotation_id is None else f"  annotation {point.annotation_id}"
+        if point.occurrence_id is not None:
+            region += f"  occurrence {point.occurrence_id}"
+        typer.echo(f"{point.x:>10.4f} {point.y:>10.4f}  {point.asset_id}{region}{label}")
+    for row in report.classes:
+        typer.echo(f"class {row.label}: {row.projected} of {row.members} projected")
+    if report.guaranteed_classes is not None:
+        typer.echo(f"{report.guaranteed_classes} of {len(report.classes)} classes guaranteed")
+    if report.quality is not None:
+        first, second = report.quality.explained_variance_ratio
+        typer.echo(
+            f"trustworthiness {report.quality.trustworthiness:.4f} at k={report.quality.k}, "
+            f"explained variance {first:.4f} + {second:.4f}"
+        )
+    typer.echo(f"digest {report.digest}")
 
 
 def print_subset(report: EmbeddingSubsetReport, *, json_out: bool) -> None:

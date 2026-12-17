@@ -110,6 +110,11 @@ LIMITS: Final[dict[str, Limit]] = {
         "No split preview over REST or in the browser.",
         "the browser has no consumer for it, and a route would grow the published API for none",
     ),
+    "projection-not-rest": Limit(
+        "surfaces.md",
+        "No embedding projection over REST or in the browser.",
+        "the OpenAPI document is near its size ceiling and the report has no browser consumer yet",
+    ),
     "import-over-rest": Limit(
         "surfaces.md",
         "No dataset import over REST or in the browser.",
@@ -390,6 +395,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("dataset representativeness"),
         _o("get_embedding_representativeness"),
         _v("embed_representativeness"),
+    ),
+    "dataset_projection": Operation(
+        _o("dataset projection"),
+        _o("get_embedding_projection"),
+        _v("embed_projection"),
+        rest=_no("projection-not-rest"),
     ),
     "dataset_subset": Operation(
         _o("dataset subset"), _o("get_embedding_subset"), _v("embed_subset")

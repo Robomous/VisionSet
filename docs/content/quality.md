@@ -1296,6 +1296,179 @@ The report itself took under 0.25 s for 80 vectors of 768 values.
 - **No region comparison over a release**, and no exact groups for regions.
 - **Nothing acts on it.** No deletion, merge, split change or label change follows from a report.
 
+## Embedding projection
+
+The projection report draws a dataset's stored vectors on a plane, for a person to look at: a
+scatter of the vectors in two dimensions, with a bounded, seeded sample when there are many, and
+enough metadata to reproduce it and to tell when it has gone stale. It is read-only: nothing in the
+dataset is changed, and `read_only` and `note` say so in every report.
+
+**A projection is a picture and never a similarity.** Distance in the plane is not distance between
+vectors: points close together may be far apart in the vectors, and the reverse. Do not rank,
+filter, select or deduplicate by it. Similarity is the cosine of the stored vectors, which the
+[outlier](#embedding-outliers), [representativeness](#embedding-uniqueness-and-representativeness)
+and [subset](#embedding-subsets) reports and the vector index answer. A selection made on the
+plot maps back through each point's `asset_id`, `annotation_id` and `occurrence_id`: for region
+vectors to the annotation and its occurrence, but for whole-image vectors (`kind=asset`) the
+annotation and occurrence are null, so a selection maps to assets.
+
+```python
+quality.project_embeddings(dataset.id, model, ProjectionParameters(limit=300, seed=7))
+quality.project_embeddings(
+    dataset.id, model, ProjectionParameters(min_per_class=3), kind=EmbeddingSubjectKind.REGION
+)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.project_embeddings(dataset_id, model, parameters=None, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
+| REST | not offered; see [Limits](#limits-3) |
+| CLI | `visionset dataset projection -p PROJECT [--kind asset\|region] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]` |
+| MCP | `get_embedding_projection(project, kind?, limit?, k?, seed?, min_per_class?, ...)` |
+
+The SDK, the CLI and MCP return the same report for the same state and parameters; the CLI exits 0
+whenever the projection was produced. The model rules are those of
+[embedding outliers](#embedding-outliers): the SDK reads the vectors of the `EmbeddingModel` it is
+given, whose revision must be pinned, and the CLI and MCP those of the curated SigLIP 2 model. It
+runs no model: vectors must already be stored.
+
+### Method
+
+`method` is `pca`, the only method shipped: principal component analysis of the unit-normalised
+vectors, to the two leading components, in pure Python with no numerical library. The pairwise
+cosine distances give the Gram matrix of the unit vectors, which is double-centred; its two leading
+eigenvectors are found by power iteration (at most 300 steps, stopping when an iterate moves less
+than 1e-9) from a start drawn from `seed`, each later one with the earlier ones projected out. A
+point's coordinates are its entries of those eigenvectors scaled by the square roots of their
+eigenvalues, rounded to 6 places.
+
+**Reproducibility.** The same vectors, parameters, `seed` and `runtime` give the same coordinates,
+whatever order the vectors came in: subjects are ordered by name and the only randomness is the
+SplitMix64 stream described under
+[representativeness](#embedding-uniqueness-and-representativeness). An eigenvector is only defined
+up to its sign, so it is fixed: the entry of largest magnitude (the lowest position on a tie) is
+positive. When nothing is sampled `seed` only picks the start of the iteration, and a result with
+`converged` true does not depend on it: other seeds moved no point by 1e-4 in the evaluation. When
+two neighbouring leading variances are equal or nearly so (a regular polygon of vectors, three
+orthogonal vectors), an axis is only defined up to a rotation inside that plane, and the start
+decides it; `converged` is then false (see below). `runtime`
+records the VisionSet version, the Python version and an `algorithm` string that changes whenever the
+arithmetic could move a coordinate; a report is comparable only with one that agrees on all three.
+
+**UMAP is not shipped.** The issue asked to evaluate a seeded UMAP as an optional nonlinear
+method. It is not offered: it needs a dependency (`umap-learn` brings numba and scikit-learn) and
+this project adds none without a decision, and a nonlinear method would need its own reproducibility
+evidence (UMAP's results depend on library and BLAS versions, and parallel runs are only seeded
+reproducible when run single-threaded). `method` is an enum so a second value can be added without
+changing the contract. Until then a plot shows the two linear directions of greatest variance, not
+a manifold.
+
+### Which vectors are projected
+
+`current`, `stale`, `unusable` and `missing` mean what they do for
+[embedding subsets](#which-vectors-are-chosen-among): only current vectors of one kind are
+projected, a stale one is counted and never projected, and `missing` counts the members that hold no
+current vector under the model.
+
+**Bounded sampling.** Every pair of vectors is compared, so a call projects at most `limit` vectors
+(at most 500). When more are current, a seeded sample is drawn from their descriptors first, and
+only the sample's vectors are read. For region vectors each class first gets `min_per_class` of its
+members (all of them when it has fewer), drawn by seed, so a rare class survives; the rest of the
+`limit` is then filled uniformly from every vector not yet drawn.
+
+**More classes than `limit`.** When `min_per_class` is left at its default and the classes' minimums
+cannot all fit in `limit` (more classes than vectors the call can project), the minimum is
+guaranteed to a seeded subset of the classes, drawn in a seeded order and taken while they fit, and
+the other classes are sampled like everything else. `guaranteed_classes` says how many classes got
+their minimum, out of the `classes` listed. A `min_per_class` given explicitly that does not fit
+is refused with `INVALID_PROJECTION_PARAMETERS` and the numbers, and the message suggests a larger
+`limit` only while one is possible. Whole-image vectors have no
+class, so `min_per_class` with `kind=asset` is refused, and it reads as null. `current` counts every
+current vector, `sampled` how many were drawn, `unusable` those of them that cannot be compared (a
+zero vector, or one of another dimension than most), and `compared` the points projected. The draw
+comes before the comparability check, so `compared` can be below `limit` and a class can have fewer
+points than its minimum, even none: in `classes`, `members` counts the class's current vectors and
+`projected` those that are points.
+
+**A stale projection is identified.** `digest` is a SHA-256 of the sorted subjects compared, each
+named by its asset, annotation and embedding key, and for region vectors its class; a key holds the
+model and the content (or, for a region, the geometry and the extraction rule), so a re-embedded,
+edited or replaced vector changes it, and so does relabelling a region. A client holding an earlier projection asks again and compares `digest`, `parameters` and
+`runtime`: all three equal means the same coordinates, and a different `digest` means the plot no
+longer shows the dataset. A vector outside the sample that changes does not change `digest`, and
+a sample that is the whole dataset is as stale as the dataset is.
+
+### Quality of a projection
+
+`quality` is computed exactly on the sample and carries:
+
+- `trustworthiness` at `k` (default 5), from Venna and Kaski: 1 minus the rank-weighted share of
+  points that entered a point's `k` nearest neighbours in the plane without being among its `k`
+  nearest in the vectors. 1 is a plane that kept every neighbourhood; the score of a random layout
+  is about 0.5. Ties in either space go to the lower subject name. It needs `2k + 1` points: a
+  `limit` below that is refused with `INVALID_PROJECTION_PARAMETERS`, and fewer comparable vectors
+  than that make the status `not_enough_vectors`.
+- `explained_variance_ratio`, the share of the vectors' variance each of the two components carries.
+  Their sum is how much of the data the picture can hold at all.
+- `converged`, false when power iteration stopped at its cap (isotropic noise), or when the
+  variance of the first and second, or of the second and third, components differ by less than one
+  part in a million, so the plane or an axis is not unique. The coordinates are then deterministic
+  for the seed but depend on it, and the explained variance is low or the axes arbitrary.
+
+### When nothing is projected
+
+`status` is `projected` or `not_enough_vectors`, with a `reason`: fewer comparable vectors than
+`2k + 1`, or vectors that all point the same way once normalised, so no direction carries
+variance. There is no
+`too_many_vectors`: more vectors than `limit` are sampled instead.
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `method` | `pca` | `pca` |
+| `limit` | 500 | 3 to 500; at least `2k + 1` |
+| `k` | 5 | 1 to 50 |
+| `seed` | 0 | 0 to 2147483647 |
+| `min_per_class` | 1 for `region`, none for `asset` | 0 to 500 |
+
+A value out of range, or `limit` below `2k + 1`, is refused with `INVALID_PROJECTION_PARAMETERS` (422;
+exit 1 on the CLI) before any vector is read.
+
+### What the report carries
+
+`version` (currently 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction`,
+`parameters` (with the class minimum resolved), `read_only` (always true), `note`, `status`,
+`reason`, `current`, `sampled`, `stale`, `unusable`, `compared`, `missing`, `digest`, `runtime`,
+`points`, `classes`, `guaranteed_classes` and `quality`. Each point has `asset_id`, `annotation_id`, `occurrence_id`,
+`key`, `label_class` (null for whole-image vectors), `x` and `y`, in subject-name order. `classes`
+lists every class among the current region vectors with its `members` and how many are `projected`.
+The report carries no time. Adding a field does not change `version`; removing, renaming or
+re-meaning a field, a score or a status does.
+
+### Limits
+
+- **REST is not offered.** The published OpenAPI document is near its size ceiling, and a route
+  would grow it for a report whose only consumer so far is a person at a terminal or an agent; raising
+  the ceiling is a separate decision. The browser has no scatter view yet either. See
+  [surfaces](surfaces.md#intended-limits).
+- **PCA is linear.** It shows the directions of greatest variance; clusters that differ along
+  other directions overlap, and on real embeddings the two components often carry a small share of
+  the variance (see `explained_variance_ratio`). No nonlinear method is shipped; see above.
+- **A plane is not a similarity** and neighbourhoods are only kept as well as `trustworthiness` says.
+  Read that score before reading a cluster into a plot.
+- **The draw precedes the comparability check.** A drawn vector that turns out unusable is not
+  replaced, so `compared` can fall below `limit`, and a class held to its minimum can end with
+  fewer points than that, or none (`projected` in `classes`).
+- **A sample is a sample.** Above `limit` vectors, a plot shows a seeded subset that keeps each
+  region class's minimum and is otherwise uniform; a large class is thinned, so counts in the
+  plot are not the dataset's counts.
+- **Every default is uncalibrated** and was evaluated on synthetic data only (see
+  [Evaluation protocol](#evaluation-protocol)), not on real embeddings.
+- **At most 500 vectors per call.** The pairwise distances dominate: 500 vectors of 768 dimensions
+  take about 4 seconds on a laptop even in the worst case where power iteration reaches its cap,
+  besides reading them, and about 20 MiB beyond the vectors themselves.
+- **The sign and rotation of the plane are conventions**, fixed so that reports compare; do not
+  read an axis as a meaning.
+
 ## Evaluation protocol
 
 The diagnostics were evaluated on deterministic synthetic data with known labels, at their
@@ -1423,6 +1596,56 @@ ceiling, so a slow machine does not fail it.
 The data is synthetic and the numbers are for these scenes: they show that the preview computes
 what this page describes and that the defaults separate the cases built here, not an accuracy on
 real images.
+
+### Embedding projections
+
+The issue behind the projection asked for PCA as a deterministic baseline, neighbourhood preservation
+and runtime and memory, with sampling that keeps rare classes. **Data.** For each of the seeds 1, 2
+and 3, vectors of 32 dimensions around four random unit directions, each a class: `road`, 60
+members with per-coordinate Gaussian spread 0.02; `car`, 60 with 0.05; `tree`, 40 with 0.08; and
+`sign`, 8 with 0.02, the rare one. **Method.** The shipped report over region vectors with `k` 5 and
+the scene's seed, at the given `limit`; at 168 nothing is sampled. The random layout is a seeded
+uniform square scored with the same trustworthiness on the same sample. Everything is the mean over
+the three seeds. Class agreement is the share of points whose nearest class centroid in the plane is
+their own class.
+
+| Limit | Projected | Trustworthiness | Random layout | Explained variance | Class agreement |
+| --- | --- | --- | --- | --- | --- |
+| 40 | 40 | 0.933 | 0.510 | 0.843 | 1.000 |
+| 100 | 100 | 0.904 | 0.513 | 0.814 | 1.000 |
+| 168 | 168 | 0.887 | 0.509 | 0.825 | 1.000 |
+
+PCA keeps the neighbourhoods far better than a random layout, which scores about 0.5, and the four
+known scenes stay separate in the plane. Trustworthiness falls a little as more points are
+projected, and the two components hold about four fifths of the variance of these four scenes.
+
+**Reproducibility.** The same input, parameters and seed give identical coordinates. With nothing
+sampled, the seed only picks the start of power iteration, and the seeds 1, 2 and 3 on one scene
+moved no point by 1e-4. The test asserts both.
+
+**Rare-class retention.** The same scenes with `sign` cut to 3 members, a `limit` of 30 of the 163
+vectors, and seeds 1 to 12:
+
+| Minimum per class | Seeds keeping the rare class | Rare members kept |
+| --- | --- | --- |
+| 1 | 12 of 12 | 1.25 of 3 |
+| 0 | 6 of 12 | 0.58 of 3 |
+
+Without a class minimum the sample is uniform and loses the rare class in half the seeds; the default
+minimum keeps it in all of them. The minimum is a floor, not a share, so a rare class stays thin.
+
+**Runtime and memory.** 500 vectors of 768 dimensions of isotropic noise, the worst case because power
+iteration then runs to its cap of 300 steps for both components (`converged` is false and the
+trustworthiness is about 0.57), measured once on a laptop: about 4 seconds, nearly all of it the
+pairwise distances and the iteration, and about 20 MiB of allocations beyond the vectors for 500
+vectors of 32 dimensions. The tests assert only loose ceilings (30 seconds and 200 MiB), so a slow
+machine does not fail them.
+
+**UMAP.** Not evaluated: it is not shipped, for the reasons under
+[Method](#method). The comparison the issue asked for waits on a dependency decision.
+
+The data is synthetic and the numbers are for these scenes: they show that the projection computes
+what this page describes, not an accuracy on real images.
 
 ### Image signals
 

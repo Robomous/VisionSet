@@ -2245,6 +2245,74 @@ class SimilaritySearch(TypedDict):
     next_cursor: str | None
 
 
+class ProjectionParameters(TypedDict):
+    method: str
+    limit: int
+    k: int
+    seed: int
+    min_per_class: int | None
+
+
+@closed
+class ProjectionPoint(TypedDict):
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    key: str
+    label_class: str | None
+    x: float
+    y: float
+
+
+@closed
+class ProjectionClass(TypedDict):
+    label: str
+    members: int
+    projected: int
+
+
+@closed
+class ProjectionQuality(TypedDict):
+    k: int
+    trustworthiness: float
+    explained_variance_ratio: list[float]
+    converged: bool
+
+
+@closed
+class ProjectionRuntime(TypedDict):
+    visionset: str
+    python: str
+    algorithm: str
+
+
+@closed
+class EmbeddingProjectionReport(TypedDict):
+    version: int
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelIdentity
+    kind: str
+    extraction: RegionExtractionRule
+    parameters: ProjectionParameters
+    read_only: bool
+    note: str
+    status: str
+    reason: str | None
+    current: int
+    sampled: int
+    stale: int
+    unusable: int
+    compared: int
+    missing: int
+    digest: str
+    guaranteed_classes: int | None
+    runtime: ProjectionRuntime
+    points: list[ProjectionPoint]
+    classes: list[ProjectionClass]
+    quality: ProjectionQuality | None
+
+
 @closed
 class NearDuplicateSubjectRow(TypedDict):
     key: str

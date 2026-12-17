@@ -38,6 +38,7 @@ from visionset.kernel.domain import (
     EmbeddingEvidence,
     EmbeddingModel,
     EmbeddingOutlierReport,
+    EmbeddingProjectionReport,
     EmbeddingRepresentativenessReport,
     EmbeddingSubjectKind,
     EmbeddingSubsetReport,
@@ -57,6 +58,7 @@ from visionset.kernel.domain import (
     NearDuplicateReport,
     NearDuplicateSubject,
     OutlierParameters,
+    ProjectionParameters,
     QualityCode,
     QualityIssue,
     QualityReport,
@@ -77,6 +79,7 @@ from visionset.kernel.domain import (
     asset_embedding_key,
 )
 from visionset.kernel.domain.embedding_outliers import OutlierSubject, assess_outliers, too_many
+from visionset.kernel.domain.embedding_projection import assess_projection, sample_names
 from visionset.kernel.domain.embedding_representativeness import (
     GroupedSubject,
     assess_representativeness,
@@ -733,6 +736,56 @@ class QualityService:
             refused=read.refused,
         )
 
+    def project_embeddings(
+        self,
+        dataset_id: UUID,
+        model: EmbeddingModel,
+        parameters: ProjectionParameters | None = None,
+        *,
+        kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> EmbeddingProjectionReport:
+        """Project a bounded, seeded sample of the trunk's current stored vectors of ``kind`` to
+        two dimensions, for looking at them.
+
+        Read-only: reads descriptors and the sampled vectors only, runs no model and changes
+        nothing. More than ``parameters.limit`` current vectors are sampled, keeping a minimum of
+        each class for region vectors. Currency is as in :meth:`assess_embedding_outliers`.
+        The plane is a picture: its distances are never a similarity score, and the report says
+        so. Members with no current vector are counted in ``missing``.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            InvalidProjectionParameters: a class minimum on whole-image vectors, which have no
+                single class, or class minimums the ``limit`` cannot hold.
+            WorkspaceCorrupt: a member names an asset that is not stored, or a sampled vector's
+                blob is gone or altered.
+        """
+        asked = parameters or ProjectionParameters()
+        given = asked.for_kind(kind)
+        read = self._grouped_vectors(
+            dataset_id,
+            model,
+            kind,
+            extraction,
+            kind is EmbeddingSubjectKind.REGION,
+            lambda _: None,
+            (given, asked.min_per_class is not None),
+        )
+        return assess_projection(
+            subject_id=read.subject_id,
+            model=model,
+            kind=kind,
+            extraction=extraction,
+            parameters=given,
+            sampled=read.current,
+            population=read.population,
+            population_classes=read.classes,
+            missing=len(read.missing),
+            stale=read.stale,
+            guaranteed_classes=read.guaranteed_classes,
+        )
+
     def _grouped_vectors(
         self,
         dataset_id: UUID,
@@ -741,6 +794,7 @@ class QualityService:
         extraction: RegionExtraction,
         by_class: bool,
         too_many: Callable[[int], str | None],
+        sampling: tuple[ProjectionParameters, bool] | None = None,
     ) -> _GroupedRead:
         with self._workspace.unit_of_work() as uow:
             uow.read_snapshot()
@@ -753,6 +807,22 @@ class QualityService:
 
         def group(annotation_id: UUID | None) -> str | None:
             return classes.get(annotation_id) if by_class and annotation_id else None
+
+        population = len(scan.current)
+        sizes = Counter(label for one in scan.current if (label := group(one[1])) is not None)
+        guaranteed: int | None = None
+        if sampling is not None:
+            drawn = sample_names(
+                [(_name_of(one), group(one[1])) for one in scan.current],
+                sampling[0],
+                strict=sampling[1],
+            )
+            guaranteed = drawn.guaranteed_classes if by_class else None
+            scan = _Scan(
+                [one for one in scan.current if _name_of(one) in drawn.names],
+                scan.stale,
+                scan.missing,
+            )
 
         current = [
             GroupedSubject(
@@ -775,6 +845,9 @@ class QualityService:
             [group(one[1]) for one in scan.missing],
             scan.stale,
             refused,
+            population,
+            dict(sizes),
+            guaranteed,
         )
 
     def assess_near_duplicates(
@@ -1021,6 +1094,14 @@ class _GroupedRead:
     missing: list[str | None]
     stale: int
     refused: str | None
+    population: int
+    classes: dict[str, int]
+    guaranteed_classes: int | None = None
+
+
+def _name_of(one: _Named) -> str:
+    asset_id, annotation_id, _, key = one
+    return f"{asset_id}:{annotation_id or ''}:{key}"
 
 
 @dataclass(frozen=True, slots=True)

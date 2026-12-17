@@ -28,6 +28,7 @@ from visionset.kernel.domain import (
     NearDuplicateQuery,
     OutlierMethod,
     OutlierParameters,
+    ProjectionParameters,
     RegionExtraction,
     RepresentativenessGrouping,
     RepresentativenessParameters,
@@ -562,3 +563,65 @@ def find_near_duplicates(
         model = workspace_embedder(workspace).model
         report = QualityService(workspace).assess_near_duplicates(resolved.id, query, model)
         return wire.near_duplicates(report)
+
+
+def get_embedding_projection(
+    project: ProjectRef,
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        Field(description="`asset` projects whole-image vectors, `region` region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    limit: Annotated[
+        int | None, Field(description="Most vectors projected, 3 to 500; more are sampled.")
+    ] = None,
+    k: Annotated[
+        int | None, Field(description="Neighbourhood size of the trustworthiness score; default 5.")
+    ] = None,
+    seed: Annotated[
+        int | None, Field(description="Seed of the sample and the projection; default 0.")
+    ] = None,
+    min_per_class: Annotated[
+        int | None,
+        Field(
+            description="Region vectors only: members of each class kept when sampling; default "
+            "1, 0 turns it off."
+        ),
+    ] = None,
+    context_margin: ContextMargin = _DEFAULTS.context_margin,
+    min_side: MinSide = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.EmbeddingProjectionReport | Refusal:
+    """Project stored vectors to two dimensions under the curated model, reproducibly.
+
+    `points` give each vector's `x` and `y` with its `asset_id`, `annotation_id`, `occurrence_id`
+    and `label_class`, so a selection maps back to assets (`kind=asset`, where `annotation_id` and
+    `occurrence_id` are null) or to regions and their occurrences (`kind=region`). More than
+    `limit` current vectors are sampled by `seed`, keeping `min_per_class` of each region class
+    (`guaranteed_classes` says how many classes got it); `current`, `sampled`, `stale`,
+    `unusable`, `compared` and `missing` count what was read, `classes` shows each class's
+    `projected` share, and `digest` with `parameters` and `runtime` identifies the inputs: a
+    projection whose digest differs from a fresh one is stale. `quality` gives `trustworthiness`
+    and the explained variance. Distance in the plane is not similarity and the `note` says so:
+    never rank or select by it. Read-only; runs no model. Invalid parameters are refused with
+    `INVALID_PROJECTION_PARAMETERS`.
+    """
+    with opened_workspace() as workspace:
+        parameters = ProjectionParameters.overriding(
+            limit=limit, k=k, seed=seed, min_per_class=min_per_class
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        report = QualityService(workspace).project_embeddings(
+            dataset.id,
+            workspace_embedder(workspace).model,
+            parameters,
+            kind=kind,
+            extraction=RegionExtraction(
+                context_margin=context_margin,
+                min_side=min_side,
+                square=square,
+                mask_outside=mask_outside,
+            ),
+        )
+        return wire.embedding_projection_report(report)

@@ -139,6 +139,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.InvalidImageSignalThresholds: "INVALID_IMAGE_SIGNAL_THRESHOLDS",
     errors.InvalidOutlierParameters: "INVALID_OUTLIER_PARAMETERS",
     errors.InvalidRepresentativenessParameters: "INVALID_REPRESENTATIVENESS_PARAMETERS",
+    errors.InvalidProjectionParameters: "INVALID_PROJECTION_PARAMETERS",
     errors.InvalidSubsetParameters: "INVALID_SUBSET_PARAMETERS",
     errors.InvalidSuspicionThresholds: "INVALID_SUSPICION_THRESHOLDS",
     errors.InvalidMissingThresholds: "INVALID_MISSING_THRESHOLDS",

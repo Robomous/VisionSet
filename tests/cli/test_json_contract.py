@@ -132,6 +132,7 @@ from visionset.kernel.domain import (
     EmbeddingModel,
     EmbeddingOutlier,
     EmbeddingOutlierReport,
+    EmbeddingProjectionReport,
     EmbeddingProvenance,
     EmbeddingRepresentativenessReport,
     EmbeddingSubjectKind,
@@ -173,6 +174,12 @@ from visionset.kernel.domain import (
     PreLabelConfirmation,
     PreLabelRun,
     ProjectDigest,
+    ProjectionClass,
+    ProjectionParameters,
+    ProjectionPoint,
+    ProjectionQuality,
+    ProjectionRuntime,
+    ProjectionStatus,
     ProjectStage,
     ProjectStats,
     Proposal,
@@ -530,6 +537,39 @@ EMBEDDING_SUBSET = EmbeddingSubsetReport(
             classes_selected=1,
             redundancy=0.5,
         ),
+    ),
+)
+
+EMBEDDING_PROJECTION = EmbeddingProjectionReport(
+    subject_id=str(ASSET.id),
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    kind=EmbeddingSubjectKind.REGION,
+    extraction=RegionExtraction(context_margin=0.2, mask_outside=True),
+    parameters=ProjectionParameters(limit=20, k=2, seed=7, min_per_class=1),
+    status=ProjectionStatus.PROJECTED,
+    current=30,
+    sampled=20,
+    stale=1,
+    unusable=1,
+    compared=19,
+    missing=2,
+    digest="d" * 64,
+    guaranteed_classes=1,
+    runtime=ProjectionRuntime(visionset="1.0.0", python="3.13.0", algorithm="pca/1"),
+    points=(
+        ProjectionPoint(
+            asset_id=ASSET.id,
+            annotation_id=uuid4(),
+            occurrence_id=uuid4(),
+            key="k",
+            label_class="sign",
+            x=0.5,
+            y=-0.25,
+        ),
+    ),
+    classes=(ProjectionClass(label="sign", members=9, projected=4),),
+    quality=ProjectionQuality(
+        k=2, trustworthiness=0.9, explained_variance_ratio=(0.5, 0.25), converged=True
     ),
 )
 
@@ -1541,6 +1581,7 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("restore_summary", wire.restore_summary(RESTORE_SUMMARY)),
     ("export_replay", wire.export_replay(EXPORT_REPLAY)),
     ("missing_annotation_report", wire.missing_annotation_report(MISSING_ANNOTATION_REPORT)),
+    ("embedding_projection_report", wire.embedding_projection_report(EMBEDDING_PROJECTION)),
 ]
 
 
@@ -1635,6 +1676,7 @@ SHAPES: dict[str, Any] = {
     "embedding_subset_report": shapes.EmbeddingSubsetReport,
     "similarity_search": shapes.SimilaritySearch,
     "near_duplicates": shapes.NearDuplicates,
+    "embedding_projection_report": shapes.EmbeddingProjectionReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

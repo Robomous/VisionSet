@@ -305,6 +305,17 @@ from visionset.kernel.domain.embedding_outliers import (
     OutlierParameters,
     OutlierStatus,
 )
+from visionset.kernel.domain.embedding_projection import (
+    EMBEDDING_PROJECTION_VERSION,
+    EmbeddingProjectionReport,
+    ProjectionClass,
+    ProjectionMethod,
+    ProjectionParameters,
+    ProjectionPoint,
+    ProjectionQuality,
+    ProjectionRuntime,
+    ProjectionStatus,
+)
 from visionset.kernel.domain.embedding_region import (
     DEFAULT_REGION_EXTRACTION,
     RegionCrop,
@@ -1759,6 +1770,15 @@ __all__ = [
     "RepresentativenessParameters",
     "RepresentativenessStatus",
     "RepresentativenessSubject",
+    "EMBEDDING_PROJECTION_VERSION",
+    "EmbeddingProjectionReport",
+    "ProjectionClass",
+    "ProjectionMethod",
+    "ProjectionParameters",
+    "ProjectionPoint",
+    "ProjectionQuality",
+    "ProjectionRuntime",
+    "ProjectionStatus",
     "EMBEDDING_SUBSET_VERSION",
     "EmbeddingSubsetReport",
     "SubsetClass",
