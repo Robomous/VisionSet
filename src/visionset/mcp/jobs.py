@@ -71,6 +71,7 @@ from visionset.mcp._resolve import ConnectionRef, identifier
 from visionset.mcp._surface import mcp_job
 from visionset.mcp._workspace import opened_workspace
 from visionset.mcp.batches import (
+    ClassMinimumConfidenceChoice,
     Geometries,
     JobPreLabelOutcome,
     LabelPolicyChoice,
@@ -160,6 +161,7 @@ def pre_label_job(
     job_id: JobRef,
     connection: ConnectionRef,
     minimum_confidence: MinimumConfidenceChoice = None,
+    class_minimum_confidence: ClassMinimumConfidenceChoice = None,
     replace_model_labels: Annotated[
         StrictBool,
         Field(
@@ -211,6 +213,7 @@ def pre_label_job(
             PreLabelParameters(
                 connection_id=resolved_connection.id,
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_minimum_confidence,
                 replace_model_labels=replace_model_labels,
                 geometries=geometry_selection(geometries),
                 task=named_task(task),

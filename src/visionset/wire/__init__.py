@@ -1138,6 +1138,7 @@ def inference_provenance(value: InferenceProvenance) -> shapes.InferenceProvenan
         "task": None if value.task is None else value.task.value,
         "prompt": None if value.prompt is None else value.prompt.value,
         "runtime": value.runtime,
+        "minimum_confidence": value.minimum_confidence,
         "components": [inference_component(one) for one in value.components],
     }
 

@@ -276,6 +276,15 @@ at most 1,000 images and compare at most 500 embedding vectors per query; see th
   `0`. The editor keeps corrected masks exclusive only while its "One mask per pixel" setting is on,
   so an overlap drawn with it off is resolved on export by the lower class id. ONNX export was tried and works for a fixed input size; UperNet
   has no ONNX runtime path.
+- **A confidence floor is a cut on an uncalibrated score, and calibration is not available.** A
+  pre-label run's `minimum_confidence`, and the per-class `class_minimum_confidence` floors that
+  replace it for named classes, compare a model's raw score, which is not a probability and is not
+  comparable across models, families or classes. Nothing here measures how often a label above a
+  floor is right, so a floor is chosen by looking at what it admits, and nothing is accepted
+  because it cleared one: every label lands `pre_labeled` for a person. Per-class floors are
+  offered by the SDK, REST, the CLI and MCP. Floors per pipeline are not offered: they need typed
+  pipeline stages (#1754), which are not built, and there is no pipeline registry to name a
+  pipeline by. A floor is per schema class only.
 - **OWLv2 and OWL-ViT are measured on a handful of photographs, not for quality.** Both ran on real
   weights on 2026-12-05, on three COCO and scikit-image photographs, on CPU and two CUDA GPUs.
   Their sigmoid scores run lower than Grounding DINO's - OWL-ViT's right answers scored 0.16 to

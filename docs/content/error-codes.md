@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-213 codes, alphabetical.
+214 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_ANNOTATION` | 422 | An annotation does not satisfy the schema version its batch pinned. |  |  |
 | `INVALID_ATTRIBUTE_VALUE` | 422 | An attribute value is the wrong type, or outside a ``select``'s options. |  |  |
 | `INVALID_CLASS_SELECTION` | 422 | An export's class selection cannot be applied to the release. |  |  |
+| `INVALID_CONFIDENCE_FLOOR` | 422 | A per-class confidence floor is out of range, not finite, or names a class no run writes. |  |  |
 | `INVALID_EXPORT_TARGET` | 500 | An exporter's target declaration is defective. |  |  |
 | `INVALID_IMAGE_SIGNAL_THRESHOLDS` | 422 | An image-signal threshold is out of range, not finite, or contradicts another. |  |  |
 | `INVALID_MISSING_THRESHOLDS` | 422 | A missing-annotation threshold is out of range or not finite, or names a bad class. |  |  |

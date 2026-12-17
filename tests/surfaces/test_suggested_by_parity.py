@@ -26,6 +26,7 @@ RECORD = {
     "task": "detect",
     "prompt": "point_suggest",
     "runtime": "stub",
+    "minimum_confidence": None,
     "components": [],
 }
 

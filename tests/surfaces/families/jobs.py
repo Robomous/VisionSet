@@ -625,6 +625,10 @@ def _job_launch(job: str, connection: str = "known", observe: bool = True) -> di
     return {"job": job, "connection": connection, "observe": observe}
 
 
+def _floor_launch(floors: dict[str, float]) -> dict[str, Any]:
+    return {"job": "job", "connection": "known", "floors": floors}
+
+
 def _project_launch(
     project: str = "known",
     connection: str = "known",
@@ -866,6 +870,40 @@ PRE_LABEL_SCENARIOS: tuple[Scenario, ...] = (
         prepare=READY,
         refusal="INFERENCE_CONNECTION_NOT_FOUND",
     ),
+    Scenario(
+        "prelabel-class-floor-at-the-score-keeps-the-label",
+        "project",
+        "prelabel_class_floors",
+        _floor_launch({"sign": 0.9}),
+        NO_SDK,
+        prepare=READY,
+    ),
+    Scenario(
+        "prelabel-class-floor-above-the-score-writes-nothing",
+        "project",
+        "prelabel_class_floors",
+        _floor_launch({"sign": 0.91}),
+        NO_SDK,
+        prepare=READY,
+    ),
+    Scenario(
+        "prelabel-class-floor-unknown-class",
+        "project",
+        "prelabel_class_floors",
+        _floor_launch({"plane": 0.5}),
+        NO_SDK,
+        prepare=READY,
+        refusal="LABEL_CLASS_NOT_IN_SCHEMA",
+    ),
+    Scenario(
+        "prelabel-class-floor-conflicts-with-a-live-run-without-floors",
+        "project",
+        "prelabel_class_floors",
+        _floor_launch({"sign": 0.5}),
+        NO_SDK,
+        prepare=JOINABLE,
+        refusal="PRE_LABEL_RUN_CONFLICT",
+    ),
 )
 
 
@@ -1044,6 +1082,23 @@ class RestVerbs:
             observed=observe,
         )
 
+    def prelabel_class_floors(self, job: str, connection: str, floors: dict[str, float]) -> Outcome:
+        with _runtime():
+            response = self.client.post(
+                f"/jobs/{_which(self, job)}/pre-label",
+                json={
+                    "connection_id": str(_connection(self, connection)),
+                    "class_minimum_confidence": floors,
+                },
+            )
+            answer = self._answer(response, 202)
+            if "refused" in answer:
+                return answer
+            run = self._answer(self.client.get(f"/background-jobs/{answer['id']}"), 200)
+        return self._fold(
+            run, lambda found: ok(annotations_written=found["result"]["annotations_written"])
+        )
+
     def prelabel_project(self, project: str, connection: str, batches: list[str] | None) -> Outcome:
         with _runtime():
             response = self.client.post(
@@ -1145,6 +1200,20 @@ class CliVerbs:
                 self._prelabel_after() if observe else [],
                 observed=observe,
             ),
+        )
+
+    def prelabel_class_floors(self, job: str, connection: str, floors: dict[str, float]) -> Outcome:
+        flags = [f"--class-minimum-confidence={name}={floor}" for name, floor in floors.items()]
+        with _runtime():
+            code, body = self._run(
+                "job",
+                "pre-label",
+                str(_which(self, job)),
+                str(_connection(self, connection)),
+                *flags,
+            )
+        return self._fold(
+            code, body, lambda found: ok(annotations_written=found["annotations_written"])
         )
 
     def prelabel_project(self, project: str, connection: str, batches: list[str] | None) -> Outcome:
@@ -1251,6 +1320,16 @@ class McpVerbs:
                 ),
                 job_id=str(_which(self, job)),
                 connection=str(_connection(self, connection)),
+            )
+
+    def prelabel_class_floors(self, job: str, connection: str, floors: dict[str, float]) -> Outcome:
+        with _runtime():
+            return self._fold(
+                "pre_label_job",
+                lambda found: ok(annotations_written=found["annotations_written"]),
+                job_id=str(_which(self, job)),
+                connection=str(_connection(self, connection)),
+                class_minimum_confidence=floors,
             )
 
     def prelabel_project(self, project: str, connection: str, batches: list[str] | None) -> Outcome:

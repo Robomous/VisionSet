@@ -451,6 +451,22 @@ def test_a_text_below_the_floor_is_dropped_before_it_is_written(reading: Fixture
     assert outcome.annotations_written == 1
 
 
+def test_a_text_class_floor_replaces_the_run_floor_and_is_recorded(reading: Fixture) -> None:
+    reading.pool = ReaderPool((read("faint", confidence=0.2), read("clear", confidence=0.9)))
+
+    _run(reading, class_minimum_confidence={"word": 0.2})
+    kept = _stored(reading)
+    assert sorted(one.attributes["text"] for one in kept) == ["clear", "faint"]
+    assert {one.inference.minimum_confidence for one in kept if one.inference} == {0.2}
+
+
+def test_a_text_class_floor_above_a_reading_drops_it(reading: Fixture) -> None:
+    reading.pool = ReaderPool((read("faint", confidence=0.5), read("clear", confidence=0.9)))
+
+    _run(reading, class_minimum_confidence={"word": 0.6})
+    assert [one.attributes["text"] for one in _stored(reading)] == ["clear"]
+
+
 def test_an_unreadable_text_is_discarded_when_its_class_has_no_legibility_attribute(
     tmp_path: Path,
 ) -> None:

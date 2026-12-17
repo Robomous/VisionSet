@@ -123,6 +123,10 @@ class InferenceProvenance(BaseModel):
     prompt: ModelCapability | None = None
     #: The inference driver that ran it (``sam``, ``grounding-dino``, ``http``, …).
     runtime: str | None = None
+    #: The score floor this label cleared when a pre-label run wrote it: the floor of
+    #: its class if the run set one, else the run's own. A cut on an uncalibrated
+    #: model score, never a probability. ``None`` when not recorded.
+    minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     #: The stages of a composite pipeline, in the order they ran, the last being
     #: the one whose output is the label and so matching ``model_id`` and
     #: ``model_revision``. Empty for a single model, and for every label written

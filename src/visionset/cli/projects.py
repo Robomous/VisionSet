@@ -35,6 +35,7 @@ from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._progress import Progress
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import (
+    ClassMinimumConfidenceOption,
     GeometryOption,
     LabelPolicyOption,
     MinimumConfidenceOption,
@@ -42,6 +43,7 @@ from visionset.cli.batches import (
     TaskOption,
     announce_join,
     announce_plan,
+    class_floors_of,
     finish_pre_label,
 )
 from visionset.cli.inference import ConnectionArgument
@@ -315,6 +317,7 @@ def project_pre_label(
         ),
     ] = None,
     minimum_confidence: MinimumConfidenceOption = None,
+    class_minimum_confidence: ClassMinimumConfidenceOption = None,
     label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
     geometry: GeometryOption = None,
     task: TaskOption = None,
@@ -341,6 +344,7 @@ def project_pre_label(
             PreLabelParameters(
                 connection_id=InferenceConnectionService(service).resolve(connection).id,
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_floors_of(class_minimum_confidence),
                 geometries=geometry_selection(geometry),
                 task=named_task(task),
                 prompt=named_prompt(prompt),

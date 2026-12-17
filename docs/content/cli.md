@@ -64,8 +64,8 @@ visionset batch add-assets|remove-assets BATCH_ID --asset ASSET_ID...
 visionset batch repin BATCH_ID [--allow-destructive]
 visionset batch delete BATCH_ID [--yes]
 visionset batch approve BATCH_ID [--jobs-of N] [--start]
-visionset batch pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
-visionset project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
+visionset batch pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
+visionset project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
 visionset batch start|promote BATCH_ID
 visionset batch complete|finish BATCH_ID [--promote]
 
@@ -76,7 +76,7 @@ visionset job next JOB_ID [-n COUNT]
 visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
-visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
+visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
 visionset job cancel-pre-label JOB_ID
 visionset job abandon-pre-label JOB_ID --run RUN_ID --owner OWNER [--yes]
 
@@ -733,7 +733,10 @@ or shapes what it finds will land as, and every class of the pinned schema it is
 the reason - a class the prompt omits labels nothing, and afterwards there is only the silence to
 explain. `--label-policy` (`multi_label`, the default, or `single_label`) and the floor a run that only
 classifies applies when `--minimum-confidence` is left out are in
-[batches](batches.md#pre-labeling). `--replace-model-labels` widens the run to frames a previous run labeled and nobody has
+[batches](batches.md#pre-labeling). `--class-minimum-confidence CLASS=FLOOR` (repeatable, on all
+three `pre-label` commands) gives one schema class a floor of its own; a floor is a cut on an
+uncalibrated score, not a probability, and accepts nothing
+([by class](batches.md#confidence-floors-by-class)). `--replace-model-labels` widens the run to frames a previous run labeled and nobody has
 touched since, superseding those labels - except on an asset another batch, open or completed, holds
 `annotated`, `review_pending` or `accepted`, or one already in the dataset, whose confirmed labels
 are never replaced - and the summary then reads `, replaced K earlier model label(s)`, plus

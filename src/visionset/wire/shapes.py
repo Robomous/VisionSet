@@ -694,6 +694,7 @@ class InferenceProvenance(TypedDict):
     task: str | None
     prompt: str | None
     runtime: str | None
+    minimum_confidence: float | None
     components: list[InferenceComponent]
 
 
