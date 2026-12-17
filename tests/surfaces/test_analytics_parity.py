@@ -25,11 +25,20 @@ from tests.surfaces.families.analytics import (
     REVIEW_IDS,
     relabel,
     seeded,
+    seeded_with_another_dataset,
     store_review_labels,
 )
 from tests.surfaces.test_cross_surface_parity import _surface
 
-from visionset.kernel.services import ReleaseService, WorkspaceService
+from visionset.kernel import AnalyticsComparisonRefused
+from visionset.kernel.domain import (
+    AnalyticsComparisonQuery,
+    AnalyticsMetric,
+    AnalyticsQuery,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
+)
+from visionset.kernel.services import AnalyticsService, ReleaseService, WorkspaceService
 
 
 @pytest.fixture()
@@ -405,3 +414,149 @@ def test_the_cli_prints_a_facet_column_and_an_unavailable_reason(world: world_.W
         line.split() for line in binned.stdout.splitlines()
     ]
     assert "reason: needs predictions supplied by an explicit evaluation" in missing.stdout
+
+
+def _compared(answer: dict[str, Any]) -> dict[str, Any]:
+    assert "body" in answer, answer
+    body = answer["body"]
+    for side in ("baseline", "proposed"):
+        body[side]["scope"].pop("computed_at")
+    return body
+
+
+COMPARISONS = [
+    ({"scope": "dataset"}, {"scope": "release"}, {"metric": "class_counts"}),
+    ({"scope": "release"}, {"scope": "dataset"}, {"metric": "split_breakdown"}),
+    ({"scope": "dataset"}, "lane", {"metric": "class_distribution"}),
+    ("sign", "lane", {"metric": "object_count_histogram"}),
+]
+
+
+@pytest.mark.parametrize(("baseline", "proposed", "knobs"), COMPARISONS)
+def test_the_same_comparison_reads_identically_through_every_surface(
+    surfaces: dict[str, Any], baseline: Any, proposed: Any, knobs: dict[str, Any]
+) -> None:
+    sdk = surfaces["sdk"]
+    sides = [
+        side if isinstance(side, dict) else {"selection": sdk._an_bucket(side)}
+        for side in (baseline, proposed)
+    ]
+
+    answers = _everywhere(surfaces, lambda surface: _compared(surface._a_compare(*sides, knobs)))
+
+    reference = answers["sdk"]
+    assert reference["deltas"], reference
+    for name, body in answers.items():
+        assert body == reference, f"{name} differs from sdk"
+    tokens = [one["token"] for one in reference["overlap"].values()] + [
+        one["selection"]["token"] for one in reference["proposed"]["buckets"]
+    ]
+    pages = _everywhere(
+        surfaces, lambda surface: [surface._a_occurrences(token, None, None) for token in tokens]
+    )
+    for name, found in pages.items():
+        assert found == pages["sdk"], f"{name} resolves differently from sdk"
+
+
+def test_a_comparison_leaves_the_release_untouched(
+    world: world_.World, surfaces: dict[str, Any]
+) -> None:
+    before = _release_state(world)
+
+    _everywhere(
+        surfaces,
+        lambda surface: _compared(
+            surface._a_compare(
+                {"scope": "release"}, {"scope": "dataset"}, {"metric": "class_counts"}
+            )
+        ),
+    )
+
+    assert _release_state(world) == before
+
+
+def test_the_cli_comparison_names_compatibility_deltas_and_overlap(world: world_.World) -> None:
+    argv = ["analytics", "compare", "-p", world_.PROJECT, "--metric", "class_counts"]
+    result = cli_run(world.root, *argv, "--baseline-release", world_.TAG)
+
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0].startswith("baseline: release ")
+    assert lines[1].startswith("proposed: dataset ")
+    assert "compatible: no" in lines
+    assert "  folds: true -> false" in lines
+    assert [line.split() for line in lines if line.startswith(("KEY", "lane", "sign"))] == [
+        ["KEY", "FACET", "BASELINE", "PROPOSED", "DELTA"],
+        ["lane", "-", "-", "2", "-"],
+        ["sign", "-", "3", "3", "-"],
+    ]
+    assert any(line.startswith("shared (3 asset(s)): ") for line in lines)
+
+
+def _cli_compare(world: world_.World, project: str, *argv: str) -> dict[str, Any]:
+    base = ["analytics", "compare", "-p", project, "--metric", "class_counts"]
+    result = cli_run(world.root, *base, *argv, "--json")
+    assert result.exit_code == 1, result.output
+    return json.loads(result.stdout)["error"]
+
+
+def _mcp_compare(project: str, **arguments: Any) -> dict[str, Any]:
+    called = mcp_call("compare_analytics", project=project, metric="class_counts", **arguments)
+    assert called.is_error is False and called.structured_content is not None, called
+    return called.structured_content["error"]
+
+
+def test_both_sides_are_validated_before_either_is_read(
+    world: world_.World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = _cli_compare(
+        world,
+        world_.PROJECT,
+        "--baseline-release",
+        "no-such-tag",
+        "--proposed-release",
+        world_.TAG,
+        "--proposed-selection",
+        "t",
+    )
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+    mcp = _mcp_compare(
+        world_.PROJECT, baseline_tag="no-such-tag", proposed_tag=world_.TAG, proposed_selection="t"
+    )
+
+    assert cli["code"] == mcp["code"] == "VALIDATION_ERROR"
+
+
+def test_two_selection_sides_are_held_to_the_named_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = world_.build(tmp_path / "ws", "promoted")
+    seeded_with_another_dataset(made)
+    with WorkspaceService.open(made.root) as workspace:
+        scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=made.named["other"])
+        query = AnalyticsQuery(scope=scope, metric=AnalyticsMetric.CLASS_COUNTS)
+        selection = AnalyticsService(workspace).query(query).selection
+        assert selection is not None
+        foreign = selection.token
+        with pytest.raises(AnalyticsComparisonRefused):
+            AnalyticsService(workspace).compare(
+                AnalyticsComparisonQuery.model_validate(
+                    {
+                        "baseline": {"selection": foreign},
+                        "proposed": {"selection": foreign},
+                        "metric": "class_counts",
+                        "project": made.project_id,
+                    }
+                )
+            )
+    sides = ("--baseline-selection", foreign, "--proposed-selection", foreign)
+    arguments = {"baseline_selection": foreign, "proposed_selection": foreign}
+
+    cli_missing = _cli_compare(made, "does-not-exist", *sides)
+    cli_mismatch = _cli_compare(made, world_.PROJECT, *sides)
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(made.root))
+    mcp_missing = _mcp_compare("does-not-exist", **arguments)
+    mcp_mismatch = _mcp_compare(world_.PROJECT, **arguments)
+
+    assert cli_missing["code"] == mcp_missing["code"] == "PROJECT_NOT_FOUND"
+    assert cli_mismatch["code"] == mcp_mismatch["code"] == "ANALYTICS_COMPARISON_REFUSED"

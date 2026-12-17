@@ -23,6 +23,8 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.services import AnalyticsService, WorkspaceService
 from visionset.server.analytics_models import (
+    AnalyticsComparisonBody,
+    AnalyticsComparisonOut,
     AnalyticsMetricInfoOut,
     AnalyticsMetricPage,
     AnalyticsQueryBody,
@@ -76,6 +78,22 @@ def query_release_analytics(
     """
     query = body.to_query(AnalyticsScopeKind.RELEASE, release_id, _model(workspace, body))
     return AnalyticsResultOut.of(AnalyticsService(workspace).query(query))
+
+
+@router.post("/compare", responses=documented(404, 409))
+def compare_analytics(
+    workspace: WorkspaceDep, body: AnalyticsComparisonBody
+) -> AnalyticsComparisonOut:
+    """Measure one metric over two sides of one project and compare them. Read-only.
+
+    A side is a dataset or release `scope`, or a `selection` token that narrows its own scope.
+    Each side's result is the ordinary query's, unpaged; differences that make the buckets
+    incomparable are listed in `incompatibilities` and withhold every delta. Sides of two
+    projects are refused, and one stale token fails the whole call. Limits and refusals:
+    `docs/content/analytics.md`.
+    """
+    model = None if body.embedding_model is None else workspace_embedder(workspace).model
+    return AnalyticsComparisonOut.of(AnalyticsService(workspace).compare(body.to_query(model)))
 
 
 @router.get("/selections/{token}/occurrences", responses=documented(404, 409))

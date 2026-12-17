@@ -7,6 +7,7 @@ and by the architecture tests in ``tests/architecture/``.
 """
 
 from visionset.kernel.errors import (
+    AnalyticsComparisonRefused,
     AnalyticsScopeUnsupported,
     AnalyticsSelectionStale,
     AnalyticsTokenInvalid,
@@ -345,6 +346,7 @@ __all__ = [
     "InvalidSequenceRequest",
     "SequenceLimitExceeded",
     "SuggestionCandidatesExceeded",
+    "AnalyticsComparisonRefused",
     "AnalyticsScopeUnsupported",
     "AnalyticsSelectionStale",
     "AnalyticsTokenInvalid",

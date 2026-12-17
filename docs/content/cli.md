@@ -110,6 +110,7 @@ visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] 
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset analytics metrics --project P [--release TAG] [--json]
 visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
+visionset analytics compare --project P --metric M [--baseline-release TAG | --baseline-selection TOKEN] [--proposed-release TAG | --proposed-selection TOKEN] [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--json]   # read-only
 visionset analytics occurrences TOKEN [--limit N] [--offset N] [--json]
 visionset dataset show --project P
 visionset dataset stats --project P                      # the trunk, not the project

@@ -178,6 +178,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "ExampleModelMismatch": (409, "EXAMPLE_MODEL_MISMATCH"),
     "ExampleBankNotEmbedded": (409, "EXAMPLE_BANK_NOT_EMBEDDED"),
     "SuggestionCandidatesExceeded": (422, "SUGGESTION_CANDIDATES_EXCEEDED"),
+    "AnalyticsComparisonRefused": (422, "ANALYTICS_COMPARISON_REFUSED"),
     "AnalyticsScopeUnsupported": (422, "ANALYTICS_SCOPE_UNSUPPORTED"),
     "AnalyticsSelectionStale": (409, "ANALYTICS_SELECTION_STALE"),
     "AnalyticsTokenInvalid": (422, "ANALYTICS_TOKEN_INVALID"),

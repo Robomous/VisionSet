@@ -38,6 +38,9 @@ ANALYTICS_DEFAULT_LIMIT = 50
 ANALYTICS_MAX_FILTER_CLASSES = 16
 #: The longest token or cursor accepted; anything longer is refused unread.
 ANALYTICS_MAX_TOKEN_LENGTH = 8192
+#: Selection tokens one token may nest, itself included: a comparison's side token may nest
+#: one fewer, so every token the comparison mints still resolves.
+ANALYTICS_MAX_SELECTION_DEPTH = 3
 #: Images one query or drill-down page may decode, counted after its filters.
 ANALYTICS_MAX_DECODED_IMAGES = 1000
 #: Vectors one query or drill-down page may compare, counted after its filters. Every pair is
@@ -340,6 +343,8 @@ class SelectionPayload(BaseModel):
     )
     #: A digest of the stored vectors a similarity bucket compared.
     vectors: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The selection token a comparison side narrowed this scope's members to.
+    within: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _canonical_bytes(document: Any) -> bytes:

@@ -36,20 +36,20 @@ import type { components, operations } from "./api";
 
 type Schemas = components["schemas"];
 
-export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
-  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance"] as const);
+export const checkAnalyticsDeltaOut: Check<Schemas["AnalyticsDeltaOut"]> =
+  /*#__PURE__*/ object({ "baseline": [true, either([isInteger, isNumber, isNull] as const)], "delta": [true, either([isInteger, isNumber, isNull] as const)], "facet": [true, either([isString, isNull] as const)], "key": [true, isString], "proposed": [true, either([isInteger, isNumber, isNull] as const)] } as const);
+
+export const checkAnalyticsIncompatibilityOut: Check<Schemas["AnalyticsIncompatibilityOut"]> =
+  /*#__PURE__*/ object({ "baseline": [true, either([isString, isNull] as const)], "field": [true, isString], "proposed": [true, either([isString, isNull] as const)] } as const);
 
 export const checkAnalyticsMetric: Check<Schemas["AnalyticsMetric"]> =
   /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives", "label_verification", "confidence_distribution", "review_queue", "class_confusion", "precision_recall"] as const);
 
-export const checkAnalyticsMetricInfoOut: Check<Schemas["AnalyticsMetricInfoOut"]> =
-  /*#__PURE__*/ object({ "available": [true, isBoolean], "group_by": [true, arrayOf(checkAnalyticsGroupBy)], "name": [true, checkAnalyticsMetric], "reason": [true, either([isString, isNull] as const)], "unit": [true, isString] } as const);
-
-export const checkAnalyticsMetricPage: Check<Schemas["AnalyticsMetricPage"]> =
-  /*#__PURE__*/ object({ "items": [true, arrayOf(checkAnalyticsMetricInfoOut)], "total": [true, isInteger] } as const);
-
 export const checkSelectionRefOut: Check<Schemas["SelectionRefOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "token": [true, isString] } as const);
+
+export const checkAnalyticsOverlapOut: Check<Schemas["AnalyticsOverlapOut"]> =
+  /*#__PURE__*/ object({ "only_baseline": [true, checkSelectionRefOut], "only_proposed": [true, checkSelectionRefOut], "shared": [true, checkSelectionRefOut] } as const);
 
 export const checkAnalyticsBucketOut: Check<Schemas["AnalyticsBucketOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "facet": [true, either([isString, isNull] as const)], "key": [true, isString], "per_asset": [true, either([isNumber, isNull] as const)], "selection": [true, checkSelectionRefOut], "value": [true, either([isInteger, isNumber] as const)] } as const);
@@ -59,6 +59,9 @@ export const checkAnalyticsCoverageOut: Check<Schemas["AnalyticsCoverageOut"]> =
 
 export const checkAnalyticsDenominatorOut: Check<Schemas["AnalyticsDenominatorOut"]> =
   /*#__PURE__*/ object({ "name": [true, isString], "value": [true, isInteger] } as const);
+
+export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
+  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance"] as const);
 
 export const checkAnalyticsHistogramOut: Check<Schemas["AnalyticsHistogramOut"]> =
   /*#__PURE__*/ object({ "counts": [true, arrayOf(isInteger)], "edges": [true, arrayOf(isNumber)] } as const);
@@ -80,6 +83,15 @@ export const checkAnalyticsStatus: Check<Schemas["AnalyticsStatus"]> =
 
 export const checkAnalyticsResultOut: Check<Schemas["AnalyticsResultOut"]> =
   /*#__PURE__*/ object({ "buckets": [true, arrayOf(checkAnalyticsBucketOut)], "coverage": [true, either([checkAnalyticsCoverageOut, isNull] as const)], "denominator": [true, either([checkAnalyticsDenominatorOut, isNull] as const)], "denominators": [true, arrayOf(checkAnalyticsDenominatorOut)], "group_by": [true, either([checkAnalyticsGroupBy, isNull] as const)], "histogram": [true, either([checkAnalyticsHistogramOut, isNull] as const)], "metric": [true, checkAnalyticsMetric], "next_cursor": [true, either([isString, isNull] as const)], "provenance": [true, either([checkAnalyticsProvenanceOut, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "scope": [true, checkAnalyticsScopeOut], "selection": [true, either([checkSelectionRefOut, isNull] as const)], "status": [true, checkAnalyticsStatus], "unit": [true, either([isString, isNull] as const)] } as const);
+
+export const checkAnalyticsComparisonOut: Check<Schemas["AnalyticsComparisonOut"]> =
+  /*#__PURE__*/ object({ "baseline": [true, checkAnalyticsResultOut], "compatible": [true, isBoolean], "deltas": [true, arrayOf(checkAnalyticsDeltaOut)], "incompatibilities": [true, arrayOf(checkAnalyticsIncompatibilityOut)], "metric": [true, checkAnalyticsMetric], "overlap": [true, checkAnalyticsOverlapOut], "proposed": [true, checkAnalyticsResultOut], "schema_version": [true, isInteger] } as const);
+
+export const checkAnalyticsMetricInfoOut: Check<Schemas["AnalyticsMetricInfoOut"]> =
+  /*#__PURE__*/ object({ "available": [true, isBoolean], "group_by": [true, arrayOf(checkAnalyticsGroupBy)], "name": [true, checkAnalyticsMetric], "reason": [true, either([isString, isNull] as const)], "unit": [true, isString] } as const);
+
+export const checkAnalyticsMetricPage: Check<Schemas["AnalyticsMetricPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkAnalyticsMetricInfoOut)], "total": [true, isInteger] } as const);
 
 export const checkBboxBody: Check<Schemas["BboxBody"]> =
   /*#__PURE__*/ object({ "height": [true, isNumber], "type": [true, lit("bbox")], "width": [true, isNumber], "x": [true, isNumber], "y": [true, isNumber] } as const);
@@ -942,6 +954,7 @@ export const checkClearAssetCalibration = checkNoContent;
 export const checkClearAssetDepth = checkNoContent;
 export const checkClearSourceCalibration = checkNoContent;
 export const checkCommitVideoImport = checkBatchOut;
+export const checkCompareAnalytics = checkAnalyticsComparisonOut;
 export const checkCompareSchemaVersions = checkSchemaDiffOut;
 export const checkCompleteBatch = checkBatchOut;
 export const checkCompleteJob = checkJobOut;

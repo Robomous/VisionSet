@@ -94,6 +94,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "list_metrics": "list_analytics_metrics",
             "query": "query_dataset_analytics query_release_analytics",
             "resolve_selection": "list_selection_occurrences",
+            "compare": "compare_analytics",
         }
     ),
     "AnnotationService": _service(

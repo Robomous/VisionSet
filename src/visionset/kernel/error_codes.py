@@ -69,6 +69,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ExampleModelMismatch: "EXAMPLE_MODEL_MISMATCH",
     errors.ExampleBankNotEmbedded: "EXAMPLE_BANK_NOT_EMBEDDED",
     errors.SuggestionCandidatesExceeded: "SUGGESTION_CANDIDATES_EXCEEDED",
+    errors.AnalyticsComparisonRefused: "ANALYTICS_COMPARISON_REFUSED",
     errors.AnalyticsScopeUnsupported: "ANALYTICS_SCOPE_UNSUPPORTED",
     errors.AnalyticsSelectionStale: "ANALYTICS_SELECTION_STALE",
     errors.AnalyticsTokenInvalid: "ANALYTICS_TOKEN_INVALID",

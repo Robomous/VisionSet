@@ -343,6 +343,7 @@ class Reshaped:
 
 
 CLI_JSON: dict[str, Any] = {
+    "analytics compare": wire_analytics.AnalyticsComparison,
     "analytics metrics": wire_analytics.AnalyticsMetricPage,
     "analytics occurrences": wire_analytics.OccurrenceRefPage,
     "analytics query": wire_analytics.AnalyticsResult,

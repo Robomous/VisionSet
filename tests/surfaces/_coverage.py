@@ -511,6 +511,9 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "query_release_analytics": Operation(
         _o("analytics query"), _o("query_analytics"), _v("analytics_query_release")
     ),
+    "compare_analytics": Operation(
+        _o("analytics compare"), _o("compare_analytics"), _v("analytics_compare")
+    ),
     "list_selection_occurrences": Operation(
         _o("analytics occurrences"),
         _o("list_selection_occurrences"),

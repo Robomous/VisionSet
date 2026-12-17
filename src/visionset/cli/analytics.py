@@ -22,6 +22,8 @@ from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
+    AnalyticsComparison,
+    AnalyticsComparisonQuery,
     AnalyticsEmbeddingModel,
     AnalyticsMetric,
     AnalyticsMetricInfo,
@@ -244,6 +246,142 @@ def _print_result(result: AnalyticsResult) -> None:
         typer.echo(f"selection ({result.selection.assets} asset(s)): {result.selection.token}")
     if result.next_cursor is not None:
         typer.echo(f"next cursor: {result.next_cursor}")
+
+
+def _side(
+    workspace: WorkspaceService, project: str, tag: str | None, token: str | None
+) -> dict[str, object]:
+    if token is None:
+        return {"scope": _scope(workspace, project, tag)}
+    return {"selection": token}
+
+
+@analytics_app.command("compare")
+def analytics_compare(
+    project: ProjectOption,
+    metric: Annotated[AnalyticsMetric, typer.Option("--metric", help="A catalogue name.")],
+    baseline_release: Annotated[
+        str | None,
+        typer.Option("--baseline-release", help="The baseline is this release tag."),
+    ] = None,
+    baseline_selection: Annotated[
+        str | None,
+        typer.Option("--baseline-selection", help="The baseline is this selection token's assets."),
+    ] = None,
+    proposed_release: Annotated[
+        str | None,
+        typer.Option("--proposed-release", help="The proposed side is this release tag."),
+    ] = None,
+    proposed_selection: Annotated[
+        str | None,
+        typer.Option(
+            "--proposed-selection", help="The proposed side is this selection token's assets."
+        ),
+    ] = None,
+    classes: Annotated[
+        list[str] | None,
+        typer.Option("--class", help="Count only this class. Repeat for several; at most 16."),
+    ] = None,
+    geometry_kinds: Annotated[
+        list[GeometryType] | None,
+        typer.Option("--geometry", help="Count only this geometry kind. Repeat for several."),
+    ] = None,
+    splits: Annotated[
+        list[Fold] | None,
+        typer.Option("--split", help="Count only this fold of a release. Repeat for several."),
+    ] = None,
+    group_by: Annotated[
+        str | None,
+        typer.Option("--group-by", help="The bucket dimension, as for `analytics query`."),
+    ] = None,
+    bins: Annotated[
+        int, typer.Option("--bins", help="Histogram bins, for metrics that have one: 2 to 64.")
+    ] = ANALYTICS_DEFAULT_BINS,
+    mode: Annotated[
+        AnalyticsMode,
+        typer.Option("--mode", help="read or compute, as for `analytics query`, on each side."),
+    ] = AnalyticsMode.READ,
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel | None,
+        typer.Option("--model", help="curated: the stored vectors each side compares."),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Compare one metric over two sides of a project: its trunk, a release or a selection.
+
+    A side with neither --*-release nor --*-selection is the dataset's trunk; every side must
+    belong to --project. Read-only. Prints
+    whether the sides compare and why not, each bucket's two values and delta, and the assets
+    the sides share; --json carries both full results and the overlap's selection tokens.
+    """
+    for name, tag, token in (
+        ("baseline", baseline_release, baseline_selection),
+        ("proposed", proposed_release, proposed_selection),
+    ):
+        if tag is not None and token is not None:
+            raise refused_input(f"name the {name} by a release or by a selection, not both")
+    with opened_workspace(workspace) as service:
+        named = ProjectService(service).resolve(project)
+        try:
+            query = AnalyticsComparisonQuery.model_validate(
+                {
+                    "baseline": _side(service, project, baseline_release, baseline_selection),
+                    "proposed": _side(service, project, proposed_release, proposed_selection),
+                    "project": named.id,
+                    "metric": metric,
+                    "filters": {
+                        "classes": classes or [],
+                        "geometry_kinds": geometry_kinds or [],
+                        "splits": [str(one) for one in splits or ()],
+                    },
+                    "group_by": group_by,
+                    "bins": bins,
+                    "mode": mode,
+                    "embedding_model": None
+                    if embedding_model is None
+                    else workspace_embedder(service).model,
+                }
+            )
+        except ValidationError as exc:
+            raise refused_input(validation_summary(exc)) from exc
+        found = AnalyticsService(service).compare(query)
+    if json_out:
+        document(wire_analytics.comparison(found))
+        return
+    _print_comparison(found)
+
+
+def _print_comparison(comparison: AnalyticsComparison) -> None:
+    for name, side in (("baseline", comparison.baseline), ("proposed", comparison.proposed)):
+        scope = side.scope
+        typer.echo(
+            f"{name}: {scope.kind.value} {scope.id}: {side.status.value}"
+            f" (evidence revision {scope.evidence_revision})"
+        )
+        if side.reason is not None:
+            typer.echo(f"  reason: {side.reason}")
+    typer.echo(f"compatible: {'yes' if comparison.compatible else 'no'}")
+    for one in comparison.incompatibilities:
+        typer.echo(f"  {one.field}: {one.baseline} -> {one.proposed}")
+
+    def shown(value: float | None) -> str:
+        return "-" if value is None else str(value)
+
+    table(
+        ("KEY", "FACET", "BASELINE", "PROPOSED", "DELTA"),
+        [
+            [one.key, one.facet or "-", shown(one.baseline), shown(one.proposed), shown(one.delta)]
+            for one in comparison.deltas
+        ],
+    )
+    overlap = comparison.overlap
+    for name, ref in (
+        ("shared", overlap.shared),
+        ("only baseline", overlap.only_baseline),
+        ("only proposed", overlap.only_proposed),
+    ):
+        typer.echo(f"{name} ({ref.assets} asset(s)): {ref.token}")
 
 
 @analytics_app.command("occurrences")
