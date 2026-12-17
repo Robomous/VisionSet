@@ -1008,7 +1008,9 @@ and `superseded`.
   class in the range that were not seeds when it was planned. A label of the class confirmed since
   (drawn, or accepted from this run and then edited) is treated as a keyframe, and every
   proposal whose occurrence it affects is refused by `accept` with `PROPOSAL_STALE` and reads
-  `stale` in `review`; so do all of a run's proposals once a seed is edited or deleted. Every run,
+  `stale` in `review`; so does every proposal of the run not yet accepted once a seed is
+  edited. Once a seed is deleted every proposal not yet accepted reads `stale`, and `accept` is
+  `ANNOTATION_NOT_FOUND`; an accepted proposal stays `accepted`. Every run,
   `propose_propagation` included, checks the same between answers and cancels its session with
   `PROPOSAL_STALE`. The kernel cannot tell a second object of the class from a correction, so a
   new label of another object reads as one too; a refresh that leaves it out of `seeds` carries
@@ -1050,6 +1052,48 @@ writes all or none.
   a row of the same type, written `running` after every refusal of `check`, so the CLI and MCP
   record what they run, and answers the `SequenceRun` it settled from the result it holds; `keyframe_propose_request` builds the request from
   `(occurrence_id, annotation_id)` seeds as REST reads them.
+
+#### Example: propose, review and accept on the SDK
+
+`workspace` is an open `WorkspaceService`. `job_id` names an open job, `connection_id` a
+connection whose model opens a sequence session, and `source_id` a video or image sequence.
+`seed_occurrence_id` and `seed_annotation_id` name a box a person confirmed at a position
+between `start` and `end`. `tests/docs/test_executable_examples.py` runs this block against a
+synthetic clip with a stand-in model.
+
+<!-- runnable-example: sequence-sdk -->
+```python
+from visionset.inference import SequenceLabeling
+from visionset.kernel.services.keyframe_service import KeyframeService
+
+seed = KeyframeService(workspace).resolve(job_id, seed_occurrence_id, seed_annotation_id)
+labeling = SequenceLabeling(workspace)
+result = labeling.propose(
+    {
+        "job_id": job_id,
+        "connection_id": connection_id,
+        "seeds": [seed],
+        "sequence": {"source_id": source_id, "start": start, "end": end},
+        "direction": "forward",
+    }
+)
+held = {
+    "job_id": job_id,
+    "origin": result.proposals.origin,
+    "proposals": result.proposals.proposals,
+}
+
+statuses = [state.status.value for state in labeling.review(held)]  # writes nothing
+accepted = labeling.accept(held)  # all or none
+repeated = labeling.accept(held)  # writes nothing, counts the repeats
+assert repeated.already_accepted == len(accepted.written)
+```
+
+A refusal is a kernel error with a stable code. From `accept`, `PROPOSAL_STALE` means a seed, the
+pin, the connection or a frame moved since the run, and `ANNOTATION_NOT_FOUND` that a seed was
+deleted; either way nothing is written, every proposal not yet accepted reads `stale` in `review`,
+and the remedy is to propose again.
+The [support tiers](surfaces.md#support-tiers) say which surfaces carry this workflow.
 
 ### Gated association: motion, appearance and ambiguity
 

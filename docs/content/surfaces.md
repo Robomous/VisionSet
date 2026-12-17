@@ -62,7 +62,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Analytics of a dataset or a release, a comparison of two, and the occurrences behind a count (the catalogue of a release: CLI and MCP only) | **no** | `GET /datasets/{id}/analytics/metrics`, `POST /datasets/{id}/analytics/query`, `POST /releases/{id}/analytics/query`, `POST /analytics/compare`, `GET /analytics/selections/{token}/occurrences` | `analytics metrics`, `analytics query`, `analytics compare`, `analytics occurrences` | `list_analytics_metrics`, `query_analytics`, `compare_analytics`, `list_selection_occurrences` |
 | Suspect annotations of a dataset | **no** | `POST /datasets/{id}/suspect-annotations` | `dataset suspect-annotations` | `get_suspect_annotations` |
 | Preview a split before publishing | **no** | **no** | `release split-preview` | `preview_split` |
-| See what a release's split cut | **no** | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |
+| See what a release's split cut | yes, each fold's share and asset count in the release history | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |
 | Export | yes | yes | `export` | `export_release`, `check_export` |
 | Export only some of a release's classes | **no** | `include_class` / `exclude_class` on `POST /releases/{id}/export`, `GET /releases/{id}/export-compatibility` and `POST /releases/{id}/recipe-assessment` | `export --include-class` / `--exclude-class`, `recipe assess` | `include_classes` / `exclude_classes` on `export_release`, `check_export`, `assess_recipe` |
 | Preprocessing recipes | yes | yes | `recipe ...` | `*_preprocessing_recipe` |
@@ -112,8 +112,51 @@ transaction boundary is the SDK's, and the routes add transport and status mappi
   or `stale` status and writes nothing; `rejected` ids are the caller's and never stored.
   Accept stores all or none and answers the same `written` / `already_accepted` shape as a
   single-asset acceptance; repeating it writes nothing and counts the repeats. A seed edited
-  since the run makes accept 409 `PROPOSAL_STALE`.
+  since the run makes accept 409 `PROPOSAL_STALE`, and a seed deleted since makes it 404
+  `ANNOTATION_NOT_FOUND`; either way every proposal not yet accepted reads `stale` in review, and
+  an accepted one stays `accepted`.
 - **Not over REST yet.** Refreshing a run after a keyframe correction stays SDK-only.
+
+The same workflow from a Python client: `client` is an HTTP client with `get` and `post`, such as an
+`httpx.Client` (installed separately) whose `base_url` is the server and whose headers carry
+`Authorization: Bearer <token>`. The ids are those of the [SDK example](annotations.md#example-propose-review-and-accept-on-the-sdk).
+`tests/docs/test_executable_examples.py` runs this block against a synthetic clip with a
+stand-in model.
+
+<!-- runnable-example: sequence-rest -->
+```python
+import time
+
+launched = client.post(
+    f"/jobs/{job_id}/sequence-proposals",
+    json={
+        "connection_id": connection_id,
+        "source_id": source_id,
+        "start": start,
+        "end": end,
+        "seeds": [{"occurrence_id": seed_occurrence_id, "annotation_id": seed_annotation_id}],
+        "direction": "forward",
+    },
+)
+launched.raise_for_status()  # a refusal before anything queues carries its code
+run_url = f"/jobs/{job_id}/sequence-proposals/{launched.json()['id']}"
+run = client.get(run_url).json()
+for _ in range(600):  # give up after about ten minutes rather than wait forever
+    if run["state"] not in ("queued", "running"):
+        break
+    time.sleep(1)
+    run = client.get(run_url).json()
+else:
+    raise TimeoutError(f"the run is still {run['state']}")
+
+selection = {"origin": run["proposals"]["origin"], "proposals": run["proposals"]["proposals"]}
+review = client.post(f"/jobs/{job_id}/sequence-proposals/review", json=selection).json()
+statuses = [proposal["status"] for proposal in review["proposals"]]  # writes nothing
+accepted = client.post(f"/jobs/{job_id}/sequence-proposals/accept", json=selection)
+# 409 PROPOSAL_STALE (something moved since the run) or 404 ANNOTATION_NOT_FOUND (a seed was
+# deleted) writes nothing, and every proposal not yet accepted then reviews as stale: propose again
+accepted.raise_for_status()
+```
 
 ### Sequence auto-labeling on the CLI and MCP
 
@@ -141,6 +184,155 @@ answer. The differences are transport only.
   run's `proposals.origin` and `proposals.proposals` unchanged. Accept is never implied by
   propose and stores all or none.
 - **Not on the CLI or MCP.** Refreshing a run after a keyframe correction stays SDK-only.
+
+The same workflow from a terminal, with `VISIONSET_WORKSPACE` naming the workspace. `video` is a
+connection whose model opens a sequence session, and the variables are the ids of the
+[SDK example](annotations.md#example-propose-review-and-accept-on-the-sdk).
+`tests/docs/test_executable_examples.py` runs this block, and the MCP one below, against a
+synthetic clip with a stand-in model.
+
+<!-- runnable-example: sequence-cli -->
+```bash
+visionset sequence propose "$JOB_ID" --connection video --source "$SOURCE_ID" \
+  --start "$START" --end "$END" --seed "$OCCURRENCE_ID:$ANNOTATION_ID" \
+  --direction forward --json > run.json
+visionset sequence review "$JOB_ID" run.json  # writes nothing
+visionset sequence accept "$JOB_ID" run.json --json > accepted.json  # all or none
+```
+
+`sequence show JOB_ID RUN_ID` reads the run again by the `id` in `run.json`, and
+`sequence cancel JOB_ID RUN_ID` stops it from another terminal. A refusal exits 1, and with
+`--json` prints `{"error": {"code", ...}}`; `PROPOSAL_STALE` from `accept` means propose again.
+
+From an MCP client: `session` is a connected client session of the `mcp` Python SDK, for example
+one talking to `visionset mcp` over stdio, and the other names are the same ids.
+
+<!-- runnable-example: sequence-mcp -->
+```python
+arguments = {
+    "job_id": job_id,
+    "connection": "video",
+    "source_id": source_id,
+    "start": start,
+    "end": end,
+    "seeds": [{"occurrence_id": seed_occurrence_id, "annotation_id": seed_annotation_id}],
+    "direction": "forward",
+}
+run = (await session.call_tool("propose_sequence", arguments)).structured_content
+selection = {
+    "job_id": job_id,
+    "origin": run["proposals"]["origin"],
+    "proposals": run["proposals"]["proposals"],
+}
+review = (await session.call_tool("review_sequence_proposals", selection)).structured_content
+statuses = [proposal["status"] for proposal in review["proposals"]]  # writes nothing
+accepted = (await session.call_tool("accept_sequence_proposals", selection)).structured_content
+assert "error" not in accepted  # a refusal is {"error": {"code", ...}}, never isError
+```
+
+## Support tiers
+
+Each sequence and curation capability below is in one of three tiers on each surface. These are the
+only definitions; release notes and the [release runbook](releasing.md#acceptance-checklist) use
+the words with exactly these meanings.
+
+- **supported**: shipped on `main`, covered by tests, and part of the public contract in
+  [backwards compatibility](compatibility.md#what-is-public).
+- **experimental**: shipped on `main` and covered by tests, but its contract may change in any
+  release, because it is outside the public SDK surface (the services in `visionset.kernel.services`
+  `__all__`, see [what is public](compatibility.md#what-is-public)) or depends on a model whose
+  behaviour is still being evaluated.
+- **unavailable**: not on `main`. The cell names the open issue that will deliver it, or says
+  that no issue tracks it yet.
+
+A **pending** cell is unavailable: its delivering issue is in progress and not on `main` yet. The
+[support matrix](support-matrix.md#categories) grades whole labeling tasks for a release; these
+tiers say which surface carries a capability.
+
+| Capability | Browser | SDK | REST | CLI | MCP | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Propagate one object from confirmed keyframes through a sequence, then review and accept | unavailable ([#1759](https://github.com/Robomous/VisionSet/issues/1759), [#1760](https://github.com/Robomous/VisionSet/issues/1760), [#1761](https://github.com/Robomous/VisionSet/issues/1761), [#1762](https://github.com/Robomous/VisionSet/issues/1762)) | experimental: `SequenceLabeling` is in `visionset.inference`, outside `visionset.kernel.services.__all__` | supported ([contract](#sequence-auto-labeling-over-rest)) | supported ([contract](#sequence-auto-labeling-on-the-cli-and-mcp)) | supported ([contract](#sequence-auto-labeling-on-the-cli-and-mcp)) | Nothing is written before `accept`, which is all or none; once a seed is edited or deleted every proposal not yet accepted reads `stale`, and accept is 409 `PROPOSAL_STALE` or, for a deleted seed, 404 `ANNOTATION_NOT_FOUND` |
+| Recompute a propagation after a keyframe correction | unavailable ([#1763](https://github.com/Robomous/VisionSet/issues/1763)) | experimental: `SequenceLabeling.refresh`, in `visionset.inference` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | SDK only today |
+| SAM 2.1 carrying keyframes through sequence proposals | unavailable ([#1760](https://github.com/Robomous/VisionSet/issues/1760)) | experimental | experimental | experimental | experimental | The four checkpoints [admitted for propagation](architecture/backend/model-admission.md#sam-21-mask-propagation); other models fail the run with `SEQUENCE_SESSION_UNSUPPORTED` |
+| SAM 2.1 mask propagation as a tracking mode (`mask_propagation`) | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Refused with `TRACKING_MODE_UNSUPPORTED` on every surface; the browser shows it withheld |
+| Tracks, track proposals by detection association, and their acceptance | supported | supported: `TrackService` edits tracks and reads and accepts proposals; starting a run from Python is `visionset.inference.propose_tracks`, experimental | supported | supported | supported | The overlap rule's `iou_threshold`, `max_gap` and `minimum_track_length` on every surface |
+| Gated association (motion, appearance, ambiguity) and occlusion `gaps` | unavailable ([#1759](https://github.com/Robomous/VisionSet/issues/1759)) | experimental: `AssociationParameters.gating`, a kernel domain model run through `visionset.inference`, neither in the public SDK surface | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | None of the six gating fields is carried by REST, the CLI or MCP; the CLI's `track accept-proposals` reads `gaps` only from a hand-written proposals file, because `track propose` never emits them. See [gated association](annotations.md#gated-association-motion-appearance-and-ambiguity) |
+| Re-identification after a long gap; new-object discovery and lost tracks | unavailable, no tracking issue yet | experimental: `reidentify` and `discover` are kernel domain functions, not part of the public SDK surface | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Delivered as kernel code only; see [re-identifying](annotations.md#re-identifying-an-object-that-reappears) |
+| Tracking identity metrics (identity switches, IDF1, HOTA) | unavailable, no tracking issue yet | experimental: `score_tracking` is a kernel domain function, not part of the public SDK surface | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | See [evaluating tracking identity](annotations.md#evaluating-tracking-identity) |
+| Dataset embeddings of assets and confirmed regions, and their descriptors | unavailable, no tracking issue yet | supported | supported | supported | supported | Descriptors only on MCP, never the values |
+| Embedding evidence of a dataset: current, stale and missing vectors | unavailable, no tracking issue yet | supported | supported | supported | supported | Read-only; nothing is recomputed or deleted. See [embedding evidence](quality.md#embedding-evidence) |
+| A persisted vector index | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) |  |
+| Similarity search by image or region | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) |  |
+| Semantic text search | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) |  |
+| Embedding projections | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) |  |
+| Quality report of a dataset, a release or an export target | supported: draft and release reports, as a summary | supported | supported | supported | supported | The browser's summary is an [intended limit](#intended-limits) |
+| Image-quality signals (blur, exposure, resolution) | unavailable, no tracking issue yet | supported | supported | supported | supported | See [image signals](quality.md#image-signals) |
+| Embedding outliers | unavailable, no tracking issue yet | supported | supported | supported | supported | Up to 500 stored vectors per call; every flag is a signal. See [embedding outliers](quality.md#embedding-outliers) |
+| Suspect annotations from supplied predictions and duplicate labels | unavailable, no tracking issue yet | supported | supported | supported | supported | See [suspect annotations](quality.md#suspect-annotations) |
+| Embedding-based suspicion of incorrect annotations | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) |  |
+| Split report of a release | supported: each fold's share and asset count in the release history | supported | supported | supported | supported |  |
+| Analytics of composition and geometry: `class_counts`, `class_distribution`, `split_breakdown`, `image_dimensions`, `object_count_histogram`, `spatial_distribution` | unavailable ([#1852](https://github.com/Robomous/VisionSet/issues/1852), [#1855](https://github.com/Robomous/VisionSet/issues/1855)) | supported | supported | supported | supported | Within the [analytics bounds](#analytics-bounds) |
+| Analytics of curation quality: `quality_issue_counts`, `split_leakage`, `diversity` | unavailable ([#1852](https://github.com/Robomous/VisionSet/issues/1852), [#1855](https://github.com/Robomous/VisionSet/issues/1855)) | supported | supported | supported | supported | Within the [analytics bounds](#analytics-bounds). A finding is for a person to review: nothing is deleted, merged or moved to another fold |
+| Analytics of review: `label_verification`, `confidence_distribution`, `review_queue` | unavailable ([#1852](https://github.com/Robomous/VisionSet/issues/1852), [#1855](https://github.com/Robomous/VisionSet/issues/1855)) | supported | supported | supported | supported | From stored labels only. A reported confidence is not a calibrated probability, and the queue never accepts or edits a label |
+| The occurrences behind an analytics count (selection tokens) | unavailable ([#1852](https://github.com/Robomous/VisionSet/issues/1852), [#1855](https://github.com/Robomous/VisionSet/issues/1855)) | supported | supported | supported | supported | Refused as stale once the scope's evidence moves; query again |
+| Analytics that need predictions or review history: `disagreement`, `class_confusion`, `precision_recall`, `review_status_breakdown`, `reviewed_negatives` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Catalogued, and always answered `unavailable`: no predictions and no per-job review evidence are stored for a dataset or a release |
+| Comparing two selections, or two releases | unavailable, no tracking issue yet | supported | supported | supported | supported | A selection token or a release tag is the baseline; see [analytics](analytics.md) |
+| Compare predictions with confirmed annotations | unavailable, no tracking issue yet | experimental: `PredictionComparisonService` is not in `visionset.kernel.services.__all__` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | See [comparing predictions](quality.md#comparing-predictions-with-confirmed-annotations) |
+| Near-duplicate detection | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | The analytics `diversity` metric groups stored asset vectors at cosine 0.95 or more, and `quality_issue_counts` counts identical bytes; detection beyond those is the open issue |
+| Uniqueness and representativeness scores | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | Not computed by `diversity` |
+| Diverse representative subsets | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) |  |
+| Similarity-based split and sequence leakage | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | The analytics `split_leakage` metric counts identical bytes shared across a release's folds and, with an `embedding_model`, near-duplicate stored vectors; sequence leakage is not judged |
+| Missing-annotation suggestions | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) |  |
+| Active-learning review queues | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | The analytics `review_queue` ranks stored labels by duplicates and reported confidence; it runs no model and is not active learning |
+| Saved curation views | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) |  |
+
+### Analytics bounds
+
+The supported analytics rows hold within these bounds on every surface. The full contract is in
+[analytics](analytics.md).
+
+- **Every call reads the whole scope.** A query, and each page of a selection, reads every
+  member of the dataset's trunk (one annotation read per member) or the release's manifest.
+  `limit` and `offset` bound the response, not the read, and nothing is cached between calls.
+- **Images decoded: at most 1,000.** `quality_issue_counts` decodes images, so it answers only in
+  `compute` mode. Over 1,000 images after the filters, a query answers `unavailable` without
+  decoding anything, and a drill-down is 422 `ANALYTICS_TOKEN_INVALID`. Narrow it with class,
+  geometry or split filters.
+- **Vectors compared: at most 500.** `diversity`, and `split_leakage` with an `embedding_model`,
+  compare every pair of stored whole-asset vectors in pure Python, so the time grows with the
+  square of their number: about 3 seconds for 500 vectors of 768 dimensions on a laptop, per query
+  page and per drill-down page. Over 500 the query is `unavailable`. No vector is computed by a
+  query, and region vectors are not compared.
+- **A zero is not a clean bill.** Exact-hash `split_leakage` over a release cut by a split recipe
+  always reads zero, because the recipe keeps identical bytes in one fold, and
+  `DUPLICATE_CONTENT` over a dataset's trunk is always zero, because a project holds one asset
+  per content hash. Neither says that no two images look alike.
+- **Releases do not record review.** `label_verification` and `review_queue` answer
+  `unavailable` over a release.
+- **Query limits.** `bins` 2 to 64, `limit` 1 to 200 buckets, at most 16 classes in a filter, and
+  a selection token of at most 8,192 characters. A token is neither secret nor an authorization.
+
+### Evaluation protocols
+
+The contract and the evidence behind each tier:
+
+- **The sequence contract** is `SequenceLabeling`
+  ([one contract for every operation](annotations.md#one-contract-for-every-operation)); REST, the
+  CLI and MCP add transport only ([over REST](#sequence-auto-labeling-over-rest),
+  [on the CLI and MCP](#sequence-auto-labeling-on-the-cli-and-mcp)).
+- **The workflow tests** run in CI's Python suite, over a synthetic clip with a stand-in model:
+  `tests/examples/test_sequence_workflow.py` (SDK and REST) and
+  `tests/examples/test_sequence_workflow_cli_mcp.py` walk propose, review, accept and a repeated
+  accept, stale rejection after a moved pin or a deleted seed, and a cancelled run whose answered
+  frames are accepted, checking the whole workspace after each step.
+  `tests/examples/test_curation_reports_read_only.py` calls the quality, image-signal,
+  suspect-annotation and split reports and the analytics on all four surfaces and checks that
+  no database row or stored file changed. `tests/docs/test_executable_examples.py` runs the
+  examples on this page and in [annotations](annotations.md#example-propose-review-and-accept-on-the-sdk).
+- **Model accuracy** is not claimed by those tests. It is measured by scripts, not surfaces:
+  [sequence auto-labeling benchmarks](performance.md#benchmarking-sequence-auto-labeling),
+  [human correction effort](performance.md#measuring-human-correction-effort) and
+  [tracking identity](annotations.md#evaluating-tracking-identity).
 
 ## Intended limits
 

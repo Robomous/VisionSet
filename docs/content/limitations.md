@@ -42,6 +42,11 @@ until dataset embeddings exist, and only boxes are measured; see
 confidence, and their ranking quality is
 [measured on a synthetic fixture](quality.md#measured-on-a-synthetic-fixture) only, never on a
 real detector.
+Which sequence and curation capabilities each surface carries, and which are experimental or
+unavailable, is the [support tiers](surfaces.md#support-tiers) table.
+Dataset analytics have no browser view, read the whole dataset or release on every call, decode
+at most 1,000 images and compare at most 500 embedding vectors per query; see the
+[analytics bounds](surfaces.md#analytics-bounds).
 
 ## Labels
 
@@ -315,7 +320,8 @@ Outside the 0.2.0 scope, and not committed to any release:
 - ROS 2 and MCAP
 - synchronized multisensor data
 - LeRobot, RLDS and VLA formats
-- dataset embeddings for similarity search and curation
+- similarity search and curation over dataset embeddings, which are computed and stored today
+  ([support tiers](surfaces.md#support-tiers))
 - advanced 3D segmentation
 
 Each is absent today. Listing one here says only that it is not supported.
