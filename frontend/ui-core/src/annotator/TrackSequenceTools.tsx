@@ -19,7 +19,8 @@ import { SequencePropagation, usePropagationAnswer } from "./SequencePropagation
 import { TrackProposalReview } from "./TrackProposalReview";
 import type { TrackFocus } from "./TrackRegion";
 import { TrackRunPanel } from "./TrackRunPanel";
-import { LowScoreIcon, SequenceMarkIcon, TrackTimeline } from "./TrackTimeline";
+import { TimelineHelp } from "./TimelineHelp";
+import { SequenceMarkIcon, TimelineSign, TrackTimeline } from "./TrackTimeline";
 import { Withheld } from "./Withheld";
 import {
   useAcceptTrackProposals,
@@ -50,9 +51,11 @@ import {
   timelineCells,
   trackMove,
   trackMoveReason,
-  LOW_FOR_RUN,
   LOW_FOR_RUN_NOTE,
+  MARK_ORDER,
   MARK_WORDS,
+  SIGN_WORDS,
+  type CellSign,
   type SequenceMark,
   type TimelineAsset,
   type TimelineCell,
@@ -146,7 +149,10 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
       ) : (
         <TrackTimeline cells={cells} ghosted={previewed !== undefined} label="Frames of the sequence" onOpen={openCell} />
       )}
-      <Legend ghosted={previewed !== undefined} stopped={shownSet?.stopped_at != null} marks={marks} low={cells.some((one) => one.low)} />
+      <div className="flex items-start gap-2">
+        <Legend ghosted={previewed !== undefined} stopped={shownSet?.stopped_at != null} marks={marks} low={cells.some((one) => one.low)} />
+        <TimelineHelp />
+      </div>
 
       <Button
         variant="ghost"
@@ -521,8 +527,6 @@ function NavButton({
   );
 }
 
-const MARK_ORDER: readonly SequenceMark[] = ["keyframe", "pending", "accepted", "stale", "rejected", "gap"];
-
 function Legend({
   ghosted,
   stopped,
@@ -535,27 +539,14 @@ function Legend({
   readonly low: boolean;
 }): JSX.Element {
   const shown = new Set(marks.values());
+  const signs: readonly CellSign[] = ["observed", "gap", "outside", ...(ghosted ? (["ghost"] as const) : []), ...(stopped ? (["stop"] as const) : [])];
   return (
-    <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" aria-label="What the timeline shows">
-      <li className="flex items-center gap-1">
-        <span aria-hidden="true" className="size-3 rounded-[2px] bg-primary" /> on the track
-      </li>
-      <li className="flex items-center gap-1">
-        <span aria-hidden="true" className="size-3 rounded-[2px] border border-muted-foreground/45 bg-muted" /> not on it
-      </li>
-      <li className="flex items-center gap-1">
-        <span aria-hidden="true" className="size-3 rounded-[2px] border border-dashed border-muted-foreground/60" /> other job
-      </li>
-      {ghosted && (
-        <li className="flex items-center gap-1">
-          <span aria-hidden="true" className="size-3 rounded-[2px] border border-dashed border-info bg-info/30" /> proposed, not stored
+    <ul className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0.5 self-center text-xs text-muted-foreground" aria-label="What the timeline shows">
+      {signs.map((sign) => (
+        <li key={sign} className="flex items-center gap-1" data-testid={`timeline-legend-${sign}`}>
+          <TimelineSign sign={sign} /> {SIGN_WORDS[sign]}
         </li>
-      )}
-      {stopped && (
-        <li className="flex items-center gap-1">
-          <span aria-hidden="true" className="h-2.5 w-0.5 bg-warning" /> run stopped: frame already has work
-        </li>
-      )}
+      ))}
       {MARK_ORDER.filter((mark) => shown.has(mark)).map((mark) => (
         <li key={mark} className="flex items-center gap-1" data-testid={`timeline-legend-${mark}`}>
           <SequenceMarkIcon mark={mark} className="size-3" /> {MARK_WORDS[mark]}
@@ -563,7 +554,7 @@ function Legend({
       ))}
       {low && (
         <li className="flex items-center gap-1" data-testid="timeline-legend-low" title={LOW_FOR_RUN_NOTE}>
-          <LowScoreIcon /> score {LOW_FOR_RUN}
+          <TimelineSign sign="low" /> {SIGN_WORDS.low}
         </li>
       )}
     </ul>

@@ -63,6 +63,110 @@ export const LOW_FOR_RUN = "low for this run";
 export const LOW_FOR_RUN_NOTE =
   "Among the lowest quarter of this run's scores — relative to this run only, not a fixed threshold.";
 
+/** Fewer proposals than this carry no low marker: a quarter of three is no one. */
+export const LOW_SCORE_MIN_PROPOSALS = 4;
+/** Scores closer together than this read as one score, and nothing is low. */
+export const LOW_SCORE_MIN_SPREAD = 0.05;
+
+export const MARK_ORDER: readonly SequenceMark[] = ["keyframe", "pending", "accepted", "stale", "rejected", "gap"];
+
+/** Everything a cell draws besides its mark. */
+export type CellSign =
+  | "progress"
+  | "observed"
+  | "gap"
+  | "outside"
+  | "outsideObserved"
+  | "locked"
+  | "current"
+  | "missing"
+  | "stop"
+  | "ghost"
+  | "low"
+  | "range";
+
+/** Each sign's words, said the same in the legend, the help and a cell's name; a mark's are `MARK_WORDS`. */
+export const SIGN_WORDS: Readonly<Record<CellSign, string>> = {
+  progress: "progress strip",
+  observed: "on the track",
+  gap: "not on it",
+  outside: "other job",
+  outsideObserved: "on the track, other job",
+  locked: "dimmed",
+  current: "this frame",
+  missing: "frames missing",
+  stop: "run stopped: frame already has work",
+  ghost: "proposed, not stored",
+  low: `score ${LOW_FOR_RUN}`,
+  range: "run range",
+};
+
+export type HelpSign = { readonly kind: "mark"; readonly mark: SequenceMark } | { readonly kind: "sign"; readonly sign: CellSign };
+
+export interface HelpEntry {
+  readonly sign: HelpSign;
+  readonly words: string;
+  readonly meaning: string;
+}
+
+export interface HelpGroup {
+  readonly heading: string;
+  readonly entries: readonly HelpEntry[];
+}
+
+const MARK_MEANING: Readonly<Record<SequenceMark, string>> = {
+  keyframe: "Its labels are at a progress a person judged (annotated, in review or accepted), so it can seed a propagation.",
+  pending: "Propagation proposed a label here; it waits for you to accept or reject it.",
+  accepted: "The proposal was accepted and is stored as a label.",
+  stale:
+    "The proposal can no longer be accepted: another proposal for this picture was accepted, or a keyframe, this frame or a confirmed label changed since the run.",
+  rejected: "You rejected the proposal, so it is never stored; its row can take the rejection back.",
+  gap: "The propagation reached this frame but proposed nothing.",
+};
+
+const sign = (one: CellSign, meaning: string): HelpEntry => ({ sign: { kind: "sign", sign: one }, words: SIGN_WORDS[one], meaning });
+
+/** What each sign of a timeline cell means, top to bottom. */
+export const TIMELINE_HELP: readonly HelpGroup[] = [
+  {
+    heading: "Top strip",
+    entries: [sign("progress", "How far the frame has got in this job, in the frame dock's tints; empty on another job's frame.")],
+  },
+  {
+    heading: "Cell",
+    entries: [
+      sign("observed", "The followed track has a label on this frame."),
+      sign("gap", "The followed track has no label on this frame."),
+      sign("outside", "Another job holds this frame, so it cannot be opened from here."),
+      sign("outsideObserved", "Another job holds this frame, and the followed track has a label on it."),
+      sign("locked", "This frame cannot be written here; the cell's name says why."),
+      sign("current", "The frame on screen."),
+      sign("missing", "The source holds no frames between this cell and the one before it."),
+      sign(
+        "stop",
+        "The tracking run stopped at this frame because it already carries work, so neither it nor the rest of the range was asked.",
+      ),
+    ],
+  },
+  {
+    heading: "Proposal bar",
+    entries: [sign("ghost", "The previewed track proposal covers this frame; nothing is stored until it is accepted.")],
+  },
+  { heading: "Mark row", entries: MARK_ORDER.map((mark) => ({ sign: { kind: "mark", mark }, words: MARK_WORDS[mark], meaning: MARK_MEANING[mark] })) },
+  {
+    heading: "Score row",
+    entries: [sign("low", "Every proposal on this frame is among the lowest quarter of this run's scores.")],
+  },
+  { heading: "Bottom line", entries: [sign("range", "The frames the tracking run's range covers.")] },
+];
+
+/** The rules the score signs rest on, said under the help's list. */
+export const SCORE_RULES: readonly string[] = [
+  "A score is the model's raw score from 0 to 1, not a probability; nothing says it is calibrated.",
+  `“Low for this run” compares a score only with the other proposals of the same run; it is no fixed threshold. A run of fewer than ${LOW_SCORE_MIN_PROPOSALS} proposals, or whose scores lie within ${LOW_SCORE_MIN_SPREAD} of each other, marks none.`,
+  "Low and stale are separate signs, so a stale proposal can also score low.",
+];
+
 /** A proposed box drawn over the timeline, distinct from anything stored. */
 export interface GhostFrame {
   readonly occurrenceId: string;
@@ -149,14 +253,14 @@ export function timelineCells(input: TimelineInput): readonly TimelineCell[] {
 export function cellWords(cell: TimelineCell): string {
   const parts = [`Frame ${cell.position}`];
   if (cell.state === "outside") parts.push(cell.observed ? "on the track, outside this job" : "outside this job");
-  else parts.push(cell.observed ? "on the track" : "not on the track");
+  else parts.push(cell.observed ? SIGN_WORDS.observed : "not on the track");
   if (cell.locked !== null) parts.push(cell.locked);
   else if (cell.progress !== null && cell.progress !== "unannotated" && cell.jobIndex !== null) parts.push(PROGRESS_LABEL[cell.progress] ?? cell.progress);
   if (cell.ghost !== null) parts.push(`proposed, ${scorePhrase(cell.ghost.confidence)}`);
   if (cell.mark !== null) parts.push(MARK_WORDS[cell.mark]);
-  if (cell.low) parts.push(`score ${LOW_FOR_RUN}`);
+  if (cell.low) parts.push(SIGN_WORDS.low);
   if (cell.stop) parts.push("the run stopped here");
-  if (cell.current) parts.push("this frame");
+  if (cell.current) parts.push(SIGN_WORDS.current);
   return parts.join(", ");
 }
 

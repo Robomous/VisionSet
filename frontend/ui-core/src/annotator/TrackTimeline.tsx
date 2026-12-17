@@ -16,7 +16,7 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react
 
 import { progressCellClass } from "../screens/batchState";
 import type { AssetProgress } from "../screens/queries";
-import { cellWords, type SequenceMark, type TimelineCell } from "./trackTimelineModel";
+import { cellWords, type CellSign, type SequenceMark, type TimelineCell } from "./trackTimelineModel";
 
 const MARK_ICON: Readonly<Record<SequenceMark, { readonly Icon: LucideIcon; readonly tone: string }>> = {
   keyframe: { Icon: Diamond, tone: "text-foreground" },
@@ -36,6 +36,47 @@ export function SequenceMarkIcon({ mark, className }: { readonly mark: SequenceM
 /** A score low for its run: its own shape, apart from every mark, stale included. */
 export function LowScoreIcon({ className }: { readonly className?: string }): JSX.Element {
   return <ChevronsDown aria-hidden="true" data-low="" className={cn("size-3 shrink-0 text-foreground", className)} strokeWidth={2.5} />;
+}
+
+const BOX: Readonly<Record<TimelineCell["state"] | "outsideObserved", string>> = {
+  observed: "bg-primary",
+  gap: "border border-muted-foreground/45 bg-muted",
+  outside: "border border-dashed border-muted-foreground/60",
+  outsideObserved: "border border-primary/60 bg-primary/20",
+};
+const GHOST = "border border-dashed border-info bg-info/30";
+const STOP = "border-l-2 border-warning";
+const CURRENT = "ring-2 ring-ring";
+const LOCKED = "opacity-60";
+const RANGE = "bg-foreground/40";
+const MISSING = "bg-muted-foreground";
+
+/** A sign as the cell draws it, small, for the legend and the help. */
+export function TimelineSign({ sign, progress = "annotated" }: { readonly sign: CellSign; readonly progress?: AssetProgress }): JSX.Element {
+  const box = "size-3 shrink-0 rounded-[2px]";
+  switch (sign) {
+    case "progress":
+      return <span aria-hidden="true" data-sign={sign} className={cn("h-1 w-3 shrink-0 rounded-[1px]", progressCellClass(progress))} />;
+    case "observed":
+    case "gap":
+    case "outside":
+    case "outsideObserved":
+      return <span aria-hidden="true" data-sign={sign} className={cn(box, BOX[sign])} />;
+    case "locked":
+      return <span aria-hidden="true" data-sign={sign} className={cn(box, BOX.observed, LOCKED)} />;
+    case "current":
+      return <span aria-hidden="true" data-sign={sign} className={cn(box, BOX.gap, CURRENT)} />;
+    case "missing":
+      return <span aria-hidden="true" data-sign={sign} className={cn("h-3 w-px shrink-0", MISSING)} />;
+    case "stop":
+      return <span aria-hidden="true" data-sign={sign} className={cn(box, BOX.gap, STOP)} />;
+    case "ghost":
+      return <span aria-hidden="true" data-sign={sign} className={cn("h-2 w-3 shrink-0 rounded-[2px]", GHOST)} />;
+    case "low":
+      return <LowScoreIcon />;
+    case "range":
+      return <span aria-hidden="true" data-sign={sign} className={cn("h-0.5 w-3 shrink-0", RANGE)} />;
+  }
 }
 
 export interface TrackTimelineProps {
@@ -124,8 +165,8 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
             className={cn(
               "flex min-w-0 flex-col gap-px rounded-sm p-px outline-none focus-visible:ring-2 focus-visible:ring-foreground",
               cell.missingBefore > 0 && "relative before:absolute before:inset-y-0 before:-left-px before:w-px before:bg-muted-foreground before:content-['']",
-              cell.current && "ring-2 ring-ring",
-              cell.stop && "border-l-2 border-warning",
+              cell.current && CURRENT,
+              cell.stop && STOP,
               outside && "cursor-not-allowed",
             )}
           >
@@ -137,17 +178,15 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
               aria-hidden="true"
               className={cn(
                 "h-4 w-full rounded-[2px] pointer-coarse:h-6",
-                cell.state === "observed" && "bg-primary",
-                cell.state === "gap" && "border border-muted-foreground/45 bg-muted",
-                cell.state === "outside" && (cell.observed ? "border border-primary/60 bg-primary/20" : "border border-dashed border-muted-foreground/60"),
-                cell.locked !== null && cell.state !== "outside" && "opacity-60",
+                cell.state === "outside" && cell.observed ? BOX.outsideObserved : BOX[cell.state],
+                cell.locked !== null && cell.state !== "outside" && LOCKED,
               )}
             />
             {ghosted && (
               <span
                 aria-hidden="true"
                 data-testid={cell.ghost === null ? undefined : `track-ghost-${cell.occurrenceId}`}
-                className={cn("h-2 w-full rounded-[2px]", cell.ghost === null ? "bg-transparent" : "border border-dashed border-info bg-info/30")}
+                className={cn("h-2 w-full rounded-[2px]", cell.ghost === null ? "bg-transparent" : GHOST)}
               />
             )}
             {marked && (
@@ -162,7 +201,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
                 )}
               </>
             )}
-            <span aria-hidden="true" className={cn("h-0.5 w-full", cell.inRange ? "bg-foreground/40" : "bg-transparent")} />
+            <span aria-hidden="true" className={cn("h-0.5 w-full", cell.inRange ? RANGE : "bg-transparent")} />
           </button>
         );
       })}

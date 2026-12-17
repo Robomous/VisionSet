@@ -23,7 +23,9 @@ import { isUsable, type Connection } from "../data/inferenceQueries";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import type { components } from "../generated/api";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import { byPosition, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
+import { byPosition, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
+
+export { LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD };
 
 export type SequenceRun = components["schemas"]["SequenceRunOut"];
 export type PropagationProposal = components["schemas"]["PropagationProposalBody"];
@@ -644,10 +646,6 @@ export function spreadWords(set: PropagationProposalSet): string {
   return `${plural(count, "proposal", "proposals")} over ${plural(frames, "frame", "frames")}`;
 }
 
-/** Fewer proposals than this carry no low marker: a quarter of three is no one. */
-export const LOW_SCORE_MIN_PROPOSALS = 4;
-/** Scores closer together than this read as one score, and nothing is low. */
-export const LOW_SCORE_MIN_SPREAD = 0.05;
 
 /**
  * The ids whose score is among the lowest quarter of this run's — relative to

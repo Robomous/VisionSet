@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { FrameOccurrence, Track } from "./trackQueries";
 import {
   LOW_FOR_RUN,
+  MARK_ORDER,
+  MARK_WORDS,
+  SCORE_RULES,
+  SIGN_WORDS,
+  TIMELINE_HELP,
   adjacentTrack,
   cellWords,
   gapStep,
@@ -117,6 +122,27 @@ describe("a proposal's score", () => {
     expect(cells.filter((one) => one.low).map((one) => one.position)).toEqual([6]);
     expect(cellWords(by.get(6)!)).toContain(`score ${LOW_FOR_RUN}`);
     expect(cellWords(by.get(2)!)).not.toContain(LOW_FOR_RUN);
+  });
+});
+
+describe("the timeline's help", () => {
+  const entries = TIMELINE_HELP.flatMap((group) => group.entries);
+
+  it("documents every mark and every sign once, in the words the legend and the cells use", () => {
+    const marks = entries.flatMap((one) => (one.sign.kind === "mark" ? [one.sign.mark] : []));
+    const signs = entries.flatMap((one) => (one.sign.kind === "sign" ? [one.sign.sign] : []));
+    expect([...marks].sort()).toEqual(Object.keys(MARK_WORDS).sort());
+    expect([...signs].sort()).toEqual(Object.keys(SIGN_WORDS).sort());
+    expect([...MARK_ORDER].sort()).toEqual(Object.keys(MARK_WORDS).sort());
+    for (const entry of entries) {
+      expect(entry.words).toBe(entry.sign.kind === "mark" ? MARK_WORDS[entry.sign.mark] : SIGN_WORDS[entry.sign.sign]);
+      expect(entry.meaning.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("never says a score as a percent", () => {
+    const said = [...entries.flatMap((one) => [one.words, one.meaning]), ...SCORE_RULES].join(" ");
+    expect(said).not.toContain("%");
   });
 });
 

@@ -325,6 +325,21 @@ describe("the sequence timeline", () => {
     expect(screen.getByTestId("timeline-legend-keyframe").textContent).toContain("reviewed keyframe");
   });
 
+  it("ends its legend with a help button whose entries say each sign in the legend's own words", async () => {
+    await reviewing();
+    await waitFor(() => expect(screen.getByTestId("track-cell-occ-2").dataset["mark"]).toBe("pending"));
+    const legend = screen.getByRole("list", { name: "What the timeline shows" });
+    const button = screen.getByRole("button", { name: "What the marks mean" });
+    expect(legend.nextElementSibling).toBe(button);
+    expect(button.className).toContain("focus-visible:ring-foreground");
+    await userEvent.click(button);
+    const panel = await screen.findByTestId("timeline-help-panel");
+    const helpWords = within(panel).getAllByTestId("timeline-help-entry").map((one) => one.querySelector("p")?.textContent);
+    const legendWords = within(legend).getAllByRole("listitem").map((one) => one.textContent?.trim());
+    expect(legendWords.length).toBeGreaterThan(4);
+    for (const said of legendWords) expect(helpWords).toContain(said);
+  });
+
   it("moves across the cells with Home and End and the arrows, one tab stop, and Enter opens the occurrence", async () => {
     openAsset.mockClear();
     renderWithData(<Harness />);
