@@ -653,6 +653,57 @@ to 4 places), the three `components`, the raw `uncertainty` and its `uncertainty
 earlier item with its `distance_basis`, `adds_class` and `adds_group`, `tied`, `reopened`, a
 `reason`, and the candidate's own `evidence` text.
 
+### Measured on a synthetic review pool
+
+The selected method is the one above. `tests/kernel/test_review_queue_evaluation.py` compares four
+orderings of one seeded synthetic candidate pool: no image content, no real model, no annotator
+and no public dataset. The numbers describe that pool only.
+
+- **Pool:** 12 sequences of 10 frames, each frame with a 16-dimensional unit vector near its
+  sequence's centre, two candidates a frame (240), of classes `car`, `person`, `van` and `bike` at
+  shares 0.5, 0.25, 0.15 and 0.1. 30 candidates are errors: 6 % of candidates by default, 45 % in
+  six seeded hard sequence and class pairs, and 70 % of one **near-duplicate sequence** whose 20
+  candidates are all `car`, whose frames almost coincide, and whose evidence is a near-flat
+  distribution. An error cluster is a sequence and class holding an error; there are 14.
+- **Simulated evidence:** 40 % of the other candidates carry a four-class distribution whose top
+  share is 0.3 to 0.75 for an error and 0.45 to 0.95 otherwise, 40 % a `disagreement` of 0.35 to
+  0.95 or 0.05 to 0.8, and 20 % a `confidence` of 0.3 to 0.8 or 0.45 to 0.99, so the evidence
+  overlaps.
+- **Orderings:** a random order (the mean of 20 seeds), the queue with weights 1, 0, 0
+  (uncertainty only), 0, 1, 0 (diversity only), and the defaults 1, 1, 1, all with vectors and
+  seed 0.
+- **Scoring at K = 20 and 40:** precision at K is the share of the first K that are errors;
+  coverage the share of error clusters with an error among them; and **simulated effort per error
+  found** prices the first K in order under a made-up cost model, never measured annotator data:
+  1 to review an item, 0.5 more when it is in another sequence than the previous one, and 1, 2 or
+  3 more to correct a class, a geometry or a missing object. "Near-duplicates" counts items from
+  the near-duplicate sequence.
+
+| Ordering | Precision at 20 | Coverage at 20 | Simulated effort per error at 20 | Near-duplicates at 20 | Precision at 40 | Coverage at 40 | Simulated effort per error at 40 | Near-duplicates at 40 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| random (mean of 20 seeds) | 0.1375 | 0.1714 | 12.4545 | 1.95 | 0.135 | 0.3143 | 12.662 | 3.85 |
+| uncertainty only (weights 1, 0, 0) | 0.6 | 0.4286 | 3.875 | 12 | 0.45 | 0.5714 | 4.9722 | 18 |
+| diversity only (weights 0, 1, 0) | 0.05 | 0.0714 | 31.5 | 1 | 0.075 | 0.2143 | 21.8333 | 1 |
+| combined (defaults 1, 1, 1) | 0.4 | 0.5 | 5.8125 | 1 | 0.3 | 0.6429 | 7.0417 | 1 |
+
+The test pins these numbers and the table, requires the combined queue to cover more error clusters
+than uncertainty alone and to beat the random order on both precision and coverage, and checks
+that a pool whose errors are shuffled away from the evidence loses that precision. What the pool
+shows, and what it does not:
+
+- Uncertainty alone spends 12 of its first 20 items on one near-duplicate sequence and finds 6 of
+  that sequence's 9 errors, which are one repeated mistake. The combined queue takes one item
+  there and spreads over more sequences and classes: higher coverage, lower precision and a higher
+  simulated effort per error found. Which trade suits a review depends on whether repeated errors
+  are worth finding one by one; the weights are the knob.
+- Diversity alone ignores the evidence and does worse than chance on this pool: k-center favours
+  frames far from the rest, and errors here are not.
+- The uncertainty proxies are mixed on one scale, so a pool whose candidates carry different kinds
+  of evidence ranks them against each other as if they were comparable; they are not calibrated.
+- The cost model is invented to make the effort column computable. It is not a measurement of any
+  annotator, and no learning curve was run, so nothing here says that reviewing in this order
+  trains a better model.
+
 ## Embedding evidence
 
 The embedding-evidence report says which trunk members carry stored embeddings and which stored
