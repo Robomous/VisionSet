@@ -22,6 +22,7 @@ import {
   selectedOnly,
   selectionProblem,
   spreadWords,
+  staleReason,
   toggledProposal,
   type PropagationProposal,
   type PropagationProposalSet,
@@ -89,6 +90,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
               proposal={proposal}
               status={statuses.get(proposal.id) ?? "pending"}
               seedPosition={seedPosition.get(proposal.seed_occurrence_id) ?? null}
+              stale={staleReason(proposal, set.proposals, statuses)}
               selected={session.selected.has(proposal.id)}
               accepting={accepting}
               onToggle={() => onSession((now) => toggledProposal(now, proposal.id))}
@@ -135,8 +137,8 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Accepted labels are stored at once — undo does not take them back. A proposal reads stale once a keyframe it came from
-        changes; propagate again for those frames.
+        Accepted labels are stored at once — undo does not take them back. A stale proposal says why; propagate again for
+        those frames.
       </p>
     </section>
   );
@@ -152,6 +154,7 @@ function ProposalRow({
   proposal,
   status,
   seedPosition,
+  stale,
   selected,
   accepting,
   onToggle,
@@ -162,6 +165,8 @@ function ProposalRow({
   readonly proposal: PropagationProposal;
   readonly status: ProposalStatus;
   readonly seedPosition: number | null;
+  /** Why it reads stale, or null. */
+  readonly stale: string | null;
   readonly selected: boolean;
   readonly accepting: boolean;
   readonly onToggle: () => void;
@@ -204,6 +209,11 @@ function ProposalRow({
         <span className="break-words text-muted-foreground" data-testid={`${id}-source`}>
           {proposalSource(proposal, seedPosition)}
         </span>
+        {stale !== null && (
+          <span className="break-words text-muted-foreground" data-testid={`${id}-stale`}>
+            {stale}
+          </span>
+        )}
       </span>
       <Badge variant="outline" className="shrink-0 tabular-nums" title="The model's confidence">
         {Math.round(proposal.confidence * 100)}%

@@ -610,3 +610,22 @@ export function defaultSelection(proposals: readonly PropagationProposal[], stat
   }
   return ids;
 }
+
+export const STALE_BESIDE_ACCEPTED = "Stale: another proposal for this picture was accepted, so this one stays a suggestion.";
+export const STALE_CHANGED = "Stale: a keyframe, this frame or a confirmed label changed since the run — propagate again for it.";
+
+/**
+ * Why a proposal reads stale, from what the review already says. The kernel
+ * names no reason; one fact the client can see is sufficient on its own: a
+ * picture already holding a label propagated from these keyframes takes no
+ * other. Anything else is one of the changes its review lists, said as such.
+ */
+export function staleReason(
+  proposal: PropagationProposal,
+  proposals: readonly PropagationProposal[],
+  statuses: ReadonlyMap<string, ProposalStatus>,
+): string | null {
+  if (statuses.get(proposal.id) !== "stale") return null;
+  const beside = proposals.some((one) => one.id !== proposal.id && one.asset_id === proposal.asset_id && statuses.get(one.id) === "accepted");
+  return beside ? STALE_BESIDE_ACCEPTED : STALE_CHANGED;
+}

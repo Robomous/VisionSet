@@ -4228,7 +4228,8 @@ interface RailPopover {
   readonly left: number;
 }
 
-const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags: 288, tracks: 320 };
+// Tracks carries the timeline and the propagation form, which read better with the room; the editor targets tablets and larger.
+const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags: 288, tracks: 560 };
 
 /**
  * Where a popover opens: beside its rail button, at the button's height (the

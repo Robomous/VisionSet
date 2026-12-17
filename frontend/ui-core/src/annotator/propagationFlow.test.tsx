@@ -15,7 +15,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
-import { IDLE_PROPAGATION, type SelectedSeed } from "./propagationModel";
+import { IDLE_PROPAGATION, STALE_CHANGED, type SelectedSeed } from "./propagationModel";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
@@ -490,6 +490,8 @@ describe("reviewing what a propagation proposed", () => {
     await waitFor(() => expect(screen.getByTestId("propagation-proposal-p3").dataset["status"]).toBe("stale"));
     expect(screen.getByTestId("propagation-proposal-p3-select").getAttribute("data-disabled")).not.toBeNull();
     expect(screen.getByTestId("track-cell-occ-3").dataset["mark"]).toBe("stale");
+    expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(STALE_CHANGED);
+    expect(screen.queryByTestId("propagation-proposal-p2-stale")).toBeNull();
     await userEvent.click(screen.getByTestId("propagation-select-pending"));
     await userEvent.click(screen.getByTestId("propagation-accept"));
     expect((await screen.findByTestId("propagation-error")).textContent).toBe(

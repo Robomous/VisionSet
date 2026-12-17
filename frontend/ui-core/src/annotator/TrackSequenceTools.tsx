@@ -531,17 +531,17 @@ function Legend({
   return (
     <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" aria-label="What the timeline shows">
       <li className="flex items-center gap-1">
-        <span aria-hidden="true" className="size-2.5 rounded-[2px] bg-primary" /> on the track
+        <span aria-hidden="true" className="size-3 rounded-[2px] bg-primary" /> on the track
       </li>
       <li className="flex items-center gap-1">
-        <span aria-hidden="true" className="size-2.5 rounded-[2px] bg-muted" /> not on it
+        <span aria-hidden="true" className="size-3 rounded-[2px] border border-muted-foreground/45 bg-muted" /> not on it
       </li>
       <li className="flex items-center gap-1">
-        <span aria-hidden="true" className="size-2.5 rounded-[2px] border border-dashed border-border" /> other job
+        <span aria-hidden="true" className="size-3 rounded-[2px] border border-dashed border-muted-foreground/60" /> other job
       </li>
       {ghosted && (
         <li className="flex items-center gap-1">
-          <span aria-hidden="true" className="size-2.5 rounded-[2px] border border-dashed border-info bg-info/30" /> proposed, not stored
+          <span aria-hidden="true" className="size-3 rounded-[2px] border border-dashed border-info bg-info/30" /> proposed, not stored
         </li>
       )}
       {stopped && (

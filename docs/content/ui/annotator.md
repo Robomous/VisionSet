@@ -585,7 +585,9 @@ marks under the cells says, by a lucide icon and in the cell's name, never by co
 `annotated`, `review_pending` or `accepted`, the kernel's keyframe rule; no new concept), and, once a
 propagation answered, each occurrence's proposal as **pending** (`CircleDashed`), **accepted**
 (`Check`), **stale** (`TriangleAlert`) or **rejected** (`X`), and a **gap** (`Minus`) where the run
-reached a frame and proposed nothing; the legend names each mark shown. A repeated frame's two
+reached a frame and proposed nothing; the legend names each mark shown. A cell shares the row's width
+at no less than 20px and carries a 16px mark; a long sequence wraps onto more rows and never
+scrolls sideways. A repeated frame's two
 occurrences carry their own marks. The strip is one tab stop: the arrow keys, Home and End move
 between cells, and a press, or Enter, opens that occurrence through the same save-first path as a
 step. Beside it, `‹ gap ›` steps to the followed track's previous or next frame it misses (only
@@ -635,7 +637,8 @@ range is a first and last frame (*Fit to the keyframes* fills at most 300 occurr
 the direction names, or *From this frame* / *To this frame*), and the panel counts the frames the
 seeds reach — a walk stops before another keyframe or a seed's own picture — those the server will
 skip, and, since each keyframe answers for itself, how many proposals at most when a frame between
-two keyframes gets one from each. A chosen selected object stays chosen after stepping to another
+two keyframes gets one from each. The keyframes and the model share the panel's first row, and the
+direction, the range and *Propagate* its second, so the launch stays in reach on a short screen. A chosen selected object stays chosen after stepping to another
 frame; a chosen track keyframe that is no longer offered stays listed and blocks the launch until it
 is unchecked. *Propagate* is withheld, with the first thing to fix, for no keyframe, keyframes of two
 classes, no direction, a range that does not hold every keyframe, runs off the sequence or spans more
@@ -652,7 +655,10 @@ run keeps the proposals of the frames it answered for review and says how many w
 The review counts proposals over frames, and lists every proposal with its frame, its keyframe, its confidence and the kernel's status
 (`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
 only with the review, never stored, and can be taken back; the list shows a rejection or its undo at
-once, while only the kernel's accepted and stale stand over it. *Select nearest pending* takes each
+once, while only the kernel's accepted and stale stand over it. The kernel names no reason for a
+stale proposal, so its row says the one the review shows: another proposal for the same picture was
+accepted, and a picture holding a label propagated from these keyframes takes no other; otherwise a
+keyframe, the frame or a confirmed label changed since the run. *Select nearest pending* takes each
 picture's nearest-keyframe proposal; two on one picture, a stale one or an accepted one cannot be
 sent. *Accept selected* saves first, then stores the chosen proposals unchanged with their origin,
 all or none, and says how many were stored; a refusal stores nothing and is said. The keyframes

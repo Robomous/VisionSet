@@ -17,6 +17,9 @@ import {
   seedKey,
   selectionProblem,
   sequenceMarks,
+  STALE_BESIDE_ACCEPTED,
+  STALE_CHANGED,
+  staleReason,
   statusesOf,
   type PropagationForm,
   type PropagationProposal,
@@ -300,6 +303,18 @@ describe("choosing proposals", () => {
     const statuses = new Map(SET.proposals.map((one) => [one.id, "pending" as const]));
     expect(defaultSelection(SET.proposals, statuses)).toEqual(["p4", "p5", "p7"]);
     expect(defaultSelection([proposal("q1", 1), proposal("q5", 5)], new Map([["q1", "pending"], ["q5", "pending"]]))).toEqual(["q1"]);
+  });
+
+  it("says a stale proposal beside an accepted one on its picture stays a suggestion, and any other stale one changed", () => {
+    const statuses = new Map([
+      ["p4", "stale" as const],
+      ["p5", "accepted" as const],
+      ["p5b", "stale" as const],
+      ["p7", "pending" as const],
+    ]);
+    expect(staleReason(SET.proposals[2]!, SET.proposals, statuses)).toBe(STALE_BESIDE_ACCEPTED);
+    expect(staleReason(SET.proposals[0]!, SET.proposals, statuses)).toBe(STALE_CHANGED);
+    expect(staleReason(SET.proposals[3]!, SET.proposals, statuses)).toBeNull();
   });
 
   it("refuses two proposals on one picture", () => {

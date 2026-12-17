@@ -78,30 +78,8 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
   const launchReason =
     props.withheld ?? (busy ? "A run is in progress" : connection === undefined ? "Choose a model" : check.ok ? null : check.reason);
 
-  return (
-    <div className="flex flex-col gap-2" data-testid="propagation-panel">
-      <SeedFields candidates={props.candidates} form={form} busy={busy} onToggle={(seed) => onSession((now) => toggledSeed(now, seed))} />
-      <DirectionField ids={ids} form={form} busy={busy} setForm={setForm} />
-      <RangeFields
-        ids={ids}
-        form={form}
-        check={check}
-        busy={busy}
-        occurrences={props.occurrences}
-        currentPosition={props.currentPosition}
-        speak={form.touched || session.attempted}
-        setForm={setForm}
-      />
-      <ModelField ids={ids} form={form} models={models} loading={props.modelsLoading} connection={connection} busy={busy} setForm={setForm} />
-
-      {session.launchRefusal !== null && (
-        <Alert variant="destructive" data-testid="propagation-refusal">
-          <AlertDescription>{session.launchRefusal}</AlertDescription>
-        </Alert>
-      )}
-
-      {session.launch !== null && <RunStanding run={props.run} runError={props.runError} cancelAsked={session.cancelAsked} />}
-
+  const action = (
+    <div className="ml-auto">
       {busy ? (
         <Button
           variant="outline"
@@ -128,6 +106,36 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
           </Button>
         </Withheld>
       )}
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="propagation-panel">
+      <div className="grid grid-cols-2 gap-3">
+        <SeedFields candidates={props.candidates} form={form} busy={busy} onToggle={(seed) => onSession((now) => toggledSeed(now, seed))} />
+        <ModelField ids={ids} form={form} models={models} loading={props.modelsLoading} connection={connection} busy={busy} setForm={setForm} />
+      </div>
+      <RangeFields
+        ids={ids}
+        form={form}
+        check={check}
+        busy={busy}
+        occurrences={props.occurrences}
+        currentPosition={props.currentPosition}
+        speak={form.touched || session.attempted}
+        setForm={setForm}
+        direction={<DirectionField ids={ids} form={form} busy={busy} setForm={setForm} />}
+        action={action}
+      />
+
+      {session.launchRefusal !== null && (
+        <Alert variant="destructive" data-testid="propagation-refusal">
+          <AlertDescription>{session.launchRefusal}</AlertDescription>
+        </Alert>
+      )}
+
+      {session.launch !== null && <RunStanding run={props.run} runError={props.runError} cancelAsked={session.cancelAsked} />}
+
       <p className="text-xs text-muted-foreground">
         Nothing is written until you accept a proposal, and the keyframes are never changed. A cancelled run keeps what the
         frames already answered.
@@ -180,7 +188,7 @@ function SeedFields({
                 />
                 <label htmlFor={id} className={cn("flex min-w-0 flex-col", !usable && "text-muted-foreground")}>
                   <span className="flex items-center gap-1">
-                    {usable && <SequenceMarkIcon mark="keyframe" />}
+                    {usable && <SequenceMarkIcon mark="keyframe" className="size-3" />}
                     <span className="truncate">{seedWords(seed)}</span>
                   </span>
                   {!usable && <span id={`${id}-why`}>{seed.unusable}</span>}
@@ -243,6 +251,8 @@ function RangeFields({
   currentPosition,
   speak,
   setForm,
+  direction,
+  action,
 }: {
   readonly ids: string;
   readonly form: PropagationForm;
@@ -253,22 +263,41 @@ function RangeFields({
   /** The range was edited or a launch was pressed, so what is wrong may be said. */
   readonly speak: boolean;
   readonly setForm: SetForm;
+  /** The direction, at the start of the frames' row. */
+  readonly direction: JSX.Element;
+  /** The launch, at the end of the frames' row. */
+  readonly action: JSX.Element;
 }): JSX.Element {
   const chosen = [...form.seeds.values()].map((one) => one.position);
   const edit = (patch: Partial<PropagationForm>): void => setForm({ ...patch, touched: true });
   const fitted = form.direction === null ? null : fitRange(occurrences, chosen, form.direction);
   return (
-    <fieldset className="flex flex-col gap-1" disabled={busy}>
-      <legend className="mb-1 text-xs font-medium text-muted-foreground">Frames</legend>
-      <div className="grid grid-cols-2 gap-2">
-        <NumberField id={`${ids}-start`} label="First" value={form.start} testId="propagation-start" onChange={(start) => edit({ start })} />
-        <NumberField id={`${ids}-end`} label="Last" value={form.end} testId="propagation-end" onChange={(end) => edit({ end })} />
+    <div className="flex flex-col gap-1">
+      <div className="flex items-end gap-2">
+        {direction}
+        <fieldset className="grid w-36 shrink-0 grid-cols-2 gap-2" disabled={busy}>
+          <legend className="sr-only">Frames</legend>
+          <NumberField id={`${ids}-start`} label="First" value={form.start} testId="propagation-start" onChange={(start) => edit({ start })} />
+          <NumberField id={`${ids}-end`} label="Last" value={form.end} testId="propagation-end" onChange={(end) => edit({ end })} />
+        </fieldset>
+        {action}
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex flex-wrap items-center gap-1">
+        <Withheld reason={fitted === null ? "Choose keyframes and a direction first" : null}>
+          <Button
+            variant="outline"
+            size="xs"
+            className="pointer-coarse:h-10"
+            data-testid="propagation-fit"
+            onClick={() => fitted !== null && edit({ start: String(fitted.start), end: String(fitted.end) })}
+          >
+            Fit to the keyframes
+          </Button>
+        </Withheld>
         <Button
           variant="ghost"
           size="xs"
-          className="justify-start pointer-coarse:h-10"
+          className="pointer-coarse:h-10"
           data-testid="propagation-from-here"
           disabled={currentPosition === null || busy}
           onClick={() => currentPosition !== null && edit({ start: String(currentPosition) })}
@@ -278,7 +307,7 @@ function RangeFields({
         <Button
           variant="ghost"
           size="xs"
-          className="justify-start pointer-coarse:h-10"
+          className="pointer-coarse:h-10"
           data-testid="propagation-to-here"
           disabled={currentPosition === null || busy}
           onClick={() => currentPosition !== null && edit({ end: String(currentPosition) })}
@@ -286,21 +315,10 @@ function RangeFields({
           To this frame
         </Button>
       </div>
-      <Withheld reason={fitted === null ? "Choose keyframes and a direction first" : null}>
-        <Button
-          variant="outline"
-          size="xs"
-          className="self-start pointer-coarse:h-10"
-          data-testid="propagation-fit"
-          onClick={() => fitted !== null && edit({ start: String(fitted.start), end: String(fitted.end) })}
-        >
-          Fit to the keyframes
-        </Button>
-      </Withheld>
       <p className={cn("text-xs", check.ok ? "text-muted-foreground" : "text-destructive")} data-testid="propagation-check" role="status">
         {check.ok ? checkWords(check) : speak ? check.reason : ""}
       </p>
-    </fieldset>
+    </div>
   );
 }
 
@@ -391,7 +409,7 @@ function NumberField({
 }): JSX.Element {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <Label htmlFor={id} className="text-xs">
+      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
         {label}
       </Label>
       <Input

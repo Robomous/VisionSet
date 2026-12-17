@@ -30,7 +30,7 @@ const MARK_ICON: Readonly<Record<SequenceMark, { readonly Icon: LucideIcon; read
 /** A mark's icon: its shape says what it is, so the colour is never the only cue. */
 export function SequenceMarkIcon({ mark, className }: { readonly mark: SequenceMark; readonly className?: string }): JSX.Element {
   const { Icon, tone } = MARK_ICON[mark];
-  return <Icon aria-hidden="true" data-mark={mark} className={cn("size-2.5 shrink-0", tone, className)} strokeWidth={2.5} />;
+  return <Icon aria-hidden="true" data-mark={mark} className={cn("size-4 shrink-0", tone, className)} strokeWidth={2.5} />;
 }
 
 export interface TrackTimelineProps {
@@ -88,7 +88,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
       aria-label={label}
       aria-orientation="horizontal"
       data-testid="track-timeline"
-      className="vs-scroll-fade-x flex max-w-full items-end gap-px overflow-x-auto pb-1"
+      className="grid grid-cols-[repeat(auto-fill,minmax(1.25rem,1fr))] items-end gap-px pb-1 pointer-coarse:grid-cols-[repeat(auto-fill,minmax(1.5rem,1fr))]"
       onKeyDown={onKeyDown}
     >
       {cells.map((cell, index) => {
@@ -115,8 +115,8 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
               if (!outside) onOpen(cell);
             }}
             className={cn(
-              "flex w-3 shrink-0 flex-col gap-px rounded-sm p-px outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:w-6",
-              cell.missingBefore > 0 && "ml-1.5",
+              "flex min-w-0 flex-col gap-px rounded-sm p-px outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              cell.missingBefore > 0 && "relative before:absolute before:inset-y-0 before:-left-px before:w-px before:bg-muted-foreground before:content-['']",
               cell.current && "ring-2 ring-ring",
               cell.stop && "border-l-2 border-warning",
               outside && "cursor-not-allowed",
@@ -131,8 +131,8 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
               className={cn(
                 "h-4 w-full rounded-[2px] pointer-coarse:h-6",
                 cell.state === "observed" && "bg-primary",
-                cell.state === "gap" && "bg-muted",
-                cell.state === "outside" && (cell.observed ? "border border-primary/60 bg-primary/20" : "border border-dashed border-border"),
+                cell.state === "gap" && "border border-muted-foreground/45 bg-muted",
+                cell.state === "outside" && (cell.observed ? "border border-primary/60 bg-primary/20" : "border border-dashed border-muted-foreground/60"),
                 cell.locked !== null && cell.state !== "outside" && "opacity-60",
               )}
             />
@@ -144,7 +144,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
               />
             )}
             {marked && (
-              <span aria-hidden="true" className="flex h-2.5 w-full items-center justify-center pointer-coarse:h-4">
+              <span aria-hidden="true" className="flex h-4 w-full items-center justify-center">
                 {cell.mark !== null && <SequenceMarkIcon mark={cell.mark} />}
               </span>
             )}
