@@ -744,7 +744,11 @@ rest of its facts, so the bar draws nothing for a release. The export's form (`E
 render prop) wraps the release's facts alone: a folded Export keeps its body — and its job —
 mounted, and opening another version never re-mounts the column or the wall. `DatasetScreen` still takes
 `tab`/`onTabChange` like every other screen, so no host has to change; every name opens the
-working copy.
+working copy, and `analytics` turns its wall to the Analytics view.
+
+**Analytics measures the open version beside the occurrences behind each number**
+(`screens/dataset/analytics/`). The switch is [navigation.md](ui/navigation.md#inside-a-project)'s;
+the view is described in [Dataset analytics](analytics.md#the-browser-view).
 
 **A recipe is chosen, written and edited where it is used: in a release's export.** A recipe
 is a named project resource — no state, no `allowed_actions`, every write unconditional

@@ -26,21 +26,25 @@
  * in a release's Export section (`dataset/RecipeChoice.tsx`), each write in its
  * own dialog — never shelved beside the versions.
  *
- * ## What `tab` still means
+ * ## Images or Analytics
  *
- * The host holds the four names so no host has to change; every one opens the
- * working copy.
+ * The wall shows the open version's images, or the same version measured
+ * (`dataset/analytics/AnalyticsView.tsx`). Which one is component state — the
+ * host's `tab`, `analytics` or any other name — never a path segment or a query
+ * parameter. A version with no assets has nothing to measure, so Analytics is
+ * withheld with its reason beside the switch, not hidden.
  */
 
-import { PackagePlus } from "lucide-react";
+import { ChartColumn, ImageIcon, PackagePlus } from "lucide-react";
 import { useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
 import { refusalProse } from "../data/refusals";
 import { Button, cn } from "@robomous/ui-core";
 import { formatCount } from "../lib/format";
-import { ErrorState } from "../patterns/AsyncStates";
+import { ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { PageStatus } from "../patterns/PageStatus";
+import { Segmented } from "../patterns/Segmented";
 import { SectionActions } from "../patterns/SectionActions";
 import { PublishDialog } from "./dataset/dialogs";
 import { ExportForm } from "./dataset/ExportForm";
@@ -49,16 +53,17 @@ import { VersionFacts } from "./dataset/VersionFacts";
 import { VersionKpis } from "./dataset/VersionKpis";
 import { VersionNav } from "./dataset/VersionNav";
 import { VersionView } from "./dataset/VersionView";
+import { AnalyticsView } from "./dataset/analytics/AnalyticsView";
 import type { QualitySection } from "./dataset/Quality";
 import type { DatasetTab } from "./dataset/tabs";
-import { WORKING, datasetVersions } from "./dataset/versions";
+import { WORKING, datasetVersions, type DatasetVersion } from "./dataset/versions";
 import { useDatasetStats, useProjectDataset, useReleases } from "./queries";
 
 export type { DatasetTab };
 
 export interface DatasetScreenProps {
   readonly projectId: string;
-  /** Kept for hosts that hold it; every view opens on the working copy. */
+  /** `analytics` opens the Analytics view; any other name, the images. */
   readonly tab?: string;
   readonly onTabChange?: (tab: DatasetTab) => void;
   /** Opens another section of the project, where a quality finding is acted on. */
@@ -83,7 +88,15 @@ const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border 
  */
 const WORK_ROW = "grid min-h-0 flex-1 gap-px bg-border/70 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-4";
 
-export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps): JSX.Element {
+type WallView = "images" | "analytics";
+
+/** Why a version cannot be measured, or `null` while it can — or while its count is still loading. */
+function analyticsWithheld(version: DatasetVersion, statsLoaded: boolean): string | null {
+  if (version.release !== null) return version.release.asset_count === 0 ? "This release holds no assets to measure." : null;
+  return statsLoaded && version.images === 0 ? "Nothing to measure yet — add a batch to the dataset first." : null;
+}
+
+export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection }: DatasetScreenProps): JSX.Element {
   const dataset = useProjectDataset(projectId);
   const stats = useDatasetStats(dataset.data?.id);
   const releases = useReleases(dataset.data?.id);
@@ -92,36 +105,9 @@ export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps):
 
   const versions = datasetVersions(stats.data, releases.data?.items ?? []);
   const version = versions.find((one) => one.id === opened) ?? versions[0];
-  const latestTag = versions[1]?.release?.tag ?? null;
   const release = version.release;
-
-  // One tree for every version: the release's export form wraps its facts
-  // alone, so opening another version never re-mounts the rail or the wall and
-  // the rail keeps its scroll. Folding Export keeps the form mounted (`Fold`
-  // folds an inert body), so a job keeps running while it is folded.
-  const facts = (
-    <section aria-label={`About ${version.title}`} data-testid="version-facts" className="shrink-0">
-      {release === null ? (
-        stats.isError && stats.data === undefined ? (
-          // A failed read stands on the rail's inset, as a message.
-          <div className="px-4 py-3 md:px-6">
-            <Async query={stats}>{(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} onOpenSection={onOpenSection} onOpenVersion={setOpened} />}</Async>
-          </div>
-        ) : (
-          // Loading draws the bands the facts will, so they arrive without moving anything.
-          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} onOpenSection={onOpenSection} onOpenVersion={setOpened} />
-        )
-      ) : (
-        <ExportForm key={release.id} projectId={projectId} releaseId={release.id} tag={release.tag} render={(parts) => <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={parts} onOpenSection={onOpenSection} />} />
-      )}
-    </section>
-  );
-  // A list that could not be read is said, never shown as a dataset with no releases.
-  const footer = releases.isError ? (
-    <div className="border-t border-border/70 px-4 py-3 md:px-6" data-testid="releases-error">
-      <ErrorState message={refusalProse(releases.error)} onRetry={() => void releases.refetch()} />
-    </div>
-  ) : null;
+  const wall = useWallView(tab, onTabChange, analyticsWithheld(version, stats.data !== undefined));
+  const switcher = <WallSwitcher withheld={wall.withheld} view={wall.view} onChange={wall.show} />;
 
   return (
     <FoldsProvider>
@@ -141,22 +127,139 @@ export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps):
         <div className={cn("flex min-w-0 flex-col gap-px bg-border/70", FIT, FRAMED_BELOW_LG)}>
           <VersionKpis projectId={projectId} version={version} versions={versions} stats={stats.data} />
           <div className={WORK_ROW}>
-            <VersionNav versions={versions} open={version.id} onOpen={setOpened} head={facts} loading={releases.isPending}>
-              {footer}
+            <VersionNav
+              versions={versions}
+              open={version.id}
+              onOpen={setOpened}
+              head={<VersionFactsHead projectId={projectId} version={version} stats={stats} onOpenSection={onOpenSection} onOpenVersion={setOpened} />}
+              loading={releases.isPending}
+            >
+              <ReleasesError releases={releases} />
             </VersionNav>
             <div className="flex min-h-0 min-w-0 flex-col bg-background lg:flex-row xl:col-span-3">
-              <VersionView key={version.id} projectId={projectId} datasetId={dataset.data?.id} version={version} latestTag={latestTag} />
+              <Wall view={wall.view} projectId={projectId} datasetId={dataset.data?.id} version={version} versions={versions} stats={stats.data} switcher={switcher} />
             </div>
           </div>
         </div>
 
         <PublishDialog datasetId={dataset.data?.id ?? ""} open={publishing} onClose={() => setPublishing(false)} />
         <PageStatus>
-          <span className="tabular-nums" data-testid="dataset-status">
-            {version.title} · {formatCount(version.images)} {version.images === 1 ? "asset" : "assets"} · {formatCount(versions.length - 1)} {versions.length === 2 ? "release" : "releases"}
-          </span>
+          <DatasetStatus version={version} versions={versions} />
         </PageStatus>
       </div>
     </FoldsProvider>
+  );
+}
+
+function useWallView(tab: string | undefined, onTabChange: ((tab: DatasetTab) => void) | undefined, withheld: string | null) {
+  const [heldView, setHeldView] = useState<WallView>(tab === "analytics" ? "analytics" : "images");
+  const asked: WallView = onTabChange === undefined ? heldView : tab === "analytics" ? "analytics" : "images";
+  const view: WallView = withheld === null ? asked : "images";
+  function show(next: WallView): void {
+    if (onTabChange === undefined) setHeldView(next);
+    else onTabChange(next === "analytics" ? "analytics" : "overview");
+  }
+  return { view, withheld, show };
+}
+
+function WallSwitcher({ withheld, view, onChange }: { readonly withheld: string | null; readonly view: WallView; readonly onChange: (next: WallView) => void }): JSX.Element {
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {withheld !== null && (
+        <span className="text-xs text-muted-foreground" data-testid="analytics-withheld">
+          {withheld}
+        </span>
+      )}
+      <Segmented<WallView>
+        label="Show"
+        value={view}
+        onChange={onChange}
+        testId="dataset-view"
+        options={[
+          { value: "images", label: "Images", icon: ImageIcon, testId: "dataset-view-images" },
+          { value: "analytics", label: "Analytics", icon: ChartColumn, disabled: withheld !== null, testId: "dataset-view-analytics" },
+        ]}
+      />
+    </div>
+  );
+}
+
+// One tree for every version: the release's export form wraps its facts
+// alone, so opening another version never re-mounts the rail or the wall and
+// the rail keeps its scroll. Folding Export keeps the form mounted (`Fold`
+// folds an inert body), so a job keeps running while it is folded.
+function VersionFactsHead({
+  projectId,
+  version,
+  stats,
+  onOpenSection,
+  onOpenVersion,
+}: {
+  readonly projectId: string;
+  readonly version: DatasetVersion;
+  readonly stats: ReturnType<typeof useDatasetStats>;
+  readonly onOpenSection: ((section: QualitySection) => void) | undefined;
+  readonly onOpenVersion: (id: string) => void;
+}): JSX.Element {
+  const release = version.release;
+  return (
+    <section aria-label={`About ${version.title}`} data-testid="version-facts" className="shrink-0">
+      {release === null ? (
+        stats.isError && stats.data === undefined ? (
+          // A failed read stands on the rail's inset, as a message.
+          <div className="px-4 py-3 md:px-6">
+            <Async query={stats}>{(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} onOpenSection={onOpenSection} onOpenVersion={onOpenVersion} />}</Async>
+          </div>
+        ) : (
+          // Loading draws the bands the facts will, so they arrive without moving anything.
+          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} onOpenSection={onOpenSection} onOpenVersion={onOpenVersion} />
+        )
+      ) : (
+        <ExportForm key={release.id} projectId={projectId} releaseId={release.id} tag={release.tag} render={(parts) => <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={parts} onOpenSection={onOpenSection} />} />
+      )}
+    </section>
+  );
+}
+
+/** A list that could not be read is said, never shown as a dataset with no releases. */
+function ReleasesError({ releases }: { readonly releases: ReturnType<typeof useReleases> }): JSX.Element | null {
+  if (!releases.isError) return null;
+  return (
+    <div className="border-t border-border/70 px-4 py-3 md:px-6" data-testid="releases-error">
+      <ErrorState message={refusalProse(releases.error)} onRetry={() => void releases.refetch()} />
+    </div>
+  );
+}
+
+function Wall({
+  view,
+  projectId,
+  datasetId,
+  version,
+  versions,
+  stats,
+  switcher,
+}: {
+  readonly view: WallView;
+  readonly projectId: string;
+  readonly datasetId: string | undefined;
+  readonly version: DatasetVersion;
+  readonly versions: readonly DatasetVersion[];
+  readonly stats: ReturnType<typeof useDatasetStats>["data"];
+  readonly switcher: JSX.Element;
+}): JSX.Element {
+  if (view === "images") {
+    const latestTag = versions[1]?.release?.tag ?? null;
+    return <VersionView key={version.id} projectId={projectId} datasetId={datasetId} version={version} latestTag={latestTag} switcher={switcher} />;
+  }
+  if (version.release === null && stats === undefined) return <LoadingState rows={6} label="Loading the dataset" className="flex-1 p-4 md:p-6" />;
+  return <AnalyticsView key={version.id} projectId={projectId} datasetId={datasetId} version={version} classes={stats?.classes.map((one) => one.label_class) ?? []} switcher={switcher} />;
+}
+
+function DatasetStatus({ version, versions }: { readonly version: DatasetVersion; readonly versions: readonly DatasetVersion[] }): JSX.Element {
+  return (
+    <span className="tabular-nums" data-testid="dataset-status">
+      {version.title} · {formatCount(version.images)} {version.images === 1 ? "asset" : "assets"} · {formatCount(versions.length - 1)} {versions.length === 2 ? "release" : "releases"}
+    </span>
   );
 }

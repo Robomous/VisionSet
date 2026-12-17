@@ -34,7 +34,7 @@
  * does not have (`ui-capabilities`).
  */
 
-import { useEffect, useRef, useState, type JSX, type RefObject } from "react";
+import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { ImageIcon } from "lucide-react";
 
@@ -78,9 +78,11 @@ export interface VersionViewProps {
   readonly version: DatasetVersion;
   /** The newest release's tag: an image without it has not been released yet. */
   readonly latestTag: string | null;
+  /** The control that switches the wall between Images and Analytics, drawn at the band's end. */
+  readonly switcher?: ReactNode;
 }
 
-export function VersionView({ projectId, datasetId, version, latestTag }: VersionViewProps): JSX.Element {
+export function VersionView({ projectId, datasetId, version, latestTag, switcher }: VersionViewProps): JSX.Element {
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [focus, setFocus] = useState(false);
@@ -141,7 +143,7 @@ export function VersionView({ projectId, datasetId, version, latestTag }: Versio
   return (
     <>
       <section className={cn("flex min-w-0 flex-1 flex-col", focus && "hidden")} aria-label={version.title} data-testid="trunk-assets">
-        <WallHead version={version} gone={gone} total={total} offset={offset} onTurn={turn} />
+        <WallHead version={version} gone={gone} total={total} offset={offset} onTurn={turn} switcher={switcher} />
         <div className="vs-scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
           <WallGrid
             projectId={projectId}
@@ -208,7 +210,7 @@ export function VersionView({ projectId, datasetId, version, latestTag }: Versio
   );
 }
 
-function WallHead({ version, gone, total, offset, onTurn }: { readonly version: DatasetVersion; readonly gone: number; readonly total: number; readonly offset: number; readonly onTurn: (offset: number) => void }): JSX.Element {
+function WallHead({ version, gone, total, offset, onTurn, switcher }: { readonly version: DatasetVersion; readonly gone: number; readonly total: number; readonly offset: number; readonly onTurn: (offset: number) => void; readonly switcher: ReactNode }): JSX.Element {
   return (
     // The app's band over a panel: the icon, the title, its count, and what it is, quieter.
     <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
@@ -236,6 +238,7 @@ function WallHead({ version, gone, total, offset, onTurn }: { readonly version: 
           </Button>
         </div>
       )}
+      {switcher !== undefined && <div className={cn("flex shrink-0 items-center", total <= TRUNK_PAGE_SIZE && "ml-auto")}>{switcher}</div>}
     </header>
   );
 }

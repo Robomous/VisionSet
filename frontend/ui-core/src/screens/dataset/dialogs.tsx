@@ -48,7 +48,7 @@ export function RemoveAssetDialog({
   onRemoved,
 }: {
   readonly datasetId: string;
-  readonly asset: DatasetAsset;
+  readonly asset: Pick<DatasetAsset, "id" | "modality" | "frame_index" | "content_hash">;
   readonly onClose: () => void;
   readonly onRemoved: () => void;
 }): JSX.Element {

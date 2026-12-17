@@ -55,7 +55,10 @@ section or nav entry, or changes an entry point updates this block in the same p
                                        open version's facts over the docked releases, and the wall;
                                        a release's export is a section of its facts, and the
                                        project's recipes are chosen there, each written in a
-                                       dialog over the page
+                                       dialog over the page; the wall shows the open version's
+                                       Images or its Analytics (component state, Images by
+                                       default), and its metric, filters and selection are
+                                       component state too
     (any section)?add=images         Add images — a three-step dialog over the section it was
                                      opened from (written with replace; closing removes it)
 /jobs/:jobId                       Annotator (outside the shell: full viewport, no rail)
@@ -314,6 +317,17 @@ instead, so the Overview never loses its way to it.
 - **The Dataset's views are component state.** Which version is open is chosen in the
   section's left column, and a recipe is a dialog; none is a path segment or a
   query parameter, on the rule below that not everything selectable is a place.
+- **Analytics is a view of the open version, not a section or a route.** A switch at the end
+  of the wall's band (*Images*, *Analytics*) turns the wall into the version measured: one
+  metric's bars beside a gallery of the occurrences behind them (`dataset/analytics/`), for the
+  working copy and for any release. Which view is shown is the host's dataset `tab`
+  (`analytics`), held as component state; the metric, the filters, the selected bar and the
+  picked occurrence are the view's own (`useAnalyticsViewState`, the one seam a host could later
+  move into its URL). None of it is in the address today. A version with no assets is withheld,
+  not hidden: the switch's Analytics is disabled with its reason beside it (*Nothing to measure
+  yet — add a batch to the dataset first*, or *This release holds no assets to measure*), and
+  while the working copy's count is loading nothing is withheld. A project with no images never
+  reaches it, because its Dataset tab is withheld first.
 - **The project's identity is the open-project tab, not a line above the content.** The tab
   across the top already names the project, so no eyebrow line carries the name or an
   active-version chip over the content. The schema version shows where it is used — in the
