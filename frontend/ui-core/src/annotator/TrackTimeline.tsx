@@ -2,18 +2,36 @@
  * One sequence's timeline: a cell per occurrence, never per asset, so a frame
  * whose bytes repeat at two positions is two cells. The followed track's
  * observations fill the main row, a previewed proposal draws a dashed row of its
- * own beneath it, and the frame's progress tints a thin strip above.
+ * own beneath it, and the frame's progress tints a thin strip above. A row of
+ * marks says, by icon and in the cell's name, which frames are reviewed
+ * keyframes and what a propagation proposed where.
  *
  * A press opens the cell's frame through the page's save-first path; a frame
  * another job holds cannot be opened from here and says so.
  */
 
 import { cn } from "@robomous/ui-core";
+import { Check, CircleDashed, Diamond, Minus, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { progressCellClass } from "../screens/batchState";
 import type { AssetProgress } from "../screens/queries";
-import { cellWords, type TimelineCell } from "./trackTimelineModel";
+import { cellWords, type SequenceMark, type TimelineCell } from "./trackTimelineModel";
+
+const MARK_ICON: Readonly<Record<SequenceMark, { readonly Icon: LucideIcon; readonly tone: string }>> = {
+  keyframe: { Icon: Diamond, tone: "text-foreground" },
+  pending: { Icon: CircleDashed, tone: "text-info" },
+  accepted: { Icon: Check, tone: "text-success" },
+  stale: { Icon: TriangleAlert, tone: "text-warning" },
+  rejected: { Icon: X, tone: "text-muted-foreground" },
+  gap: { Icon: Minus, tone: "text-muted-foreground" },
+};
+
+/** A mark's icon: its shape says what it is, so the colour is never the only cue. */
+export function SequenceMarkIcon({ mark, className }: { readonly mark: SequenceMark; readonly className?: string }): JSX.Element {
+  const { Icon, tone } = MARK_ICON[mark];
+  return <Icon aria-hidden="true" data-mark={mark} className={cn("size-2.5 shrink-0", tone, className)} strokeWidth={2.5} />;
+}
 
 export interface TrackTimelineProps {
   readonly cells: readonly TimelineCell[];
@@ -33,6 +51,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
   const setCursor = (to: number): void => setMoved({ cursor: to, under: currentIndex });
   const strip = useRef<HTMLDivElement>(null);
   const at = Math.min(cursor, cells.length - 1);
+  const marked = cells.some((one) => one.mark !== null);
 
   useEffect(() => {
     const current = strip.current?.querySelector<HTMLElement>('[data-current="true"]');
@@ -85,6 +104,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
             data-current={cell.current || undefined}
             data-ghost={cell.ghost === null ? undefined : true}
             data-stop={cell.stop || undefined}
+            data-mark={cell.mark ?? undefined}
             tabIndex={index === at ? 0 : -1}
             aria-label={words}
             aria-current={cell.current ? "location" : undefined}
@@ -122,6 +142,11 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
                 data-testid={cell.ghost === null ? undefined : `track-ghost-${cell.occurrenceId}`}
                 className={cn("h-2 w-full rounded-[2px]", cell.ghost === null ? "bg-transparent" : "border border-dashed border-info bg-info/30")}
               />
+            )}
+            {marked && (
+              <span aria-hidden="true" className="flex h-2.5 w-full items-center justify-center pointer-coarse:h-4">
+                {cell.mark !== null && <SequenceMarkIcon mark={cell.mark} />}
+              </span>
             )}
             <span aria-hidden="true" className={cn("h-0.5 w-full", cell.inRange ? "bg-foreground/40" : "bg-transparent")} />
           </button>

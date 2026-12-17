@@ -6,6 +6,7 @@ import {
   cellWords,
   gapStep,
   resetPlan,
+  timelineAssetsOf,
   timelineCells,
   trackMove,
   trackMoveReason,
@@ -91,6 +92,30 @@ describe("the timeline's cells", () => {
     expect(cellWords(by.get(1)!)).not.toContain("confidence");
     expect(cells.filter((one) => one.inRange).map((one) => one.position)).toEqual([2, 3, 4, 5]);
     expect(cells.filter((one) => one.stop).map((one) => one.position)).toEqual([5]);
+  });
+});
+
+describe("the timeline's marks", () => {
+  it("puts each occurrence's mark on its own cell — a repeated frame's two cells apart — and says it in the cell's words", () => {
+    const marks = new Map([
+      ["o1", "keyframe" as const],
+      ["o4", "pending" as const],
+      ["o6", "gap" as const],
+    ]);
+    const cells = timelineCells({ occurrences: OCCURRENCES, track: null, jobAssets: JOB, currentPosition: null, marks });
+    const by = new Map(cells.map((one) => [one.key, one]));
+    expect(by.get("o1")?.mark).toBe("keyframe");
+    expect(by.get("o4")?.mark).toBe("pending");
+    expect(by.get("o2")?.mark).toBeNull();
+    expect(cellWords(by.get("o1")!)).toContain("reviewed keyframe");
+    expect(cellWords(by.get("o4")!)).toContain("proposal pending");
+    expect(cellWords(by.get("o6")!)).toContain("gap: reached, no proposal");
+  });
+
+  it("counts a frame's labels from the job's assets", () => {
+    const assets = timelineAssetsOf([{ id: "a", progress: "annotated", annotation_count: 2 }, { id: "b" }], () => null);
+    expect(assets.get("a")).toEqual({ index: 0, progress: "annotated", locked: null, annotations: 2 });
+    expect(assets.get("b")?.annotations).toBe(0);
   });
 });
 
