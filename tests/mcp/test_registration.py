@@ -112,6 +112,7 @@ SHIPPED = {
     "get_embedding_evidence",
     "get_embedding_outliers",
     "get_embedding_representativeness",
+    "get_embedding_subset",
     "dataset_stats",
     "list_dataset_changes",
     "get_image_signals",

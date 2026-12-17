@@ -243,7 +243,8 @@ are values of the unit `groups`: a singleton is a group of one. `provenance.thre
 deleted, merged or moved to another fold. Uniqueness, representativeness and outlier scores, and
 their histograms, are not analytics metrics; per-vector scores are the separate
 [embedding-outlier report](quality.md#embedding-outliers) and
-[uniqueness and representativeness report](quality.md#embedding-uniqueness-and-representativeness).
+[uniqueness and representativeness report](quality.md#embedding-uniqueness-and-representativeness),
+and a [diverse subset](quality.md#embedding-subsets) is a separate preview.
 
 **Vector bound.** Every pair of vectors is compared in pure Python, so the time grows with the
 square of their number: 500 vectors of 768 dimensions take about 3 seconds on a laptop, per

@@ -123,6 +123,7 @@ from visionset.kernel.domain import (
     EmbeddingOutlierReport,
     EmbeddingReport,
     EmbeddingRepresentativenessReport,
+    EmbeddingSubsetReport,
     ExportCompatibility,
     ExportFileMapping,
     ExportPlan,
@@ -198,6 +199,7 @@ from visionset.kernel.domain import (
     Step,
     StepCompatibility,
     StepDraw,
+    SubsetQuality,
     SuspectAnnotationReport,
     TextSpec,
     ThumbnailBackfill,
@@ -2792,6 +2794,78 @@ def embedding_representativeness_report(
         ],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
+
+
+def _subset_quality(value: SubsetQuality) -> shapes.SubsetQuality:
+    return {
+        "name": value.name,
+        "coverage_radius": value.coverage_radius,
+        "mean_distance": value.mean_distance,
+        "classes_present": value.classes_present,
+        "classes_selected": value.classes_selected,
+        "redundancy": value.redundancy,
+    }
+
+
+def embedding_subset_report(value: EmbeddingSubsetReport) -> shapes.EmbeddingSubsetReport:
+    """A recommended diverse subset of a dataset's trunk vectors: a preview, never a change."""
+    rule = value.extraction
+    given = value.parameters
+    return {
+        "version": value.version,
+        "evidence_version": value.evidence_version,
+        "subject_id": value.subject_id,
+        "model": embedding_model(value.model),
+        "kind": value.kind.value,
+        "extraction": {
+            "context_margin": rule.context_margin,
+            "min_side": rule.min_side,
+            "square": rule.square,
+            "mask_outside": rule.mask_outside,
+        },
+        "parameters": {
+            "budget": given.budget,
+            "method": given.method.value,
+            "seed": given.seed,
+            "min_per_class": given.min_per_class,
+            "max_per_class": given.max_per_class,
+        },
+        "preview": value.preview,
+        "note": value.note,
+        "status": value.status.value,
+        "reason": value.reason,
+        "current": value.current,
+        "stale": value.stale,
+        "unusable": value.unusable,
+        "compared": value.compared,
+        "missing": value.missing,
+        "digest": value.digest,
+        "selected": value.selected,
+        "picks": [
+            {
+                "asset_id": str(one.asset_id),
+                "annotation_id": None if one.annotation_id is None else str(one.annotation_id),
+                "occurrence_id": None if one.occurrence_id is None else str(one.occurrence_id),
+                "key": one.key,
+                "label_class": one.label_class,
+                "rank": one.rank,
+                "distance": one.distance,
+                "reason": one.reason,
+            }
+            for one in value.picks
+        ],
+        "classes": [
+            {
+                "label": one.label,
+                "members": one.members,
+                "selected": one.selected,
+                "short": one.short,
+            }
+            for one in value.classes
+        ],
+        "quality": None if value.quality is None else _subset_quality(value.quality),
+        "baselines": [_subset_quality(one) for one in value.baselines],
     }
 
 

@@ -10,6 +10,7 @@ from visionset.cli._output import document, note
 from visionset.kernel.domain import (
     EmbeddingOutlierReport,
     EmbeddingRepresentativenessReport,
+    EmbeddingSubsetReport,
     ImageSignalReport,
     QualityReport,
     SuspectAnnotationReport,
@@ -128,6 +129,43 @@ def print_representativeness(report: EmbeddingRepresentativenessReport, *, json_
             typer.echo(f"  INFO     {one.uniqueness:.4f}  {one.asset_id}  cluster {one.cluster}")
     if report.truncated:
         note("Lists are cut; --json carries the counts and the cap.")
+
+
+def print_subset(report: EmbeddingSubsetReport, *, json_out: bool) -> None:
+    """The subset preview as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.embedding_subset_report(report))
+        return
+    given = report.parameters
+    typer.echo(
+        f"Embedding subset v{report.version}, {report.kind.value} vectors of "
+        f"{report.model.model_id}@{report.model.revision[:12]}: {report.current} current, "
+        f"{report.stale} stale (not chosen), {report.unusable} unusable, {report.compared} "
+        f"compared, {report.missing} missing; {given.method.value}, budget {given.budget}, "
+        f"seed {given.seed}."
+    )
+    note(report.note)
+    if report.reason is not None:
+        typer.echo(f"{report.status.value}: {report.reason}")
+        return
+    for one in report.picks:
+        label = "" if one.label_class is None else f"  {one.label_class}"
+        apart = "" if one.distance is None else f"  {one.distance:.4f}"
+        region = "" if one.annotation_id is None else f"  annotation {one.annotation_id}"
+        if one.occurrence_id is not None:
+            region += f"  occurrence {one.occurrence_id}"
+        typer.echo(f"{one.rank:>4}  {one.asset_id}{region}{label}{apart}")
+    for row in report.classes:
+        short = "  short of min_per_class" if row.short else ""
+        typer.echo(f"class {row.label}: {row.selected} of {row.members} chosen{short}")
+    for measure in (report.quality, *report.baselines):
+        if measure is not None:
+            typer.echo(
+                f"{measure.name:<10} coverage radius {measure.coverage_radius:.4f}, mean distance "
+                f"{measure.mean_distance:.4f}, classes "
+                f"{measure.classes_selected}/{measure.classes_present}, "
+                f"redundancy {measure.redundancy:.2f}"
+            )
 
 
 def print_suspects(report: SuspectAnnotationReport, *, json_out: bool) -> None:

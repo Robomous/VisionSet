@@ -15,7 +15,7 @@ bytes. Release scope reads blobs exactly as ``ReleaseService.verify`` does.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import islice
 from typing import Final
@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     EmbeddingOutlierReport,
     EmbeddingRepresentativenessReport,
     EmbeddingSubjectKind,
+    EmbeddingSubsetReport,
     ExportCompatibility,
     ExportTarget,
     ImageSignalReport,
@@ -51,6 +52,7 @@ from visionset.kernel.domain import (
     RegionNow,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    SubsetParameters,
     SuspectAnnotationReport,
     SuspectPrediction,
     SuspectPredictions,
@@ -65,6 +67,7 @@ from visionset.kernel.domain.embedding_representativeness import (
     assess_representativeness,
     too_many_to_score,
 )
+from visionset.kernel.domain.embedding_subsets import assess_subset, too_many_to_select
 from visionset.kernel.domain.image_signals import (
     Finding,
     assemble_signals,
@@ -549,13 +552,84 @@ class QualityService:
             raise InvalidRepresentativenessParameters(
                 "group_by label_class needs kind region: a whole-image vector has no single class"
             )
+        read = self._grouped_vectors(
+            dataset_id, model, kind, extraction, by_class, too_many_to_score
+        )
+        return assess_representativeness(
+            subject_id=read.subject_id,
+            model=model,
+            kind=kind,
+            extraction=extraction,
+            parameters=given,
+            current=read.current,
+            missing=Counter(read.missing),
+            stale=read.stale,
+            refused=read.refused,
+        )
+
+    def preview_embedding_subset(
+        self,
+        dataset_id: UUID,
+        model: EmbeddingModel,
+        parameters: SubsetParameters,
+        *,
+        kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> EmbeddingSubsetReport:
+        """Recommend ``parameters.budget`` diverse subjects among the trunk's current stored
+        vectors of ``kind``, as a preview.
+
+        Read-only: reads descriptors and, when there are few enough, the current vectors; runs
+        no model and changes nothing. Nothing is selected, moved, deleted or reassigned to a
+        split, and no call here applies the subset. Currency is as in
+        :meth:`assess_embedding_outliers`. Class constraints (region vectors only) use each
+        annotation's class. Members with no current vector are counted in ``missing``.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            InvalidSubsetParameters: a class constraint on whole-image vectors, which have no
+                single class, a budget above the comparable vectors, or a class minimum or cap the
+                budget cannot satisfy.
+            WorkspaceCorrupt: a member names an asset that is not stored, or a current vector's
+                blob is gone or altered.
+        """
+        given = parameters.for_kind(kind)
+        read = self._grouped_vectors(
+            dataset_id,
+            model,
+            kind,
+            extraction,
+            kind is EmbeddingSubjectKind.REGION,
+            too_many_to_select,
+        )
+        return assess_subset(
+            subject_id=read.subject_id,
+            model=model,
+            kind=kind,
+            extraction=extraction,
+            parameters=given,
+            current=read.current,
+            missing=len(read.missing),
+            stale=read.stale,
+            refused=read.refused,
+        )
+
+    def _grouped_vectors(
+        self,
+        dataset_id: UUID,
+        model: EmbeddingModel,
+        kind: EmbeddingSubjectKind,
+        extraction: RegionExtraction,
+        by_class: bool,
+        too_many: Callable[[int], str | None],
+    ) -> _GroupedRead:
         with self._workspace.unit_of_work() as uow:
             uow.read_snapshot()
             dataset = self._datasets.require_dataset(uow, dataset_id)
             members = sorted(assets_of(uow, dataset), key=lambda one: one.id)
             scan = _scan(uow, members, model, kind, extraction)
             classes = _classes_of(uow, members) if by_class else {}
-        refused = too_many_to_score(len(scan.current))
+        refused = too_many(len(scan.current))
         embeddings = EmbeddingService(self._workspace)
 
         def group(annotation_id: UUID | None) -> str | None:
@@ -576,16 +650,12 @@ class QualityService:
             )
             for asset_id, annotation_id, occurrence_id, key in scan.current
         ]
-        return assess_representativeness(
-            subject_id=str(dataset.id),
-            model=model,
-            kind=kind,
-            extraction=extraction,
-            parameters=given,
-            current=current,
-            missing=Counter(group(one[1]) for one in scan.missing),
-            stale=scan.stale,
-            refused=refused,
+        return _GroupedRead(
+            str(dataset.id),
+            current,
+            [group(one[1]) for one in scan.missing],
+            scan.stale,
+            refused,
         )
 
     def _content(
@@ -667,6 +737,15 @@ def _members_now(
 
 
 _Named = tuple[UUID, UUID | None, UUID | None, str]
+
+
+@dataclass(frozen=True, slots=True)
+class _GroupedRead:
+    subject_id: str
+    current: list[GroupedSubject]
+    missing: list[str | None]
+    stale: int
+    refused: str | None
 
 
 @dataclass(frozen=True, slots=True)

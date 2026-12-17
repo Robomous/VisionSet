@@ -38,6 +38,9 @@ defect. They were evaluated on synthetic data only; see
 Embedding uniqueness and representativeness are scored on the same surfaces and bounds, with
 uncalibrated defaults, a seed-dependent clustering and no grouping by split or sequence; see
 [embedding uniqueness and representativeness](quality.md#embedding-uniqueness-and-representativeness).
+The diverse-subset preview shares those bounds, recommends and never applies, and offers class
+constraints on region vectors only, with no split or sequence constraint; see
+[embedding subsets](quality.md#embedding-subsets).
 Suspect annotations are weighed from predictions the caller passes in and from duplicate labels;
 nothing stores predictions, no model runs to produce them, embedding-based suspicion is unavailable
 until dataset embeddings exist, and only boxes are measured; see

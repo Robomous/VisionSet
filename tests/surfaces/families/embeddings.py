@@ -1,5 +1,5 @@
 """Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844) and their
-outliers (#1776) and their representativeness (#1775).
+outliers (#1776), their representativeness (#1775) and their diverse subsets (#1777).
 
 Embedding whole images, embedding the regions of confirmed assets, and listing what an asset
 carries, with the same stand-in for the SigLIP 2 driver on every surface. A region's key holds
@@ -27,6 +27,7 @@ from visionset.kernel.domain import (
     OutlierParameters,
     RegionExtraction,
     RepresentativenessParameters,
+    SubsetParameters,
 )
 from visionset.kernel.services import (
     EmbeddingService,
@@ -161,6 +162,20 @@ def _represented(surface: Any, value: dict[str, Any]) -> Outcome:
     )
 
 
+def _subset(surface: Any, value: dict[str, Any]) -> Outcome:
+    """Only counts, statuses, parameters and the class table compare across workspaces: every pick
+    names an asset, and a region's key holds its annotation id."""
+    return ok(
+        **{
+            k: v
+            for k, v in value.items()
+            if k not in {"subject_id", "digest", "picks", "quality", "baselines"}
+        },
+        picked=[pick["rank"] for pick in value["picks"]],
+        measured=[one["name"] for one in (value["quality"] or {}, *value["baselines"]) if one],
+    )
+
+
 def with_a_moved_region(world: World) -> None:
     _embedded(world, regions=True, assets=True)
     with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
@@ -253,6 +268,27 @@ class SdkVerbs:
 
         return self._try(act)
 
+    def embed_subset(
+        self: Any,
+        budget: int = 2,
+        kind: str = "asset",
+        method: str | None = None,
+        min_per_class: int | None = None,
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            dataset = ProjectService(ws).get_dataset(self.world.project_id)
+            report = QualityService(ws).preview_embedding_subset(
+                dataset.id,
+                MODEL,
+                SubsetParameters.overriding(
+                    budget=budget, method=method, min_per_class=min_per_class
+                ),
+                kind=EmbeddingSubjectKind(kind),
+            )
+            return _subset(self, plain(wire.embedding_subset_report(report)))
+
+        return self._try(act)
+
 
 class RestVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -308,6 +344,21 @@ class RestVerbs:
             f"/datasets/{self.world.dataset_id}/representativeness", params=params
         )
         return self._fold(self._answer(response, 200), lambda value: _represented(self, value))
+
+    def embed_subset(
+        self: Any,
+        budget: int = 2,
+        kind: str = "asset",
+        method: str | None = None,
+        min_per_class: int | None = None,
+    ) -> Outcome:
+        params: dict[str, Any] = {"budget": budget, "kind": kind}
+        if method is not None:
+            params["method"] = method
+        if min_per_class is not None:
+            params["min_per_class"] = min_per_class
+        response = self.client.get(f"/datasets/{self.world.dataset_id}/subset", params=params)
+        return self._fold(self._answer(response, 200), lambda value: _subset(self, value))
 
 
 class CliVerbs:
@@ -366,6 +417,29 @@ class CliVerbs:
             "dataset", "representativeness", "--project", PROJECT, "--kind", kind, *extra
         )
         return self._fold(code, body, lambda value: _represented(self, value))
+
+    def embed_subset(
+        self: Any,
+        budget: int = 2,
+        kind: str = "asset",
+        method: str | None = None,
+        min_per_class: int | None = None,
+    ) -> Outcome:
+        extra = ["--method", method] if method is not None else []
+        if min_per_class is not None:
+            extra += ["--min-per-class", str(min_per_class)]
+        code, body = self._run(
+            "dataset",
+            "subset",
+            "--project",
+            PROJECT,
+            "--budget",
+            str(budget),
+            "--kind",
+            kind,
+            *extra,
+        )
+        return self._fold(code, body, lambda value: _subset(self, value))
 
 
 class McpVerbs:
@@ -431,6 +505,25 @@ class McpVerbs:
             project=PROJECT,
             kind=kind,
             min_group_size=2,
+            **extra,
+        )
+
+    def embed_subset(
+        self: Any,
+        budget: int = 2,
+        kind: str = "asset",
+        method: str | None = None,
+        min_per_class: int | None = None,
+    ) -> Outcome:
+        extra: dict[str, Any] = {} if method is None else {"method": method}
+        if min_per_class is not None:
+            extra["min_per_class"] = min_per_class
+        return self._fold(
+            "get_embedding_subset",
+            lambda value: _subset(self, value),
+            project=PROJECT,
+            budget=budget,
+            kind=kind,
             **extra,
         )
 
@@ -658,5 +751,70 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"k": 0},
         ALL,
         refusal="INVALID_REPRESENTATIVENESS_PARAMETERS",
+    ),
+    Scenario(
+        "embed-subset-before-any-vector",
+        "promoted",
+        "embed_subset",
+        {},
+        ALL,
+        expected={"status": "not_enough_vectors", "current": 0, "missing": 3, "selected": 0},
+    ),
+    Scenario(
+        "embed-subset-previewed",
+        "promoted",
+        "embed_subset",
+        {"budget": 2},
+        ALL,
+        prepare=with_every_asset_embedded,
+        expected={
+            "status": "judged",
+            "preview": True,
+            "selected": 2,
+            "picked": [1, 2],
+            "measured": ["kcenter", "random"],
+            "parameters.method": "kcenter",
+        },
+    ),
+    Scenario(
+        "embed-subset-by-facility-location",
+        "promoted",
+        "embed_subset",
+        {"budget": 1, "method": "facility"},
+        ALL,
+        prepare=with_every_asset_embedded,
+        expected={"status": "judged", "selected": 1, "parameters.method": "facility"},
+    ),
+    Scenario(
+        "embed-subset-of-regions-protects-each-class",
+        "promoted",
+        "embed_subset",
+        {"budget": 2, "kind": "region"},
+        ALL,
+        prepare=with_embedded_regions_and_assets,
+        expected={
+            "kind": "region",
+            "status": "judged",
+            "selected": 2,
+            "parameters.min_per_class": 1,
+            "measured": ["kcenter", "random", "stratified"],
+        },
+    ),
+    Scenario(
+        "embed-subset-class-minimum-needs-regions",
+        "promoted",
+        "embed_subset",
+        {"min_per_class": 1},
+        ALL,
+        refusal="INVALID_SUBSET_PARAMETERS",
+    ),
+    Scenario(
+        "embed-subset-budget-above-the-vectors",
+        "promoted",
+        "embed_subset",
+        {"budget": 50},
+        ALL,
+        prepare=with_every_asset_embedded,
+        refusal="INVALID_SUBSET_PARAMETERS",
     ),
 )

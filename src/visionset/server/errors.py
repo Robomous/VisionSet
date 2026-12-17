@@ -144,6 +144,7 @@ from visionset.kernel import (
     InvalidSchema,
     InvalidSequenceRange,
     InvalidSequenceRequest,
+    InvalidSubsetParameters,
     InvalidSuspicionThresholds,
     InvalidTransition,
     JobFinished,
@@ -622,6 +623,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     InvalidImageSignalThresholds: _Http(422),
     InvalidOutlierParameters: _Http(422),
     InvalidRepresentativenessParameters: _Http(422),
+    InvalidSubsetParameters: _Http(422),
     InvalidSuspicionThresholds: _Http(422),
     # 422 rather than 404: the type is part of the *payload* a surface built, so
     # a request naming one nothing runs is a malformed request rather than a

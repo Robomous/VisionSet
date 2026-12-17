@@ -16,6 +16,7 @@ from visionset.kernel.domain import (
     EmbeddingEvidence,
     EmbeddingOutlierReport,
     EmbeddingRepresentativenessReport,
+    EmbeddingSubsetReport,
 )
 from visionset.server.embedding_models import EmbeddingModelOut
 from visionset.server.models import QualityLimitsOut
@@ -254,4 +255,99 @@ class EmbeddingRepresentativenessReportOut(BaseModel):
 
     @classmethod
     def of(cls, report: EmbeddingRepresentativenessReport) -> Self:
+        return cls.model_validate(report.model_dump(mode="json"))
+
+
+class SubsetParametersOut(BaseModel):
+    """How the subset was chosen."""
+
+    model_config = _FORBID
+
+    budget: int
+    #: `kcenter` or `facility`.
+    method: str
+    seed: int
+    #: Null when no class minimum applies (whole-image vectors have no class).
+    min_per_class: int | None
+    max_per_class: int | None
+
+
+class SubsetPickOut(BaseModel):
+    """One recommended subject."""
+
+    model_config = _FORBID
+
+    asset_id: UUID
+    annotation_id: UUID | None
+    occurrence_id: UUID | None
+    key: str
+    label_class: str | None
+    rank: int
+    #: Cosine distance to the nearest subject chosen before it; null for the first.
+    distance: float | None
+    reason: str
+
+
+class SubsetClassOut(BaseModel):
+    """One class of the compared vectors."""
+
+    model_config = _FORBID
+
+    label: str
+    members: int
+    selected: int
+    #: The class holds fewer members than `min_per_class`.
+    short: bool
+
+
+class SubsetQualityOut(BaseModel):
+    """How well a set stands for the compared vectors."""
+
+    model_config = _FORBID
+
+    #: The method, or the `random` or `stratified` baseline of the same size.
+    name: str
+    #: Largest distance from a compared vector to the nearest member; lower is better.
+    coverage_radius: float
+    mean_distance: float
+    classes_present: int
+    classes_selected: int
+    #: Share of the set with another member within 0.1; lower is better.
+    redundancy: float
+
+
+class EmbeddingSubsetReportOut(BaseModel):
+    """A recommended subset of the trunk's vectors: a preview only."""
+
+    model_config = _FORBID
+
+    version: int
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelOut
+    kind: str
+    extraction: RegionExtractionOut
+    parameters: SubsetParametersOut
+    #: Always true: applying a subset is a separate action no call here offers.
+    preview: bool
+    note: str
+    #: `judged`, `not_enough_vectors` or `too_many_vectors`.
+    status: str
+    reason: str | None
+    current: int
+    stale: int
+    unusable: int
+    compared: int
+    #: Members (every asset, or every eligible region) with no current vector under the model.
+    missing: int
+    digest: str
+    selected: int
+    picks: list[SubsetPickOut]
+    #: Every class among the compared vectors, those short first.
+    classes: list[SubsetClassOut]
+    quality: SubsetQualityOut | None
+    baselines: list[SubsetQualityOut]
+
+    @classmethod
+    def of(cls, report: EmbeddingSubsetReport) -> Self:
         return cls.model_validate(report.model_dump(mode="json"))

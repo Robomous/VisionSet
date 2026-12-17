@@ -322,6 +322,16 @@ from visionset.kernel.domain.embedding_representativeness import (
     RepresentativenessStatus,
     RepresentativenessSubject,
 )
+from visionset.kernel.domain.embedding_subsets import (
+    EMBEDDING_SUBSET_VERSION,
+    EmbeddingSubsetReport,
+    SubsetClass,
+    SubsetMethod,
+    SubsetParameters,
+    SubsetPick,
+    SubsetQuality,
+    SubsetStatus,
+)
 from visionset.kernel.domain.events import (
     AnnotationOperation,
     AnnotationsWritten,
@@ -1712,6 +1722,14 @@ __all__ = [
     "RepresentativenessParameters",
     "RepresentativenessStatus",
     "RepresentativenessSubject",
+    "EMBEDDING_SUBSET_VERSION",
+    "EmbeddingSubsetReport",
+    "SubsetClass",
+    "SubsetMethod",
+    "SubsetParameters",
+    "SubsetPick",
+    "SubsetQuality",
+    "SubsetStatus",
     "depth_dropped_by",
     "depth_resampled_by",
     "recipe_reads_donors",

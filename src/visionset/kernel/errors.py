@@ -1355,6 +1355,14 @@ class InvalidRepresentativenessParameters(VisionSetError):
     """
 
 
+class InvalidSubsetParameters(VisionSetError):
+    """A subset-selection parameter is out of range, contradicts another, contradicts the kind
+    (class constraints need region vectors), or asks for more than the vectors can give.
+
+    The message names the constraint and the numbers it was judged against. Nothing is selected.
+    """
+
+
 class InvalidSuspicionThresholds(VisionSetError):
     """A suspect-annotation threshold is out of range, not finite, or contradicts another.
 

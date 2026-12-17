@@ -386,6 +386,9 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("get_embedding_representativeness"),
         _v("embed_representativeness"),
     ),
+    "dataset_subset": Operation(
+        _o("dataset subset"), _o("get_embedding_subset"), _v("embed_subset")
+    ),
     "get_asset_depth_data": Operation(
         _o("depth export"), _no("mcp-depth-samples"), _v("depth_data")
     ),
