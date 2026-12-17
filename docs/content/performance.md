@@ -2,8 +2,9 @@
 
 This page records what VisionSet's SDK services cost on datasets of a known size, on one
 named machine, and the thresholds derived from those measurements. Every number here was
-measured by `scripts/bench_baseline.py`, and the [large-scan](#large-scans) numbers by
-`scripts/bench_point_clouds.py`. Nothing on this page claims anything about a size that
+measured by `scripts/bench_baseline.py`, the [large-scan](#large-scans) numbers by
+`scripts/bench_point_clouds.py`, and the [vector index](#vector-index) numbers by
+`scripts/bench_vector_index.py`. Nothing on this page claims anything about a size that
 was not run: the [supported envelope](#the-supported-envelope) is the largest of each kind that
 was measured, and anything bigger is [not tested](#not-tested).
 
@@ -292,6 +293,55 @@ What this does not show: a browser drawing a large scan (the viewer's frame rate
 are not measured here); more than one request at a time; a GPU; a scan whose rows carry colour or
 many padded fields; PLY or `binary_compressed` input; a spinning disk or a slower machine; and the
 REST transport carrying the 30 MiB maximum-budget response.
+
+## Vector index
+
+`scripts/bench_vector_index.py` measures the exact vector index
+([the decision](architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings.md))
+over seeded synthetic vectors it generates at run time, in the stored embedding encoding. Each size
+runs in a fresh child process, which loads every vector through the kernel's checked blob read and
+`index_entry` (load), builds `InMemoryVectorIndex` (build), and answers 20 exact top-10 queries
+(query), the first of which is a stored vector that must find itself first. Load reads one local
+file, not one blob file per vector, and no workspace. A second set of children builds a real
+workspace of 1,000 and 10,000 assets with stored vectors (not timed) and times
+`VectorIndexService.build` and `VectorIndexService.query`; a service query reads the project's
+current keys before it scores, on every call. Peak RSS is the child's whole high-water mark,
+interpreter and imports included; startup RSS is what the child held before loading.
+
+**Host.** 12th Gen Intel(R) Core(TM) i7-12700K, 20 logical CPUs, 61.3 GiB RAM, Linux
+7.0.0-48-generic, Python 3.13.12, the tree of this change before its commits were
+squashed (the report records it as a dirty tree on a since-rewritten branch commit, `bff91220`),
+2026-12-15. One run; these are one machine's
+measurements.
+
+| Vectors | Dim | Load s | Build s | Query p50 ms | Query p95 ms | Peak RSS MiB | Startup RSS MiB | Blobs MiB | Index on disk |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 768 | 0.053 | 0.002 | 21.5 | 22.1 | 104.9 | 104.8 | 2.9 | 0 B |
+| 10,000 | 768 | 0.538 | 0.023 | 220.2 | 253.2 | 138.9 | 100.1 | 29.4 | 0 B |
+| 100,000 | 768 | 5.303 | 0.265 | 2,379.1 | 2,438.1 | 516.2 | 119.1 | 294.1 | 0 B |
+
+| Vectors | Dim | Service build s | Service query p50 ms | Service query p95 ms | Peak RSS MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 768 | 0.096 | 51.3 | 52.0 | 112.4 |
+| 10,000 | 768 | 0.968 | 557.4 | 588.9 | 211.0 |
+
+The whole run took 101 s, generation and workspace setup included. Load and in-memory query time
+grow linearly, about 24 microseconds per vector per query; build grew about elevenfold per tenfold
+step. Memory above startup is about 4 KiB per vector of 768 values at 100,000 (the values are 3
+KiB). A service query took about 2.4 to 2.5 times an in-memory query at 1,000 and 10,000 vectors: the
+rest is the read of the current keys, which an asset index does per asset and a region index
+does with an annotation read per asset and an observation read per 2D annotation besides. A
+region index was not measured, and neither was a service query at 100,000. The index writes
+nothing, so its on-disk size is 0; *Blobs* is the size of the stored vectors it reads. No
+approximate index was evaluated, so there is no recall column: none is importable without adding
+a dependency.
+
+```sh
+uv run python scripts/bench_vector_index.py --workdir workspace-data/bench-vectors
+```
+
+`--sizes`, `--service-sizes`, `--dimension`, `--queries` and `--k` change what it measures; it is
+not run in CI.
 
 ## Findings
 
