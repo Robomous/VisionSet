@@ -364,60 +364,87 @@ function ResultBody({
     if (query.isError) return <ErrorState message={refusalProse(query.error)} onRetry={onRetry} />;
     return <LoadingState rows={6} label="Measuring" />;
   }
-  if (result.status === "unavailable") {
-    return (
-      <EmptyState
-        size="compact"
-        className="flex-none"
-        data-testid="analytics-unavailable"
-        icon={<ChartColumn aria-hidden="true" className="size-5" />}
-        title={`${metricLabel(result.metric)} cannot be measured here.`}
-        description={result.reason === null ? "This build does not compute it for this version." : reasonProse(result.reason)}
-      />
-    );
-  }
-  if (result.status === "stale") {
-    return (
-      <div className="flex flex-col items-start gap-2 rounded-md border border-border/70 p-3 text-sm" data-testid="analytics-stale">
-        <p className="text-pretty">
-          This answer is out of date{result.reason === null ? "." : `: ${reasonProse(result.reason)}`}
-        </p>
-        <Button variant="outline" size="sm" onClick={onRetry} data-testid="analytics-measure-again">
-          Measure again
-        </Button>
-      </div>
-    );
-  }
-  const counted = result.buckets.some((one) => one.value !== 0 || one.assets !== 0);
+  if (result.status === "unavailable") return <UnavailableAnswer result={result} />;
+  if (result.status === "stale") return <StaleAnswer result={result} onRetry={onRetry} />;
   return (
     <div className={cn("flex flex-col gap-4 transition-opacity", query.isPlaceholderData && "opacity-60")} aria-busy={query.isPlaceholderData}>
-      {counted ? (
-        <BucketChart result={result} state={state} dispatch={dispatch} holding={holding} />
-      ) : (
-        <EmptyState
-          size="compact"
-          art="dataset"
-          className="flex-none"
-          data-testid="analytics-empty"
-          title="Nothing counted."
-          description={appliedFilters(state.filters) > 0 ? "Nothing in this version matches these filters." : "Nothing in this version carries what this measures."}
-          {...(appliedFilters(state.filters) > 0
-            ? {
-                action: (
-                  <Button variant="outline" size="sm" onClick={() => dispatch({ type: "clearFilters" })} data-testid="analytics-empty-clear">
-                    Clear filters
-                  </Button>
-                ),
-              }
-            : {})}
-        />
-      )}
+      <CountedAnswer result={result} state={state} dispatch={dispatch} holding={holding} />
       {result.next_cursor !== null && (
         <p className="text-xs text-muted-foreground" data-testid="analytics-more">
           The first {BUCKET_LIMIT} are shown.
         </p>
       )}
-      {state.picked !== null && unchecked > 0 && (
+      <PickedBarsNotes picked={state.picked !== null} unchecked={unchecked} unreadable={unreadable} />
+      <Facts result={result} />
+    </div>
+  );
+}
+
+function UnavailableAnswer({ result }: { readonly result: AnalyticsResult }): JSX.Element {
+  return (
+    <EmptyState
+      size="compact"
+      className="flex-none"
+      data-testid="analytics-unavailable"
+      icon={<ChartColumn aria-hidden="true" className="size-5" />}
+      title={`${metricLabel(result.metric)} cannot be measured here.`}
+      description={result.reason === null ? "This build does not compute it for this version." : reasonProse(result.reason)}
+    />
+  );
+}
+
+function StaleAnswer({ result, onRetry }: { readonly result: AnalyticsResult; readonly onRetry: () => void }): JSX.Element {
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-md border border-border/70 p-3 text-sm" data-testid="analytics-stale">
+      <p className="text-pretty">
+        This answer is out of date{result.reason === null ? "." : `: ${reasonProse(result.reason)}`}
+      </p>
+      <Button variant="outline" size="sm" onClick={onRetry} data-testid="analytics-measure-again">
+        Measure again
+      </Button>
+    </div>
+  );
+}
+
+function CountedAnswer({
+  result,
+  state,
+  dispatch,
+  holding,
+}: {
+  readonly result: AnalyticsResult;
+  readonly state: AnalyticsViewState;
+  readonly dispatch: (action: AnalyticsAction) => void;
+  readonly holding: ReadonlySet<string>;
+}): JSX.Element {
+  const counted = result.buckets.some((one) => one.value !== 0 || one.assets !== 0);
+  if (counted) return <BucketChart result={result} state={state} dispatch={dispatch} holding={holding} />;
+  const filtered = appliedFilters(state.filters) > 0;
+  return (
+    <EmptyState
+      size="compact"
+      art="dataset"
+      className="flex-none"
+      data-testid="analytics-empty"
+      title="Nothing counted."
+      description={filtered ? "Nothing in this version matches these filters." : "Nothing in this version carries what this measures."}
+      {...(filtered
+        ? {
+            action: (
+              <Button variant="outline" size="sm" onClick={() => dispatch({ type: "clearFilters" })} data-testid="analytics-empty-clear">
+                Clear filters
+              </Button>
+            ),
+          }
+        : {})}
+    />
+  );
+}
+
+function PickedBarsNotes({ picked, unchecked, unreadable }: { readonly picked: boolean; readonly unchecked: number; readonly unreadable: Error | undefined }): JSX.Element {
+  return (
+    <>
+      {picked && unchecked > 0 && (
         <p className="text-xs text-muted-foreground" data-testid="analytics-unchecked">
           {formatCount(unchecked)} {unchecked === 1 ? "bar holds" : "bars hold"} too many assets to check for the picked one.
         </p>
@@ -427,8 +454,7 @@ function ResultBody({
           Which bars hold the picked asset could not be read. {refusalProse(unreadable)}
         </p>
       )}
-      <Facts result={result} />
-    </div>
+    </>
   );
 }
 
@@ -597,10 +623,114 @@ function Gallery({
   const [paging, setPaging] = useState({ token, offset: 0 });
   const offset = paging.token === token ? paging.offset : 0;
   const page = useSelectionOccurrences(token, GALLERY_PAGE, offset);
-  const grid = useRef<HTMLDivElement>(null);
-  const items = page.data?.items ?? [];
-  const total = page.data?.total ?? 0;
   const title = state.bucket?.label ?? "Everything counted";
+
+  return (
+    <>
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
+        <h3 className="min-w-0 truncate text-sm font-semibold tracking-tight" data-testid="gallery-title">
+          {title}
+        </h3>
+        <GalleryCount shown={token !== null && page.data !== undefined && !page.isError} total={page.data?.total ?? 0} />
+        <GalleryPager offset={offset} total={page.data?.total ?? 0} onPage={(next) => setPaging({ token, offset: next })} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+        <GalleryBody projectId={projectId} token={token} page={page} title={title} state={state} dispatch={dispatch} onMeasureAgain={onMeasureAgain} />
+      </div>
+      {state.picked !== null && (
+        <Picked projectId={projectId} datasetId={datasetId} working={working} occurrence={state.picked} onClear={() => dispatch({ type: "pick", occurrence: null })} onRemoved={onRemoved} />
+      )}
+    </>
+  );
+}
+
+function GalleryCount({ shown, total }: { readonly shown: boolean; readonly total: number }): JSX.Element | null {
+  if (!shown) return null;
+  return (
+    <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="gallery-count">
+      {formatCount(total)} {total === 1 ? "occurrence" : "occurrences"}
+    </span>
+  );
+}
+
+function GalleryPager({ offset, total, onPage }: { readonly offset: number; readonly total: number; readonly onPage: (offset: number) => void }): JSX.Element | null {
+  if (total <= GALLERY_PAGE) return null;
+  return (
+    <div className="ml-auto flex shrink-0 items-center gap-2">
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {offset + 1}&ndash;{Math.min(offset + GALLERY_PAGE, total)} of {formatCount(total)}
+      </span>
+      <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - GALLERY_PAGE))}>
+        Previous
+      </Button>
+      <Button variant="outline" size="sm" disabled={offset + GALLERY_PAGE >= total} onClick={() => onPage(offset + GALLERY_PAGE)}>
+        Next
+      </Button>
+    </div>
+  );
+}
+
+function GalleryBody({
+  projectId,
+  token,
+  page,
+  title,
+  state,
+  dispatch,
+  onMeasureAgain,
+}: {
+  readonly projectId: string;
+  readonly token: string | null;
+  readonly page: ReturnType<typeof useSelectionOccurrences>;
+  readonly title: string;
+  readonly state: AnalyticsViewState;
+  readonly dispatch: (action: AnalyticsAction) => void;
+  readonly onMeasureAgain: () => void;
+}): JSX.Element {
+  if (token === null) {
+    return <EmptyState size="inline" art="dataset" data-testid="gallery-none" title="Nothing to show yet." description="Once this measures something, what it counted appears here." />;
+  }
+  if (page.isError && asApiError(page.error).code === "ANALYTICS_SELECTION_STALE") {
+    return (
+      <div className="flex flex-col items-start gap-2 text-sm" data-testid="gallery-stale">
+        <p className="text-pretty">{refusalProse(page.error)}</p>
+        <Button variant="outline" size="sm" onClick={onMeasureAgain} data-testid="gallery-measure-again">
+          Measure again
+        </Button>
+      </div>
+    );
+  }
+  if (page.isError) return <ErrorState message={refusalProse(page.error)} onRetry={() => void page.refetch()} />;
+  if (page.data === undefined) return <LoadingState rows={4} label="Loading assets" />;
+  if (page.data.items.length === 0) {
+    return <EmptyState size="inline" art="dataset" data-testid="gallery-empty" title="No assets here." description="Nothing this selection names is in this version." />;
+  }
+  return <GalleryGrid projectId={projectId} items={page.data.items} title={title} busy={page.isPlaceholderData} state={state} dispatch={dispatch} />;
+}
+
+/** The one tile that takes Tab: the picked one while it is shown here, else the first. */
+function tabStopAt(items: readonly OccurrenceRef[], picked: OccurrenceRef | null): number {
+  const at = picked === null ? -1 : items.findIndex((one) => sameOccurrence(one, picked));
+  return at >= 0 ? at : 0;
+}
+
+function GalleryGrid({
+  projectId,
+  items,
+  title,
+  busy,
+  state,
+  dispatch,
+}: {
+  readonly projectId: string;
+  readonly items: readonly OccurrenceRef[];
+  readonly title: string;
+  readonly busy: boolean;
+  readonly state: AnalyticsViewState;
+  readonly dispatch: (action: AnalyticsAction) => void;
+}): JSX.Element {
+  const grid = useRef<HTMLDivElement>(null);
+  const tabStop = tabStopAt(items, state.picked);
 
   function columns(): number {
     const template = grid.current === null ? "" : getComputedStyle(grid.current).gridTemplateColumns;
@@ -621,73 +751,20 @@ function Gallery({
     event.preventDefault();
   }
 
-  const stale = page.isError && asApiError(page.error).code === "ANALYTICS_SELECTION_STALE";
-  let body: JSX.Element;
-  if (token === null) {
-    body = <EmptyState size="inline" art="dataset" data-testid="gallery-none" title="Nothing to show yet." description="Once this measures something, what it counted appears here." />;
-  } else if (stale) {
-    body = (
-      <div className="flex flex-col items-start gap-2 text-sm" data-testid="gallery-stale">
-        <p className="text-pretty">{refusalProse(page.error)}</p>
-        <Button variant="outline" size="sm" onClick={onMeasureAgain} data-testid="gallery-measure-again">
-          Measure again
-        </Button>
-      </div>
-    );
-  } else if (page.isError) {
-    body = <ErrorState message={refusalProse(page.error)} onRetry={() => void page.refetch()} />;
-  } else if (page.data === undefined) {
-    body = <LoadingState rows={4} label="Loading assets" />;
-  } else if (items.length === 0) {
-    body = <EmptyState size="inline" art="dataset" data-testid="gallery-empty" title="No assets here." description="Nothing this selection names is in this version." />;
-  } else {
-    body = (
-      <div ref={grid} role="listbox" aria-label={`Assets in ${title}`} aria-busy={page.isPlaceholderData} data-testid="analytics-gallery" className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2">
-        {items.map((occurrence, index) => (
-          <GalleryTile
-            key={occurrenceKey(occurrence)}
-            projectId={projectId}
-            occurrence={occurrence}
-            picked={sameOccurrence(occurrence, state.picked)}
-            tabbable={state.picked === null ? index === 0 : sameOccurrence(occurrence, state.picked) || (index === 0 && !items.some((one) => sameOccurrence(one, state.picked)))}
-            onPick={() => dispatch({ type: "pick", occurrence })}
-            onKeyDown={(event) => onKey(event, index)}
-          />
-        ))}
-      </div>
-    );
-  }
-
   return (
-    <>
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
-        <h3 className="min-w-0 truncate text-sm font-semibold tracking-tight" data-testid="gallery-title">
-          {title}
-        </h3>
-        {token !== null && page.data !== undefined && !page.isError && (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="gallery-count">
-            {formatCount(total)} {total === 1 ? "occurrence" : "occurrences"}
-          </span>
-        )}
-        {total > GALLERY_PAGE && (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {offset + 1}&ndash;{Math.min(offset + GALLERY_PAGE, total)} of {formatCount(total)}
-            </span>
-            <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setPaging({ token, offset: Math.max(0, offset - GALLERY_PAGE) })}>
-              Previous
-            </Button>
-            <Button variant="outline" size="sm" disabled={offset + GALLERY_PAGE >= total} onClick={() => setPaging({ token, offset: offset + GALLERY_PAGE })}>
-              Next
-            </Button>
-          </div>
-        )}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">{body}</div>
-      {state.picked !== null && (
-        <Picked projectId={projectId} datasetId={datasetId} working={working} occurrence={state.picked} onClear={() => dispatch({ type: "pick", occurrence: null })} onRemoved={onRemoved} />
-      )}
-    </>
+    <div ref={grid} role="listbox" aria-label={`Assets in ${title}`} aria-busy={busy} data-testid="analytics-gallery" className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2">
+      {items.map((occurrence, index) => (
+        <GalleryTile
+          key={occurrenceKey(occurrence)}
+          projectId={projectId}
+          occurrence={occurrence}
+          picked={sameOccurrence(occurrence, state.picked)}
+          tabbable={index === tabStop}
+          onPick={() => dispatch({ type: "pick", occurrence })}
+          onKeyDown={(event) => onKey(event, index)}
+        />
+      ))}
+    </div>
   );
 }
 
