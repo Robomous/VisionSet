@@ -31,6 +31,7 @@ from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
 from visionset.kernel.ports.metadata_store import (
     UNINITIALIZED,
     AssetDepthRepository,
+    CurationViewRepository,
     EmbeddingRepository,
     ExampleBankRepository,
     MetadataStore,
@@ -104,6 +105,7 @@ __all__ = [
     "Provider",
     "AssetDepthRepository",
     "EmbeddingRepository",
+    "CurationViewRepository",
     "ExampleBankRepository",
     "Repository",
     "Runner",

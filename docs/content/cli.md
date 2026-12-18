@@ -120,6 +120,13 @@ visionset analytics metrics --project P [--release TAG] [--json]
 visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
 visionset analytics compare --project P --metric M [--baseline-release TAG | --baseline-selection TOKEN] [--proposed-release TAG | --proposed-selection TOKEN] [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--json]   # read-only
 visionset analytics occurrences TOKEN [--limit N] [--offset N] [--json]
+visionset curation view create NAME --project P --kind K [--release TAG] [--spec FILE] [--frozen] [--json]
+visionset curation view list --project P [--json]
+visionset curation view show NAME --project P [--revision N] [--status S] [--limit N] [--offset N] [--json]   # never recomputes
+visionset curation view revise NAME --project P --kind K [--release TAG] [--spec FILE] [--frozen] [--json]
+visionset curation view run|freeze NAME --project P [--json]
+visionset curation view status NAME KEY pending|reviewed|skipped --project P [--revision N] [--json]   # the view only
+visionset curation view delete NAME --project P [--yes] [--json]
 visionset dataset show --project P
 visionset dataset stats --project P                      # the trunk, not the project
 visionset dataset assets --project P [--limit N] [--offset N] [--name Q] [--label-class C]... [--release TAG]
@@ -1117,6 +1124,23 @@ visionset export --check -p road-signs --release v1.0 -f ultralytics && \
 means what it looks like. The table is on **stdout** and the summary on stderr, so `| cut` gets
 classes and nothing else; `--json` prints `visionset.wire.export_compatibility`, the same document
 the REST route and the MCP tool publish.
+
+### `visionset curation view`
+
+`curation view create NAME --project P --kind K` saves a [curation view](curation.md) over the
+dataset trunk, or over a release with `--release TAG`. `--spec FILE` holds the rest of the spec
+(filters, sort, thresholds, weights, seed and parameters) as JSON; anything it leaves out takes
+the kind's default, and the stored spec is printed with every default written out. A query view
+is computed by `curation view run`; `--frozen` computes it at once and keeps its ordered ids.
+`show` reads a revision and its evidence and never recomputes; `status` records one item's
+review status on the view and writes nothing else. `delete` asks unless `--yes`, and under
+`--json` refuses with `CONFIRMATION_REQUIRED` rather than ask.
+
+```bash
+visionset curation view create low-confidence --project road-signs --kind review_queue --spec queue.json
+visionset curation view run low-confidence --project road-signs
+visionset curation view show low-confidence --project road-signs --status pending
+```
 
 ### `visionset recipe`, and `export --recipe`
 

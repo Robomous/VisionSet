@@ -3,6 +3,10 @@
     "ac4271da53b3": {
       "file": "ac4271da53b3_baseline.py",
       "sha256": "004992643d8a56e3b3ff57324b8d9ffda5ac3ce00dfc1ab49d3b9538b978c8e9"
+    },
+    "508f68ab664a": {
+      "file": "508f68ab664a_curation_views.py",
+      "sha256": "472423b3a673c70539792d229535a894f0eabb4ba15dbda3ee03c50854195f6d"
     }
   }
 }

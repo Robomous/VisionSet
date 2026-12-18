@@ -7,12 +7,23 @@ stamped at the last of them, with no ``alembic_version``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
 
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as L
 from visionset.kernel.adapters.migrations import run_legacy_steps
+
+#: The tables the revisions after the base revision add, newest first. A test that fakes an
+#: older file by rewriting a fresh one's stamp drops them too, or the bridge finds them extra.
+POST_BASELINE_TABLES = ("curation_view_item", "curation_view_revision", "curation_view")
+
+
+def drop_post_baseline_tables(execute: Callable[[str], object]) -> None:
+    """Remove from a fresh file what no build before the base revision wrote."""
+    for table in POST_BASELINE_TABLES:
+        execute(f"DROP TABLE {table}")
 
 
 def legacy_at_l(path: Path) -> Path:

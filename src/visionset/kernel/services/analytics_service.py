@@ -263,6 +263,16 @@ class AnalyticsService:
         refuse_reserved(query.scope.kind)
         return self._answer(query, self._evidence(query.scope))
 
+    def query_unpaged(self, query: AnalyticsQuery) -> AnalyticsResult:
+        """:meth:`query` with every bucket on one page: ``limit`` and ``cursor`` are ignored.
+
+        Raises:
+            As :meth:`query`, but for the cursor.
+        """
+        refuse_reserved(query.scope.kind)
+        unpaged = query.model_copy(update={"cursor": None})
+        return self._answer(unpaged, self._evidence(query.scope), paged=False)
+
     def _answer(
         self,
         query: AnalyticsQuery,
@@ -434,14 +444,26 @@ class AnalyticsService:
                 stored vector's blob is gone or does not match its descriptor.
         """
         window = _Window(limit=limit, offset=offset)
-        _nesting(token)
-        _, chosen = self._selected(token, {})
-        refs = sorted(
-            self._occurrences(chosen),
-            key=lambda ref: (str(ref.asset_id), str(ref.occurrence_id or "")),
-        )
+        refs = self.occurrences(token)
         return OccurrencePage(
             items=tuple(refs[window.offset : window.offset + window.limit]), total=len(refs)
+        )
+
+    def occurrences(self, token: str) -> tuple[OccurrenceRef, ...]:
+        """Every occurrence behind a selection token, in :meth:`resolve_selection`'s order.
+
+        One evidence read for the whole selection, where paging reads it once per page.
+
+        Raises:
+            As :meth:`resolve_selection`, but for the window.
+        """
+        _nesting(token)
+        _, chosen = self._selected(token, {})
+        return tuple(
+            sorted(
+                self._occurrences(chosen),
+                key=lambda ref: (str(ref.asset_id), str(ref.occurrence_id or "")),
+            )
         )
 
     def compare(self, query: AnalyticsComparisonQuery) -> AnalyticsComparison:

@@ -4625,6 +4625,659 @@
         "title": "CuratedModelOut",
         "type": "object"
       },
+      "CurationEvidenceCheckOut": {
+        "properties": {
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CurationFreshness"
+          },
+          "stored": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored"
+          }
+        },
+        "required": [
+          "component",
+          "status",
+          "stored",
+          "current"
+        ],
+        "title": "CurationEvidenceCheckOut",
+        "type": "object"
+      },
+      "CurationFreshness": {
+        "description": "How stored evidence compares with the evidence now.\n\n``missing`` is evidence that was never captured or can no longer be read, such as a\nrevision never run or a scope that is gone.",
+        "enum": [
+          "fresh",
+          "stale",
+          "missing"
+        ],
+        "title": "CurationFreshness",
+        "type": "string"
+      },
+      "CurationItemOut": {
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "related_asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Asset Id"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CurationItemStatus"
+          },
+          "status_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status At"
+          }
+        },
+        "required": [
+          "position",
+          "key",
+          "asset_id",
+          "occurrence_id",
+          "annotation_id",
+          "related_asset_id",
+          "group",
+          "score",
+          "status",
+          "status_at"
+        ],
+        "title": "CurationItemOut",
+        "type": "object"
+      },
+      "CurationItemStatus": {
+        "description": "Where an item stands in a person's review of the view. Recorded on the view only.",
+        "enum": [
+          "pending",
+          "reviewed",
+          "skipped"
+        ],
+        "title": "CurationItemStatus",
+        "type": "string"
+      },
+      "CurationItemStatusBody": {
+        "additionalProperties": false,
+        "description": "One item's review status, by its key, in the newest revision unless `revision` names one.",
+        "properties": {
+          "key": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CurationItemStatus"
+          }
+        },
+        "required": [
+          "key",
+          "status"
+        ],
+        "title": "CurationItemStatusBody",
+        "type": "object"
+      },
+      "CurationRevisionOut": {
+        "description": "One immutable revision. `evidence` is null until it is computed.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/CurationViewMode"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "result_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Digest"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CurationSpecOut"
+          },
+          "spec_digest": {
+            "title": "Spec Digest",
+            "type": "string"
+          },
+          "view_id": {
+            "format": "uuid",
+            "title": "View Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "view_id",
+          "number",
+          "mode",
+          "spec",
+          "spec_digest",
+          "evidence",
+          "result_digest",
+          "items",
+          "created_at"
+        ],
+        "title": "CurationRevisionOut",
+        "type": "object"
+      },
+      "CurationSort": {
+        "description": "``ranked`` keeps the computation's own order; ``asset`` orders by asset, then occurrence.",
+        "enum": [
+          "ranked",
+          "asset"
+        ],
+        "title": "CurationSort",
+        "type": "string"
+      },
+      "CurationSpecBody": {
+        "additionalProperties": false,
+        "description": "What a view computes and over what; omitted fields take the kind's defaults.\n\nA vector kind reads the `curated` model whether or not it is named. Each kind's\nfields: `docs/content/curation.md`.",
+        "properties": {
+          "embedding_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsEmbeddingModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AnalyticsFiltersBody",
+            "default": {
+              "classes": [],
+              "geometry_kinds": [],
+              "splits": []
+            }
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CurationViewKind"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "default": {},
+            "title": "Parameters",
+            "type": "object"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AnalyticsScopeBody"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/CurationSort",
+            "default": "ranked"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": {},
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "scope"
+        ],
+        "title": "CurationSpecBody",
+        "type": "object"
+      },
+      "CurationSpecOut": {
+        "description": "The stored spec with every default written out; the model is the one it read.",
+        "properties": {
+          "embedding_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingModelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AnalyticsFiltersBody"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CurationViewKind"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "title": "Parameters",
+            "type": "object"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AnalyticsScopeBody"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/CurationSort"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "version",
+          "kind",
+          "scope",
+          "filters",
+          "sort",
+          "thresholds",
+          "weights",
+          "seed",
+          "parameters",
+          "embedding_model"
+        ],
+        "title": "CurationSpecOut",
+        "type": "object"
+      },
+      "CurationViewCreate": {
+        "additionalProperties": false,
+        "description": "A new view: its name, its spec, and whether to freeze its result now.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/CurationViewMode",
+            "default": "query"
+          },
+          "name": {
+            "maxLength": 255,
+            "title": "Name",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CurationSpecBody"
+          }
+        },
+        "required": [
+          "name",
+          "spec"
+        ],
+        "title": "CurationViewCreate",
+        "type": "object"
+      },
+      "CurationViewDetailOut": {
+        "description": "A revision, its evidence against the workspace now, and a page of its items.\n\nReading never recomputes: `freshness` is `missing` when the revision holds no result,\n`stale` when the scope, algorithm or vectors moved since, and `fresh` otherwise.",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/CurationEvidenceCheckOut"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/CurationFreshness"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CurationItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/CurationRevisionOut"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "view": {
+            "$ref": "#/components/schemas/CurationViewOut"
+          }
+        },
+        "required": [
+          "view",
+          "revision",
+          "freshness",
+          "evidence",
+          "counts",
+          "items",
+          "total"
+        ],
+        "title": "CurationViewDetailOut",
+        "type": "object"
+      },
+      "CurationViewKind": {
+        "description": "Which curation computation a view runs.",
+        "enum": [
+          "analytics_selection",
+          "review_queue",
+          "subset_preview",
+          "near_duplicates",
+          "split_leakage"
+        ],
+        "title": "CurationViewKind",
+        "type": "string"
+      },
+      "CurationViewMode": {
+        "description": "``query`` is rerun on request; ``frozen`` keeps the result it captured.",
+        "enum": [
+          "query",
+          "frozen"
+        ],
+        "title": "CurationViewMode",
+        "type": "string"
+      },
+      "CurationViewOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revisions": {
+            "title": "Revisions",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "created_at",
+          "updated_at",
+          "revisions"
+        ],
+        "title": "CurationViewOut",
+        "type": "object"
+      },
+      "CurationViewPage": {
+        "description": "A project's saved curation views, oldest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CurationViewOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "CurationViewPage",
+        "type": "object"
+      },
+      "CurationViewRevise": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/CurationViewMode",
+            "default": "query"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CurationSpecBody"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "title": "CurationViewRevise",
+        "type": "object"
+      },
+      "CurationViewStateOut": {
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/CurationRevisionOut"
+          },
+          "view": {
+            "$ref": "#/components/schemas/CurationViewOut"
+          }
+        },
+        "required": [
+          "view",
+          "revision"
+        ],
+        "title": "CurationViewStateOut",
+        "type": "object"
+      },
       "DatasetAssetOut": {
         "description": "One member of the trunk, with its labels summarised and its provenance.\n\n`annotation_count` is every label on this asset and `label_classes` the\ndistinct classes among them, sorted by name \u2014 what a tile shows before anyone\nasks for the labels themselves, which `GET\n/datasets/{dataset_id}/assets/{asset_id}/annotations` serves. `class_counts`\nis the same classes with how many labels each holds on this asset.\n\n`promoted_at` and `promoted_by_batch_id` come from the `promote` entry in the\ndataset's change log that brought the asset in \u2014 the latest, for an asset\nremoved and promoted again \u2014 and are null when no entry names it.\n`release_tags` lists the releases whose manifest names the asset, oldest\nfirst; empty for an asset no release has captured.",
         "properties": {
@@ -30265,6 +30918,887 @@
         "summary": "Pre Label Project Batches",
         "tags": [
           "batches"
+        ]
+      }
+    },
+    "/projects/{project_id}/curation-views": {
+      "get": {
+        "description": "Every view of the project, oldest first.",
+        "operationId": "list_curation_views",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationViewPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Curation Views",
+        "tags": [
+          "curation"
+        ]
+      },
+      "post": {
+        "description": "Store a view under a name; `mode=frozen` computes and freezes its result now.\n\nThe spec is stored with every default written out. Refusals and each kind's\nparameters: `docs/content/curation.md`.",
+        "operationId": "create_curation_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurationViewCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationViewStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Curation View",
+        "tags": [
+          "curation"
+        ]
+      }
+    },
+    "/projects/{project_id}/curation-views/{name}": {
+      "delete": {
+        "description": "Remove the view, its revisions and their items, and nothing a view names.",
+        "operationId": "delete_curation_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Curation View",
+        "tags": [
+          "curation"
+        ]
+      },
+      "get": {
+        "description": "A revision, its evidence against the workspace now, and a page of its items. Read-only.\n\nNever recomputes: missing or stale evidence is reported, not refreshed.",
+        "operationId": "get_curation_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CurationItemStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip. Counts from the start of the collection.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip. Counts from the start of the collection.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationViewDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Curation View",
+        "tags": [
+          "curation"
+        ]
+      },
+      "put": {
+        "description": "Add a revision with a new spec; earlier revisions are kept unchanged.",
+        "operationId": "revise_curation_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurationViewRevise"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationViewStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revise Curation View",
+        "tags": [
+          "curation"
+        ]
+      }
+    },
+    "/projects/{project_id}/curation-views/{name}/freeze": {
+      "post": {
+        "description": "Compute the newest spec and store its ordered result as a frozen revision.",
+        "operationId": "freeze_curation_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationViewStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Freeze Curation View",
+        "tags": [
+          "curation"
+        ]
+      }
+    },
+    "/projects/{project_id}/curation-views/{name}/item-status": {
+      "post": {
+        "description": "Record one item's review status. Bookkeeping on the view only: nothing else changes.",
+        "operationId": "set_curation_item_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurationItemStatusBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Curation Item Status",
+        "tags": [
+          "curation"
+        ]
+      }
+    },
+    "/projects/{project_id}/curation-views/{name}/run": {
+      "post": {
+        "description": "Compute the newest spec again and store the result as a new revision.\n\nA view whose newest revision is frozen is refused: freeze it instead.",
+        "operationId": "run_curation_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationViewStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Curation View",
+        "tags": [
+          "curation"
         ]
       }
     },

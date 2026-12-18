@@ -266,9 +266,13 @@ def index_identity(spec: VectorIndexSpec, entries: Iterable[IndexedVector]) -> s
     The asset is in it because an asset key is a function of content and model alone: an
     asset deleted and its bytes ingested again is the same key under another asset id.
     """
+    return held_identity(spec, (entry.held for entry in entries))
+
+
+def held_identity(spec: VectorIndexSpec, held: Iterable[HeldVector]) -> str:
+    """:func:`index_identity` from the ``held`` tuples alone, so descriptors need no blob read."""
     lines = sorted(
-        json.dumps([None if part is None else str(part) for part in entry.held])
-        for entry in entries
+        json.dumps([None if part is None else str(part) for part in one]) for one in held
     )
     return sha256_hex(
         VECTOR_INDEX_DOMAIN + canonical_bytes(spec) + b"\x00" + "\n".join(lines).encode("utf-8")

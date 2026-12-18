@@ -78,6 +78,10 @@ from visionset.kernel.domain import (
     BackgroundJobState,
     Batch,
     BatchState,
+    CurationItem,
+    CurationItemStatus,
+    CurationView,
+    CurationViewRevision,
     ExampleBankEntry,
     ExamplePolarity,
     FrameOccurrence,
@@ -597,6 +601,172 @@ class SqlExampleBankRepository:
         return True
 
 
+class SqlCurationViewRepository:
+    """The ``curation_view`` rows of a project, with their revisions and items.
+
+    A revision and its items are written once, together; afterwards only an item's two
+    status columns change, and only through :meth:`set_status`.
+    """
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def views(self, project_id: UUID) -> list[CurationView]:
+        counted = (
+            select(t.CurationViewRow, func.count(t.CurationViewRevisionRow.id))
+            .outerjoin(
+                t.CurationViewRevisionRow, t.CurationViewRevisionRow.view_id == t.CurationViewRow.id
+            )
+            .where(t.CurationViewRow.project_id == project_id)
+            .group_by(t.CurationViewRow.id)
+            .order_by(t.CurationViewRow.created_at, t.CurationViewRow.name)
+        )
+        return [
+            m.curation_view_to_domain(row, count) for row, count in self._session.execute(counted)
+        ]
+
+    def view(self, project_id: UUID, name: str) -> CurationView | None:
+        row = self._session.scalars(
+            select(t.CurationViewRow)
+            .where(t.CurationViewRow.project_id == project_id)
+            .where(t.CurationViewRow.name == name)
+        ).first()
+        if row is None:
+            return None
+        count = self._session.scalar(
+            select(func.count(t.CurationViewRevisionRow.id)).where(
+                t.CurationViewRevisionRow.view_id == row.id
+            )
+        )
+        return m.curation_view_to_domain(row, int(count or 0))
+
+    def add_view(self, view: CurationView) -> CurationView:
+        self._session.add(m.curation_view_to_row(view))
+        self._flush()
+        return view
+
+    def delete_view(self, view_id: UUID) -> bool:
+        row = self._session.get(t.CurationViewRow, view_id)
+        if row is None:
+            return False
+        self._session.delete(row)
+        self._flush()
+        return True
+
+    def revision(self, view_id: UUID, number: int | None = None) -> CurationViewRevision | None:
+        statement = select(t.CurationViewRevisionRow).where(
+            t.CurationViewRevisionRow.view_id == view_id
+        )
+        if number is None:
+            statement = statement.order_by(t.CurationViewRevisionRow.number.desc()).limit(1)
+        else:
+            statement = statement.where(t.CurationViewRevisionRow.number == number)
+        row = self._session.scalars(statement).first()
+        return None if row is None else m.curation_revision_to_domain(row)
+
+    def add_revision(
+        self, revision: CurationViewRevision, items: Sequence[CurationItem], *, at: datetime
+    ) -> CurationViewRevision:
+        self._session.add(m.curation_revision_to_row(revision))
+        self._flush()
+        if items:
+            self._session.execute(
+                insert(t.CurationViewItemRow),
+                [_columns_of(m.curation_item_to_row(revision.id, item)) for item in items],
+            )
+        self._session.execute(
+            update(t.CurationViewRow)
+            .where(t.CurationViewRow.id == revision.view_id)
+            .values(updated_at=at.isoformat())
+        )
+        self._flush()
+        return revision
+
+    def items(
+        self,
+        revision_id: UUID,
+        *,
+        status: CurationItemStatus | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CurationItem]:
+        statement = select(t.CurationViewItemRow).where(
+            t.CurationViewItemRow.revision_id == revision_id
+        )
+        if status is not None:
+            statement = statement.where(t.CurationViewItemRow.status == status.value)
+        statement = statement.order_by(t.CurationViewItemRow.position).offset(offset)
+        if limit is not None:
+            statement = statement.limit(limit)
+        return [m.curation_item_to_domain(row) for row in self._session.scalars(statement)]
+
+    def counts(self, revision_id: UUID) -> dict[CurationItemStatus, int]:
+        found = dict.fromkeys(CurationItemStatus, 0)
+        rows = self._session.execute(
+            select(t.CurationViewItemRow.status, func.count())
+            .where(t.CurationViewItemRow.revision_id == revision_id)
+            .group_by(t.CurationViewItemRow.status)
+        )
+        for status, count in rows:
+            found[CurationItemStatus(status)] = int(count)
+        return found
+
+    def statuses(self, view_id: UUID) -> dict[str, tuple[CurationItemStatus, datetime | None]]:
+        """Each key's most recently set status across the view's revisions, ``pending`` included.
+
+        A status nobody set has no ``status_at`` and is not a decision, so it is skipped; among
+        the rest the newest ``status_at`` wins, and a tie goes to the higher revision.
+        """
+        rows = self._session.execute(
+            select(
+                t.CurationViewItemRow.item_key,
+                t.CurationViewItemRow.status,
+                t.CurationViewItemRow.status_at,
+            )
+            .join(
+                t.CurationViewRevisionRow,
+                t.CurationViewRevisionRow.id == t.CurationViewItemRow.revision_id,
+            )
+            .where(t.CurationViewRevisionRow.view_id == view_id)
+            .where(t.CurationViewItemRow.status_at.is_not(None))
+            .order_by(t.CurationViewRevisionRow.number)
+        )
+        found: dict[str, tuple[CurationItemStatus, datetime]] = {}
+        for key, status, at in rows:
+            if at is None:
+                continue
+            when = datetime.fromisoformat(at)
+            held = found.get(key)
+            if held is None or when >= held[1]:
+                found[key] = (CurationItemStatus(status), when)
+        return dict(found)
+
+    def set_status(
+        self, revision_id: UUID, key: str, status: CurationItemStatus, at: datetime
+    ) -> CurationItem | None:
+        row = self._session.scalars(
+            select(t.CurationViewItemRow)
+            .where(t.CurationViewItemRow.revision_id == revision_id)
+            .where(t.CurationViewItemRow.item_key == key)
+        ).first()
+        if row is None:
+            return None
+        row.status = status.value
+        row.status_at = at.isoformat()
+        self._flush()
+        return m.curation_item_to_domain(row)
+
+    def _flush(self) -> None:
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            raise _constraint_violated(exc) from exc
+
+
+def _columns_of(row: Any) -> dict[str, Any]:
+    return {column.key: getattr(row, column.key) for column in inspect(type(row)).columns}
+
+
 class SqlUnitOfWork:
     """The repositories of one transaction, all sharing a single session."""
 
@@ -626,6 +796,7 @@ class SqlUnitOfWork:
         self.dataset_changes = SqlRepository(session, m.DATASET_CHANGES)
         self.releases = SqlRepository(session, m.RELEASES)
         self.preprocessing_recipes = SqlRepository(session, m.PREPROCESSING_RECIPES)
+        self.curation_views = SqlCurationViewRepository(session)
         self.tokens = SqlRepository(session, m.TOKENS)
         self.jobs = SqlRepository(session, m.BACKGROUND_JOBS)
         self.inference_connections = SqlRepository(session, m.INFERENCE_CONNECTIONS)

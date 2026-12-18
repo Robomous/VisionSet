@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from tests.fixtures.legacy_workspace import drop_post_baseline_tables
 from tests.fixtures.media import write_image
 from tests.fixtures.samples import SOURCE
 from tests.kernel.test_export_seam import ImageWriter
@@ -210,6 +211,7 @@ def test_migration_seventeen_adds_the_table_to_an_older_file(tmp_path: Path) -> 
     store.initialize()
     with store.engine.begin() as connection:
         connection.execute(text("DROP TABLE alembic_version"))
+        drop_post_baseline_tables(connection.exec_driver_sql)
         connection.execute(text("DROP TABLE preprocessing_recipes"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 16"))
     store.close()

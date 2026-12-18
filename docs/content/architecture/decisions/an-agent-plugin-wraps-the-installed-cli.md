@@ -520,7 +520,8 @@ and by `scripts/check.sh agent-plugins`, refuses a skill whose frontmatter stray
 subset above, whose name is not its directory, whose links leave the plugin root or name a file
 or heading this repository lacks, which points anywhere else, or which states a tool count, a
 version, an absolute path or a code block. `delete_project`, `delete_batch`,
-`delete_inference_connection`, `delete_preprocessing_recipe` and `--allow-destructive` appear
+`delete_inference_connection`, `delete_preprocessing_recipe`, `delete_curation_view` and
+`--allow-destructive` appear
 only in the one sentence of `setup` it holds verbatim, checked on the text as read, after
 escapes, look-alike hyphens and line breaks. Removal that is ordinary editing, such as
 `delete_annotations`, is offered without the flag and may be named. Every skill must say that

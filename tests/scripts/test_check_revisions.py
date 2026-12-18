@@ -20,6 +20,8 @@ from scripts import check_revisions as cr
 from visionset.kernel.adapters.migrations import MIGRATIONS
 
 BASELINE = "ac4271da53b3"
+#: The packaged chain's newest revision: what a new revision in these cases extends.
+HEAD = cr.FORMATS[-1][0]
 LEGACY_LAST = MIGRATIONS[-1].version
 
 _NOOP = """
@@ -99,14 +101,14 @@ def test_the_baseline_is_recorded_in_the_manifest() -> None:
 
 
 def test_a_linear_extension_passes(chain: Path) -> None:
-    _add(chain, "aaaa00000001", BASELINE)
+    _add(chain, "aaaa00000001", HEAD)
     _add(chain, "aaaa00000002", "aaaa00000001")
     assert _run(chain) == []
 
 
 def test_two_heads_fail_and_reparenting_the_second_resolves_them(chain: Path) -> None:
-    _add(chain, "aaaa00000001", BASELINE)
-    second = _add(chain, "bbbb00000001", BASELINE)
+    _add(chain, "aaaa00000001", HEAD)
+    second = _add(chain, "bbbb00000001", HEAD)
     problems = cr.check_history(cr.read_revisions(chain)[0])
     assert len(problems) == 1
     assert "2 heads: aaaa00000001 (aaaa00000001_step.py), bbbb00000001" in problems[0]
@@ -118,8 +120,8 @@ def test_two_heads_fail_and_reparenting_the_second_resolves_them(chain: Path) ->
 
 
 def test_a_merge_revision_is_refused_because_the_chain_is_linear(chain: Path) -> None:
-    _add(chain, "aaaa00000001", BASELINE)
-    _add(chain, "bbbb00000001", BASELINE)
+    _add(chain, "aaaa00000001", HEAD)
+    _add(chain, "bbbb00000001", HEAD)
     (chain / "cccc00000001_merge.py").write_text(
         _NOOP.format(id="cccc00000001", down='("aaaa00000001", "bbbb00000001")'), encoding="utf-8"
     )
@@ -144,8 +146,8 @@ def test_removing_a_parent_leaves_a_missing_ancestor(chain: Path) -> None:
 
 
 def test_a_revision_declared_twice_fails(chain: Path) -> None:
-    _add(chain, "aaaa00000001", BASELINE)
-    (chain / "again.py").write_text(_NOOP.format(id="aaaa00000001", down=repr(BASELINE)), "utf-8")
+    _add(chain, "aaaa00000001", HEAD)
+    (chain / "again.py").write_text(_NOOP.format(id="aaaa00000001", down=repr(HEAD)), "utf-8")
     assert any("declared by both" in p for p in _run(chain))
 
 
@@ -206,11 +208,11 @@ def test_a_revision_recorded_after_it_merged_is_frozen_from_then_on(
 ) -> None:
     manifest = tmp_path / "released.json"
     manifest.write_text(cr.MANIFEST_PATH.read_text(encoding="utf-8"), encoding="utf-8")
-    step = _add(chain, "aaaa00000001", BASELINE)
+    step = _add(chain, "aaaa00000001", HEAD)
     assert cr.record(chain, manifest, ["aaaa00000001"]) == []
     assert cr.record(chain, manifest, ["aaaa00000001"]) == []
     entries = json.loads(manifest.read_text(encoding="utf-8"))["revisions"]
-    assert list(entries) == [BASELINE, "aaaa00000001"]
+    assert list(entries) == [*cr.load_manifest(cr.MANIFEST_PATH)["revisions"], "aaaa00000001"]
 
     step.write_text(step.read_text(encoding="utf-8") + "\nEXTRA = 1\n", encoding="utf-8")
     assert any("was edited" in p for p in _run(chain, cr.load_manifest(manifest)))
@@ -267,7 +269,8 @@ def test_a_base_before_the_chain_records_nothing(repo: _Repo) -> None:
 def test_a_base_with_revisions_and_no_manifest_is_held_to_those_revisions(
     repo: _Repo, chain: Path
 ) -> None:
-    shutil.copy(chain / f"{BASELINE}_baseline.py", repo.revisions)
+    for source in chain.glob("*.py"):
+        shutil.copy(source, repo.revisions)
     (repo.revisions / "__init__.py").write_text("", encoding="utf-8")
     repo.commit("revisions, no manifest")
     assert repo.at("HEAD")["revisions"] == cr.load_manifest(cr.MANIFEST_PATH)["revisions"]
@@ -311,7 +314,7 @@ def test_main_exits_nonzero_on_a_failing_chain_and_zero_on_a_passing_one(
 ) -> None:
     monkeypatch.setattr(cr, "REVISIONS_DIR", chain)
     assert cr.main([]) == 0
-    _add(chain, "aaaa00000001", BASELINE)
+    _add(chain, "aaaa00000001", HEAD)
     assert cr.main([]) == 1
     assert "aaaa00000001 (aaaa00000001_step.py) has no manifest entry" in capsys.readouterr().err
 
@@ -319,7 +322,7 @@ def test_main_exits_nonzero_on_a_failing_chain_and_zero_on_a_passing_one(
 def test_the_format_rule_runs_through_check_all_and_main(
     chain: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    problems = cr.check_all(chain, _recorded(chain), [(BASELINE, 99)], LEGACY_LAST)
+    problems = cr.check_all(chain, _recorded(chain), [(BASELINE, 99), *cr.FORMATS[1:]], LEGACY_LAST)
     assert problems == [
         f"revision {BASELINE} maps to format 99; the table starts one above the legacy "
         f"chain's last ({LEGACY_LAST}) and rises by one, so {LEGACY_LAST + 1}"
@@ -334,7 +337,7 @@ def test_an_unrecorded_revision_fails_a_recorded_one_passes_and_an_edit_after_fa
 ) -> None:
     manifest = tmp_path / "released.json"
     shutil.copy(cr.MANIFEST_PATH, manifest)
-    step = _add(chain, "aaaa00000001", BASELINE)
+    step = _add(chain, "aaaa00000001", HEAD)
     unrecorded = _run(chain, cr.load_manifest(manifest))
     assert len(unrecorded) == 1
     assert "aaaa00000001 (aaaa00000001_step.py) has no manifest entry" in unrecorded[0]
@@ -348,13 +351,16 @@ def test_an_unrecorded_revision_fails_a_recorded_one_passes_and_an_edit_after_fa
 
 
 def test_a_revision_that_sorts_before_the_baseline_keeps_the_chain_order(chain: Path) -> None:
-    _add(chain, "00000000000a", BASELINE)
+    _add(chain, "00000000000a", HEAD)
     found, _ = cr.read_revisions(chain)
-    assert [r.id for r in found] == ["00000000000a", BASELINE]
-    assert cr.chain_order(found) == [BASELINE, "00000000000a"]
-    in_chain_order = [(BASELINE, LEGACY_LAST + 1), ("00000000000a", LEGACY_LAST + 2)]
+    packaged = [revision for revision, _ in cr.FORMATS]
+    assert [r.id for r in found][0] == "00000000000a"
+    assert cr.chain_order(found) == [*packaged, "00000000000a"]
+    in_chain_order = [
+        (revision, LEGACY_LAST + 1 + n) for n, revision in enumerate([*packaged, "00000000000a"])
+    ]
     assert cr.check_formats(cr.chain_order(found), in_chain_order, LEGACY_LAST) == []
-    in_file_order = [("00000000000a", LEGACY_LAST + 1), (BASELINE, LEGACY_LAST + 2)]
+    in_file_order = [(r.id, LEGACY_LAST + 1 + n) for n, r in enumerate(found)]
     assert cr.check_formats(cr.chain_order(found), in_file_order, LEGACY_LAST)
 
 
@@ -362,7 +368,7 @@ def test_a_name_assigned_twice_is_refused_and_an_annotated_template_is_read(
     chain: Path,
 ) -> None:
     (chain / "twice.py").write_text(
-        f'revision = "aaaa00000001"\ndown_revision = "{BASELINE}"\nrevision = "other"\n',
+        f'revision = "aaaa00000001"\ndown_revision = "{HEAD}"\nrevision = "other"\n',
         encoding="utf-8",
     )
     problems = _run(chain)
@@ -374,14 +380,14 @@ def test_a_name_assigned_twice_is_refused_and_an_annotated_template_is_read(
 
     (chain / "annotated.py").write_text(
         "from typing import Union\n\n"
-        f'revision: str = "aaaa00000001"\ndown_revision: Union[str, None] = "{BASELINE}"\n\n\n'
+        f'revision: str = "aaaa00000001"\ndown_revision: Union[str, None] = "{HEAD}"\n\n\n'
         "def upgrade() -> None:\n    pass\n",
         encoding="utf-8",
     )
     found, read_problems = cr.read_revisions(chain)
     assert read_problems == []
     assert [(r.id, r.down) for r in found if r.file == "annotated.py"] == [
-        ("aaaa00000001", (BASELINE,))
+        ("aaaa00000001", (HEAD,))
     ]
     assert _run(chain) == []
 
@@ -408,7 +414,7 @@ def test_the_format_mapping_is_total_contiguous_and_above_the_legacy_chain(
 
 
 def test_a_table_the_declared_schema_lacks_is_drift(chain: Path) -> None:
-    _add_sql(chain, "aaaa00000001", BASELINE, "CREATE TABLE stray (id INTEGER NOT NULL)")
+    _add_sql(chain, "aaaa00000001", HEAD, "CREATE TABLE stray (id INTEGER NOT NULL)")
     problems = _run(chain)
     assert any("(autogenerate)" in p and "remove_table" in p and "stray" in p for p in problems)
     assert any(
@@ -417,14 +423,14 @@ def test_a_table_the_declared_schema_lacks_is_drift(chain: Path) -> None:
 
 
 def test_a_column_the_declared_schema_lacks_is_drift(chain: Path) -> None:
-    _add_sql(chain, "aaaa00000001", BASELINE, "ALTER TABLE workspace ADD COLUMN extra VARCHAR")
+    _add_sql(chain, "aaaa00000001", HEAD, "ALTER TABLE workspace ADD COLUMN extra VARCHAR")
     problems = _run(chain)
     assert any("(autogenerate)" in p and "extra" in p for p in problems)
     assert any("table workspace: chain" in p for p in problems)
 
 
 def test_an_index_the_declared_schema_lacks_is_drift(chain: Path) -> None:
-    _add_sql(chain, "aaaa00000001", BASELINE, "CREATE INDEX ix_stray ON workspace (name)")
+    _add_sql(chain, "aaaa00000001", HEAD, "CREATE INDEX ix_stray ON workspace (name)")
     assert any("index ix_stray" in p for p in _run(chain))
 
 
@@ -440,7 +446,7 @@ def test_a_declared_table_the_chain_never_builds_is_drift(chain: Path) -> None:
 
 
 def test_a_chain_that_cannot_build_an_empty_file_is_reported(chain: Path) -> None:
-    _add_sql(chain, "aaaa00000001", BASELINE, "CREATE TABLE workspace (id INTEGER)")
+    _add_sql(chain, "aaaa00000001", HEAD, "CREATE TABLE workspace (id INTEGER)")
     assert any("does not upgrade an empty file" in p for p in _run(chain))
 
 

@@ -1,0 +1,935 @@
+"""Saved curation views (#1783): store, rerun, freeze, review and read them against evidence.
+
+The world is ``tests/fixtures/curation.py``: placed vectors and labels, so every expected result
+is the kernel computation the view wraps, called directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+from tests.fixtures.curation import MODEL, CurationWorld, curation_world
+
+from visionset.kernel import (
+    CurationItemNotFound,
+    CurationViewFrozen,
+    CurationViewNameTaken,
+    CurationViewNotFound,
+    CurationViewSpecInvalid,
+    DatasetNotFound,
+    InvalidName,
+    InvalidSubsetParameters,
+    ProjectNotFound,
+    ReleaseNotFound,
+    StaleWrite,
+)
+from visionset.kernel.domain import (
+    AnalyticsQuery,
+    CurationFreshness,
+    CurationItemStatus,
+    CurationViewMode,
+    NearDuplicateQuery,
+    SplitLeakageQuery,
+    SubsetParameters,
+    canonical_bytes,
+)
+from visionset.kernel.services import (
+    AnalyticsService,
+    CurationViewService,
+    DatasetService,
+    ProjectService,
+    QualityService,
+    ReleaseService,
+    curation_view_service,
+)
+from visionset.kernel.services import _analytics_review as review
+
+FROZEN = CurationViewMode.FROZEN
+
+
+@pytest.fixture()
+def world(tmp_path: Path) -> Iterator[CurationWorld]:
+    made = curation_world(tmp_path)
+    yield made
+    made.workspace.close()
+
+
+@pytest.fixture()
+def views(world: CurationWorld) -> CurationViewService:
+    return CurationViewService(world.workspace)
+
+
+def _keys(views: CurationViewService, world: CurationWorld, name: str, **knobs: Any) -> list[str]:
+    detail = views.show(world.project.id, name, limit=500, **knobs)
+    return [item.key for item in detail.items]
+
+
+def _statuses(detail: Any) -> dict[str, CurationFreshness]:
+    return {check.component: check.status for check in detail.evidence}
+
+
+# --- storing and reading -----------------------------------------------------------------
+
+
+def test_a_query_view_is_stored_unrun_and_reads_as_missing_evidence(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    state = views.create(world.project.id, "queue", world.spec("review_queue"))
+
+    assert (state.view.name, state.view.revisions) == ("queue", 1)
+    assert (state.revision.number, state.revision.mode, state.revision.items) == (1, "query", 0)
+    assert state.revision.evidence is None and state.revision.result_digest is None
+    detail = views.show(world.project.id, "queue")
+    assert detail.freshness is CurationFreshness.MISSING
+    assert _statuses(detail) == {"scope": "missing", "algorithm": "missing"}
+    assert all(check.current is not None for check in detail.evidence)
+    assert (detail.items, detail.total) == ((), 0)
+    assert [one.name for one in views.list(world.project.id)] == ["queue"]
+
+
+def test_a_saved_spec_restores_byte_for_byte_and_normalizing_it_again_changes_nothing(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    asked = world.spec(
+        "near_duplicates",
+        thresholds={"similarity": 0.9},
+        parameters={"candidates": 3, "limit": 20},
+        sort="asset",
+    )
+    state = views.create(world.project.id, "dups", asked)
+    stored = views.show(world.project.id, "dups").revision
+
+    assert canonical_bytes(stored.spec) == canonical_bytes(state.revision.spec)
+    assert stored.spec.thresholds == {"similarity": 0.9}
+    assert stored.spec.parameters["candidates"] == 3 and stored.spec.sort == "asset"
+    assert stored.spec.embedding_model == MODEL
+    again = views.create(world.project.id, "dups-2", stored.spec)
+    assert again.revision.spec_digest == stored.spec_digest
+    assert canonical_bytes(again.revision.spec) == canonical_bytes(stored.spec)
+
+
+def test_every_default_is_written_into_the_stored_spec(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    state = views.create(
+        world.project.id, "subset", world.spec("subset_preview", parameters={"budget": 2})
+    )
+
+    spec = state.revision.spec
+    assert spec.seed == 0
+    assert spec.parameters == {
+        "budget": 2,
+        "method": "kcenter",
+        "min_per_class": None,
+        "max_per_class": None,
+        "subject": "asset",
+        "context_margin": 0.1,
+        "min_side": 32,
+        "square": True,
+        "mask_outside": False,
+    }
+
+
+# --- running each kind ---------------------------------------------------------------------
+
+
+def test_an_analytics_selection_holds_the_occurrences_its_bucket_resolves_to(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    spec = world.spec(
+        "analytics_selection", parameters={"metric": "class_counts", "bucket": "thing"}
+    )
+    views.create(world.project.id, "things", spec)
+    state = views.run(world.project.id, "things")
+
+    analytics = AnalyticsService(world.workspace)
+    result = analytics.query(
+        AnalyticsQuery(scope=world.dataset(), metric="class_counts", group_by="class")
+    )
+    (bucket,) = result.buckets
+    expected = analytics.resolve_selection(bucket.selection.token, limit=200).items
+    detail = views.show(world.project.id, "things", limit=500)
+    assert [(one.asset_id, one.occurrence_id) for one in detail.items] == [
+        (ref.asset_id, ref.occurrence_id) for ref in expected
+    ]
+    assert state.revision.items == len(expected) == 7
+    assert [one.position for one in detail.items] == list(range(7))
+
+
+def test_a_review_queue_ranks_by_weighted_score_and_names_each_label(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+    items = views.show(world.project.id, "queue").items
+
+    twin, box_c = world.extra["twin"].id, world.boxes["C"].id
+    assert [(one.group, one.annotation_id, one.score) for one in items] == [
+        ("duplicate", min(twin, box_c, key=str), 3.0),
+        ("duplicate", max(twin, box_c, key=str), 3.0),
+        ("low_confidence", world.extra["low"].id, 1.7),
+        ("unreviewed_model", world.extra["unreviewed"].id, 0.25),
+    ]
+    assert [world.name(one.asset_id) for one in items] == ["C", "C", "A", "B"]
+
+
+def test_review_weights_rerank_and_a_zero_weight_drops_a_reason(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    spec = world.spec("review_queue", weights={"duplicate": 0, "unreviewed_model": 10})
+    views.create(world.project.id, "weighted", spec)
+    views.run(world.project.id, "weighted")
+    items = views.show(world.project.id, "weighted").items
+
+    assert [(one.group, one.score) for one in items] == [
+        ("unreviewed_model", 2.5),
+        ("low_confidence", 1.7),
+    ]
+
+
+def test_a_subset_view_holds_the_previews_picks_in_order(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(
+        world.project.id, "subset", world.spec("subset_preview", parameters={"budget": 3}, seed=7)
+    )
+    views.run(world.project.id, "subset")
+
+    report = QualityService(world.workspace).preview_embedding_subset(
+        world.dataset_id, MODEL, SubsetParameters(budget=3, seed=7)
+    )
+    items = views.show(world.project.id, "subset").items
+    assert [one.asset_id for one in items] == [pick.asset_id for pick in report.picks]
+    assert len(items) == 3
+
+
+def test_a_near_duplicate_view_lists_each_groups_members(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "dups", world.spec("near_duplicates"))
+    views.run(world.project.id, "dups")
+
+    report = QualityService(world.workspace).assess_near_duplicates(
+        world.project.id, NearDuplicateQuery(scope=world.dataset()), MODEL
+    )
+    items = views.show(world.project.id, "dups").items
+    assert [one.asset_id for one in items] == [
+        member.asset_id for group in report.groups for member in group.members
+    ]
+    assert sorted(world.name(one.asset_id) for one in items) == ["A", "B", "D", "E", "F"]
+    assert {one.group for one in items} == {"near:1", "near:2"}
+
+
+def test_a_split_leakage_view_lists_the_releases_cross_fold_pairs(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    spec = world.spec("split_leakage", release=True, embedding_model=MODEL)
+    views.create(world.project.id, "leaks", spec)
+    views.run(world.project.id, "leaks")
+
+    report = QualityService(world.workspace).assess_split_leakage(
+        world.project.id, SplitLeakageQuery(scope=world.released()), MODEL
+    )
+    items = views.show(world.project.id, "leaks").items
+    assert [(one.asset_id, one.related_asset_id, one.score) for one in items] == [
+        (one.left.asset_id, one.right.asset_id, one.similarity) for one in report.findings
+    ]
+    assert [one.group for one in items] == [
+        f"{a}:{b}" for a, b in (f.split_pair for f in report.findings)
+    ]
+
+
+def test_the_asset_sort_orders_by_asset_then_occurrence(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "sorted", world.spec("review_queue", sort="asset"))
+    views.run(world.project.id, "sorted")
+    items = views.show(world.project.id, "sorted").items
+
+    assert [str(one.asset_id) for one in items] == sorted(str(one.asset_id) for one in items)
+
+
+# --- reproducibility -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields"),
+    [
+        ("analytics_selection", {"parameters": {"metric": "class_counts"}}),
+        ("review_queue", {}),
+        ("subset_preview", {"parameters": {"budget": 3}}),
+        ("near_duplicates", {}),
+        (
+            "split_leakage",
+            {"release": True, "embedding_model": MODEL, "thresholds": {"similarity": 0.5}},
+        ),
+    ],
+)
+def test_running_unchanged_evidence_twice_reproduces_the_result(
+    world: CurationWorld, views: CurationViewService, kind: str, fields: dict[str, Any]
+) -> None:
+    views.create(world.project.id, "again", world.spec(kind, **fields))
+    first = views.run(world.project.id, "again").revision
+    second = views.run(world.project.id, "again").revision
+    frozen = views.freeze(world.project.id, "again").revision
+
+    assert first.result_digest == second.result_digest == frozen.result_digest
+    assert first.evidence == second.evidence == frozen.evidence
+    assert first.items == second.items == frozen.items > 0
+    assert (first.number, second.number, frozen.number) == (2, 3, 4)
+    assert [_keys(views, world, "again", revision=n) for n in (2, 3)] == [
+        _keys(views, world, "again", revision=4)
+    ] * 2
+    assert views.show(world.project.id, "again").freshness is CurationFreshness.FRESH
+
+
+def test_a_revision_is_never_overwritten(world: CurationWorld, views: CurationViewService) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    first = views.run(world.project.id, "queue").revision
+    revised = views.revise(
+        world.project.id, "queue", world.spec("review_queue", weights={"duplicate": 0})
+    )
+    views.run(world.project.id, "queue")
+
+    kept = views.show(world.project.id, "queue", revision=first.number)
+    assert kept.revision == first
+    assert len(kept.items) == 4
+    assert revised.revision.number == 3 and revised.revision.evidence is None
+    assert views.show(world.project.id, "queue").revision.number == 4
+    assert views.list(world.project.id)[0].revisions == 4
+
+
+# --- freshness: reading never recomputes ---------------------------------------------------
+
+
+def test_a_label_added_or_removed_makes_the_scope_stale(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+    before = views.show(world.project.id, "queue")
+
+    added = world.label("D", provenance="model", confidence=0.1)
+    after_add = views.show(world.project.id, "queue")
+    with world.workspace.unit_of_work() as uow:
+        uow.annotations.delete(added.id)
+    restored = views.show(world.project.id, "queue")
+    with world.workspace.unit_of_work() as uow:
+        uow.annotations.delete(world.extra["low"].id)
+    after_remove = views.show(world.project.id, "queue")
+
+    assert before.freshness is CurationFreshness.FRESH
+    assert _statuses(after_add) == {"scope": "stale", "algorithm": "fresh"}
+    assert after_add.items == before.items
+    assert restored.freshness is CurationFreshness.FRESH
+    assert _statuses(after_remove)["scope"] is CurationFreshness.STALE
+    assert after_remove.revision == before.revision
+
+
+def test_a_stored_vector_makes_a_vector_view_stale_and_nothing_else(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "dups", world.spec("near_duplicates"))
+    views.run(world.project.id, "dups")
+
+    world.embed("U")
+    detail = views.show(world.project.id, "dups")
+
+    assert _statuses(detail) == {"scope": "fresh", "algorithm": "fresh", "vectors": "stale"}
+    assert detail.freshness is CurationFreshness.STALE
+    rerun = views.run(world.project.id, "dups")
+    assert (
+        rerun.revision.evidence
+        != views.show(world.project.id, "dups", revision=2).revision.evidence
+    )
+    assert views.show(world.project.id, "dups").freshness is CurationFreshness.FRESH
+
+
+def test_a_changed_threshold_is_stale_where_the_algorithm_judges_by_it(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+
+    monkeypatch.setattr(review, "LOW_CONFIDENCE_BELOW", 0.4)
+    detail = views.show(world.project.id, "queue")
+
+    assert _statuses(detail) == {"scope": "fresh", "algorithm": "stale"}
+    assert detail.items and detail.revision.items == 4
+
+
+def test_a_revised_threshold_is_a_new_revision_with_no_evidence_yet(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "dups", world.spec("near_duplicates"))
+    views.run(world.project.id, "dups")
+
+    views.revise(
+        world.project.id, "dups", world.spec("near_duplicates", thresholds={"similarity": 0.9})
+    )
+    latest = views.show(world.project.id, "dups")
+    earlier = views.show(world.project.id, "dups", revision=2)
+
+    assert latest.freshness is CurationFreshness.MISSING and latest.items == ()
+    assert earlier.freshness is CurationFreshness.FRESH
+    rerun = views.run(world.project.id, "dups")
+    names = {world.name(one.asset_id) for one in views.show(world.project.id, "dups").items}
+    assert names == {"A", "B", "C", "D", "E", "F"}
+    assert rerun.revision.spec.thresholds == {"similarity": 0.9}
+
+
+def test_showing_a_view_writes_nothing(world: CurationWorld, views: CurationViewService) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+    path = world.workspace.root / "visionset.db"
+    before = path.stat().st_mtime_ns, path.read_bytes()
+
+    views.show(world.project.id, "queue")
+
+    assert (path.stat().st_mtime_ns, path.read_bytes()) == before
+
+
+# --- frozen views ----------------------------------------------------------------------------
+
+
+def test_a_frozen_view_keeps_its_ids_while_the_evidence_moves(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    created = views.create(world.project.id, "frozen", world.spec("review_queue"), mode=FROZEN)
+    held = views.show(world.project.id, "frozen").items
+
+    with world.workspace.unit_of_work() as uow:
+        uow.annotations.delete(world.extra["low"].id)
+    later = views.show(world.project.id, "frozen")
+
+    assert created.revision.mode is FROZEN and created.revision.items == 4
+    assert later.items == held and later.freshness is CurationFreshness.STALE
+    with pytest.raises(CurationViewFrozen, match="frozen"):
+        views.run(world.project.id, "frozen")
+    refrozen = views.freeze(world.project.id, "frozen")
+    assert refrozen.revision.items == 3 and refrozen.revision.number == 2
+
+
+def test_freezing_a_query_view_captures_what_a_run_would(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "dups", world.spec("near_duplicates"))
+    run = views.run(world.project.id, "dups").revision
+    frozen = views.freeze(world.project.id, "dups").revision
+
+    assert frozen.mode is FROZEN and run.mode is CurationViewMode.QUERY
+    assert frozen.result_digest == run.result_digest
+    assert frozen.spec == run.spec
+
+
+# --- review status ---------------------------------------------------------------------------
+
+
+def test_a_review_status_is_recorded_counted_filtered_and_carried_to_the_next_run(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+    first, second, *_ = views.show(world.project.id, "queue").items
+
+    reviewed = views.set_item_status(
+        world.project.id, "queue", first.key, CurationItemStatus.REVIEWED
+    )
+    views.set_item_status(world.project.id, "queue", second.key, CurationItemStatus.SKIPPED)
+    detail = views.show(world.project.id, "queue")
+    only = views.show(world.project.id, "queue", status=CurationItemStatus.REVIEWED)
+
+    assert reviewed.status is CurationItemStatus.REVIEWED and reviewed.status_at is not None
+    assert detail.counts == {"pending": 2, "reviewed": 1, "skipped": 1}
+    assert [one.key for one in only.items] == [first.key] and only.total == 1
+    views.run(world.project.id, "queue")
+    carried = {one.key: one.status for one in views.show(world.project.id, "queue").items}
+    assert carried[first.key] is CurationItemStatus.REVIEWED
+    assert carried[second.key] is CurationItemStatus.SKIPPED
+    views.set_item_status(
+        world.project.id, "queue", first.key, CurationItemStatus.PENDING, revision=2
+    )
+    assert views.show(world.project.id, "queue", revision=2).counts["reviewed"] == 0
+
+
+def test_a_review_status_writes_through_to_nothing_the_view_names(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+    items = views.show(world.project.id, "queue").items
+    labelled = {name: asset.id for name, asset in world.assets.items()}
+
+    def snapshot() -> Any:
+        with world.workspace.unit_of_work() as uow:
+            labels = {name: uow.annotations.list(one) for name, one in labelled.items()}
+            job = uow.annotation_jobs.get(world.job.id)
+            batch = uow.batches.get(world.batch_id)
+            release = uow.releases.get(world.release.id)
+            progress = uow.progress_of(world.job.id, list(labelled.values()))
+        members = DatasetService(world.workspace).stats(world.dataset_id)
+        return labels, job, batch, release, progress, members
+
+    before = snapshot()
+    for one in items:
+        views.set_item_status(world.project.id, "queue", one.key, CurationItemStatus.REVIEWED)
+
+    assert snapshot() == before
+    assert views.show(world.project.id, "queue").freshness is CurationFreshness.FRESH
+
+
+# --- releases are never touched ------------------------------------------------------------
+
+
+def test_a_view_over_a_release_leaves_the_release_and_its_manifest_as_they_were(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    releases = ReleaseService(world.workspace)
+    before = releases.get(world.release.id)
+    with world.workspace.blob_store.get(before.manifest_hash) as stream:
+        manifest = stream.read()
+
+    views.create(world.project.id, "leaks", world.spec("split_leakage", release=True), mode=FROZEN)
+    views.create(world.project.id, "dups", world.spec("near_duplicates", release=True))
+    views.run(world.project.id, "dups")
+    for item in views.show(world.project.id, "leaks").items:
+        views.set_item_status(world.project.id, "leaks", item.key, CurationItemStatus.REVIEWED)
+    views.delete(world.project.id, "leaks")
+
+    after = releases.get(world.release.id)
+    assert after == before
+    with world.workspace.blob_store.get(after.manifest_hash) as stream:
+        assert stream.read() == manifest
+    assert releases.verify(world.release.id).ok
+
+
+# --- isolation -------------------------------------------------------------------------------
+
+
+def test_another_projects_view_reads_as_not_found_everywhere(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    other = CurationWorld(world.workspace, "other")
+    views.create(other.project.id, "theirs", other.spec("review_queue"))
+
+    calls = [
+        lambda: views.show(world.project.id, "theirs"),
+        lambda: views.run(world.project.id, "theirs"),
+        lambda: views.freeze(world.project.id, "theirs"),
+        lambda: views.revise(world.project.id, "theirs", world.spec("review_queue")),
+        lambda: views.set_item_status(world.project.id, "theirs", "x", CurationItemStatus.REVIEWED),
+        lambda: views.delete(world.project.id, "theirs"),
+    ]
+    for call in calls:
+        with pytest.raises(CurationViewNotFound):
+            call()
+    assert views.list(world.project.id) == []
+    assert [one.name for one in views.list(other.project.id)] == ["theirs"]
+
+
+def test_a_spec_cannot_name_another_projects_dataset_or_release(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    other = CurationWorld(world.workspace, "other")
+
+    with pytest.raises(DatasetNotFound):
+        views.create(world.project.id, "theirs", other.spec("review_queue"))
+    with pytest.raises(ReleaseNotFound):
+        views.create(world.project.id, "theirs", other.spec("split_leakage", release=True))
+    views.create(world.project.id, "mine", world.spec("review_queue"))
+    with pytest.raises(DatasetNotFound):
+        views.revise(world.project.id, "mine", other.spec("review_queue"))
+    assert views.show(world.project.id, "mine").view.revisions == 1
+
+
+def test_an_unknown_project_is_refused(views: CurationViewService, world: CurationWorld) -> None:
+    with pytest.raises(ProjectNotFound):
+        views.list(uuid4())
+    with pytest.raises(ProjectNotFound):
+        views.create(uuid4(), "x", world.spec("review_queue"))
+
+
+# --- deleting ------------------------------------------------------------------------------
+
+
+def test_deleting_a_view_removes_its_revisions_and_items_and_nothing_else(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"), mode=FROZEN)
+    with world.workspace.unit_of_work() as uow:
+        labels_before = sum(len(uow.annotations.list(a.id)) for a in world.assets.values())
+
+    removed = views.delete(world.project.id, "queue")
+
+    assert removed.name == "queue"
+    with world.workspace.unit_of_work() as uow:
+        assert sum(len(uow.annotations.list(a.id)) for a in world.assets.values()) == labels_before
+    with world.workspace.metadata_store.engine.connect() as connection:
+        for table in ("curation_view", "curation_view_revision", "curation_view_item"):
+            count = connection.exec_driver_sql(f"select count(*) from {table}").scalar_one()
+            assert count == 0, table
+    with pytest.raises(CurationViewNotFound):
+        views.show(world.project.id, "queue")
+    assert views.create(world.project.id, "queue", world.spec("review_queue")).revision.number == 1
+
+
+def test_deleting_the_project_deletes_its_views(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"), mode=FROZEN)
+
+    ProjectService(world.workspace).delete(world.project.id, confirm=True)
+
+    with world.workspace.metadata_store.engine.connect() as connection:
+        assert (
+            connection.exec_driver_sql("select count(*) from curation_view_item").scalar_one() == 0
+        )
+
+
+# --- refusals ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields", "match"),
+    [
+        ("review_queue", {"version": 2}, "spec version 2"),
+        ("review_queue", {"release": True}, "reads a dataset, not a release"),
+        ("split_leakage", {}, "reads a release, not a dataset"),
+        ("near_duplicates", {"filters": {"classes": ["thing"]}}, "takes no class"),
+        ("near_duplicates", {"seed": 3}, "takes no seed"),
+        (
+            "subset_preview",
+            {"parameters": {"budget": 2}, "embedding_model": None},
+            "needs an embedding model",
+        ),
+        ("review_queue", {"embedding_model": MODEL}, "reads no embedding model"),
+        ("near_duplicates", {"parameters": {"bogus": 1}}, "unknown parameter bogus"),
+        ("near_duplicates", {"thresholds": {"iou": 0.5}}, "unknown threshold iou"),
+        ("review_queue", {"weights": {"other": 1}}, "unknown weight other"),
+        ("analytics_selection", {}, "needs metric"),
+        ("subset_preview", {}, "needs budget"),
+        ("subset_preview", {"parameters": {"budget": 0}}, "budget must be between"),
+        ("near_duplicates", {"thresholds": {"similarity": 0.2}}, "threshold"),
+        ("near_duplicates", {"parameters": {"candidates": "ten"}}, "not an integer"),
+        (
+            "near_duplicates",
+            {"parameters": {"min_side": 8}},
+            "region rule applies to subject region",
+        ),
+        ("review_queue", {"weights": {"duplicate": -1}}, "a weight is between 0 and 100"),
+        (
+            "review_queue",
+            {"weights": {"duplicate": 0, "low_confidence": 0, "unreviewed_model": 0}},
+            "at least one reason",
+        ),
+        ("analytics_selection", {"parameters": {"metric": "geometry_distribution"}}, "not served"),
+        (
+            "analytics_selection",
+            {"parameters": {"metric": "class_counts", "group_by": "issue"}},
+            "cannot be grouped by issue",
+        ),
+        (
+            "analytics_selection",
+            {"parameters": {"metric": "class_counts", "bucket": 3}},
+            "bucket key",
+        ),
+        ("split_leakage", {"release": True, "parameters": {"evidence": []}}, "evidence"),
+    ],
+)
+def test_each_invalid_spec_is_refused_before_anything_is_stored(
+    world: CurationWorld,
+    views: CurationViewService,
+    kind: str,
+    fields: dict[str, Any],
+    match: str,
+) -> None:
+    with pytest.raises(CurationViewSpecInvalid, match=match):
+        views.create(world.project.id, "bad", world.spec(kind, **fields))
+    assert views.list(world.project.id) == []
+
+
+def test_a_value_the_spec_model_cannot_hold_is_a_validation_error(world: CurationWorld) -> None:
+    with pytest.raises(ValidationError):
+        world.spec("near_duplicates", thresholds={"similarity": float("nan")})
+    with pytest.raises(ValidationError):
+        world.spec("near_duplicates", extra=1)
+    with pytest.raises(ValidationError):
+        world.spec("clusters")
+
+
+@pytest.mark.parametrize("name", ["", "Has Caps", "with/slash", "x" * 65])
+def test_a_name_that_is_not_a_slug_is_refused(
+    world: CurationWorld, views: CurationViewService, name: str
+) -> None:
+    with pytest.raises(InvalidName):
+        views.create(world.project.id, name, world.spec("review_queue"))
+
+
+def test_a_taken_name_is_refused(world: CurationWorld, views: CurationViewService) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    with pytest.raises(CurationViewNameTaken):
+        views.create(world.project.id, "queue", world.spec("near_duplicates"))
+
+
+def test_an_unknown_revision_item_or_window_is_refused(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    with pytest.raises(CurationViewNotFound, match="no revision 9"):
+        views.show(world.project.id, "queue", revision=9)
+    with pytest.raises(CurationItemNotFound):
+        views.set_item_status(world.project.id, "queue", "nope", CurationItemStatus.REVIEWED)
+    with pytest.raises(ValidationError):
+        views.show(world.project.id, "queue", limit=0)
+    with pytest.raises(ValidationError):
+        views.show(world.project.id, "queue", offset=-1)
+
+
+def test_a_computation_that_cannot_answer_is_refused_and_stores_nothing(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    spec = world.spec(
+        "analytics_selection", parameters={"metric": "class_counts", "group_by": "split"}
+    )
+    views.create(world.project.id, "splits", spec)
+
+    with pytest.raises(CurationViewSpecInvalid, match="the analytics answer is unavailable"):
+        views.run(world.project.id, "splits")
+    with pytest.raises(CurationViewSpecInvalid, match="subset preview chose nothing"):
+        views.create(
+            world.project.id,
+            "regions",
+            world.spec("subset_preview", parameters={"budget": 1, "subject": "region"}),
+            mode=FROZEN,
+        )
+    with pytest.raises(InvalidSubsetParameters, match="more than the 6 comparable vectors"):
+        views.create(
+            world.project.id,
+            "big",
+            world.spec("subset_preview", parameters={"budget": 7}),
+            mode=FROZEN,
+        )
+    assert views.show(world.project.id, "splits").view.revisions == 1
+    assert [one.name for one in views.list(world.project.id)] == ["splits"]
+
+
+def test_a_result_over_the_item_bound_is_refused_not_truncated(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(curation_view_service, "CURATION_VIEW_MAX_ITEMS", 3)
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+
+    with pytest.raises(CurationViewSpecInvalid, match="would hold 4 items, more than the 3"):
+        views.run(world.project.id, "queue")
+    assert views.show(world.project.id, "queue").view.revisions == 1
+
+
+def test_a_run_racing_a_revision_is_refused_rather_than_reverting_the_spec(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    computing = CurationViewService._compute
+
+    def revise_meanwhile(self: CurationViewService, *args: Any) -> Any:
+        found = computing(self, *args)
+        CurationViewService(world.workspace).revise(
+            world.project.id, "queue", world.spec("review_queue", weights={"duplicate": 0})
+        )
+        return found
+
+    monkeypatch.setattr(CurationViewService, "_compute", revise_meanwhile)
+    with pytest.raises(StaleWrite, match="gained a revision after revision 1"):
+        views.run(world.project.id, "queue")
+    latest = views.show(world.project.id, "queue").revision
+    assert latest.number == 2 and latest.spec.weights["duplicate"] == 0
+
+
+# --- review status carried by when it was set ------------------------------------------------
+
+
+def test_a_status_set_back_to_pending_stays_pending_on_the_next_run(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+    key = views.show(world.project.id, "queue").items[0].key
+    views.set_item_status(world.project.id, "queue", key, CurationItemStatus.REVIEWED)
+    views.run(world.project.id, "queue")
+    views.set_item_status(world.project.id, "queue", key, CurationItemStatus.PENDING)
+
+    views.run(world.project.id, "queue")
+
+    held = {one.key: one.status for one in views.show(world.project.id, "queue").items}
+    assert held[key] is CurationItemStatus.PENDING
+    assert views.show(world.project.id, "queue").counts[CurationItemStatus.REVIEWED] == 0
+
+
+def test_the_status_set_last_is_carried_whichever_revision_it_was_set_on(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    views.run(world.project.id, "queue")
+    views.run(world.project.id, "queue")
+    key = views.show(world.project.id, "queue").items[0].key
+    views.set_item_status(world.project.id, "queue", key, CurationItemStatus.REVIEWED, revision=3)
+    views.set_item_status(world.project.id, "queue", key, CurationItemStatus.SKIPPED, revision=2)
+
+    views.run(world.project.id, "queue")
+
+    held = {one.key: one.status for one in views.show(world.project.id, "queue").items}
+    assert held[key] is CurationItemStatus.SKIPPED
+    untouched = [one for one in views.show(world.project.id, "queue").items if one.key != key]
+    assert all(one.status_at is None for one in untouched)
+
+
+# --- results are refused, never cut ----------------------------------------------------------
+
+
+def test_a_near_duplicate_report_it_would_cut_is_refused(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    report = QualityService(world.workspace).assess_near_duplicates(
+        world.project.id, NearDuplicateQuery(scope=world.dataset(), limit=1), MODEL
+    )
+    assert report.groups_total == 2 and len(report.groups) == 1
+
+    with pytest.raises(CurationViewSpecInvalid, match="found 0 exact and 2 near groups"):
+        views.create(
+            world.project.id,
+            "dups",
+            world.spec("near_duplicates", parameters={"limit": 1}),
+            mode=CurationViewMode.FROZEN,
+        )
+    assert views.list(world.project.id) == []
+    views.create(
+        world.project.id,
+        "dups",
+        world.spec("near_duplicates", parameters={"limit": 2}),
+        mode=CurationViewMode.FROZEN,
+    )
+
+
+def test_a_split_leakage_report_it_would_cut_is_refused(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    loose = {"similarity": 0.5}
+    report = QualityService(world.workspace).assess_split_leakage(
+        world.project.id,
+        SplitLeakageQuery(scope=world.released(), threshold=0.5, limit=1),
+        MODEL,
+    )
+    assert report.findings_total > 1 and len(report.findings) == 1
+    spec = world.spec(
+        "split_leakage",
+        release=True,
+        embedding_model=MODEL,
+        thresholds=loose,
+        parameters={"limit": 1},
+    )
+
+    with pytest.raises(CurationViewSpecInvalid, match=f"found {report.findings_total} pairs"):
+        views.create(world.project.id, "leaks", spec, mode=CurationViewMode.FROZEN)
+    assert views.list(world.project.id) == []
+
+
+def test_a_bucket_the_answer_does_not_hold_is_refused_not_stored_empty(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    spec = world.spec(
+        "analytics_selection", parameters={"metric": "class_counts", "bucket": "nothing"}
+    )
+    views.create(world.project.id, "none", spec)
+
+    with pytest.raises(
+        CurationViewSpecInvalid, match="has no bucket 'nothing'; its buckets are 'thing'"
+    ):
+        views.run(world.project.id, "none")
+    assert views.show(world.project.id, "none").view.revisions == 1
+
+
+def test_a_bucket_key_longer_than_the_wire_allows_is_refused(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    spec = world.spec(
+        "analytics_selection", parameters={"metric": "class_counts", "bucket": "x" * 256}
+    )
+    with pytest.raises(CurationViewSpecInvalid, match="1 to 255 characters"):
+        views.create(world.project.id, "long", spec)
+
+
+# --- reading never computes, and a computation never outlives its evidence -------------------
+
+
+_COMPUTATIONS = (
+    (CurationViewService, "_compute"),
+    (CurationViewService, "_selection"),
+    (CurationViewService, "_review_queue"),
+    (CurationViewService, "_subset"),
+    (CurationViewService, "_near_duplicates"),
+    (CurationViewService, "_split_leakage"),
+    (AnalyticsService, "query_unpaged"),
+    (QualityService, "preview_embedding_subset"),
+    (QualityService, "assess_near_duplicates"),
+    (QualityService, "assess_split_leakage"),
+)
+
+
+def test_reading_a_view_runs_no_computation(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = {
+        "selection": world.spec("analytics_selection", parameters={"metric": "class_counts"}),
+        "queue": world.spec("review_queue"),
+        "subset": world.spec("subset_preview", parameters={"budget": 2}),
+        "dups": world.spec("near_duplicates"),
+        "leaks": world.spec("split_leakage", release=True, embedding_model=MODEL),
+    }
+    for name, spec in made.items():
+        views.create(world.project.id, name, spec, mode=CurationViewMode.FROZEN)
+        views.create(world.project.id, f"{name}-query", spec)
+    world.label("D", provenance="model", confidence=0.1)
+    world.embed("U")
+    called: list[str] = []
+
+    def refuse(name: str) -> Any:
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            called.append(name)
+            raise AssertionError(f"{name} ran while a view was read")
+
+        return recorded
+
+    for owner, name in _COMPUTATIONS:
+        monkeypatch.setattr(owner, name, refuse(name))
+
+    listed = CurationViewService(world.workspace).list(world.project.id)
+    shown = [
+        CurationViewService(world.workspace).show(world.project.id, one.name) for one in listed
+    ]
+
+    assert called == []
+    assert len(shown) == 10
+    assert {one.view.name: one.freshness for one in shown if one.revision.mode is FROZEN} == {
+        name: CurationFreshness.STALE for name in made
+    }
+
+
+def test_evidence_that_moves_during_a_computation_refuses_the_run(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    views.create(world.project.id, "queue", world.spec("review_queue"))
+    queue = CurationViewService._review_queue
+
+    def label_meanwhile(self: CurationViewService, *args: Any) -> Any:
+        found = queue(self, *args)
+        world.label("D", provenance="model", confidence=0.1)
+        return found
+
+    monkeypatch.setattr(CurationViewService, "_review_queue", label_meanwhile)
+    with pytest.raises(StaleWrite, match="changed while the view was computed"):
+        CurationViewService(world.workspace).run(world.project.id, "queue")
+    assert views.show(world.project.id, "queue").view.revisions == 1

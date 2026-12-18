@@ -99,6 +99,19 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "query": "query_dataset_analytics query_release_analytics",
             "resolve_selection": "list_selection_occurrences",
             "compare": "compare_analytics",
+        },
+        lookup="occurrences query_unpaged",
+    ),
+    "CurationViewService": _service(
+        {
+            "create": "create_curation_view",
+            "delete": "delete_curation_view",
+            "freeze": "freeze_curation_view",
+            "list": "list_curation_views",
+            "revise": "revise_curation_view",
+            "run": "run_curation_view",
+            "set_item_status": "set_curation_item_status",
+            "show": "get_curation_view",
         }
     ),
     "AnnotationService": _service(
@@ -431,6 +444,7 @@ MCP_DESTRUCTIVE: Final = frozenset(
         "delete_project",
         "delete_inference_connection",
         "delete_preprocessing_recipe",
+        "delete_curation_view",
     }
 )
 """MCP tools registered only when the server is started with destructive tools allowed."""

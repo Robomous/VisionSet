@@ -18,6 +18,8 @@ from sqlalchemy.exc import SAWarning
 from tests.fixtures.legacy_workspace import legacy_at_l
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 
+from visionset.kernel.adapters._legacy_tables import LEGACY
+from visionset.kernel.adapters._tables import Base
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as L
 from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_chain, upgrade
 from visionset.kernel.adapters.revisions import FORMATS
@@ -35,6 +37,10 @@ from visionset.kernel.errors import (
 
 BASELINE, BASELINE_FORMAT = FORMATS[0]
 HEAD, HEAD_FORMAT = FORMATS[-1]
+#: The tables revisions after the baseline create, which no legacy generation holds.
+POST_BASELINE = frozenset(
+    table.name for table in Base.metadata.sorted_tables if table.name not in LEGACY.tables
+)
 
 _INDEXES_NO_REFLECTION_KEEPS = (
     "uq_job_live_pre_label",
@@ -374,6 +380,7 @@ def test_a_released_0_2_0_workspace_runs_only_its_missing_steps_then_is_stamped(
         "asset_embedding",
         "class_example_bank_entry",
         "alembic_version",
+        *POST_BASELINE,
     }
 
 
@@ -392,15 +399,16 @@ def test_every_released_workspace_bridges_to_the_schema_a_fresh_file_gets(
     assert (found.state, found.at_head) == (WorkspaceState.MANAGED, True)
 
 
-def test_a_file_at_the_end_of_the_legacy_chain_is_only_stamped(tmp_path: Path) -> None:
+def test_a_file_at_the_end_of_the_legacy_chain_is_stamped_then_upgraded(tmp_path: Path) -> None:
     path = _legacy_at_l(tmp_path / "visionset.db")
     schema, counts = _schema(path), _counts(path)
     assert _bridge(path) == HEAD
-    assert _markers(path) == ([(BASELINE,)], [(1, BASELINE_FORMAT)])
-    assert {key: sql for key, sql in _schema(path).items() if "alembic_version" not in key[1]} == (
-        schema
-    )
-    assert {table: n for table, n in _counts(path).items() if table != "alembic_version"} == counts
+    assert _markers(path) == ([(HEAD,)], [(1, HEAD_FORMAT)])
+    added = {"alembic_version", *POST_BASELINE}
+    assert {
+        key: sql for key, sql in _schema(path).items() if not any(one in key[1] for one in added)
+    } == schema
+    assert {table: n for table, n in _counts(path).items() if table not in added} == counts
 
 
 def test_a_managed_file_at_its_head_is_not_written(tmp_path: Path) -> None:
