@@ -405,9 +405,14 @@ def test_a_file_at_the_end_of_the_legacy_chain_is_stamped_then_upgraded(tmp_path
     assert _bridge(path) == HEAD
     assert _markers(path) == ([(HEAD,)], [(1, HEAD_FORMAT)])
     added = {"alembic_version", *POST_BASELINE}
-    assert {
+    provenance = ("table", "inference_provenance")
+    bridged = {
         key: sql for key, sql in _schema(path).items() if not any(one in key[1] for one in added)
-    } == schema
+    }
+    assert bridged.pop(provenance).replace(" minimum_confidence FLOAT,", "") == schema.pop(
+        provenance
+    )
+    assert bridged == schema
     assert {table: n for table, n in _counts(path).items() if table not in added} == counts
 
 
