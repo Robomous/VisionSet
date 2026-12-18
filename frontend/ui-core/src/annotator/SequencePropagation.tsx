@@ -12,7 +12,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { useConnections, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
 import { PropagationPanel } from "./PropagationPanel";
-import { AcceptHistoryControls, InvalidatedSuggestions, SequenceJobs } from "./PropagationCorrection";
+import { AcceptHistoryControls, InvalidatedSuggestions, SequenceJobs } from "./PropagationRepair";
 import { PropagationReview } from "./PropagationReview";
 import { useCancelBackgroundJob } from "./trackProposalQueries";
 import {
