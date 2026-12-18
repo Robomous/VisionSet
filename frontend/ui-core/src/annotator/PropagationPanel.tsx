@@ -201,9 +201,9 @@ function SeedFields({
                   className="focus-visible:border-foreground focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1 focus-visible:ring-offset-background"
                 />
                 <label htmlFor={id} className={cn("flex min-w-0 flex-col", !usable && "text-muted-foreground")}>
-                  <span className="flex items-center gap-1">
-                    {usable && <SequenceMarkIcon mark="keyframe" className="size-3" />}
-                    <span className="truncate">{seedWords(seed, jobAssets)}</span>
+                  <span className="flex items-start gap-1">
+                    {usable && <SequenceMarkIcon mark="keyframe" className="mt-0.5 size-3 shrink-0" />}
+                    <span className="min-w-0 break-words">{seedWords(seed, jobAssets)}</span>
                   </span>
                   {!usable && <span id={`${id}-why`}>{seed.unusable}</span>}
                 </label>

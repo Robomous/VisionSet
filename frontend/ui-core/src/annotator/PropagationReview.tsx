@@ -9,7 +9,7 @@
 
 import { Alert, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, cn } from "@robomous/ui-core";
 import { ChevronRight, TriangleAlert, Undo2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
 
 import { DescriptionRow } from "../patterns/DataDisplay";
 import { formatScore } from "./reviewQueue";
@@ -102,8 +102,6 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const low = lowForRun(set.proposals);
   const [said, setSaid] = useState("");
   const rejectButton = useRef<HTMLButtonElement>(null);
-  // A row the reviewer pointed at is no longer pointed at once the list is gone.
-  useEffect(() => () => onSession((now) => previewedProposal(now, null)), [onSession]);
   // Every review action replaces the last notice and outcome, so neither outlives the state it described.
   const act: Dispatch<SetStateAction<PropagationSession>> = (update) => {
     setSaid("");
@@ -143,9 +141,9 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </p>
       ) : (
         <>
-          {/* Keyed by what was accepted, so a range typed before an acceptance does not outlive it. */}
+          {/* Keyed by the acceptances that landed, so a range typed before one does not outlive it. */}
           <SelectionTools
-            key={counts.accepted}
+            key={session.acceptances}
             set={set}
             statuses={statuses}
             session={session}

@@ -5,9 +5,11 @@
  * wrapper, because every claim here is about what is sent and what is said.
  */
 
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { useCallback, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
+
+import { encodeMask } from "@visionset/annotator";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { QueryClient } from "@tanstack/react-query";
@@ -300,6 +302,7 @@ beforeEach(() => {
     deleteGate: null,
   };
   sent.length = 0;
+  sessions.length = 0;
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
@@ -393,6 +396,12 @@ function WithHistory({
   );
 }
 
+/** Every session the harness held, in order, so a test can tell an unchanged one by identity. */
+const sessions: TrackRunSession[] = [];
+
+/** A 4×4 mask with its middle 2×2 set, as the kernel encodes one. */
+const MASK = encodeMask({ width: 4, height: 4, mask: Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]) });
+
 /** What the canvas would draw over picture `a3`, as `id` and `*` for the row pointed at. */
 function PreviewProbe({ session }: { readonly session: PropagationSession }): JSX.Element {
   const shapes = usePropagationPreviewShapes(JOB, "a3", session);
@@ -420,10 +429,14 @@ function Harness({
   const [visit, setVisit] = useState(0);
   const [onSelection, setOnSelection] = useState(selecting);
   const [shown, setShown] = useState(true);
+  useEffect(() => {
+    sessions.push(session);
+  }, [session]);
   const tools = (
     <>
     <button type="button" data-testid="harness-step" onClick={() => setOnSelection(false)} />
-    <button type="button" data-testid="harness-close" onClick={() => setShown(false)} />
+    {/* Unmounts and remounts the tools, as a step to another frame remounts the page's workspace. */}
+    <button type="button" data-testid="harness-close" onClick={() => setShown((was) => !was)} />
     <button
       type="button"
       data-testid="harness-reject-p3"
@@ -734,6 +747,7 @@ describe("reviewing what a propagation proposed", () => {
     expect(screen.getByRole("button", { name: "Frame 4 · source 3" }).getAttribute("title")).toBe("Open frame 4 · source 3");
     expect(screen.getByLabelText("Source frames from")).toBeTruthy();
     expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals on 3 frames");
+    expect(screen.queryByTestId("propagation-one-per-keyframe")).toBeNull();
   });
 
   it("draws a pending proposal over its own frame while its row is ticked or pointed at, and lets go on reject, accept and discard", async () => {
@@ -774,12 +788,41 @@ describe("reviewing what a propagation proposed", () => {
     expect(drawn()).toBe("");
   });
 
-  it("lets go of a pointed-at row when the panel closes under the pointer", async () => {
+  it("keeps a pointed-at and a ticked row drawn when the list remounts, as a step to the row's frame does", async () => {
     await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
     await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
     expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
-    await userEvent.click(screen.getByTestId("harness-close"));
-    expect(screen.getByTestId("harness-previews").textContent).toBe("");
+    // `fireEvent`, so no focus moves: the list goes while the pointer and focus are still on its row.
+    fireEvent.click(screen.getByTestId("harness-close"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    fireEvent.click(screen.getByTestId("harness-close"));
+    await screen.findByTestId("propagation-list");
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+  });
+
+  it("draws a mask proposal as a mask", async () => {
+    world.run = sequenceRun("succeeded", {
+      done: 1,
+      total: 1,
+      outcome: "completed",
+      proposals: { ...proposalSet([3]), proposals: [{ ...proposal(3), geometry: MASK }] },
+    });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    await waitFor(() => expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:mask"));
+  });
+
+  it("leaves the session as it was when pointing changes nothing, so the page does not re-render", async () => {
+    await reviewing();
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    const pointed = sessions.length;
+    fireEvent.pointerEnter(screen.getByTestId("propagation-proposal-p3"));
+    fireEvent.pointerLeave(screen.getByTestId("propagation-proposal-p4"));
+    fireEvent.pointerEnter(screen.getByTestId("propagation-proposal-p3"));
+    expect(sessions.length).toBe(pointed);
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
   });
 
   it("lets go of a pointed-at row when the run is discarded", async () => {
@@ -1130,6 +1173,45 @@ describe("reviewing in bulk", () => {
     expect(invert.getAttribute("aria-describedby")).toBe(why.id);
     await userEvent.click(invert);
     expect(["p2", "p3", "p4"].map(status)).toEqual(["rejected", "rejected", "rejected"]);
+  });
+
+  it("does nothing on a press of Invert selection while it is withheld for an acceptance in flight", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    let release = (): void => {};
+    world.acceptGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    const invert = screen.getByTestId("propagation-select-invert");
+    expect(invert.getAttribute("data-reason")).toBe("Accepting…");
+    await userEvent.click(invert);
+    expect(["p2", "p3", "p4"].map((id) => screen.getByTestId(`propagation-proposal-${id}-select`).getAttribute("data-state"))).toEqual([
+      "checked",
+      "unchecked",
+      "unchecked",
+    ]);
+    release();
+    await screen.findByTestId("propagation-done");
+    world.acceptGate = null;
+  });
+
+  it("keeps the frame range when a status moves under it or an acceptance is refused, and empties it only once one lands", async () => {
+    await reviewing();
+    const from = (): string => (screen.getByTestId("propagation-select-from") as HTMLInputElement).value;
+    const to = (): string => (screen.getByTestId("propagation-select-to") as HTMLInputElement).value;
+    await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
+    await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
+    world.accepted = new Set(["p2"]);
+    await userEvent.click(screen.getByTestId("harness-reject-p3"));
+    await waitFor(() => expect(status("p2")).toBe("accepted"));
+    expect([from(), to()]).toEqual(["3", "4"]);
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-select"));
+    world.refuseAccept = { status: 409, body: { code: "PROPOSAL_STALE", message: "stale" } };
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await screen.findByTestId("propagation-error");
+    expect([from(), to()]).toEqual(["3", "4"]);
+    expect((screen.getByTestId("propagation-select-to") as HTMLInputElement).value).toBe("4");
   });
 
   it("counts proposals on frames, and says why a frame two keyframes reach holds two", async () => {

@@ -24,3 +24,11 @@ export function popoverBottomReserve(
   if (dock === null || dock.right <= left || dock.left >= left + width) return POPOVER_EDGE_PX;
   return Math.max(POPOVER_EDGE_PX, viewportHeight - dock.top + DOCK_GAP_PX);
 }
+
+/** The least a popover is given, so its own scroller still reaches its last row on a short window. */
+export const POPOVER_MIN_PX = 160;
+
+/** A popover's height from `top` down to the room `bottom` keeps clear, never under {@link POPOVER_MIN_PX}. */
+export function popoverMaxHeight(top: number, bottom: number, viewportHeight: number): number {
+  return Math.max(POPOVER_MIN_PX, viewportHeight - top - bottom);
+}

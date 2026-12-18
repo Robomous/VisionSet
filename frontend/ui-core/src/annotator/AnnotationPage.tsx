@@ -219,7 +219,7 @@ import type { AttributesHandle } from "./AttributesForm";
 import { FrameDock } from "./FrameDock";
 import { DepthLegend, DepthMenu, useDepthDisplay } from "./DepthDisplay";
 import { DEFAULT_DEPTH_VIEW, type DepthView } from "./depthView";
-import { DOCK_RESERVE_PX, popoverBottomReserve } from "./frameDockLayout";
+import { DOCK_RESERVE_PX, popoverBottomReserve, popoverMaxHeight } from "./frameDockLayout";
 import { FrameInfo } from "./FrameInfo";
 import { FrameTags } from "./FrameTags";
 import { JobReview } from "./JobReview";
@@ -241,6 +241,7 @@ import { historyHold, PropagationHistoryContext, usePropagationHistory } from ".
 import { AcceptHistoryNotice, AcceptHoldBanner, acceptHostAction, useAcceptHistoryKeys } from "./acceptHistoryWiring";
 import { HistoryIsland } from "./historyIsland";
 import { usePropagationPreviewShapes } from "./SequencePropagation";
+import { previewedProposal } from "./propagationModel";
 import { adjacentTrack, frameNameIn, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
@@ -839,6 +840,15 @@ function JobScreen({
   const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
   // A tracking run, its answer and the reviewer's choices outlive a step for the track focus's reason.
   const [trackRun, setTrackRun] = useState<TrackRunSession>(IDLE_TRACK_RUN);
+  // A row pointed at survives a step to its frame, and is let go only when the Tracks popover closes.
+  const tracksOpen = popover?.kind === "tracks";
+  useEffect(() => {
+    if (tracksOpen) return;
+    setTrackRun((now) => {
+      const propagation = previewedProposal(now.propagation, null);
+      return propagation === now.propagation ? now : { ...now, propagation };
+    });
+  }, [tracksOpen]);
   const [trackArrival, setTrackArrival] = useState<TrackArrival | null>(null);
   // The review queue's session, here for the clipboard's reason: the gallery's
   // filter, the next-frame keys and the accept marks must outlive the remount.
@@ -2564,6 +2574,13 @@ function Workspace({
     window.addEventListener("keydown", close, true);
     return () => window.removeEventListener("keydown", close, true);
   }, [popoverOpen, setPopover]);
+  // The dock moves with the window, so the room left under it is read again on a resize.
+  useEffect(() => {
+    if (!popoverOpen) return;
+    const refit = (): void => setPopover((was) => (was === null ? null : { ...was, bottom: dockReserve(was.left, RAIL_POPOVER_WIDTH[was.kind]) }));
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  }, [popoverOpen, setPopover]);
   /** From the rail's button and the `T` key beside the rail; from the stage's chip row, under that row. */
   function toggleTags(row?: HTMLElement): void {
     setPopover((was) => (was?.kind === "tags" ? null : railPopoverAt("tags", row)));
@@ -4181,10 +4198,12 @@ function Workspace({
             aria-label={popover.kind === "tags" ? "Frame tags" : "Tracks"}
             data-testid={`${popover.kind}-popover`}
             className={cn(
-              "fixed z-40 m-0 max-w-none overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover px-0 py-3 text-popover-foreground shadow-[0_4px_12px_-2px_rgb(0_0_0/0.05),0_16px_32px_-8px_rgb(0_0_0/0.1)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 motion-safe:ease-out",
+              "fixed z-40 m-0 max-w-none overflow-y-auto rounded-xl border border-border bg-popover px-0 py-3 text-popover-foreground shadow-[0_4px_12px_-2px_rgb(0_0_0/0.05),0_16px_32px_-8px_rgb(0_0_0/0.1)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 motion-safe:ease-out",
               popover.origin === "bar" ? "origin-top-right" : "origin-top-left",
+              // The propagation review's action bar is sticky at the bottom; a row focused under it scrolls clear.
+              popover.kind === "tracks" && "scroll-pb-16",
             )}
-            style={{ top: popover.top, left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind], maxHeight: `calc(100vh - ${popover.top + popover.bottom}px)` }}
+            style={{ top: popover.top, left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind], maxHeight: popoverMaxHeight(popover.top, popover.bottom, window.innerHeight) }}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.stopPropagation();
@@ -4239,9 +4258,12 @@ const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags
  */
 function railPopoverAt(kind: RailPopover["kind"], under?: HTMLElement): RailPopover {
   const placed = railPopoverPlace(kind, under);
+  return { ...placed, bottom: dockReserve(placed.left, RAIL_POPOVER_WIDTH[kind]) };
+}
+
+function dockReserve(left: number, width: number): number {
   const dock = document.querySelector<HTMLElement>('[data-testid="frame-dock"]')?.getBoundingClientRect();
-  const bottom = popoverBottomReserve(dock === undefined || dock.height === 0 ? null : dock, placed.left, RAIL_POPOVER_WIDTH[kind], window.innerHeight);
-  return { ...placed, bottom };
+  return popoverBottomReserve(dock === undefined || dock.height === 0 ? null : dock, left, width, window.innerHeight);
 }
 
 function railPopoverPlace(kind: RailPopover["kind"], under?: HTMLElement): Omit<RailPopover, "bottom"> {

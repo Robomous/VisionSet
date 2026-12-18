@@ -304,7 +304,7 @@ describe("launching a run", () => {
     renderWithData(<Harness />);
     await openPanel();
     await fillRange("0", "9");
-    expect(screen.getByTestId("track-run-range").textContent).toBe("Frame 9 is not a position of this sequence.");
+    expect(screen.getByTestId("track-run-range").textContent).toBe("Source frame 9 is not a position of this sequence.");
     expect(screen.getByTestId("track-run-launch").getAttribute("aria-disabled")).toBe("true");
   });
 
@@ -405,7 +405,7 @@ describe("reviewing what a run proposed", () => {
     expect(screen.getByTestId("track-proposal-parameters").textContent).toContain("greedy_iou_v1");
     expect(screen.getByTestId("track-proposal-prop-1").textContent).toContain("org/detector @ main · greedy_iou_v1");
     expect(screen.getByTestId("track-proposal-prop-1").textContent).toContain("80%");
-    expect(screen.getByTestId("track-proposal-stop").textContent).toMatch(/Stopped at frame 4 of 0–4: it is annotated/);
+    expect(screen.getByTestId("track-proposal-stop").textContent).toMatch(/Stopped at source frame 4 of 0–4: it is annotated/);
     expect(screen.getByTestId("track-cell-occ-4").dataset["stop"]).toBe("true");
   });
 
@@ -476,7 +476,7 @@ describe("reviewing what a run proposed", () => {
     await reviewing();
     await userEvent.clear(screen.getByTestId("track-run-end"));
     await userEvent.type(screen.getByTestId("track-run-end"), "3");
-    expect((await screen.findByTestId("track-proposals-stale")).textContent).toMatch(/The range changed since this run, which tracked frames 0–4/);
+    expect((await screen.findByTestId("track-proposals-stale")).textContent).toMatch(/The range changed since this run, which tracked source frames 0–4/);
     expect(screen.queryByTestId("track-proposals")).toBeNull();
   });
 

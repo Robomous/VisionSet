@@ -152,6 +152,8 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   }
 
   const startReason = startWithheld({ withheld: props.observeWithheld, candidate, selectionCount: props.selectionCount, candidateOn, label, here, busy });
+  // Said under the head only for a standing reason: a write in flight would make the line flicker.
+  const startStanding = startWithheld({ withheld: props.observeWithheld, candidate, selectionCount: props.selectionCount, candidateOn, label, here, busy: false });
 
   function startAt(occurrence: FrameOccurrence): void {
     if (startReason !== null || candidate === null) return;
@@ -185,12 +187,12 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           onPick={startAt}
           trigger={<Plus className="size-3.5" aria-hidden="true" />}
           iconOnly
-          describedBy={startReason === null ? undefined : `${regionId}-start-why`}
+          describedBy={startStanding === null ? undefined : `${regionId}-start-why`}
         />
       </div>
-      {startReason !== null && (
+      {startStanding !== null && (
         <p className="-mt-1 pr-2 pl-4 text-xs text-muted-foreground" id={`${regionId}-start-why`} data-testid="track-start-why">
-          New track: {startReason}
+          New track: {startStanding}
         </p>
       )}
 

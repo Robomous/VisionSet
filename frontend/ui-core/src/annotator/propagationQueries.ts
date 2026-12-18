@@ -76,11 +76,11 @@ export function useProposeSequence(jobId: string) {
 const SETTLED = new Set(["succeeded", "failed", "cancelled"]);
 
 /** A run's state and progress, polled until it settles; its proposals arrive with it once it completed or was cancelled. */
-export function useSequenceRun(jobId: string, runId: string | null): UseQueryResult<SequenceRun, Error> {
+export function useSequenceRun(jobId: string, runId: string | null, live = true): UseQueryResult<SequenceRun, Error> {
   const client = useApiClient();
   return usePollingQuery({
     queryKey: propagationKeys.run(jobId, runId ?? "none"),
-    enabled: runId !== null,
+    enabled: live && runId !== null,
     isSettled: (run) => SETTLED.has(run.state),
     queryFn: async () =>
       unwrap(
@@ -103,12 +103,13 @@ export function useSequenceReview(
   origin: PropagationOrigin | null,
   proposals: readonly PropagationProposal[],
   rejected: ReadonlySet<string>,
+  live = true,
 ): UseQueryResult<SequenceReview, Error> {
   const client = useApiClient();
   const rejects = [...rejected].sort();
   return useQuery({
     queryKey: [...propagationKeys.review(jobId, runId ?? "none"), rejects],
-    enabled: runId !== null && origin !== null && proposals.length > 0,
+    enabled: live && runId !== null && origin !== null && proposals.length > 0,
     placeholderData: keepPreviousData,
     queryFn: async () =>
       unwrap(

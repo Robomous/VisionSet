@@ -19,6 +19,7 @@ import { trackGeometryKind } from "./trackQueries";
 import { AUTOSAVE_MS } from "./AnnotationPage";
 import { SCAN_UNTRACKABLE_REASON, TRACK_INVALID_ANNOTATION_PROSE } from "./TrackRegion";
 import { REFUSAL_PROSE } from "../data/refusals";
+import { encodeMask } from "@visionset/annotator";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, assetWithheld, batchActions, jobActions } from "../testing/wire.fixtures.js";
@@ -167,6 +168,8 @@ interface World {
   foreign: { annotation_id: string; track_id: string; label_class: string }[];
   /** When set, the first frame's declaration is this, whatever the tracks now say: a stale read. */
   staleObserved: { annotation_id: string; track_id: string; label_class: string }[] | null;
+  /** A SAM 2.1 connection is set up, and a propagation run answers with `PROPAGATED`. */
+  propagation: boolean;
 }
 
 let world: World;
@@ -202,6 +205,7 @@ function freshWorld(): World {
     jobAssets: [A1, A2],
     foreign: [],
     staleObserved: null,
+    propagation: false,
   };
 }
 
@@ -213,7 +217,114 @@ function trackOut(id: string) {
   return world.tracks.find((one) => one.id === id)!;
 }
 
+const SAM = "77777777-7777-4777-8777-777777777777";
+const RUN = "99999999-9999-4999-8999-999999999999";
+
+const SAM_CONNECTION = {
+  id: SAM,
+  name: "sam2.1-hiera-tiny",
+  connection_type: "local",
+  model_id: "facebook/sam2.1-hiera-tiny",
+  model_revision: "rev",
+  device: "cpu",
+  precision: null,
+  endpoint_url: null,
+  provider_id: "transformers",
+  credential_env: null,
+  origin: "huggingface",
+  setup_state: "ready",
+  allowed_actions: [],
+  capabilities: ["point_suggest"],
+  produces: ["mask"],
+  offers: [],
+  download: null,
+  integrity_check: null,
+  weights_cache: null,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+};
+
+/** A 640×480 mask with a 40×30 block set at (100, 100). */
+function blockMask() {
+  const mask = new Uint8Array(640 * 480);
+  for (let y = 100; y < 130; y += 1) mask.fill(1, y * 640 + 100, y * 640 + 140);
+  return encodeMask({ width: 640, height: 480, mask });
+}
+
+/** Back from the keyframe at source 5: a box on the first frame and a mask on the second. */
+const PROPAGATED = {
+  origin: {
+    job_id: JOB,
+    source_id: SOURCE,
+    start: 1,
+    end: 5,
+    direction: "backward",
+    schema_version: 1,
+    label_class: "vehicle",
+    seeds: [
+      { source_id: SOURCE, occurrence_id: "occ-5", position: 5, asset_id: A2, annotation_id: "ann-5", label_class: "vehicle", geometry_type: "bbox", revision: "r1" },
+    ],
+    connection_id: SAM,
+    model_id: "facebook/sam2.1-hiera-tiny",
+    model_revision: "rev",
+    model_ref: "facebook/sam2.1-hiera-tiny@rev",
+    runtime: "transformers",
+    algorithm: "nearest_seed_v1",
+    known: [],
+  },
+  proposals: [
+    { id: "p1", occurrence_id: "occ-1", position: 1, asset_id: A1, geometry: { type: "bbox", x: 300, y: 300, width: 40, height: 30 } },
+    { id: "p2", occurrence_id: "occ-2", position: 2, asset_id: A2, geometry: blockMask() },
+  ].map((one) => ({
+    ...one,
+    content_hash: "ab".padEnd(64, "0"),
+    seed_annotation_id: "ann-5",
+    seed_occurrence_id: "occ-5",
+    rank: 0,
+    confidence: 0.9,
+    attributes: {},
+  })),
+  skipped: [],
+  discarded: 0,
+  frames_run: 2,
+};
+
+function propagationAnswer(method: string, path: string, body: unknown): Response | null {
+  if (path === "/inference/connections") return json({ items: [SAM_CONNECTION], total: 1 });
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals`) {
+    return json(
+      {
+        id: RUN,
+        type: "annotation.sequence_proposal",
+        state: "queued",
+        attempt: 1,
+        cancel_requested: false,
+        created_at: "2026-12-01T00:00:00Z",
+        started_at: null,
+        finished_at: null,
+        error: null,
+        error_code: null,
+        failures: [],
+        processed: 0,
+        total: null,
+        result: {},
+      },
+      202,
+    );
+  }
+  if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${RUN}`) {
+    return json({ id: RUN, state: "succeeded", done: 2, total: 2, error_code: null, outcome: "completed", proposals: PROPAGATED, unanswered: 0 });
+  }
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/review`) {
+    const asked = body as { proposals: { id: string }[]; rejected: string[] };
+    return json({ proposals: asked.proposals.map((one) => ({ proposal: one, status: asked.rejected.includes(one.id) ? "rejected" : "pending" })) });
+  }
+  return null;
+}
+
 function answer(method: string, path: string, body: unknown): Response {
+  const propagated = world.propagation ? propagationAnswer(method, path, body) : null;
+  if (propagated !== null) return propagated;
   const batchState = world.readOnly ? "completed" : "in_annotation";
   if (path === `/jobs/${JOB}`) {
     return json({
@@ -1050,6 +1161,23 @@ describe("writing", () => {
     expect(screen.getByTestId("track-start-why").textContent).toBe("New track: That object is already on vehicle 17");
   });
 
+  it("says no reason line for a write in flight, only for a standing reason", async () => {
+    let release: () => void = () => {};
+    world.observeGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await open();
+    await userEvent.click(await screen.findByTestId("object-select-1"));
+    await focusTrack("track-1");
+    expect(screen.queryByTestId("track-start-why")).toBeNull();
+    await userEvent.click(screen.getByTestId("track-observe"));
+    await waitFor(() => expect(screen.getByTestId("track-start").getAttribute("data-reason")).toBe("Working…"));
+    expect(screen.queryByTestId("track-start-why")).toBeNull();
+    expect(screen.getByTestId("track-start").getAttribute("aria-describedby")).toBeNull();
+    release();
+    await waitFor(() => expect(screen.getByTestId("track-start").getAttribute("data-reason")).not.toBe("Working…"));
+  });
+
   it("renders the kernel's refusal as prose", async () => {
     world.refuseObserve = { code: "ASSET_NOT_JUDGED", message: "kernel wording" };
     await open();
@@ -1361,5 +1489,83 @@ describe("tracks on an image", () => {
     await openTracks();
     await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
+  });
+});
+
+describe("a propagation under review, on the page", () => {
+  const previews = (): string[] =>
+    screen.queryAllByTestId("proposal-preview").map((one) => `${one.getAttribute("data-proposal-id")}${one.getAttribute("data-focused") === "true" ? "*" : ""}:${one.getAttribute("data-geometry")}`);
+  const reviewReads = (): number => sent.filter((one) => one.path.endsWith("/sequence-proposals/review")).length;
+  const runReads = (): number => sent.filter((one) => one.path === `/jobs/${JOB}/sequence-proposals/${RUN}`).length;
+
+  async function reviewing(): Promise<void> {
+    world.propagation = true;
+    await open();
+    await focusTrack("track-1");
+    await userEvent.click(screen.getByTestId("propagation-toggle"));
+    await userEvent.click(within(await screen.findByTestId("propagation-seed-occ-5")).getByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    await userEvent.click(screen.getByTestId("propagation-fit"));
+    await waitFor(() => expect(screen.getByTestId("propagation-launch").getAttribute("data-reason")).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await screen.findByTestId("propagation-list");
+    await waitFor(() => expect(reviewReads()).toBeGreaterThan(0));
+  }
+
+  it("draws a ticked proposal over the canvas, and keeps the row pointed at drawn on the frame its link opens", async () => {
+    await reviewing();
+    expect(previews()).toEqual([]);
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p2"));
+    await userEvent.click(within(screen.getByTestId("propagation-proposal-p2")).getByRole("button", { name: "Frame 2 · source 2" }));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+    await waitFor(() => expect(previews()).toEqual(["p2*:mask"]));
+  });
+
+  it("with the popover closed, lets go of the row pointed at, keeps a ticked one drawn, and reads nothing on a save", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p1"));
+    await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+    expect(previews()).toEqual(["p1:bbox"]);
+    const reviewed = reviewReads();
+    const ran = runReads();
+    await deleteRow(userEvent, 2);
+    await waitFor(() => expect(sent.some((one) => one.method === "DELETE" && one.path.endsWith("/annotations"))).toBe(true), { timeout: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reviewReads()).toBe(reviewed);
+    expect(runReads()).toBe(ran);
+    expect(previews()).toEqual(["p1:bbox"]);
+  });
+});
+
+describe("the Tracks popover's height", () => {
+  const dockAt = (top: number): void => {
+    const dock = screen.getByTestId("frame-dock");
+    vi.spyOn(dock, "getBoundingClientRect").mockReturnValue({ top, bottom: top + 40, left: 0, right: 1000, width: 1000, height: 40, x: 0, y: top, toJSON: () => ({}) });
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("stops above the frame dock under it, reads the dock again on a resize, and never goes below its least", async () => {
+    vi.stubGlobal("innerHeight", 600);
+    await open();
+    await screen.findByTestId("tool-tracks");
+    dockAt(500);
+    const popover = await openTracks();
+    const top = Number.parseFloat(popover.style.top);
+    expect(popover.style.maxHeight).toBe(`${600 - top - (600 - 500 + 8)}px`);
+    expect(popover.className).toContain("scroll-pb-16");
+    dockAt(400);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(popover.style.maxHeight).toBe(`${600 - top - (600 - 400 + 8)}px`));
+    dockAt(100);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(popover.style.maxHeight).toBe("160px"));
   });
 });

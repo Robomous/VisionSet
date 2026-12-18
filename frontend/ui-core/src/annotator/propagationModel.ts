@@ -406,6 +406,8 @@ export interface PropagationSession {
   readonly history: AcceptHistory;
   /** What the last undo or redo of an accept did, said where the keys were pressed. */
   readonly historyNotice: PropagationOutcome | null;
+  /** How many acceptances have landed, so what was typed for the last one can be let go. */
+  readonly acceptances: number;
 }
 
 export const IDLE_PROPAGATION: PropagationSession = {
@@ -424,6 +426,7 @@ export const IDLE_PROPAGATION: PropagationSession = {
   runs: [],
   history: { done: [], undone: [], pending: null, editedDuring: false },
   historyNotice: null,
+  acceptances: 0,
 };
 
 export function propagationLaunched(session: PropagationSession, launch: PropagationLaunch): PropagationSession {

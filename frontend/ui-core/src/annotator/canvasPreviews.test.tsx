@@ -4,7 +4,7 @@
  * press's target.
  */
 
-import { AnnotatorStore, documentFromWire } from "@visionset/annotator";
+import { AnnotatorStore, documentFromWire, encodeMask } from "@visionset/annotator";
 import { AnnotatorCanvas, type PreviewShape } from "@visionset/annotator/react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 const SCHEMA = {
   project_id: "11111111-1111-4111-8111-111111111111",
   version: 1,
-  classes: [{ name: "car", geometries: ["bbox", "polygon"], color: "#f97316", attributes: [] }],
+  classes: [{ name: "car", geometries: ["bbox", "polygon", "mask"], color: "#f97316", attributes: [] }],
 };
 
 function mount(previews: readonly PreviewShape[] | null): AnnotatorStore {
@@ -34,6 +34,28 @@ describe("previews over the canvas", () => {
     expect(screen.getByTestId("proposal-previews").getAttribute("pointer-events")).toBe("none");
     expect(screen.queryAllByTestId("proposal-candidate")).toHaveLength(0);
     expect(store.document.annotations.size).toBe(0);
+  });
+
+  it("draws a previewed mask by its outline", () => {
+    const mask = encodeMask({ width: 4, height: 4, mask: Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]) });
+    mount([{ id: "m1", labelClass: "car", geometry: mask, confidence: 0.9, focused: false }]);
+    const drawn = screen.getByTestId("proposal-preview");
+    expect(drawn.getAttribute("data-geometry")).toBe("mask");
+    expect(drawn.querySelector("polygon")?.getAttribute("points")).not.toBe("");
+  });
+
+  it("draws a preview solid and lightly filled, never in an unchosen candidate's dashes", () => {
+    mount([
+      { id: "p1", labelClass: "car", geometry: { type: "bbox", x: 100, y: 100, width: 50, height: 40 }, confidence: 0.9, focused: false },
+      { id: "p2", labelClass: "car", geometry: { type: "bbox", x: 300, y: 100, width: 50, height: 40 }, confidence: 0.9, focused: true },
+    ]);
+    const [plain, focused] = screen.getAllByTestId("proposal-preview").map((one) => [...one.querySelectorAll("polygon")]);
+    expect(plain).toHaveLength(1);
+    expect(plain![0]!.getAttribute("stroke-dasharray")).toBeNull();
+    expect(plain![0]!.getAttribute("fill-opacity")).toBe("0.1");
+    expect(plain![0]!.getAttribute("stroke")).toBe("#f97316");
+    expect(focused).toHaveLength(2);
+    expect(focused![0]!.getAttribute("stroke")).toBe("#ffffff");
   });
 
   it("draws nothing without previews", () => {

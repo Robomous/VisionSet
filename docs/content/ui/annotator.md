@@ -514,7 +514,9 @@ picture. An object row's track
 glyph (when the track is what its status shows) and its menu's *Show track* open the popover too, on that track. Escape or a press outside closes it and the canvas keeps the keyboard; only one
 popover, Tags or Tracks, is open at a time, and moving to another frame shuts it. The Tracks popover
 is 560px wide and never scrolls sideways; where it spans the frame dock it stops above the dock, so the
-dock stays in reach. The button is there when the frame sits in a
+dock stays in reach, and it reads the dock again when the window is resized. It is never shorter than
+160px, so on a short window its own scroller still reaches the propagation review's action bar, and a
+row focused under that sticky bar scrolls clear of it. The button is there when the frame sits in a
 sequence whose tracks were read, and also when that read failed, so the failure has somewhere to be said. The
 region reads the frame's occurrences in every source (`GET
 /projects/{id}/assets/{id}/occurrences`) and renders only when it has some; a folder's frame and an
@@ -582,7 +584,8 @@ that rule, for an image or a scan. What only the kernel can know — an asset
 another job carries, a declaration gone stale — is its refusal, rendered under the region as prose;
 what landed is said there too (`Added at frame 1 · source 4`). Why the `+` is withheld is also said
 in words under the Tracks head (`New track: Select an object to start a track from it`) and is the
-button's description, so it is found without hovering. Changing a track's class and deleting a track
+button's description, so it is found without hovering; a track write in flight is not said there, so
+the line does not flicker. Changing a track's class and deleting a track
 are not offered in the editor; splitting and merging are, below.
 
 **The sequence's timeline** sits under the tracks: one cell per occurrence of the source (`GET
@@ -732,11 +735,15 @@ keeps it polling. Each answer is cut to the sequence runs and their results, whi
 proposal, are not kept. It is absent when there is none; a list that cannot be read says so.
 
 **A proposal is drawn on its frame while it is weighed.** A ticked pending proposal on the frame on
-screen, and the row pointed at or focused, are drawn over the picture as candidates are — a dashed
-outline in the class colour, the pointed-at one haloed — never stored and never pressed. Only a box
-or a mask is drawn, and only the frame on screen's. A proposal leaves the picture when it is
-unticked, accepted, rejected or discarded; pointing ends when the pointer and the focus leave its row
-or the popover closes, so the ticked ones stay to be judged with the popover shut.
+screen, and the row pointed at or focused, are drawn over the picture in a look of their own — a
+thin solid outline in the class colour over a light fill, the pointed-at one haloed — never an
+automatic review's dashes, which mean a candidate left unchosen; never stored and never pressed.
+Only a box or a mask is drawn, and only the frame on screen's. A proposal leaves the picture when it
+is unticked, accepted, rejected or discarded; pointing ends when the pointer and the focus leave its
+row or the popover closes, so the ticked ones stay to be judged with the popover shut. A row's frame
+link keeps both: the frame it opens draws the ticked proposals and the row followed there. With the
+popover shut the drawing comes from what was last read: a save rereads no status and a run is not
+polled until the popover opens again.
 
 **A proposal's score is not a probability.** The wire carries one `confidence` per proposal, a raw
 model score in [0, 1] that nothing declares calibrated, so the row says *Score 0.87* beside a short

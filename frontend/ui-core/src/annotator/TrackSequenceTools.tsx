@@ -110,7 +110,11 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
   const cells = useCells(props, occurrences, previewed, range, shownSet?.stopped_at ?? null, marks, low);
   const actions = useRunActions(props, formRange, shownSet);
   const onPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
-    (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
+    (update) =>
+      onSession((now) => {
+        const next = typeof update === "function" ? update(now.propagation) : update;
+        return next === now.propagation ? now : { ...now, propagation: next };
+      }),
     [onSession],
   );
 

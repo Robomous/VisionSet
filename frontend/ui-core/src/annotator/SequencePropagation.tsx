@@ -9,7 +9,7 @@ import { Button, cn } from "@robomous/ui-core";
 import { Waypoints } from "lucide-react";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
 
-import { parseGeometry } from "@visionset/annotator";
+import { WireFormatError, parseStoredGeometry, type StoredGeometry } from "@visionset/annotator";
 import type { PreviewShape } from "@visionset/annotator/react";
 
 import { useConnections, type Connection } from "../data/inferenceQueries";
@@ -76,13 +76,16 @@ let acceptSteps = 0;
 
 export const ACCEPT_DROPPED = "Nothing was sent — the run or the selection changed while the frame was saving. Review the selection and accept again.";
 
-/** The launched run, what it proposed once it settled, and where each proposal stands now. */
-export function usePropagationAnswer(jobId: string, sourceId: string, session: PropagationSession) {
+/**
+ * The launched run, what it proposed once it settled, and where each proposal stands now.
+ * `live: false` reads only what the cache holds: no request, no poll, no reread on a save.
+ */
+export function usePropagationAnswer(jobId: string, sourceId: string, session: PropagationSession, live = true) {
   const launch = session.launch;
-  const run = useSequenceRun(jobId, launch?.runId ?? null);
+  const run = useSequenceRun(jobId, launch?.runId ?? null, live);
   const set = launch?.sourceId === sourceId ? (run.data?.proposals ?? null) : null;
   const proposals = set?.proposals ?? NOTHING;
-  const review = useSequenceReview(jobId, set === null ? null : (launch?.runId ?? null), set?.origin ?? null, proposals, session.rejected);
+  const review = useSequenceReview(jobId, set === null ? null : (launch?.runId ?? null), set?.origin ?? null, proposals, session.rejected, live);
   const statuses = useMemo(() => statusesOf(review.data, proposals, session.rejected), [review.data, proposals, session.rejected]);
   const reasons = useMemo(() => reasonsOf(review.data), [review.data]);
   return { run, set, review, statuses, reasons };
@@ -90,9 +93,13 @@ export function usePropagationAnswer(jobId: string, sourceId: string, session: P
 
 export type PropagationAnswer = ReturnType<typeof usePropagationAnswer>;
 
-/** The propagated proposals ticked or pointed at in the Tracks panel, as shapes over this frame. */
+/**
+ * The propagated proposals ticked or pointed at in the Tracks panel, as shapes over this frame.
+ * From the cache only: the open panel keeps the run and the review read, and a closed one must
+ * not repost the review on every autosave.
+ */
 export function usePropagationPreviewShapes(jobId: string, assetId: string, session: PropagationSession): readonly PreviewShape[] {
-  const answer = usePropagationAnswer(jobId, session.launch?.sourceId ?? "", session);
+  const answer = usePropagationAnswer(jobId, session.launch?.sourceId ?? "", session, false);
   const { set, statuses } = answer;
   const { selected, previewed } = session;
   return useMemo(
@@ -101,15 +108,27 @@ export function usePropagationPreviewShapes(jobId: string, assetId: string, sess
   );
 }
 
+// Keyed on the cached proposal, so a hover re-renders with the same geometry object and a mask's outline is traced once.
+const PARSED = new WeakMap<PropagationProposal, StoredGeometry | null>();
+
 /** A shape this build cannot read is left undrawn rather than failing the frame — `readAnswer`'s reason. */
+function parsedGeometry(proposal: PropagationProposal): StoredGeometry | null {
+  if (PARSED.has(proposal)) return PARSED.get(proposal) ?? null;
+  let geometry: StoredGeometry | null = null;
+  try {
+    geometry = parseStoredGeometry(proposal.geometry);
+  } catch (error) {
+    if (!(error instanceof WireFormatError)) throw error;
+  }
+  PARSED.set(proposal, geometry);
+  return geometry;
+}
+
 function previewShapes(previews: readonly PropagationPreview[]): readonly PreviewShape[] {
   const shapes: PreviewShape[] = [];
   for (const { proposal, labelClass, focused } of previews) {
-    try {
-      shapes.push({ id: proposal.id, labelClass, geometry: parseGeometry(proposal.geometry), confidence: proposal.confidence, focused });
-    } catch {
-      continue;
-    }
+    const geometry = parsedGeometry(proposal);
+    if (geometry !== null) shapes.push({ id: proposal.id, labelClass, geometry, confidence: proposal.confidence, focused });
   }
   return shapes;
 }
@@ -348,6 +367,7 @@ function usePropagationActions(
                 ...later,
                 selected: new Set([...later.selected].filter((id) => !ids.has(id))),
                 outcome: { tone: "done", text: propagationAcceptanceWords(result) },
+                acceptances: later.acceptances + 1,
                 historyNotice: null,
                 history: recordedAccept(later.history, {
                   key: `accept-${acceptSteps}`,
