@@ -310,7 +310,7 @@ def review_sequence_proposals(
     """Read each proposal's status: `pending`, `accepted`, `rejected` or `stale`. Writes nothing.
 
     `stale` means a seed, the schema pin, the connection or the frame moved since the
-    run; `reasons` names every cause. A seed restored to what the run read makes its
+    run; `reasons` names the causes found. A seed restored to what the run read makes its
     proposals current again; after a real correction, refresh or propose again.
     PROPOSAL_MISMATCH for a proposal that is not, unchanged, one made against `origin`.
     """

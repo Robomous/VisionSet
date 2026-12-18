@@ -1063,7 +1063,7 @@ writes all or none.
   A seed that changed by the time the run stops makes it `PROPOSAL_STALE`, cancelled or not.
   Nothing is confirmed except by `accept`.
 - **Review is a state view.** `review` returns each distinct proposal with its `pending`,
-  `accepted`, `rejected` or `stale` status, in input order. A `stale` one lists every cause in
+  `accepted`, `rejected` or `stale` status, in input order. A `stale` one lists the causes found in
   `reasons`, an open vocabulary a client must tolerate: `seed_edited`, `seed_deleted`,
   `seed_unjudged` (the seed's frame left the job, was skipped or is no longer judged),
   `schema_changed`, `model_changed` (the connection is gone or its model, revision or driver
@@ -1071,6 +1071,8 @@ writes all or none.
   gone or its picture changed), `frame_settled` (the frame no longer takes a label), `overtaken`
   (a label of the class confirmed since changes which seed reaches it) and `already_propagated`
   (the frame holds a label propagated from one of the same seeds). Every other status has none.
+  The list is what was found, not every cause that holds: a seed names only the first of its
+  rules it fails, and `overtaken` is not worked out once `range_changed` holds.
 - **Undo restores a run.** A seed's revision is the content a person judged (class, schema
   version, geometry, attributes), not an edit counter. A seed edited and then restored exactly,
   as an editor's undo saves it, reads at its old revision again, and the proposals it made read

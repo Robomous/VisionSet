@@ -191,7 +191,7 @@ class CarriedProposalOut(BaseModel):
 class SequenceRefreshOut(BaseModel):
     """What a refresh run changed against the run it corrected."""
 
-    #: Occurrences rerun, by position.
+    #: Occurrences the correction changed, by position.
     affected: list[UUID]
     carried: list[CarriedProposalOut]
     #: Old proposals neither carried nor accepted.
@@ -209,7 +209,7 @@ class SequenceRefreshOut(BaseModel):
 
 
 class SequenceRunOut(BaseModel):
-    """A propose run as it stands. Its proposals are here once it completed or was cancelled."""
+    """A propose or refresh run as it stands; its proposals once completed or cancelled."""
 
     id: UUID
     state: BackgroundJobState

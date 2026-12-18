@@ -245,7 +245,7 @@ def sequence_review(
 ) -> None:
     """Read each proposal's status: pending, accepted, rejected or stale. Writes nothing.
 
-    A stale proposal lists every cause, such as `seed_edited` or `overtaken`.
+    A stale proposal lists the causes found, such as `seed_edited` or `overtaken`.
     """
     origin, proposals = _selected(source, only)
     with opened_workspace(workspace) as service:

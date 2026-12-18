@@ -127,7 +127,7 @@ transaction boundary is the SDK's, and the routes add transport and status mappi
   single-asset acceptance; repeating it writes nothing and counts the repeats. A seed edited
   since the run makes accept 409 `PROPOSAL_STALE`, and a seed deleted since makes it 404
   `ANNOTATION_NOT_FOUND`; either way every proposal not yet accepted reads `stale` in review, and
-  an accepted one stays `accepted`. A `stale` proposal lists every cause in `reasons` (an open
+  an accepted one stays `accepted`. A `stale` proposal lists the causes found in `reasons` (an open
   vocabulary), and a seed restored exactly to what the run read makes its proposals `pending`
   again.
 - **Refresh after a correction.** `POST /jobs/{id}/sequence-proposals/refresh` takes the run's

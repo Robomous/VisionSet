@@ -610,7 +610,9 @@ class PropagationService:
         refuse as ``PROPOSAL_STALE`` holds, or a seed is gone, moved or no longer
         judged; ``rejected`` when its id is in ``rejected``; else ``pending``. A
         rejection is the caller's and is never stored. A ``stale`` verdict names
-        every cause that holds, in :class:`ProposalStaleReason` order.
+        the causes found, in :class:`ProposalStaleReason` order: a seed names only
+        the first of its rules it fails, and ``overtaken`` is not worked out once
+        the range changed.
 
         Raises:
             ProposalMismatch: ``origin`` names another job, or a proposal is not,
@@ -921,7 +923,7 @@ def _proposal_stale_reasons(
     proposal: PropagationProposal,
     overtaken: set[UUID],
 ) -> list[ProposalStaleReason]:
-    """Every cause, in :class:`ProposalStaleReason` order, that ``proposal`` alone is stale."""
+    """The causes, in :class:`ProposalStaleReason` order, that ``proposal`` alone is stale."""
     reasons: list[ProposalStaleReason] = []
     occurrence = uow.frame_occurrences.get(proposal.occurrence_id)
     asset = uow.assets.get(proposal.asset_id)
@@ -959,7 +961,9 @@ def _origin_stale_reasons(
     origin: PropagationOrigin,
     proposals: Sequence[PropagationProposal],
 ) -> set[ProposalStaleReason]:
-    """Every cause that makes each of ``origin``'s proposals stale, as ``accept`` checks it.
+    """The causes found that make each of ``origin``'s proposals stale, as ``accept`` checks.
+
+    Each seed contributes the first of its rules it fails.
 
     Raises:
         ProposalMismatch: a proposal is off its seed's reach, as :func:`_require_in_reach`.

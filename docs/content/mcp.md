@@ -279,7 +279,7 @@ annotation already drawn at each (see
 | `propose_sequence` | Carry one object from its confirmed keyframes through a range of a sequence, in a required `direction`. Writes nothing to the dataset and accepts nothing; the run is recorded as a job, as CLI `sequence propose` records its run, and cancelling the request keeps the answered frames' proposals. |
 | `refresh_sequence_proposals` | Recompute a run after a person corrected its keyframes, rerunning only the frames the correction affects and carrying the rest. Writes nothing to the dataset; the run is recorded as a job, as CLI `sequence refresh` records its run. |
 | `get_sequence_run` | Read a propose or refresh run of a job: its state, `done` of `total` frames, and its proposals once it completed or was cancelled; a refresh run also its `refresh` changes. Writes nothing. |
-| `review_sequence_proposals` | Read each proposal's `pending`, `accepted`, `rejected` or `stale` status, and every cause of a `stale` one in `reasons`. Writes nothing; `rejected` is the caller's and never stored. |
+| `review_sequence_proposals` | Read each proposal's `pending`, `accepted`, `rejected` or `stale` status, and the causes found for a `stale` one in `reasons`. Writes nothing; `rejected` is the caller's and never stored. |
 | `accept_sequence_proposals` | Store proposals of a run as reviewed labels, all or none. Only on a person's explicit say-so. |
 
 Every write but `create_track` names the job acting, and the job must carry every observed asset
