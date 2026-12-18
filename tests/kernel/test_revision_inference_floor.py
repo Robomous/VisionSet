@@ -11,7 +11,7 @@ from tests.fixtures.baseline_chain import baseline_chain
 from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_chain, upgrade
 from visionset.kernel.adapters.revisions import FORMATS
 
-BASELINE, FLOOR = FORMATS[0], FORMATS[1]
+BASELINE, FLOOR = FORMATS[0], FORMATS[2]
 
 
 def _upgrade(path: Path, chain: RevisionChain) -> None:
@@ -36,8 +36,8 @@ def _columns(path: Path) -> dict[str, tuple[str, int]]:
         connection.close()
 
 
-def test_the_revision_follows_the_baseline_one_format_above_it() -> None:
-    assert FLOOR[1] == BASELINE[1] + 1
+def test_the_revision_follows_the_newest_earlier_one_by_one_format() -> None:
+    assert FLOOR[1] == FORMATS[1][1] + 1
 
 
 def test_a_baseline_file_gains_a_nullable_column_and_keeps_every_row(tmp_path: Path) -> None:

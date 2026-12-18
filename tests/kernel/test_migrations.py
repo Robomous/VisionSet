@@ -107,11 +107,16 @@ def _schema(store: SqliteMetadataStore) -> set[str]:
 
 def _unmanage(connection: Connection) -> None:
     """Make a head file legacy again: drop Alembic's marker and every table a revision after
-    the baseline created, which no legacy generation holds."""
+    the baseline created, and the columns they added, which no legacy generation holds."""
     connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
     for table in reversed(Base.metadata.sorted_tables):
         if table.name not in LEGACY.tables:
             connection.execute(text(f"DROP TABLE IF EXISTS {table.name}"))
+    columns = {
+        row[1] for row in connection.execute(text("PRAGMA table_info(inference_provenance)"))
+    }
+    if "minimum_confidence" in columns:
+        connection.execute(text("ALTER TABLE inference_provenance DROP COLUMN minimum_confidence"))
 
 
 @contextmanager
@@ -221,16 +226,6 @@ def test_two_fresh_databases_have_the_same_schema(tmp_path: Path) -> None:
     second.initialize()
     assert _schema(second) == expected
     second.close()
-
-
-def _unmanage(connection: Connection) -> None:
-    """Make a head file read as a legacy one: no revision marker, and no column a revision added."""
-    columns = {
-        row[1] for row in connection.execute(text("PRAGMA table_info(inference_provenance)"))
-    }
-    if "minimum_confidence" in columns:
-        connection.execute(text("ALTER TABLE inference_provenance DROP COLUMN minimum_confidence"))
-    connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
 
 
 def _at_generation_one(path: Path) -> None:
