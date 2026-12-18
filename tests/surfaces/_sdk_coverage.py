@@ -293,6 +293,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "assess_embedding_representativeness": "dataset_representativeness",
             "assess_embeddings": "dataset_embedding_evidence",
             "preview_embedding_subset": "dataset_subset",
+            "project_embeddings": "dataset_projection",
             "assess_image_signals": "dataset_image_signals",
             "assess_near_duplicates": "find_near_duplicates",
             "assess_release": "get_release_quality",

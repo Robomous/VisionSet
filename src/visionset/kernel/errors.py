@@ -1355,6 +1355,14 @@ class InvalidRepresentativenessParameters(VisionSetError):
     """
 
 
+class InvalidProjectionParameters(VisionSetError):
+    """A projection parameter is out of range, needs a ``limit`` it was not given, contradicts the
+    kind (a class minimum needs region vectors), or asks for class minimums above the ``limit``.
+
+    The message names the constraint and the numbers it was judged against. Nothing is projected.
+    """
+
+
 class InvalidSubsetParameters(VisionSetError):
     """A subset-selection parameter is out of range, contradicts another, contradicts the kind
     (class constraints need region vectors), or asks for more than the vectors can give.

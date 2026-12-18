@@ -121,6 +121,7 @@ from visionset.kernel.domain import (
     EmbeddingModel,
     EmbeddingOutcome,
     EmbeddingOutlierReport,
+    EmbeddingProjectionReport,
     EmbeddingReport,
     EmbeddingRepresentativenessReport,
     EmbeddingSubsetReport,
@@ -2862,6 +2863,76 @@ def embedding_representativeness_report(
         ],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
+
+
+def embedding_projection_report(
+    value: EmbeddingProjectionReport,
+) -> shapes.EmbeddingProjectionReport:
+    """A two-dimensional picture of a dataset's trunk vectors: read-only, never a similarity."""
+    rule = value.extraction
+    given = value.parameters
+    quality = value.quality
+    return {
+        "version": value.version,
+        "evidence_version": value.evidence_version,
+        "subject_id": value.subject_id,
+        "model": embedding_model(value.model),
+        "kind": value.kind.value,
+        "extraction": {
+            "context_margin": rule.context_margin,
+            "min_side": rule.min_side,
+            "square": rule.square,
+            "mask_outside": rule.mask_outside,
+        },
+        "parameters": {
+            "method": given.method.value,
+            "limit": given.limit,
+            "k": given.k,
+            "seed": given.seed,
+            "min_per_class": given.min_per_class,
+        },
+        "read_only": value.read_only,
+        "note": value.note,
+        "status": value.status.value,
+        "reason": value.reason,
+        "current": value.current,
+        "sampled": value.sampled,
+        "stale": value.stale,
+        "unusable": value.unusable,
+        "compared": value.compared,
+        "missing": value.missing,
+        "digest": value.digest,
+        "guaranteed_classes": value.guaranteed_classes,
+        "runtime": {
+            "visionset": value.runtime.visionset,
+            "python": value.runtime.python,
+            "algorithm": value.runtime.algorithm,
+        },
+        "points": [
+            {
+                "asset_id": str(one.asset_id),
+                "annotation_id": None if one.annotation_id is None else str(one.annotation_id),
+                "occurrence_id": None if one.occurrence_id is None else str(one.occurrence_id),
+                "key": one.key,
+                "label_class": one.label_class,
+                "x": one.x,
+                "y": one.y,
+            }
+            for one in value.points
+        ],
+        "classes": [
+            {"label": one.label, "members": one.members, "projected": one.projected}
+            for one in value.classes
+        ],
+        "quality": None
+        if quality is None
+        else {
+            "k": quality.k,
+            "trustworthiness": quality.trustworthiness,
+            "explained_variance_ratio": list(quality.explained_variance_ratio),
+            "converged": quality.converged,
+        },
     }
 
 

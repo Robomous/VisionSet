@@ -28,6 +28,7 @@ from visionset.cli._quality import (
     print_image_signals,
     print_missing,
     print_outliers,
+    print_projection,
     print_quality,
     print_representativeness,
     print_subset,
@@ -53,6 +54,7 @@ from visionset.kernel.domain import (
     MissingThresholds,
     OutlierMethod,
     OutlierParameters,
+    ProjectionParameters,
     RepresentativenessGrouping,
     RepresentativenessParameters,
     SubsetMethod,
@@ -420,6 +422,56 @@ def dataset_representativeness(
             extraction=extraction,
         )
     print_representativeness(report, json_out=json_out)
+
+
+@dataset_app.command("projection")
+def dataset_projection(
+    project: ProjectOption,
+    kind: Annotated[
+        EmbeddingSubjectKind,
+        typer.Option(help="asset projects whole-image vectors, region the region vectors."),
+    ] = EmbeddingSubjectKind.ASSET,
+    limit: Annotated[
+        int | None, _threshold("Most vectors projected, 3 to 500; more are sampled.")
+    ] = None,
+    k: Annotated[int | None, _threshold("Neighbourhood size of the trustworthiness score.")] = None,
+    seed: Annotated[int | None, _threshold("Seed of the sample and of the projection.")] = None,
+    min_per_class: Annotated[
+        int | None,
+        _threshold(
+            "Region vectors only: members of each class kept when sampling; default 1, 0 turns "
+            "it off."
+        ),
+    ] = None,
+    context_margin: ContextMarginOption = DEFAULT_REGION_EXTRACTION.context_margin,
+    min_side: MinSideOption = DEFAULT_REGION_EXTRACTION.min_side,
+    no_square: NoSquareOption = False,
+    mask_outside: MaskOutsideOption = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Project this dataset's stored vectors to two dimensions, reproducibly.
+
+    Judged against the curated SigLIP 2 model; stale vectors are counted, never projected. A
+    read-only picture: 2D distance is not similarity, nothing is changed and no model runs. More
+    than --limit vectors are sampled by seed, keeping each class. Invalid parameters exit 1 with
+    INVALID_PROJECTION_PARAMETERS. Exits 0 whenever the projection was produced.
+    """
+    extraction = _extraction(context_margin, min_side, no_square, mask_outside)
+    with opened_workspace(workspace) as service:
+        parameters = ProjectionParameters.overriding(
+            limit=limit, k=k, seed=seed, min_per_class=min_per_class
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        report = QualityService(service).project_embeddings(
+            dataset.id,
+            workspace_embedder(service).model,
+            parameters,
+            kind=kind,
+            extraction=extraction,
+        )
+    print_projection(report, json_out=json_out)
 
 
 @dataset_app.command("subset")

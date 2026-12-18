@@ -112,6 +112,7 @@ SHIPPED = {
     "get_embedding_evidence",
     "get_embedding_outliers",
     "get_embedding_representativeness",
+    "get_embedding_projection",
     "get_embedding_subset",
     "search_similar",
     "find_near_duplicates",

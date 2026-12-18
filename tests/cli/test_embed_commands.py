@@ -218,6 +218,15 @@ def test_a_subset_budget_out_of_range_is_the_kernel_refusal_not_a_usage_error(
     assert refusal["code"] == "INVALID_SUBSET_PARAMETERS"
 
 
+@pytest.mark.parametrize(("flag", "value"), [("--limit", "2"), ("--limit", "501"), ("--k", "0")])
+def test_a_projection_parameter_out_of_range_is_the_kernel_refusal_not_a_usage_error(
+    root: Path, rig: tuple[str, str, str, str], flag: str, value: str
+) -> None:
+    name, *_ = rig
+    refusal = _refusal(root, "dataset", "projection", "-p", name, flag, value)
+    assert refusal["code"] == "INVALID_PROJECTION_PARAMETERS"
+
+
 def test_weights_missing_from_the_cache_are_a_refusal_and_nothing_is_stored(
     root: Path, rig: tuple[str, str, str, str], fake_embedder: type[FakeEmbedder]
 ) -> None:

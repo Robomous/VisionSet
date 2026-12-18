@@ -221,6 +221,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "InvalidImageSignalThresholds": (422, "INVALID_IMAGE_SIGNAL_THRESHOLDS"),
     "InvalidOutlierParameters": (422, "INVALID_OUTLIER_PARAMETERS"),
     "InvalidRepresentativenessParameters": (422, "INVALID_REPRESENTATIVENESS_PARAMETERS"),
+    "InvalidProjectionParameters": (422, "INVALID_PROJECTION_PARAMETERS"),
     "InvalidSubsetParameters": (422, "INVALID_SUBSET_PARAMETERS"),
     "InvalidSuspicionThresholds": (422, "INVALID_SUSPICION_THRESHOLDS"),
     "InvalidMissingThresholds": (422, "INVALID_MISSING_THRESHOLDS"),
