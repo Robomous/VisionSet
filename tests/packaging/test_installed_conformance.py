@@ -41,9 +41,15 @@ from tests.packaging._wheel import (
 
 wheel_path()
 
-#: The four tools `docs/content/mcp.md` promises are absent unless asked for.
+#: The five tools `docs/content/mcp.md` promises are absent unless asked for.
 DESTRUCTIVE_TOOLS = frozenset(
-    {"delete_project", "delete_batch", "delete_inference_connection", "delete_preprocessing_recipe"}
+    {
+        "delete_project",
+        "delete_batch",
+        "delete_inference_connection",
+        "delete_preprocessing_recipe",
+        "delete_curation_view",
+    }
 )
 
 ALLOW_DESTRUCTIVE_ENV = "VISIONSET_MCP_ALLOW_DESTRUCTIVE"

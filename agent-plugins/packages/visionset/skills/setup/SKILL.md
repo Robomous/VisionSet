@@ -126,11 +126,11 @@ Only Linux and macOS are started. On Windows the launcher refuses and suggests r
 
 ## Deletion
 
-`delete_project`, `delete_batch`, `delete_inference_connection` and
-`delete_preprocessing_recipe` are deliberately not offered through this plugin; a person who
-wants them registers their own `visionset mcp --allow-destructive` server outside the plugin,
-as the section "Destructive tools are not offered unless you ask" of the MCP server guide
-explains.
+`delete_project`, `delete_batch`, `delete_inference_connection`,
+`delete_preprocessing_recipe` and `delete_curation_view` are deliberately not offered through
+this plugin; a person who wants them registers their own `visionset mcp --allow-destructive`
+server outside the plugin, as the section "Destructive tools are not offered unless you ask"
+of the MCP server guide explains.
 
 Tell the person this when they ask to delete a project, a batch, a model connection or a
 pre-processing recipe; never set it up for them. Removing a label, a track or an asset from a

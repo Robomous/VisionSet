@@ -390,8 +390,9 @@ caller fills in; `name=value` is a JSON literal the skill fixes.
   a scheme-less `//host`, `www.`, `file:` or an HTML media or link tag is refused.
 - No count of tools, dotted number, absolute or `$HOME`-style path, fenced or indented code
   block, or snake-case identifier outside a code span.
-- `delete_project`, `delete_batch`, `delete_inference_connection` and
-  `delete_preprocessing_recipe`, the tools offered only with `--allow-destructive`, and the flag
+- `delete_project`, `delete_batch`, `delete_inference_connection`,
+  `delete_preprocessing_recipe` and `delete_curation_view`, the tools offered only with
+  `--allow-destructive`, and the flag
   itself, appear only in the one sentence of `setup` the validator holds verbatim. These checks
   run on the text a reader sees: escapes resolved, look-alike hyphens and invisible characters
   normalised, and whitespace, backticks and emphasis ignored, so a name split across lines is

@@ -48,8 +48,8 @@ installed VisionSet server; the plugin holds no model logic.
 - The prompt a model is asked with is never stored, only its kind, the `prompt` of an
   entry of `offers`. Do not copy phrases or click points into a
   note, an attribute or any other field to keep them.
-- Deleting a project, a batch, a model connection or a pre-processing recipe is not offered
-  through this plugin; the setup skill says why.
+- Deleting a project, a batch, a model connection, a pre-processing recipe or a curation view
+  is not offered through this plugin; the setup skill says why.
 
 ## Steps
 

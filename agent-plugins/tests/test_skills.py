@@ -241,6 +241,7 @@ class FixtureTest(unittest.TestCase):
             ("setup", "delete\\_batch"),
             ("export", "`delete_inference_\nconnection`"),
             ("release", "**delete_preprocessing_recipe**"),
+            ("ingest", "delete_curation_\nview"),
         ):
             with self.subTest(skill=skill, text=text):
                 self.setUp()

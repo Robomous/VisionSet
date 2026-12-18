@@ -331,7 +331,12 @@ class RealServerTest(TaggedTestCase):
         environment. `visionset mcp` rewrites the variable itself, so this cannot single out the
         launcher's own rule; `StartTest` does that."""
         self.assertIn("list_projects", self.first_tools)
-        for name in ("delete_project", "delete_batch", "delete_preprocessing_recipe"):
+        for name in (
+            "delete_project",
+            "delete_batch",
+            "delete_preprocessing_recipe",
+            "delete_curation_view",
+        ):
             self.assertNotIn(name, self.first_tools)
 
     def test_a_nested_working_directory_finds_its_workspace(self) -> None:
