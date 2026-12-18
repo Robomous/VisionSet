@@ -34,9 +34,11 @@ from visionset.inference import (
     ask_endpoint,
     detect,
     download_size,
+    named_prompt,
     read_connection,
     read_connections,
     suggest,
+    validate_pipeline,
     weights_cache_of,
 )
 from visionset.inference import require as require_local_inference
@@ -45,7 +47,7 @@ from visionset.jobs.integrity import payload_for as integrity_payload_for
 from visionset.jobs.weights import JOB_TYPE as download_job_type
 from visionset.jobs.weights import is_repair
 from visionset.jobs.weights import payload_for as download_payload_for
-from visionset.kernel.domain import BackgroundJobSpec, PointPrompt
+from visionset.kernel.domain import BackgroundJobSpec, PipelineSpec, PointPrompt
 from visionset.kernel.services import InferenceConnectionService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
@@ -58,6 +60,8 @@ from visionset.server.inference_models import (
     DetectionOut,
     DetectRequest,
     DownloadSizeOut,
+    PipelineValidateRequest,
+    PipelineValidationOut,
     SuggestedRegion,
     SuggestionOut,
     SuggestRequest,
@@ -370,6 +374,22 @@ def inference_download_size(model_id: str, model_revision: str) -> DownloadSizeO
     than guessed when the hub cannot size every file in the revision.
     """
     return DownloadSizeOut.of(download_size(model_id, model_revision))
+
+
+@beside_connections.post("/pipelines/validate", responses=documented(404, 409))
+def validate_inference_pipeline(
+    workspace: WorkspaceDep, body: PipelineValidateRequest
+) -> PipelineValidationOut:
+    """Check a pipeline specification against this workspace's connections. Runs no model.
+
+    The graph first, then each stage's connection, pinned revision and offers, as a
+    proposal checks them. `pipeline_id` is the SHA-256 of the canonical specification.
+    """
+    return PipelineValidationOut.of(
+        validate_pipeline(
+            workspace, PipelineSpec.read(body.pipeline), prompt=named_prompt(body.prompt)
+        )
+    )
 
 
 @beside_connections.post("/suggest", responses=documented(404, 409, 502))

@@ -9,7 +9,7 @@ ships verbatim in ``openapi.json``.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Self
+from typing import Any, Self
 from uuid import UUID
 
 from pydantic import (
@@ -23,6 +23,7 @@ from visionset.inference import (
     MAXIMUM_CANDIDATES,
     ConnectionReading,
     Detection,
+    ValidatedPipeline,
     curated_cache_of,
     legacy_capability,
     offers_for,
@@ -33,6 +34,7 @@ from visionset.kernel.domain import (
     MAXIMUM_TOLERANCE,
     MINIMUM_TOLERANCE,
     BackgroundJobState,
+    ComponentRole,
     ConnectionAction,
     ConnectionSetupState,
     ConnectionType,
@@ -977,4 +979,53 @@ class DetectionOut(BaseModel):
                 over_limit=discarded.over_limit,
             ),
             limit=MAXIMUM_CANDIDATES,
+        )
+
+
+class PipelineValidateRequest(BaseModel):
+    """A pipeline specification to check, and the prompt kind its detector would be asked with."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pipeline: dict[str, Any]
+    #: `ProposalRequest.prompt`.
+    prompt: str | None = None
+
+
+class PipelineStageOut(BaseModel):
+    """One stage, and what its connection runs now."""
+
+    id: str
+    role: ComponentRole
+    connection_id: UUID
+    model_id: str
+    model_revision: str
+
+
+class PipelineValidationOut(BaseModel):
+    """A pipeline every check passed. Its id is the SHA-256 of the canonical specification."""
+
+    pipeline_id: str
+    #: The prompt kind the detector is asked with.
+    prompt: ModelCapability
+    #: The shapes the pipeline writes.
+    produces: list[GeometryType]
+    stages: list[PipelineStageOut]
+
+    @classmethod
+    def of(cls, value: ValidatedPipeline) -> Self:
+        return cls(
+            pipeline_id=value.pipeline_id,
+            prompt=value.composite.prompt,
+            produces=sorted(value.composite.produces, key=lambda shape: shape.value),
+            stages=[
+                PipelineStageOut(
+                    id=stage.id,
+                    role=stage.role,
+                    connection_id=connection.id,
+                    model_id=connection.model_id,
+                    model_revision=connection.model_revision,
+                )
+                for stage, connection in zip(value.spec.stages, value.connections, strict=True)
+            ],
         )

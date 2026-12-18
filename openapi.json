@@ -3993,6 +3993,16 @@
         "title": "ClipRange",
         "type": "object"
       },
+      "ComponentRole": {
+        "description": "What one model of a composite pipeline contributed to a label.",
+        "enum": [
+          "detector",
+          "segmenter",
+          "pose_estimator"
+        ],
+        "title": "ComponentRole",
+        "type": "string"
+      },
       "ConnectionAction": {
         "description": "What can be asked of an inference connection. Order is display order.",
         "enum": [
@@ -9822,6 +9832,101 @@
         "title": "ParameterKind",
         "type": "string"
       },
+      "PipelineStageOut": {
+        "description": "One stage, and what its connection runs now.",
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ComponentRole"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "connection_id",
+          "model_id",
+          "model_revision"
+        ],
+        "title": "PipelineStageOut",
+        "type": "object"
+      },
+      "PipelineValidateRequest": {
+        "additionalProperties": false,
+        "description": "A pipeline specification to check, and the prompt kind its detector would be asked with.",
+        "properties": {
+          "pipeline": {
+            "additionalProperties": true,
+            "title": "Pipeline",
+            "type": "object"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          }
+        },
+        "required": [
+          "pipeline"
+        ],
+        "title": "PipelineValidateRequest",
+        "type": "object"
+      },
+      "PipelineValidationOut": {
+        "description": "A pipeline every check passed. Its id is the SHA-256 of the canonical specification.",
+        "properties": {
+          "pipeline_id": {
+            "title": "Pipeline Id",
+            "type": "string"
+          },
+          "produces": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryType"
+            },
+            "title": "Produces",
+            "type": "array"
+          },
+          "prompt": {
+            "$ref": "#/components/schemas/ModelCapability"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineStageOut"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pipeline_id",
+          "prompt",
+          "produces",
+          "stages"
+        ],
+        "title": "PipelineValidationOut",
+        "type": "object"
+      },
       "PointCloudBoundsOut": {
         "description": "The box a scan's points span, in its source's declared frame and unit.",
         "properties": {
@@ -12446,6 +12551,18 @@
               }
             ],
             "title": "Minimum Confidence"
+          },
+          "pipeline": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pipeline"
           },
           "pose_connection_id": {
             "anyOf": [
@@ -24684,6 +24801,103 @@
         ]
       }
     },
+    "/inference/pipelines/validate": {
+      "post": {
+        "description": "Check a pipeline specification against this workspace's connections. Runs no model.\n\nThe graph first, then each stage's connection, pinned revision and offers, as a\nproposal checks them. `pipeline_id` is the SHA-256 of the canonical specification.",
+        "operationId": "validate_inference_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineValidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineValidationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Validate Inference Pipeline",
+        "tags": [
+          "inference"
+        ]
+      }
+    },
     "/inference/providers": {
       "get": {
         "description": "Every inference driver installed on this server, and what each offers.\n\n`families` maps a model type \u2014 the `model_type` a checkpoint's own config\ndeclares \u2014 onto what a model of that type can be asked for. It is the same\nvocabulary `capabilities` uses on a connection, and it answers a different\nquestion: this says what *could* run here, that says what one configured\nconnection's weights turned out to be.\n\n`curated` is the checkpoints a driver offers by name, in the order it\ndeclared them, and each entry's `capability` is a member of that same\nvocabulary \u2014 the one its family resolves to, through the driver that\ndeclared both. Filter on it rather than switching on it: the vocabulary is\nopen, so an entry may name an ability this client was never compiled\nagainst. Curation guides and never restricts: any model id remains typeable\nat any revision, and an empty list is an ordinary answer from a driver that\nruns whatever it is pointed at.\n\nEach curated entry carries `weights_cache`: what the shared Hugging Face\ncache on this machine holds of its pinned revision, the same reading a\nconnection on that pair carries (`available`, `unverified`, `incomplete`,\n`missing` or `damaged`), read offline on every listing and never stored.\nOnly `available` means every listed file is present; a partial snapshot is\n`incomplete`. `bytes_needed` is what a set-up would still fetch: `0` when\n`available`, null where local evidence cannot say. Both are null where this\nserver cannot look. The full published size of any pair is\n`GET /inference/download-size`. Listing reads only the files of each\ncurated revision, never the network and never the rest of the cache.\n\n`runtime` is this machine's local inference runtime: platform, Python,\ninstalled package versions, a `tier` (`modern`, `legacy`, `unsupported` or\n`absent`), the devices a local connection may name, and why. Every family and\nevery curated entry carries its own `runtime` decision: `supported`, and when\nfalse the `code` and `reason` a local run of it would be refused with \u2014 before\nany download. A refused entry is still offered: an http connection, the\nin-browser model and manual labeling do not depend on this runtime.\n\nEmpty when nothing is installed, which is an answer rather than a failure.",
@@ -25684,7 +25898,7 @@
     },
     "/jobs/{job_id}/assets/{asset_id}/proposals": {
       "post": {
-        "description": "Ask a model what it would label on one asset of this job. Nothing is written.\n\nThe prompt is the job's pinned schema, asked under the plan `GET\n/batches/{batch_id}/pre-label` returns for the same connection and selection;\ngeometry is in the asset's native pixels. Proposals are ephemeral: keep the\nresponse and send selected ones, unchanged, with `origin` to `.../accept`.\n\nA whole-image tag the asset already carries, from anyone, is not proposed again;\nunder `label_policy` `single_label` an asset already carrying any tag gets none.\nBoth are counted in `regions_already_tagged`.\n\nWith `segmenter_connection_id`, `connection_id` is a detector whose boxes\nprompt that segmenter: one outline per detection, its `confidence` the\ndetector's and `mask_confidence` the segmenter's, and `origin.components`\nnaming both stages. A detection with no usable outline counts in\n`instances_unsegmented`.\n\nWith `pose_connection_id`, `connection_id` is a detector asked for the schema's\nkeypoints classes whose spec names the pose model's joints, and each box it\nfinds prompts that pose model: one `keypoints` proposal per person, its\n`confidence` the detector's, `origin.components` naming both stages. A joint\nplaced past the frame is moved onto its edge with `visibility` `0` and the rest\n`2`; with none past it, `visibility` is unset. Boxes past the frame are\nclipped; the least confident past the cap, and any pose with no usable answer,\ncount in `instances_unsegmented`. A schema with no such class is refused before\neither model runs.",
+        "description": "Ask a model what it would label on one asset of this job. Nothing is written.\n\nThe prompt is the job's pinned schema, asked under the plan `GET\n/batches/{batch_id}/pre-label` returns for the same connection and selection;\ngeometry is in the asset's native pixels. Proposals are ephemeral: keep the\nresponse and send selected ones, unchanged, with `origin` to `.../accept`.\n\nA whole-image tag the asset already carries, from anyone, is not proposed again;\nunder `label_policy` `single_label` an asset already carrying any tag gets none.\nBoth are counted in `regions_already_tagged`.\n\nWith `segmenter_connection_id`, `connection_id` is a detector whose boxes\nprompt that segmenter: one outline per detection, its `confidence` the\ndetector's and `mask_confidence` the segmenter's, and `origin.components`\nnaming both stages. A detection with no usable outline counts in\n`instances_unsegmented`.\n\nWith `pose_connection_id`, `connection_id` is a detector asked for the schema's\nkeypoints classes whose spec names the pose model's joints, and each box it\nfinds prompts that pose model: one `keypoints` proposal per person, its\n`confidence` the detector's, `origin.components` naming both stages. A joint\nplaced past the frame is moved onto its edge with `visibility` `0` and the rest\n`2`; with none past it, `visibility` is unset. Boxes past the frame are\nclipped; the least confident past the cap, and any pose with no usable answer,\ncount in `instances_unsegmented`. A schema with no such class is refused before\neither model runs.\n\nWith `pipeline`, its stages say what runs, as `POST /inference/pipelines/validate`\nchecks them; the two pairs above are its built-in forms and propose the same.",
         "operationId": "propose_annotations",
         "parameters": [
           {

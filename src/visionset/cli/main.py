@@ -32,7 +32,12 @@ from visionset.cli.jobs import job_app
 from visionset.cli.mcp import mcp
 from visionset.cli.preprocessing import recipe_app
 from visionset.cli.projects import project_app
-from visionset.cli.proposals import inference_accept, inference_plan, inference_propose
+from visionset.cli.proposals import (
+    inference_accept,
+    inference_plan,
+    inference_propose,
+    pipeline_app,
+)
 from visionset.cli.releases import release_app
 from visionset.cli.schemas import schema_app
 from visionset.cli.sequences import sequence_app
@@ -101,6 +106,7 @@ app = typer.Typer(
 inference_app.command("plan")(inference_plan)
 inference_app.command("propose")(inference_propose)
 inference_app.command("accept")(inference_accept)
+inference_app.add_typer(pipeline_app, name="pipeline")
 app.command("init")(init)
 app.add_typer(project_app, name="project")
 app.add_typer(schema_app, name="schema")

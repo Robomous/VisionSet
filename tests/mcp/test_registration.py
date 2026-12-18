@@ -53,6 +53,7 @@ SHIPPED = {
     "pre_label_project",
     "pre_label_job",
     "cancel_pre_label",
+    "validate_pipeline",
     "propose_annotations",
     "accept_proposals",
     "repin_batch",

@@ -98,8 +98,10 @@ from visionset.inference import (
     PreLabelExclusionReason,
     PreLabelPlan,
     ProposalSet,
+    ValidatedPipeline,
     registered,
 )
+from visionset.inference.prelabel import ResolvedOffers
 from visionset.inference.runtime import decide, profile_of
 from visionset.kernel.domain import (
     AUGMENT_OPERATIONS,
@@ -170,6 +172,7 @@ from visionset.kernel.domain import (
     OutlierParameters,
     OutlierStatus,
     ParameterKind,
+    PipelineSpec,
     PlanKey,
     PlanMismatch,
     PolylineGeometry,
@@ -696,6 +699,21 @@ PROPOSAL_SET = ProposalSet(
     regions_out_of_bounds=2,
 )
 
+SEGMENTER_CONNECTION = INFERENCE_CONNECTION.model_copy(
+    update={"id": uuid4(), "name": "outliner", "model_revision": "s1"}
+)
+_OUTLINE = ResolvedOffers(
+    prompt=ModelCapability.TEXT_DETECT,
+    offers=(),
+    produces=frozenset({GeometryType.POLYGON, GeometryType.MASK}),
+)
+VALIDATED_PIPELINE = ValidatedPipeline(
+    spec=PipelineSpec.detector_and_segmenter(INFERENCE_CONNECTION.id, SEGMENTER_CONNECTION.id),
+    connections=(INFERENCE_CONNECTION, SEGMENTER_CONNECTION),
+    detecting=_OUTLINE,
+    composite=_OUTLINE,
+)
+
 OCCURRENCE = FrameOccurrence(source_id=SOURCE.id, position=3, timestamp=1.5, asset_id=ASSET.id)
 #: Two observations, so the position order and the per-frame encoding are both exercised.
 TRACK = TrackDetail(
@@ -1172,6 +1190,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("pre_label_plan", wire.pre_label_plan(PRE_LABEL_PLAN), models.PreLabelPlanOut),
     ("proposal_set", wire.proposal_set(PROPOSAL_SET), models.ProposalSetOut),
     (
+        "pipeline_validation",
+        wire.pipeline_validation(VALIDATED_PIPELINE),
+        inference_models.PipelineValidationOut,
+    ),
+    (
         "proposal_acceptance",
         wire.proposal_acceptance(ProposalAcceptance(written=(ANNOTATION,), already_accepted=1)),
         models.ProposalAcceptanceOut,
@@ -1257,6 +1280,12 @@ def test_an_analytics_result_agrees_value_for_value_with_the_rest_model(
     served = analytics_models.AnalyticsResultOut.of(value)
 
     assert wire_analytics.result(value) == served.model_dump(mode="json")
+
+
+def test_a_pipeline_validation_agrees_value_for_value_with_the_rest_model() -> None:
+    served = inference_models.PipelineValidationOut.of(VALIDATED_PIPELINE)
+
+    assert wire.pipeline_validation(VALIDATED_PIPELINE) == served.model_dump(mode="json")
 
 
 def test_a_comparison_agrees_value_for_value_with_the_rest_model() -> None:
@@ -1774,6 +1803,7 @@ SHAPES: dict[str, Any] = {
     "augment_parameter": shapes.AugmentParameter,
     "pre_label_plan": shapes.PreLabelPlan,
     "proposal_set": shapes.ProposalSet,
+    "pipeline_validation": shapes.PipelineValidation,
     "proposal_acceptance": shapes.ProposalAcceptance,
     "frame_occurrence": shapes.FrameOccurrence,
     "track_observation": shapes.TrackObservation,

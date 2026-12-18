@@ -41,9 +41,12 @@ from visionset.inference import (
     propose,
     propose_pipeline,
     propose_pose_pipeline,
+    propose_with_pipeline,
+    require_one_composition,
     require_one_second_stage,
     run_launch,
 )
+from visionset.inference import validate_pipeline as checked_pipeline
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
     AcceptIntent,
@@ -51,6 +54,7 @@ from visionset.kernel.domain import (
     Geometry,
     GeometryType,
     LabelPolicy,
+    PipelineSpec,
     Proposal,
     ProposalOrigin,
 )
@@ -474,6 +478,16 @@ def propose_annotations(
             )
         ),
     ] = None,
+    pipeline: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description=(
+                'A pipeline specification, {"stages": [...]}, whose stages say what runs; '
+                "`connection` must be its first stage's. Not with `segmenter` or `pose`. "
+                "Check one first with `validate_pipeline`."
+            )
+        ),
+    ] = None,
 ) -> shapes.ProposalSet:
     """Ask a model what it would label on one asset of a job. Writes nothing.
 
@@ -500,6 +514,9 @@ def propose_annotations(
     `confidence` is the detector's, off-frame joints get visibility 0,
     `instances_unsegmented` counts people given no pose.
 
+    With `pipeline`, its stages say what runs; the two options above are its
+    built-in forms and propose the same.
+
     To store some, pass `origin` and the chosen proposals unchanged to
     `accept_proposals`.
 
@@ -513,8 +530,23 @@ def propose_annotations(
     with opened_workspace() as workspace:
         connections = InferenceConnectionService(workspace)
         resolved = connections.resolve(connection)
+        require_one_composition(pipeline, segmenter, pose)
         require_one_second_stage(segmenter, pose)
-        if pose is not None:
+        if pipeline is not None:
+            proposed = propose_with_pipeline(
+                workspace,
+                job_id=identifier(job_id, what="job_id"),
+                asset_id=identifier(asset_id, what="asset_id"),
+                pipeline=PipelineSpec.read(pipeline),
+                connection_id=resolved.id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometries),
+                class_geometries=narrowed,
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
+        elif pose is not None:
             proposed = propose_pose_pipeline(
                 workspace,
                 job_id=identifier(job_id, what="job_id"),
@@ -556,6 +588,37 @@ def propose_annotations(
                 label_policy=label_policy,
             )
     return wire.proposal_set(proposed)
+
+
+def validate_pipeline(
+    pipeline: Annotated[
+        dict[str, Any],
+        Field(
+            description=(
+                'The specification: {"stages": [{"id", "role", "connection_id", "input", '
+                '"model_revision", "parameters"}, ...]}, in run order.'
+            )
+        ),
+    ],
+    prompt: PromptChoice = None,
+) -> shapes.PipelineValidation:
+    """Check a pipeline specification against this workspace's connections. Runs no model.
+
+    A pipeline is a detector (`input` `image`, writing boxes) followed by one
+    segmenter or one pose estimator (`input` the detector's `id`). The graph is
+    checked first (INVALID_PIPELINE, PIPELINE_STAGE_UNSUPPORTED,
+    PIPELINE_CONNECTION_REUSED), then each stage's connection, its pinned
+    `model_revision` (PIPELINE_REVISION_MISMATCH) and its model's offers.
+    `pipeline_id` is derived from the specification's content: the same stages
+    give the same id. Pass the same object to `propose_annotations` as `pipeline`.
+
+    Details: visionset://pre-labeling
+    """
+    with opened_workspace() as workspace:
+        validated = checked_pipeline(
+            workspace, PipelineSpec.read(pipeline), prompt=named_prompt(prompt)
+        )
+    return wire.pipeline_validation(validated)
 
 
 def accept_proposals(

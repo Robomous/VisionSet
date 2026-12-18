@@ -445,6 +445,7 @@ CLI_JSON: dict[str, Any] = {
     "inference list": shapes.Page[shapes.Connection],
     "inference plan": shapes.PreLabelPlan,
     "inference propose": shapes.ProposalSet,
+    "inference pipeline validate": shapes.PipelineValidation,
     "inference providers": shapes.ProviderListing,
     "inference show": shapes.Connection,
     "inference size": shapes.DownloadSize,

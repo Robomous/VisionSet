@@ -31,7 +31,9 @@ from visionset.inference import (
     propose,
     propose_pipeline,
     propose_pose_pipeline,
+    propose_with_pipeline,
     ready_connection,
+    require_one_composition,
     require_one_second_stage,
 )
 from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
@@ -41,6 +43,7 @@ from visionset.kernel.domain import (
     AssociationParameters,
     BackgroundJobSpec,
     LabelPolicy,
+    PipelineSpec,
 )
 from visionset.kernel.errors import (
     InvalidSequenceRange,
@@ -434,6 +437,9 @@ def propose_annotations(
     clipped; the least confident past the cap, and any pose with no usable answer,
     count in `instances_unsegmented`. A schema with no such class is refused before
     either model runs.
+
+    With `pipeline`, its stages say what runs, as `POST /inference/pipelines/validate`
+    checks them; the two pairs above are its built-in forms and propose the same.
     """
     geometries = None if body.geometries is None else frozenset(body.geometries)
     class_geometries = (
@@ -442,7 +448,24 @@ def propose_annotations(
         else {name: frozenset(shapes) for name, shapes in body.class_geometries.items()}
     )
     label_policy = body.label_policy or LabelPolicy.MULTI_LABEL
+    require_one_composition(body.pipeline, body.segmenter_connection_id, body.pose_connection_id)
     require_one_second_stage(body.segmenter_connection_id, body.pose_connection_id)
+    if body.pipeline is not None:
+        return ProposalSetOut.of(
+            propose_with_pipeline(
+                workspace,
+                job_id=job_id,
+                asset_id=asset_id,
+                pipeline=PipelineSpec.read(body.pipeline),
+                connection_id=body.connection_id,
+                task=named_task(body.task),
+                prompt=named_prompt(body.prompt),
+                geometries=geometries,
+                class_geometries=class_geometries,
+                minimum_confidence=body.minimum_confidence,
+                label_policy=label_policy,
+            )
+        )
     if body.pose_connection_id is not None:
         return ProposalSetOut.of(
             propose_pose_pipeline(

@@ -751,6 +751,23 @@ class ProposalSet(TypedDict):
 
 
 @closed
+class PipelineStage(TypedDict):
+    id: str
+    role: str
+    connection_id: str
+    model_id: str
+    model_revision: str
+
+
+@closed
+class PipelineValidation(TypedDict):
+    pipeline_id: str
+    prompt: str
+    produces: list[str]
+    stages: list[PipelineStage]
+
+
+@closed
 class ProposalAcceptance(TypedDict):
     written: list[Annotation]
     already_accepted: int

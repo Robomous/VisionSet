@@ -42,7 +42,7 @@ import base64
 from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
-from typing import Annotated, Final, Literal, Self, assert_never
+from typing import Annotated, Any, Final, Literal, Self, assert_never
 from uuid import UUID
 
 from fastapi import Query
@@ -3156,6 +3156,11 @@ class ProposalRequest(BaseModel):
     #: `UNSUPPORTED_TASK`). A schema with no keypoints class whose keypoint spec
     #: names the model's joints in its order is 409 `KEYPOINT_SKELETON_MISMATCH`.
     pose_connection_id: UUID | None = None
+    #: A pipeline specification, `{"stages": [...]}`, read by `PipelineSpec.read`:
+    #: its stages say what runs, `connection_id` must be its first stage's, and
+    #: neither second connection above may be named beside it. A malformed one is
+    #: 422 `INVALID_PIPELINE`; see `POST /inference/pipelines/validate`.
+    pipeline: dict[str, Any] | None = None
     #: The task to ask among the model's offers, a `Task` member. Absent: what
     #: a run has always asked. One the model has no offer for is 422 `UNSUPPORTED_TASK`.
     task: str | None = None
