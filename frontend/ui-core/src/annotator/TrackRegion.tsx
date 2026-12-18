@@ -17,7 +17,7 @@
 
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, cn } from "@robomous/ui-core";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useEffect, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useEffect, useId, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { asApiError } from "../data/errors";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
@@ -133,6 +133,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   const { tracks, here, focused, focusedSequence, activeSequence, candidateServerId, candidateOn } = view;
   const label = (track: Track): string => sequenceTrackLabel(track, sequences);
   const sourceName = (sourceId: string): string | null => sourceNameIn(sequences, sourceId);
+  const regionId = useId();
 
   function failed(cause: unknown): void {
     setOutcome({ tone: "error", text: trackWriteRefusal(cause) });
@@ -182,8 +183,14 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           onPick={startAt}
           trigger={<Plus className="size-3.5" aria-hidden="true" />}
           iconOnly
+          describedBy={startReason === null ? undefined : `${regionId}-start-why`}
         />
       </div>
+      {startReason !== null && (
+        <p className="-mt-1 pr-2 pl-4 text-xs text-muted-foreground" id={`${regionId}-start-why`} data-testid="track-start-why">
+          New track: {startReason}
+        </p>
+      )}
 
       {sequences.map((sequence) => (
         <SequenceTracks key={sequence.sourceId} region={props} sequence={sequence} />
@@ -704,6 +711,7 @@ function PositionPicker({
   onPick,
   trigger,
   iconOnly = false,
+  describedBy,
 }: {
   readonly positions: readonly FrameOccurrence[];
   readonly sourceName: (sourceId: string) => string | null;
@@ -713,12 +721,15 @@ function PositionPicker({
   readonly onPick: (occurrence: FrameOccurrence) => void;
   readonly trigger: JSX.Element | string;
   readonly iconOnly?: boolean;
+  /** The visible reason the pick is withheld, for a screen reader on the control. */
+  readonly describedBy?: string | undefined;
 }): JSX.Element {
   const button = (
     <Button
       variant={iconOnly ? "ghost" : "outline"}
       size={iconOnly ? "icon-xs" : "xs"}
       aria-label={iconOnly ? label : undefined}
+      aria-describedby={describedBy}
       data-testid={testId}
       onClick={() => {
         const [only] = positions;

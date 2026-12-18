@@ -1038,6 +1038,18 @@ describe("writing", () => {
     expect(screen.getByTestId("track-start").getAttribute("data-reason")).toBe("That object is already on vehicle 17");
   });
 
+  it("says on screen why a new track cannot start, and ties the reason to the button", async () => {
+    await open();
+    await region();
+    const start = screen.getByTestId("track-start");
+    const why = screen.getByTestId("track-start-why");
+    expect(why.textContent).toBe("New track: Select an object to start a track from it");
+    expect(start.getAttribute("aria-describedby")).toBe(why.id);
+    await userEvent.click(await screen.findByTestId("object-select-0"));
+    await focusTrack("track-1");
+    expect(screen.getByTestId("track-start-why").textContent).toBe("New track: That object is already on vehicle 17");
+  });
+
   it("renders the kernel's refusal as prose", async () => {
     world.refuseObserve = { code: "ASSET_NOT_JUDGED", message: "kernel wording" };
     await open();

@@ -219,7 +219,7 @@ import type { AttributesHandle } from "./AttributesForm";
 import { FrameDock } from "./FrameDock";
 import { DepthLegend, DepthMenu, useDepthDisplay } from "./DepthDisplay";
 import { DEFAULT_DEPTH_VIEW, type DepthView } from "./depthView";
-import { DOCK_RESERVE_PX } from "./frameDockLayout";
+import { DOCK_RESERVE_PX, popoverBottomReserve } from "./frameDockLayout";
 import { FrameInfo } from "./FrameInfo";
 import { FrameTags } from "./FrameTags";
 import { JobReview } from "./JobReview";
@@ -4178,10 +4178,10 @@ function Workspace({
             aria-label={popover.kind === "tags" ? "Frame tags" : "Tracks"}
             data-testid={`${popover.kind}-popover`}
             className={cn(
-              "fixed z-40 m-0 max-w-none overflow-y-auto rounded-xl border border-border bg-popover px-0 py-3 text-popover-foreground shadow-[0_4px_12px_-2px_rgb(0_0_0/0.05),0_16px_32px_-8px_rgb(0_0_0/0.1)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 motion-safe:ease-out",
+              "fixed z-40 m-0 max-w-none overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover px-0 py-3 text-popover-foreground shadow-[0_4px_12px_-2px_rgb(0_0_0/0.05),0_16px_32px_-8px_rgb(0_0_0/0.1)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 motion-safe:ease-out",
               popover.origin === "bar" ? "origin-top-right" : "origin-top-left",
             )}
-            style={{ top: popover.top, left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind], maxHeight: `calc(100vh - ${popover.top + 16}px)` }}
+            style={{ top: popover.top, left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind], maxHeight: `calc(100vh - ${popover.top + popover.bottom}px)` }}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.stopPropagation();
@@ -4221,6 +4221,8 @@ interface RailPopover {
   readonly origin: "rail" | "bar" | "stage";
   readonly top: number;
   readonly left: number;
+  /** The window's bottom it keeps clear: the frame dock's band where the dock sits under it. */
+  readonly bottom: number;
 }
 
 // Tracks carries the timeline and the propagation form, which read better with the room; the editor targets tablets and larger.
@@ -4233,6 +4235,13 @@ const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags
  * edge on the button's. From the stage's tag chips it opens under that row instead.
  */
 function railPopoverAt(kind: RailPopover["kind"], under?: HTMLElement): RailPopover {
+  const placed = railPopoverPlace(kind, under);
+  const dock = document.querySelector<HTMLElement>('[data-testid="frame-dock"]')?.getBoundingClientRect();
+  const bottom = popoverBottomReserve(dock === undefined || dock.height === 0 ? null : dock, placed.left, RAIL_POPOVER_WIDTH[kind], window.innerHeight);
+  return { ...placed, bottom };
+}
+
+function railPopoverPlace(kind: RailPopover["kind"], under?: HTMLElement): Omit<RailPopover, "bottom"> {
   if (under !== undefined) {
     // Under the stage's chip row, its left edge on the row's — kept inside the window.
     const rect = under.getBoundingClientRect();

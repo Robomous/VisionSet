@@ -5,3 +5,22 @@
  * `fitReserveBottom`), so at fit the pill covers none of it.
  */
 export const DOCK_RESERVE_PX = 48;
+
+/** The window edge a popover keeps clear when the dock is not beside it. */
+export const POPOVER_EDGE_PX = 16;
+const DOCK_GAP_PX = 8;
+
+/**
+ * How much of the window's bottom a popover spanning `left` to `left + width`
+ * leaves free: the dock's height and a gap where the two overlap across, else
+ * the plain edge.
+ */
+export function popoverBottomReserve(
+  dock: { readonly top: number; readonly left: number; readonly right: number } | null,
+  left: number,
+  width: number,
+  viewportHeight: number,
+): number {
+  if (dock === null || dock.right <= left || dock.left >= left + width) return POPOVER_EDGE_PX;
+  return Math.max(POPOVER_EDGE_PX, viewportHeight - dock.top + DOCK_GAP_PX);
+}
