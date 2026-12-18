@@ -1149,6 +1149,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dataset Review Queue
+         * @description Rank supplied review candidates by uncertainty, diversity and coverage. Changes nothing.
+         *
+         *     A POST because the body carries the candidates; no model runs and nothing is labeled.
+         *     Reviewed keys are left out unless reopened. An unknown dataset is 404 `DATASET_NOT_FOUND`,
+         *     and a candidate naming no member or frame occurrence of one 404 `ASSET_NOT_IN_DATASET`;
+         *     a parameter out of range is 422 `INVALID_REVIEW_QUEUE_PARAMETERS`.
+         *     See `docs/content/quality.md#review-queues`.
+         */
+        post: operations["dataset_review_queue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/stats": {
         parameters: {
             query?: never;
@@ -11109,6 +11135,227 @@ export interface components {
             total: number;
         };
         /**
+         * ReviewCandidate
+         * @description One review task and the evidence for it.
+         *
+         *     ``unit_id`` is a dataset member's asset id or a frame occurrence of one; ``annotation_id``
+         *     the stored label it is about, if any. ``probabilities`` is a full class distribution: at
+         *     least two classes, summing to 1 within ``DISTRIBUTION_TOLERANCE``. ``disagreement`` is how
+         *     strongly the evidence disagrees with what is stored, in [0, 1]; ``confidence`` a model's
+         *     reported confidence in its own label.
+         */
+        ReviewCandidate: {
+            /** Annotation Id */
+            annotation_id?: string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /** Disagreement */
+            disagreement?: number | null;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Label Class */
+            label_class: string;
+            /** Model */
+            model?: string | null;
+            /** Probabilities */
+            probabilities?: {
+                [key: string]: number;
+            } | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Unit Id
+             * Format: uuid
+             */
+            unit_id: string;
+        };
+        /**
+         * ReviewComponentsOut
+         * @description The three normalized components an item was ranked on, each in [0, 1].
+         */
+        ReviewComponentsOut: {
+            /** Coverage */
+            coverage: number;
+            /** Diversity */
+            diversity: number;
+            /** Uncertainty */
+            uncertainty: number;
+        };
+        /**
+         * ReviewItemOut
+         * @description One queued candidate at its rank, with why it is there. Never a confirmed error.
+         */
+        ReviewItemOut: {
+            /** Adds Class */
+            adds_class: boolean;
+            /** Adds Group */
+            adds_group: boolean;
+            /** Annotation Id */
+            annotation_id: string | null;
+            /** Annotation Revision */
+            annotation_revision: string | null;
+            /** Asset Id */
+            asset_id: string;
+            components: components["schemas"]["ReviewComponentsOut"];
+            /** Distance */
+            distance: number | null;
+            /** Distance Basis */
+            distance_basis: string | null;
+            /** Evidence */
+            evidence: string | null;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Label Class */
+            label_class: string;
+            /** Model */
+            model: string | null;
+            /** Rank */
+            rank: number;
+            /** Reason */
+            reason: string;
+            /** Reopened */
+            reopened: boolean;
+            /** Score */
+            score: number;
+            /** Sequence Id */
+            sequence_id: string | null;
+            /** Tied */
+            tied: boolean;
+            /** Uncertainty */
+            uncertainty: number;
+            /** Uncertainty Source */
+            uncertainty_source: string;
+            /** Unit Id */
+            unit_id: string;
+        };
+        /**
+         * ReviewQueueBody
+         * @description What one queue weighs. Every field is optional; an empty body queues nothing.
+         */
+        ReviewQueueBody: {
+            /**
+             * Candidates
+             * @default []
+             */
+            candidates: components["schemas"]["ReviewCandidate"][];
+            /** Missing Report */
+            missing_report?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Reopen
+             * @default []
+             */
+            reopen: string[];
+            /**
+             * Reopen All
+             * @default false
+             */
+            reopen_all: boolean;
+            /**
+             * Reviewed
+             * @default []
+             */
+            reviewed: string[];
+            /** Suspect Report */
+            suspect_report?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * ReviewQueueOut
+         * @description Supplied candidates ranked for a person to review. A ranking only: nothing is written.
+         */
+        ReviewQueueOut: {
+            /** Candidates */
+            candidates: number;
+            /** Eligible */
+            eligible: number;
+            embedding_model: components["schemas"]["EmbeddingModelOut"] | null;
+            /** Evidence Revision */
+            evidence_revision: string;
+            /** Gone */
+            gone: number;
+            /** Held By Quota */
+            held_by_quota: number;
+            /** Items */
+            items: components["schemas"]["ReviewItemOut"][];
+            /** Note */
+            note: string;
+            parameters: components["schemas"]["ReviewQueueParametersOut"];
+            /** Queued */
+            queued: number;
+            /** Remaining */
+            remaining: number;
+            /** Reopened */
+            reopened: number;
+            /** Reviewed Excluded */
+            reviewed_excluded: number;
+            /** Sources */
+            sources: components["schemas"]["ReviewSourceOut"][];
+            /** Subject Id */
+            subject_id: string;
+            /** Ties */
+            ties: number;
+            /** Uncertainty Sources */
+            uncertainty_sources: {
+                [key: string]: number;
+            };
+            /** Vector Reason */
+            vector_reason: string | null;
+            /** Vectors */
+            vectors: number;
+            /** Version */
+            version: number;
+            /** Workspace Revision */
+            workspace_revision: string;
+        };
+        /** ReviewQueueParametersOut */
+        ReviewQueueParametersOut: {
+            /** Max Per Class */
+            max_per_class: number | null;
+            /** Max Per Sequence */
+            max_per_sequence: number | null;
+            /** Seed */
+            seed: number;
+            /** Size */
+            size: number;
+            /** Uncertainty */
+            uncertainty: string;
+            weights: components["schemas"]["ReviewWeightsOut"];
+        };
+        /**
+         * ReviewSourceOut
+         * @description A report candidates were taken from, and whether its list was cut.
+         */
+        ReviewSourceOut: {
+            /** Count */
+            count: number;
+            /** Listed */
+            listed: number;
+            /** Name */
+            name: string;
+            /** Subject Id */
+            subject_id: string;
+            /** Truncated */
+            truncated: boolean;
+            /** Version */
+            version: number;
+        };
+        /** ReviewWeightsOut */
+        ReviewWeightsOut: {
+            /** Coverage */
+            coverage: number;
+            /** Diversity */
+            diversity: number;
+            /** Uncertainty */
+            uncertainty: number;
+        };
+        /**
          * RuntimeDecisionOut
          * @description Whether a model may run on this machine's local runtime, and if not why.
          */
@@ -12601,6 +12848,11 @@ export interface components {
             problem: string | null;
             server: components["schemas"]["TrackingServerOut"] | null;
         };
+        /**
+         * UncertaintyMethod
+         * @enum {string}
+         */
+        UncertaintyMethod: "entropy" | "margin";
         /**
          * Verdict
          * @description What one step does with one kind of label.
@@ -15489,6 +15741,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbeddingRepresentativenessReportOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_review_queue: {
+        parameters: {
+            query?: {
+                size?: number | null;
+                seed?: number | null;
+                uncertainty?: components["schemas"]["UncertaintyMethod"] | null;
+                uncertainty_weight?: number | null;
+                diversity_weight?: number | null;
+                coverage_weight?: number | null;
+                max_per_class?: number | null;
+                max_per_sequence?: number | null;
+                use_vectors?: boolean;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewQueueBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueueOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

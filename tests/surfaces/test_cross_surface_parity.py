@@ -465,7 +465,7 @@ _CORE: Final = (
         "promoted",
         "review_queue",
         {"evidence": "candidates", "size": None},
-        NO_REST,
+        ALL,
         expected={
             "report.candidates": 6,
             "report.gone": 1,
@@ -479,7 +479,7 @@ _CORE: Final = (
         "promoted",
         "review_queue",
         {"evidence": "reopen", "size": 3},
-        NO_REST,
+        ALL,
         expected={"report.reopened": 1, "report.queued": 3, "report.remaining": 2},
     ),
     Scenario(
@@ -487,7 +487,7 @@ _CORE: Final = (
         "promoted",
         "review_queue",
         {"evidence": "stray", "size": None},
-        NO_REST,
+        ALL,
         refusal="ASSET_NOT_IN_DATASET",
     ),
     Scenario(
@@ -495,7 +495,7 @@ _CORE: Final = (
         "promoted",
         "review_queue",
         {"evidence": "candidates", "size": 0},
-        NO_REST,
+        ALL,
         refusal="INVALID_REVIEW_QUEUE_PARAMETERS",
     ),
     Scenario("quality-draft-with-open-work", "messy", "quality_dataset", {}, ALL),

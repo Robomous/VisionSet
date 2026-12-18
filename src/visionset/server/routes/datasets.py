@@ -26,12 +26,17 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import Response, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     DatasetActor,
     ImageSignalThresholds,
+    ReviewQueueParameters,
     SuspectPredictions,
     SuspicionThresholds,
+    UncertaintyMethod,
 )
 from visionset.kernel.services import (
     DatasetService,
@@ -57,6 +62,7 @@ from visionset.server.models import (
     QualityReportOut,
     ReleaseFilterQuery,
 )
+from visionset.server.review_queue_models import ReviewQueueBody, ReviewQueueOut
 from visionset.server.signal_models import ImageSignalReportOut, SuspectAnnotationReportOut
 
 project_router = protected_router(prefix="/projects/{project_id}/dataset", tags=["datasets"])
@@ -167,6 +173,52 @@ def dataset_suspect_annotations(
     )
     report = QualityService(workspace).assess_suspect_annotations(dataset_id, body, thresholds)
     return SuspectAnnotationReportOut.of(report)
+
+
+@router.post("/{dataset_id}/review-queue", responses=documented(404))
+def dataset_review_queue(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    body: ReviewQueueBody,
+    size: int | None = None,
+    seed: int | None = None,
+    uncertainty: UncertaintyMethod | None = None,
+    uncertainty_weight: float | None = None,
+    diversity_weight: float | None = None,
+    coverage_weight: float | None = None,
+    max_per_class: int | None = None,
+    max_per_sequence: int | None = None,
+    use_vectors: bool = False,
+) -> ReviewQueueOut:
+    """Rank supplied review candidates by uncertainty, diversity and coverage. Changes nothing.
+
+    A POST because the body carries the candidates; no model runs and nothing is labeled.
+    Reviewed keys are left out unless reopened. An unknown dataset is 404 `DATASET_NOT_FOUND`,
+    and a candidate naming no member or frame occurrence of one 404 `ASSET_NOT_IN_DATASET`;
+    a parameter out of range is 422 `INVALID_REVIEW_QUEUE_PARAMETERS`.
+    See `docs/content/quality.md#review-queues`.
+    """
+    try:
+        evidence = body.evidence()
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+    parameters = ReviewQueueParameters.overriding(
+        uncertainty_weight=uncertainty_weight,
+        diversity_weight=diversity_weight,
+        coverage_weight=coverage_weight,
+        size=size,
+        seed=seed,
+        uncertainty=uncertainty,
+        max_per_class=max_per_class,
+        max_per_sequence=max_per_sequence,
+    )
+    queue = QualityService(workspace).rank_review_queue(
+        dataset_id,
+        evidence,
+        parameters,
+        embedding_model=workspace_embedder(workspace).model if use_vectors else None,
+    )
+    return ReviewQueueOut.of(queue)
 
 
 @router.get("/{dataset_id}/assets", responses=documented(404))

@@ -110,11 +110,6 @@ LIMITS: Final[dict[str, Limit]] = {
         "No split-leakage report over REST or in the browser.",
         "the browser has no consumer for it, and a route would grow the published API for none",
     ),
-    "review-queue-not-rest": Limit(
-        "surfaces.md",
-        "No review queue over REST or in the browser.",
-        "the browser has no consumer for it, and a route would grow the published API for none",
-    ),
     "split-preview-not-rest": Limit(
         "surfaces.md",
         "No split preview over REST or in the browser.",
@@ -576,7 +571,6 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("dataset review-queue"),
         _o("get_review_queue"),
         _v("review_queue"),
-        rest=_no("review-queue-not-rest"),
     ),
     "dataset_suspect_annotations": Operation(
         _o("dataset suspect-annotations"),

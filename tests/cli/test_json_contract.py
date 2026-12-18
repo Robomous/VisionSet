@@ -237,6 +237,7 @@ from visionset.server import (
     inference_models,
     models,
     near_duplicate_models,
+    review_queue_models,
     signal_models,
     similarity_models,
 )
@@ -1050,6 +1051,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.suspect_annotation_report(SUSPECT_ANNOTATION_REPORT),
         signal_models.SuspectAnnotationReportOut,
     ),
+    ("review_queue", wire.review_queue(REVIEW_QUEUE), review_queue_models.ReviewQueueOut),
     (
         "embedding_evidence",
         wire.embedding_evidence(EMBEDDING_EVIDENCE),
@@ -1654,7 +1656,6 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
             )
         ),
     ),
-    ("review_queue", wire.review_queue(REVIEW_QUEUE)),
 ]
 
 

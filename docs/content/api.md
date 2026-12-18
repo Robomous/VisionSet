@@ -145,6 +145,7 @@ GET    /datasets/{dataset_id}/outliers                    stored vectors unlike 
 GET    /datasets/{dataset_id}/representativeness          uniqueness and representativeness of stored vectors; parameters as query parameters
 GET    /datasets/{dataset_id}/subset                      a preview of a diverse subset of stored vectors under a budget; changes nothing
 POST   /datasets/{dataset_id}/suspect-annotations         reviewed labels evidence says may be wrong; a read, predictions in the body
+POST   /datasets/{dataset_id}/review-queue                supplied review candidates ranked; a read, candidates in the body
 POST   /batches/{batch_id}/promote                        the one gate into the trunk
 POST   /datasets/{dataset_id}/releases                    exclude_estimated_depth leaves estimated depth maps out
 GET    /datasets/{dataset_id}/releases

@@ -560,15 +560,17 @@ quality.rank_review_queue(
 | Surface | Call |
 | --- | --- |
 | SDK | `QualityService.rank_review_queue(dataset_id, evidence=None, parameters=None, *, embedding_model=None)` |
-| REST | none: an [intended limit](surfaces.md#intended-limits) |
+| REST | `POST /datasets/{id}/review-queue?size=&seed=&...` with body `{"candidates": [...], "suspect_report": REPORT, "missing_report": REPORT, "reviewed": [...], "reopen": [...], "reopen_all": false}` |
 | CLI | `visionset dataset review-queue -p PROJECT [--evidence FILE] [--size N] [--seed N] [--reopen KEY ...] [--reopen-all] [--vectors] [--json]` |
 | MCP | `get_review_queue(project, candidates?, suspect_report?, missing_report?, reviewed?, reopen?, reopen_all?, size?, seed?, ...)` |
 
-All three return the same queue for the same state, evidence and parameters. The CLI exits 0
+Every surface returns the same queue for the same state, evidence and parameters. The CLI exits 0
 whenever the queue was produced; its `FILE` is `{"candidates": [...], "suspect": REPORT,
 "missing": REPORT, "reviewed": [...], "reopen": [...]}`, where each `REPORT` is the `--json`
-output of `dataset suspect-annotations` or `dataset missing-annotations`. `--vectors` and MCP
-`use_vectors` measure diversity with the curated embedding model's stored vectors.
+output of `dataset suspect-annotations` or `dataset missing-annotations`. `--vectors`, and
+`use_vectors` over MCP and REST, measure diversity with the curated embedding model's stored
+vectors. Over REST a malformed report, a repeated key or a `reopen` key that was not reviewed is
+422 `VALIDATION_ERROR`.
 
 ### What a candidate is
 

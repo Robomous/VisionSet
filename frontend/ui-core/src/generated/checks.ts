@@ -786,6 +786,24 @@ export const checkReleasePage: Check<Schemas["ReleasePage"]> =
 export const checkReleaseVerificationOut: Check<Schemas["ReleaseVerificationOut"]> =
   /*#__PURE__*/ object({ "cache_mismatches": [true, arrayOf(isString)], "checked": [true, isInteger], "corrupt": [true, arrayOf(isString)], "manifest_hash": [true, isString], "manifest_intact": [true, isBoolean], "missing": [true, arrayOf(isString)], "ok": [true, isBoolean], "release_id": [true, isString] } as const);
 
+export const checkReviewComponentsOut: Check<Schemas["ReviewComponentsOut"]> =
+  /*#__PURE__*/ object({ "coverage": [true, isNumber], "diversity": [true, isNumber], "uncertainty": [true, isNumber] } as const);
+
+export const checkReviewItemOut: Check<Schemas["ReviewItemOut"]> =
+  /*#__PURE__*/ object({ "adds_class": [true, isBoolean], "adds_group": [true, isBoolean], "annotation_id": [true, either([isString, isNull] as const)], "annotation_revision": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "components": [true, checkReviewComponentsOut], "distance": [true, either([isNumber, isNull] as const)], "distance_basis": [true, either([isString, isNull] as const)], "evidence": [true, either([isString, isNull] as const)], "key": [true, isString], "kind": [true, isString], "label_class": [true, isString], "model": [true, either([isString, isNull] as const)], "rank": [true, isInteger], "reason": [true, isString], "reopened": [true, isBoolean], "score": [true, isNumber], "sequence_id": [true, either([isString, isNull] as const)], "tied": [true, isBoolean], "uncertainty": [true, isNumber], "uncertainty_source": [true, isString], "unit_id": [true, isString] } as const);
+
+export const checkReviewWeightsOut: Check<Schemas["ReviewWeightsOut"]> =
+  /*#__PURE__*/ object({ "coverage": [true, isNumber], "diversity": [true, isNumber], "uncertainty": [true, isNumber] } as const);
+
+export const checkReviewQueueParametersOut: Check<Schemas["ReviewQueueParametersOut"]> =
+  /*#__PURE__*/ object({ "max_per_class": [true, either([isInteger, isNull] as const)], "max_per_sequence": [true, either([isInteger, isNull] as const)], "seed": [true, isInteger], "size": [true, isInteger], "uncertainty": [true, isString], "weights": [true, checkReviewWeightsOut] } as const);
+
+export const checkReviewSourceOut: Check<Schemas["ReviewSourceOut"]> =
+  /*#__PURE__*/ object({ "count": [true, isInteger], "listed": [true, isInteger], "name": [true, isString], "subject_id": [true, isString], "truncated": [true, isBoolean], "version": [true, isInteger] } as const);
+
+export const checkReviewQueueOut: Check<Schemas["ReviewQueueOut"]> =
+  /*#__PURE__*/ object({ "candidates": [true, isInteger], "eligible": [true, isInteger], "embedding_model": [true, either([checkEmbeddingModelOut, isNull] as const)], "evidence_revision": [true, isString], "gone": [true, isInteger], "held_by_quota": [true, isInteger], "items": [true, arrayOf(checkReviewItemOut)], "note": [true, isString], "parameters": [true, checkReviewQueueParametersOut], "queued": [true, isInteger], "remaining": [true, isInteger], "reopened": [true, isInteger], "reviewed_excluded": [true, isInteger], "sources": [true, arrayOf(checkReviewSourceOut)], "subject_id": [true, isString], "ties": [true, isInteger], "uncertainty_sources": [true, mapOf(isInteger)], "vector_reason": [true, either([isString, isNull] as const)], "vectors": [true, isInteger], "version": [true, isInteger], "workspace_revision": [true, isString] } as const);
+
 export const checkChangeKind: Check<Schemas["ChangeKind"]> =
   /*#__PURE__*/ oneOf(["additive", "destructive"] as const);
 
@@ -1028,6 +1046,7 @@ export const checkDatasetImageSignals = checkImageSignalReportOut;
 export const checkDatasetOutliers = checkEmbeddingOutlierReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetRepresentativeness = checkEmbeddingRepresentativenessReportOut;
+export const checkDatasetReviewQueue = checkReviewQueueOut;
 export const checkDatasetStats = checkDatasetStatsOut;
 export const checkDatasetSubset = checkEmbeddingSubsetReportOut;
 export const checkDatasetSuspectAnnotations = checkSuspectAnnotationReportOut;

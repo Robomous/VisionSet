@@ -996,6 +996,14 @@ class Rest(Surface):
         )
         return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
 
+    def review_queue(self, evidence: str, size: int | None) -> Outcome:
+        response = self.client.post(
+            f"/datasets/{self.world.dataset_id}/review-queue",
+            params={} if size is None else {"size": size},
+            json=_review_evidence(self.world, evidence),
+        )
+        return self._fold(self._answer(response, 200), lambda body: _queue(self._scrub(body)))
+
     def dataset_changes(self) -> Outcome:
         response = self.client.get(f"/datasets/{self.world.dataset_id}/changes")
         return self._fold(

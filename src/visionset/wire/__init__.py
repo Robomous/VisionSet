@@ -1695,10 +1695,7 @@ def missing_annotation_report(value: MissingAnnotationReport) -> shapes.MissingA
 
 
 def review_queue(value: ReviewQueue) -> shapes.ReviewQueue:
-    """Supplied review candidates ranked for a person: a ranking, never a change.
-
-    **Surface-defined**: no route publishes it.
-    """
+    """Supplied review candidates ranked for a person: a ranking, never a change."""
     given = value.parameters
     return {
         "version": value.version,

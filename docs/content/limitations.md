@@ -57,7 +57,7 @@ nothing is offered over REST or in the browser, and nothing is ever written; the
 recall are [measured on held-out omissions](quality.md#measured-on-held-out-omissions) of a
 synthetic fixture only.
 Review queues rank only the candidates the caller passes in, take at most 20 entries from each
-suspect or missing report, are not offered over REST or in the browser, and write nothing; their
+suspect or missing report, have no browser view, and write nothing; their
 precision, coverage and simulated correction effort are
 [measured on a synthetic review pool](quality.md#measured-on-a-synthetic-review-pool) only.
 Which sequence and curation capabilities each surface carries, and which are experimental or
