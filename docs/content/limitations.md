@@ -290,6 +290,12 @@ at most 1,000 images and compare at most 500 embedding vectors per query; see th
   The pipeline answers `polygon` and refuses `bbox` or a mask class rather than converting, and
   claims no semantic or panoptic output. Oriented-box inference is not offered: no evaluated
   checkpoint was admitted, while drawing and editing oriented boxes by hand is unaffected.
+- **A written-out pipeline is one of the two shapes above.** A pipeline specification may name
+  a detector then a segmenter, or a detector then a pose estimator, with pinned revisions and
+  confidence floors; any other composition is refused with `PIPELINE_STAGE_UNSUPPORTED` before a
+  model loads. A pipeline is not stored or named in the workspace, and its id is not recorded on a
+  label: the label's stages already name every model that shaped it. The browser does not offer
+  written-out pipelines.
 - **A model label brought back by an undo or redo after a page reload keeps its model record only
   when the editor can name the connection.** The stored record holds models, not connection ids,
   and a write requires a claim on a live connection. The editor claims it when exactly one

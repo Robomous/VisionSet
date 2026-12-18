@@ -921,6 +921,82 @@ redirect to anything else, and keeps the file beside the Hub cache rather than i
 [weights belong to the user](../decisions/weights-belong-to-the-user-not-the-workspace.md) as
 stated there.
 
+## A pipeline is a specification, checked before any model loads
+
+Both two-model pipelines above are instances of one contract:
+[`PipelineSpec`](../../../../src/visionset/kernel/domain/pipeline_spec.py), a value a caller sends
+with a request and nothing stores ([decision](../decisions/a-pipeline-is-a-specification-with-a-content-derived-id.md)).
+
+```json
+{
+  "stages": [
+    {"id": "detector", "role": "detector", "connection_id": "<uuid>",
+     "parameters": {"minimum_confidence": 0.3}},
+    {"id": "segmenter", "role": "segmenter", "connection_id": "<uuid>", "input": "detector",
+     "model_revision": "<revision>"}
+  ]
+}
+```
+
+| Field | Contract |
+| --- | --- |
+| `id` | A token, unique in the pipeline, never `image`. |
+| `role` | `detector`, `segmenter` or `pose_estimator`, the closed set a composite record already names. Each appears once. |
+| `input` | `image` (the default) or the id of the stage whose output this one reads. |
+| `connection_id` | The connection that runs the stage; one connection runs one stage. |
+| `model_revision` | Optional. When set, the connection must still run exactly this revision. |
+| `parameters` | Replayable values only, on the composite record's rules: no prompt contents, free text or credentials. A detector and a segmenter take `minimum_confidence` (0 to 1); a pose estimator takes none. |
+
+Each role has typed ports: a detector reads `image` and writes `boxes`; a segmenter reads `boxes`
+and writes `masks`; a pose estimator reads `boxes` and writes `keypoints`. This build runs two
+compositions, a detector then a segmenter and a detector then a pose estimator; `segmenter_connection_id`
+and `pose_connection_id` beside a detector are shorthand for exactly these
+(`PipelineSpec.detector_and_segmenter`, `PipelineSpec.detector_and_pose`), with no parameters, so
+the floors stay request arguments.
+
+`validate_pipeline` is the one gate, for a written-out pipeline and for the shorthand alike, and
+builds no runner. In order:
+
+1. **Graph** (`require_runnable_pipeline`, pure): unique ids, every `input` names `image` or a
+   stage, one chain from the image in the listed order (no cycle, no fork, nothing unreachable),
+   each role once, port types match, parameters replayable and in range - else
+   `INVALID_PIPELINE`; a parameter the stage's runner does not read, or a composition this build
+   does not run - `PIPELINE_STAGE_UNSUPPORTED`; one connection on two stages -
+   `PIPELINE_CONNECTION_REUSED`.
+2. **Request against the composition**: the task, prompt and shape rules the two pipelines have
+   always applied (`UNSUPPORTED_TASK`, `UNSUPPORTED_PROMPT`, `GEOMETRY_NOT_PRODUCED`).
+3. **Connections**, in run order, then each pin: a stage pinning a revision its connection no
+   longer runs is `PIPELINE_REVISION_MISMATCH` (409).
+4. **Offers**: the detector through `resolve_offers`, the second stage against the offer its role
+   needs, then the synthetic composite offer the plan is made under - the same negotiation the
+   shorthand ran before.
+
+`propose_with_pipeline` then hands the validated stages to the same runner the shorthand uses.
+A stage's `minimum_confidence` is the floor the shorthand takes as an argument; the request's
+`minimum_confidence` is the detector's when its stage sets none, and is refused when both are set
+and differ. A request's `connection_id` must be the first stage's, and a pipeline beside a
+segmenter or pose connection is `INVALID_PIPELINE`.
+
+**Identity.** `pipeline_id` is the SHA-256 of the canonical JSON of the parsed specification:
+defaults filled, keys sorted, whole-number floats written as integers. Equal content is an equal
+id wherever it is written down; a changed connection, pin, parameter or stage id is another
+pipeline. It is not recorded on a proposal or a label: `origin.components` already carries every
+stage's connection, model, revision, driver and parameters, and adding a field to the origin would
+change the id of every composite proposal. The stages a written-out pipeline records are
+byte-identical to the shorthand's, so the same stages propose the same proposals, ids included.
+
+**Evaluation protocol.** A pipeline is accepted when, for its stages:
+
+- every refusal above is raised with no runner built (`pool.get` never called) and no model asked;
+- the same specification proposes the same `ProposalSet` twice, ids included, and validates to the
+  same `pipeline_id`;
+- a written-out built-in pipeline proposes exactly what its shorthand does, and the shorthand's
+  origin, components and proposal ids equal the ones it recorded before specifications existed;
+- REST, the CLI and MCP agree on the result and on every refusal code.
+
+`tests/kernel/test_pipeline_spec.py`, `tests/inference/test_pipeline_specs.py` and the
+`pipeline-*` scenarios of `tests/surfaces/families/pipelines.py` are that protocol.
+
 ## A recognizer's texts are written into a text class
 
 `text_recognize` is the one task asked with the `text_recognize` prompt, and its offer is gated per

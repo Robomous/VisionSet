@@ -184,6 +184,7 @@ wants the steps apart.
 | `next_pending_assets` | The loop primitive: what is left to annotate. |
 | `pre_label_job` | Ask a model to label every untouched asset of the one job you hold. Blocks until it is done, sending progress notifications. |
 | `cancel_pre_label` | Stop the pre-labeling run under way on a job, whichever surface started it; answers `get_job`'s shape. Cancelling a `pre_label_*` request stops its own run the same way, between whole frames. |
+| `validate_pipeline` | Check a pipeline specification against the workspace's connections, pins and offers, and return its content-derived id. Runs no model. |
 | `propose_annotations` | Ask a model what it would label on one asset of a job. Writes nothing; geometry in the asset's native pixels. |
 | `accept_proposals` | Store selected proposals, all or none, as `pre_labeled` (default) or, when a person accepts them, `annotated`. Never replaces a stored label. |
 | `list_project_assets` | Every asset in the project, paged - including one removed from every batch. `source_id` narrows it to one source. |

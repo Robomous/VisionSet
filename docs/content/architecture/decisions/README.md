@@ -29,6 +29,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | [Asking is not sending](asking-is-not-sending.md) | Requesting a suggestion and posting it to a route are separate concerns, and the answer has one shape either way. |
 | [Where a model runs is not where it came from](where-a-model-runs-is-not-where-it-came-from.md) | `ModelOrigin` describes provenance. It never implies an execution location. |
 | [A composite label records every stage](a-composite-label-records-every-stage.md) | A label made by a pipeline carries the ordered stages on the existing inference record; the last stage produced it. |
+| [A pipeline is a specification with a content-derived id](a-pipeline-is-a-specification-with-a-content-derived-id.md) | A pipeline is ordered typed stages a request carries, never a stored entity; its id is the SHA-256 of its content, every pipeline passes one gate before any runner is built, and the two-model requests are shorthand for built-in specifications. |
 
 ## Running a model in the browser
 

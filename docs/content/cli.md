@@ -170,7 +170,8 @@ visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
 visionset inference plan BATCH_ID CONNECTION [--geometry SHAPE]... [--task TASK] [--prompt KIND]
-visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
+visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--task TASK] [--prompt KIND] [--label-policy POLICY] [--segmenter NAME_OR_ID | --pose NAME_OR_ID | --pipeline FILE|-]
+visionset inference pipeline validate FILE|- [--prompt KIND]   # runs no model; prints the pipeline id
 visionset inference accept FILE|- [--only PROPOSAL_ID]... [--reviewed]
 visionset settings                                       # no --workspace: version, tracking, executor
 visionset server [--host] [--port 1-65535] [--reload]    # no --json; exit 1 if it cannot bind

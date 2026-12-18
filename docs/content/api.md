@@ -190,6 +190,7 @@ GET    /inference/download-size                           ?model_id=&model_revis
 GET    /inference/providers                               which models the installation can run, this machine's runtime profile (`runtime.device_probe` is `not_probed`; this route never probes), whether each can run here, and what the shared cache holds of each curated revision (`weights_cache`, `bytes_needed`; read offline)
 POST   /inference/suggest                                 a shape under some points
 POST   /inference/detect                                  every instance of one class, nothing written
+POST   /inference/pipelines/validate                      check a pipeline specification; runs no model
 
 GET    /background-jobs                                   every launched job
 GET    /background-jobs/{job_id}                          poll

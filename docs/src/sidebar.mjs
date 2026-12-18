@@ -79,6 +79,7 @@ export const sidebar = [
           { slug: "architecture/decisions/asking-is-not-sending" },
           { slug: "architecture/decisions/where-a-model-runs-is-not-where-it-came-from" },
           { slug: "architecture/decisions/a-composite-label-records-every-stage" },
+          { slug: "architecture/decisions/a-pipeline-is-a-specification-with-a-content-derived-id" },
           { slug: "architecture/decisions/a-model-is-offered-as-tuples-never-as-sets" },
           { slug: "architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs" },
           { slug: "architecture/decisions/the-inference-worker-is-persistent" },
