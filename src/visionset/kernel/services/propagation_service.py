@@ -53,6 +53,7 @@ from visionset.kernel.domain import (
     PropagationProposal,
     PropagationProposalSet,
     PropagationRefresh,
+    ProposalStaleReason,
     ProposalStatus,
     ProposalVerdict,
     SeedGeometry,
@@ -69,6 +70,7 @@ from visionset.kernel.domain import (
     propagation_proposal_id,
     propagation_proposal_matches,
     propagation_reach,
+    proposal_status,
     rank_seeds,
     require_image,
     seed_object_id,
@@ -607,7 +609,8 @@ class PropagationService:
         every other status. Otherwise ``stale`` when anything :meth:`accept` would
         refuse as ``PROPOSAL_STALE`` holds, or a seed is gone, moved or no longer
         judged; ``rejected`` when its id is in ``rejected``; else ``pending``. A
-        rejection is the caller's and is never stored.
+        rejection is the caller's and is never stored. A ``stale`` verdict names
+        every cause that holds, in :class:`ProposalStaleReason` order.
 
         Raises:
             ProposalMismatch: ``origin`` names another job, or a proposal is not,
@@ -629,31 +632,27 @@ class PropagationService:
             self._jobs.require_open_job(job)
             _pinned(batch)
             stored = _stored_ids(uow, distinct)
-            try:
-                _require_in_reach(uow, origin, distinct)
-            except ProposalStale:
-                current_reach = False
-            else:
-                current_reach = True
-            current: set[UUID] = set()
-            try:
-                if not current_reach:
-                    raise ProposalStale("the range no longer holds the origin's seeds")
-                _require_origin_current(uow, self._annotations, job, batch, origin)
-            except _SEED_GONE:
-                pass
-            else:
-                overtaken = _origin_overtaken(uow, job, origin)
-                for proposal in distinct:
-                    try:
-                        _require_proposal_current(uow, job, origin, proposal, overtaken)
-                    except ProposalStale:
-                        continue
-                    current.add(proposal.id)
+            shared = _origin_stale_reasons(uow, self._annotations, job, batch, origin, distinct)
+            overtaken = (
+                set()
+                if ProposalStaleReason.RANGE_CHANGED in shared
+                else _origin_overtaken(uow, job, origin)
+            )
+            reasons = {
+                one.id: _in_order(
+                    {*shared, *_proposal_stale_reasons(uow, job, origin, one, overtaken)}
+                )
+                for one in distinct
+            }
 
-        return tuple(
-            ProposalVerdict(one.id, _status(one.id, stored, current, held)) for one in distinct
-        )
+        verdicts = []
+        for one in distinct:
+            status = proposal_status(
+                accepted=one.id in stored, stale=bool(reasons[one.id]), rejected=one.id in held
+            )
+            stale = reasons[one.id] if status is ProposalStatus.STALE else ()
+            verdicts.append(ProposalVerdict(one.id, status, stale))
+        return tuple(verdicts)
 
 
 def _require_seed_list(seeds: Sequence[Keyframe]) -> tuple[Keyframe, ...]:
@@ -888,6 +887,42 @@ def _require_proposal_current(
     proposal: PropagationProposal,
     overtaken: set[UUID],
 ) -> None:
+    reasons = _proposal_stale_reasons(uow, job, origin, proposal, overtaken)
+    if not reasons:
+        return
+    reason = reasons[0]
+    if reason is ProposalStaleReason.FRAME_CHANGED:
+        message = (
+            f"occurrence {proposal.occurrence_id} is gone or its asset's content changed "
+            "since this proposal was made; propose again"
+        )
+    elif reason is ProposalStaleReason.FRAME_SETTLED:
+        message = (
+            f"the frame at position {proposal.position} no longer takes a label in this job; "
+            "propose again"
+        )
+    elif reason is ProposalStaleReason.OVERTAKEN:
+        message = (
+            f"a label of {origin.label_class!r} confirmed since this run changes where its seeds "
+            f"reach at position {proposal.position}; recompute with the keyframes as they are now"
+        )
+    else:
+        message = (
+            f"asset {proposal.asset_id} already holds a label propagated from one of "
+            "these seeds; this answer stays a suggestion"
+        )
+    raise ProposalStale(message)
+
+
+def _proposal_stale_reasons(
+    uow: UnitOfWork,
+    job: AnnotationJob,
+    origin: PropagationOrigin,
+    proposal: PropagationProposal,
+    overtaken: set[UUID],
+) -> list[ProposalStaleReason]:
+    """Every cause, in :class:`ProposalStaleReason` order, that ``proposal`` alone is stale."""
+    reasons: list[ProposalStaleReason] = []
     occurrence = uow.frame_occurrences.get(proposal.occurrence_id)
     asset = uow.assets.get(proposal.asset_id)
     if (
@@ -897,20 +932,11 @@ def _require_proposal_current(
         or asset is None
         or asset.content_hash != proposal.content_hash
     ):
-        raise ProposalStale(
-            f"occurrence {proposal.occurrence_id} is gone or its asset's content changed "
-            "since this proposal was made; propose again"
-        )
-    if not _proposable(job, occurrence):
-        raise ProposalStale(
-            f"the frame at position {proposal.position} no longer takes a label in this job; "
-            "propose again"
-        )
+        reasons.append(ProposalStaleReason.FRAME_CHANGED)
+    if occurrence is not None and not _proposable(job, occurrence):
+        reasons.append(ProposalStaleReason.FRAME_SETTLED)
     if proposal.occurrence_id in overtaken:
-        raise ProposalStale(
-            f"a label of {origin.label_class!r} confirmed since this run changes where its seeds "
-            f"reach at position {proposal.position}; recompute with the keyframes as they are now"
-        )
+        reasons.append(ProposalStaleReason.OVERTAKEN)
     seeds = {seed.annotation_id for seed in origin.seeds}
     for label in uow.annotations.list(proposal.asset_id):
         record = label.derivation
@@ -920,10 +946,49 @@ def _require_proposal_current(
             and record.kind is DerivationKind.PROPAGATION
             and seeds & {seed.annotation_id for seed in record.seeds}
         ):
-            raise ProposalStale(
-                f"asset {proposal.asset_id} already holds a label propagated from one of "
-                "these seeds; this answer stays a suggestion"
-            )
+            reasons.append(ProposalStaleReason.ALREADY_PROPAGATED)
+            break
+    return reasons
+
+
+def _origin_stale_reasons(
+    uow: UnitOfWork,
+    annotations: AnnotationService,
+    job: AnnotationJob,
+    batch: Batch,
+    origin: PropagationOrigin,
+    proposals: Sequence[PropagationProposal],
+) -> set[ProposalStaleReason]:
+    """Every cause that makes each of ``origin``'s proposals stale, as ``accept`` checks it.
+
+    Raises:
+        ProposalMismatch: a proposal is off its seed's reach, as :func:`_require_in_reach`.
+    """
+    reasons: set[ProposalStaleReason] = set()
+    try:
+        _require_in_reach(uow, origin, proposals)
+    except ProposalStale:
+        reasons.add(ProposalStaleReason.RANGE_CHANGED)
+    if batch.schema_version != origin.schema_version:
+        reasons.add(ProposalStaleReason.SCHEMA_CHANGED)
+    for seed in origin.seeds:
+        try:
+            _seed_label(uow, annotations, job, batch.project_id, origin.sequence.source_id, seed)
+        except ProposalStale:
+            reasons.add(ProposalStaleReason.SEED_EDITED)
+        except (AnnotationNotFound, AnnotationNotAtOccurrence, FrameOccurrenceNotFound):
+            reasons.add(ProposalStaleReason.SEED_DELETED)
+        except (AssetNotInJob, AssetNotJudged, AssetNotWritable):
+            reasons.add(ProposalStaleReason.SEED_UNJUDGED)
+    try:
+        _require_model_current(uow, origin)
+    except ProposalStale:
+        reasons.add(ProposalStaleReason.MODEL_CHANGED)
+    return reasons
+
+
+def _in_order(reasons: Collection[ProposalStaleReason]) -> tuple[ProposalStaleReason, ...]:
+    return tuple(one for one in ProposalStaleReason if one in reasons)
 
 
 def _require_in_reach(
@@ -1057,18 +1122,6 @@ def _origin_overtaken(uow: UnitOfWork, job: AnnotationJob, origin: PropagationOr
 def _reissued(origin: PropagationOrigin, proposal: PropagationProposal) -> PropagationProposal:
     fields = {name: getattr(proposal, name) for name in type(proposal).model_fields if name != "id"}
     return proposal.model_copy(update={"id": propagation_proposal_id(origin, **fields)})
-
-
-def _status(
-    proposal_id: UUID, stored: set[UUID], current: set[UUID], rejected: set[UUID]
-) -> ProposalStatus:
-    if proposal_id in stored:
-        return ProposalStatus.ACCEPTED
-    if proposal_id not in current:
-        return ProposalStatus.STALE
-    if proposal_id in rejected:
-        return ProposalStatus.REJECTED
-    return ProposalStatus.PENDING
 
 
 def _annotation(origin: PropagationOrigin, proposal: PropagationProposal) -> Annotation:

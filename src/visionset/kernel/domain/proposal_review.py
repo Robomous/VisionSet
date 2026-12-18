@@ -22,6 +22,7 @@ from uuid import UUID
 
 from visionset.kernel.domain.annotation import Annotation, DerivationSeed
 from visionset.kernel.domain.derivation import stale_seeds
+from visionset.kernel.domain.vocabulary import OpenVocabulary
 
 
 class ProposalStatus(StrEnum):
@@ -31,12 +32,37 @@ class ProposalStatus(StrEnum):
     STALE = "stale"
 
 
+class ProposalStaleReason(OpenVocabulary):
+    """One cause of a ``stale`` status."""
+
+    #: A seed's label was edited since the run read it.
+    SEED_EDITED = "seed_edited"
+    #: A seed's label, or its occurrence, is gone or sits on another asset.
+    SEED_DELETED = "seed_deleted"
+    #: A seed's frame left the job, was skipped, or is no longer judged.
+    SEED_UNJUDGED = "seed_unjudged"
+    SCHEMA_CHANGED = "schema_changed"
+    #: The connection is gone, or its model, revision or recorded driver moved.
+    MODEL_CHANGED = "model_changed"
+    #: The range no longer holds its ends or a seed's occurrence.
+    RANGE_CHANGED = "range_changed"
+    #: The proposal's occurrence is gone or its picture changed.
+    FRAME_CHANGED = "frame_changed"
+    #: The proposal's frame no longer takes a label in the job.
+    FRAME_SETTLED = "frame_settled"
+    #: A label of the class confirmed since the run changes which seed reaches the frame.
+    OVERTAKEN = "overtaken"
+    #: The frame already holds a label propagated from one of the same seeds.
+    ALREADY_PROPAGATED = "already_propagated"
+
+
 @dataclass(frozen=True, slots=True)
 class ProposalVerdict:
-    """One proposal's status at the moment it was read."""
+    """One proposal's status at the moment it was read; ``reasons`` only when ``stale``."""
 
     proposal_id: UUID
     status: ProposalStatus
+    reasons: tuple[ProposalStaleReason, ...] = ()
 
 
 def proposal_status(*, accepted: bool, stale: bool, rejected: bool) -> ProposalStatus:

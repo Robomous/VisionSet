@@ -14,9 +14,12 @@ from tests.fixtures.tracks import _import_clip
 from visionset.inference import propose_propagation, refresh_propagation
 from visionset.kernel import (
     AnnotationNotFound,
+    AssetNotJudged,
+    BatchNotInAnnotation,
     InferenceSecurityRestricted,
     InvalidSequenceRange,
     InvalidSequenceRequest,
+    JobFinished,
     KeyframeClassMismatch,
     KeyframeSourceMismatch,
     ProposalMismatch,
@@ -48,9 +51,11 @@ from visionset.kernel.domain import (
     PropagationProposal,
     PropagationProposalSet,
     PropagationRefresh,
+    ProposalStaleReason,
     ProposalStatus,
     SequenceRange,
     SequenceRequest,
+    annotation_revision,
     keyframe_seed,
     propagation_proposal_id,
     seed_object_id,
@@ -975,3 +980,219 @@ def test_carried_proposals_are_never_relabelled_with_another_model(long: World) 
     long.annotations.delete(long.job.id, [late.annotation_id])
     whole = refresh(long, proposed, [edited])
     assert whole.carried == {} and whole.proposals.origin.model_ref == "acme/video@2"
+
+
+def reasons_at(
+    world: World, origin: PropagationOrigin, proposals: Sequence[PropagationProposal]
+) -> dict[int, tuple[str, ...]]:
+    verdicts = world.service.review(world.job.id, origin, proposals)
+    by_id = {p.id: p.position for p in proposals}
+    return {by_id[v.proposal_id]: tuple(r.value for r in v.reasons) for v in verdicts}
+
+
+def test_a_seed_restored_to_what_the_run_read_makes_its_proposals_current_again(
+    world: World,
+) -> None:
+    seed = world.seed(1)
+    proposed = world.propose([seed], FORWARD)
+    corrected(world, seed)
+
+    assert set(reasons_at(world, proposed.origin, proposed.proposals).values()) == {
+        ("seed_edited",)
+    }
+    with pytest.raises(ProposalStale):
+        world.service.accept(world.job.id, proposed.origin, proposed.proposals[:1])
+
+    assert corrected(world, seed, SEED_BOX) == seed
+    verdicts = world.service.review(world.job.id, proposed.origin, proposed.proposals)
+    assert [(v.status, v.reasons) for v in verdicts] == [(ProposalStatus.PENDING, ())] * 4
+    world.service.accept(world.job.id, proposed.origin, proposed.proposals[:1])
+    assert [a.id for a in world.stored(2)] == [proposed.proposals[0].id]
+
+
+def test_a_seed_restored_but_for_one_attribute_stays_stale(world: World) -> None:
+    seed = world.seed(1)
+    proposed = world.propose([seed], FORWARD)
+    nudged = SEED_BOX.model_copy(update={"width": SEED_BOX.width + 1e-6})
+
+    corrected(world, seed, nudged)
+
+    assert set(reasons_at(world, proposed.origin, proposed.proposals).values()) == {
+        ("seed_edited",)
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ("seed_edited", {p: ("seed_edited",) for p in range(2, 8)}),
+        ("seed_deleted", {p: ("seed_deleted",) for p in range(2, 8)}),
+        ("seed_unjudged", {p: ("seed_unjudged",) for p in range(2, 8)}),
+        ("model_changed", {p: ("model_changed",) for p in range(2, 8)}),
+        ("frame_settled", {3: ("frame_settled",)}),
+        ("overtaken", {p: ("overtaken",) for p in range(4, 8)}),
+        ("two", {p: ("seed_edited", "model_changed") for p in range(2, 8)}),
+        (
+            "edited-and-overtaken",
+            {p: ("seed_edited",) + (("overtaken",) if p >= 4 else ()) for p in range(2, 8)},
+        ),
+    ],
+)
+def test_a_stale_proposal_names_every_cause_and_a_current_one_none(
+    long: World, change: str, expected: dict[int, tuple[str, ...]]
+) -> None:
+    seed = long.seed(1)
+    proposed = long.propose([seed], FORWARD, end=7)
+    if change in ("seed_edited", "two", "edited-and-overtaken"):
+        corrected(long, seed)
+    if change in ("model_changed", "two"):
+        InferenceConnectionService(long.workspace).delete(long.connection.id)
+    if change == "seed_deleted":
+        long.annotations.delete(long.job.id, [seed.annotation_id])
+    elif change == "seed_unjudged":
+        long.jobs.mark(long.job.id, seed.asset_id, AssetProgress.SKIPPED)
+    elif change == "frame_settled":
+        long.jobs.mark(long.job.id, long.at(3).asset_id, AssetProgress.SKIPPED)
+    elif change in ("overtaken", "edited-and-overtaken"):
+        long.label(4)
+
+    found = reasons_at(long, proposed.origin, proposed.proposals)
+
+    assert {p: r for p, r in found.items() if r} == expected
+    statuses = {
+        v.status for v in long.service.review(long.job.id, proposed.origin, proposed.proposals)
+    }
+    assert statuses == (
+        {ProposalStatus.STALE} | ({ProposalStatus.PENDING} if len(expected) < 6 else set())
+    )
+
+
+def test_a_frame_holding_this_objects_label_from_another_run_says_so(world: World) -> None:
+    early = world.seed(1)
+    first = world.propose([early], FORWARD)
+    world.service.accept(world.job.id, first.origin, [first.proposals[0]])
+    world.pool.requests.clear()
+    second = world.propose([early, world.seed(4)], BOTH)
+    again = next(p for p in second.proposals if p.position == 2 and p.rank == 0)
+
+    assert reasons_at(world, second.origin, [again]) == {2: ("already_propagated",)}
+    corrected(world, early)
+    accepted, other = world.service.review(world.job.id, first.origin, first.proposals[:2])
+    assert (accepted.status, accepted.reasons) == (ProposalStatus.ACCEPTED, ())
+    assert (other.status, other.reasons) == (
+        ProposalStatus.STALE,
+        (ProposalStaleReason.SEED_EDITED,),
+    )
+
+
+def test_a_refresh_leaves_unrelated_proposals_current_and_reviewed_labels_untouched(
+    long: World,
+) -> None:
+    early, late = long.seed(1), long.seed(4)
+    proposed = long.propose([early, late], FORWARD, end=7)
+    at_six = next(p for p in proposed.proposals if p.position == 6)
+    long.service.accept(long.job.id, proposed.origin, [at_six])
+    (reviewed,) = long.stored(6)
+
+    refreshed = refresh(long, proposed, [corrected(long, early), late])
+
+    new = refreshed.proposals
+    assert sorted(p.position for p in new.proposals) == [2, 3, 5, 7]
+    verdicts = long.service.review(long.job.id, new.origin, new.proposals)
+    assert {v.status for v in verdicts} == {ProposalStatus.PENDING}
+    assert long.stored(6) == [reviewed]
+    (kept,) = long.service.review(long.job.id, proposed.origin, [at_six])
+    assert kept.status is ProposalStatus.ACCEPTED
+    assert at_six.id not in refreshed.carried and at_six.id not in refreshed.superseded
+
+
+def test_a_refresh_overtaken_by_a_newer_correction_cannot_be_accepted(long: World) -> None:
+    early, late = long.seed(1), long.seed(4)
+    proposed = long.propose([early, late], FORWARD, end=7)
+    first = corrected(long, early)
+    refreshed = refresh(long, proposed, [first, late])
+    corrected(long, first, BboxGeometry(x=1.0, y=1.0, width=4.0, height=4.0))
+    before = long.everything()
+
+    for position in (2, 5):
+        chosen = [p for p in refreshed.proposals.proposals if p.position == position]
+        with pytest.raises(ProposalStale):
+            long.service.accept(long.job.id, refreshed.proposals.origin, chosen)
+    assert set(
+        reasons_at(long, refreshed.proposals.origin, refreshed.proposals.proposals).values()
+    ) == {("seed_edited",)}
+    assert long.everything() == before
+
+
+def test_a_refresh_whose_seed_changes_while_it_runs_hands_back_nothing(long: World) -> None:
+    early, late = long.seed(1), long.seed(4)
+    proposed = long.propose([early, late], FORWARD, end=7)
+    first = corrected(long, early)
+    asked = 0
+
+    def correct_midway() -> bool:
+        nonlocal asked
+        asked += 1
+        if asked == 2:
+            corrected(long, first, BboxGeometry(x=1.0, y=1.0, width=4.0, height=4.0))
+        return False
+
+    with pytest.raises(ProposalStale):
+        refresh(long, proposed, [first, late], should_stop=correct_midway)
+    assert asked == 2 and long.pool.open == 0
+    assert all(long.stored(p) == [] for p in (2, 3, 5, 6, 7))
+
+
+def test_a_refresh_in_a_finished_job_or_settled_batch_is_refused(world: World) -> None:
+    seed = world.seed(1)
+    proposed = world.propose([seed], FORWARD)
+    edited = corrected(world, seed)
+    for occurrence in world.occurrences:
+        if (
+            world.jobs.get(world.job.id).progress[occurrence.asset_id]
+            is not AssetProgress.ANNOTATED
+        ):
+            world.jobs.mark(world.job.id, occurrence.asset_id, AssetProgress.ANNOTATED)
+    world.jobs.complete(world.job.id)
+    world.pool.built = 0
+
+    with pytest.raises(JobFinished):
+        refresh(world, proposed, [edited])
+    world.batches.complete(world.jobs.batch(world.job.id).id)
+    with pytest.raises(BatchNotInAnnotation):
+        refresh(world, proposed, [edited])
+    assert world.pool.built == 0
+
+
+def test_a_pre_labeled_frame_cannot_seed_a_refresh(world: World) -> None:
+    seed = world.seed(1)
+    proposed = world.propose([seed], FORWARD)
+    (guess,) = world.annotations.enter_unreviewed(
+        world.job.id,
+        [
+            Annotation(
+                asset_id=world.at(4).asset_id,
+                label_class="car",
+                schema_version=1,
+                geometry=SEED_BOX,
+                provenance="model",
+                model_ref="acme/detector@1",
+                confidence=0.6,
+            )
+        ],
+    )
+    unjudged = Keyframe(
+        source_id=world.source_id,
+        occurrence_id=world.at(4).id,
+        position=4,
+        asset_id=world.at(4).asset_id,
+        annotation_id=guess.id,
+        label_class="car",
+        geometry_type=GeometryType.BBOX,
+        revision=annotation_revision(guess),
+    )
+    world.pool.built = 0
+
+    with pytest.raises(AssetNotJudged):
+        refresh(world, proposed, [seed, unjudged])
+    assert world.pool.built == 0 and [a.id for a in world.stored(4)] == [guess.id]
