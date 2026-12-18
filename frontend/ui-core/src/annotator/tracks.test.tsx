@@ -455,7 +455,7 @@ describe("reading tracks", () => {
   it("badges only the object a track observes", async () => {
     await open();
     await region();
-    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1"));
+    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1 · source 1"));
     expect(screen.queryByTestId("object-track-1")).toBeNull();
     expect(screen.queryByTestId("object-track-2")).toBeNull();
   });
@@ -467,7 +467,7 @@ describe("reading tracks", () => {
     await userEvent.click(await screen.findByTestId("object-track-0"));
     const popover = await screen.findByTestId("tracks-popover");
     expect(within(popover).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
-    expect((await within(popover).findByTestId("track-where")).textContent).toBe("On this frame at 1");
+    expect((await within(popover).findByTestId("track-where")).textContent).toBe("On this frame at source 1");
   });
 
   it("states the batch's work on the focused track, counting what lies outside it", async () => {
@@ -695,7 +695,7 @@ describe("a frame in two sequences", () => {
     await userEvent.click(await screen.findByTestId("object-select-2"));
     const focused = await focusTrack("track-b1");
     await userEvent.click(within(focused).getByTestId("track-observe"));
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 0"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 0"));
   });
 
   it("adds the object at the focused track's own source, never the other's", async () => {
@@ -707,7 +707,7 @@ describe("a frame in two sequences", () => {
     expect(within(focused).getByTestId("track-where").textContent).toBe("Not on this frame");
     await userEvent.click(within(focused).getByTestId("track-observe"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 0 in drive-b"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 0 in drive-b"));
     expect(writes()).toEqual([
       {
         method: "POST",
@@ -726,14 +726,14 @@ describe("a frame in two sequences", () => {
     const menu = await screen.findByTestId("track-start-positions");
     await waitFor(() =>
       expect(within(menu).getAllByRole("menuitem").map((one) => one.textContent)).toEqual([
-        "At frame 1 in drive-a",
-        "At frame 4 in drive-a",
-        "At frame 0 in drive-b",
+        "At frame 1 · source 1 in drive-a",
+        "At frame 1 · source 4 in drive-a",
+        "At frame 1 · source 0 in drive-b",
       ]),
     );
     await userEvent.click(within(menu).getByTestId("track-start-at-occ-b0"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 0 in drive-b"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 1 · source 0 in drive-b"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks`, body: { occurrence_id: "occ-b0", annotation_id: "ann-2" } },
     ]);
@@ -746,7 +746,7 @@ describe("a frame in two sequences", () => {
     await open();
     await region();
     await waitFor(() =>
-      expect(screen.getByTestId("object-track-2").getAttribute("aria-label")).toBe("On track pedestrian #1 in drive-b at frame 0"),
+      expect(screen.getByTestId("object-track-2").getAttribute("aria-label")).toBe("On track pedestrian #1 in drive-b at frame 1 · source 0"),
     );
     await openClassMenu(userEvent, 2);
     const other = await screen.findByTestId("reclass-2-vehicle");
@@ -761,10 +761,10 @@ describe("a frame in two sequences", () => {
     await open();
     await region();
     const focused = await focusTrack("track-b1");
-    await waitFor(() => expect(within(focused).getByTestId("track-where").textContent).toBe("On this frame at 0"));
+    await waitFor(() => expect(within(focused).getByTestId("track-where").textContent).toBe("On this frame at source 0"));
     await userEvent.click(within(focused).getByTestId("track-unobserve-0"));
     await waitFor(() =>
-      expect(screen.getByTestId("track-done").textContent).toBe("Removed from the track at frame 0 in drive-b — the object stays"),
+      expect(screen.getByTestId("track-done").textContent).toBe("Removed from the track at frame 1 · source 0 in drive-b — the object stays"),
     );
     expect(writes()).toEqual([{ method: "DELETE", path: `/jobs/${JOB}/tracks/track-b1/observations/occ-b0`, body: null }]);
     await openClassMenu(userEvent, 2);
@@ -845,7 +845,7 @@ describe("reassigning an observed object", () => {
     await userEvent.click(screen.getByTestId("object-select-1"));
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-observe"));
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 4"));
 
     await waitFor(() => expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true"));
     expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Undo would move an object off its track's class");
@@ -881,7 +881,7 @@ describe("stepping along a track", () => {
     // track is pressing Next again, not reopening the tracks every time.
     expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
     expect((await screen.findByTestId("track-passed")).textContent).toBe("Passed over 1 frame outside this job.");
-    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5");
+    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5");
   });
 
   it("lands the step in Select and keeps following the track", async () => {
@@ -998,7 +998,7 @@ describe("writing", () => {
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-observe"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 4"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks/track-1/observations`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } },
     ]);
@@ -1110,7 +1110,7 @@ describe("writing", () => {
     await userEvent.click(screen.getByTestId("track-start"));
     await userEvent.click(await screen.findByTestId("track-start-at-occ-4"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 1 · source 4"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } },
     ]);
@@ -1173,7 +1173,7 @@ describe("tracks on a scan", () => {
     const tracks = await region();
     expect(within(tracks).getByTestId("track-count").textContent).toBe("2");
     expect(within(tracks).getByTestId("track-row-track-1").textContent).toMatch(/vehicle 17.*here.*3 frames/);
-    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1"));
+    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1 · source 1"));
     expect(screen.queryByTestId("object-track-1")).toBeNull();
     expect(sent.some((one) => one.path === `/projects/${PROJECT}/assets/${A1}/occurrences`)).toBe(true);
   });
@@ -1200,7 +1200,7 @@ describe("tracks on a scan", () => {
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-observe"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 4"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks/track-1/observations`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } },
     ]);
@@ -1214,7 +1214,7 @@ describe("tracks on a scan", () => {
     await userEvent.click(screen.getByTestId("track-start"));
     await userEvent.click(await screen.findByTestId("track-start-at-occ-4"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 1 · source 4"));
     expect(writes()).toEqual([{ method: "POST", path: `/jobs/${JOB}/tracks`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } }]);
     expect(screen.getByTestId("track-row-track-3").getAttribute("aria-pressed")).toBe("true");
   });
@@ -1275,7 +1275,7 @@ describe("tracks on a scan", () => {
 
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
     await openTracks();
-    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5");
+    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5");
     await waitFor(() => expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("true"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
   });
@@ -1292,7 +1292,7 @@ describe("tracks on a scan", () => {
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
     await openTracks();
     await screen.findByTestId("track-focus");
-    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
+    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
     expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("false");
   });
@@ -1310,7 +1310,7 @@ describe("tracks on a scan", () => {
     release();
 
     await openTracks();
-    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
+    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("true");
     expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("false");
   });
@@ -1359,7 +1359,7 @@ describe("tracks on an image", () => {
     await userEvent.click(screen.getByTestId("track-next"));
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
     await openTracks();
-    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
+    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
   });
 });

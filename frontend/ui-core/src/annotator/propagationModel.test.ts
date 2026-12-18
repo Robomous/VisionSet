@@ -181,13 +181,13 @@ describe("checking a run", () => {
     });
     expect(reasons).toEqual([
       "Choose a reviewed keyframe to start from.",
-      "Frame 4: A model's labels here have not been judged — confirm or edit them first.",
+      "Frame 5 · source 4: A model's labels here have not been judged — confirm or edit them first.",
       "Choose a direction.",
-      "Choose a first and a last frame — positions of this sequence.",
+      "Choose a first and a last source frame — positions of this sequence.",
       "The range ends before it starts.",
-      "Frame 9 is not a position of this sequence.",
-      "The keyframe at frame 1 is outside frames 2–7.",
-      "No frame of 0–1 lies after the keyframes before another keyframe — widen the range or change direction.",
+      "Source frame 9 is not a position of this sequence.",
+      "The keyframe at source frame 1 is outside source frames 2–7.",
+      "No frame of source frames 0–1 lies after the keyframes before another keyframe — widen the range or change direction.",
     ]);
   });
 
@@ -227,7 +227,7 @@ describe("checking a run", () => {
     expect(seedList([], stepped, JOB_ASSETS).map((one) => [one.key, one.unusable])).toEqual([[selected.key, null]]);
     expect(checkPropagation(OCCURRENCES, stepped, [], JOB_ASSETS)).toMatchObject({ ok: true, seeds: [selected] });
     const gone = form({ seeds: chosen(SEEDS[1]!), direction: "forward", start: "0", end: "7" });
-    expect(checkPropagation(OCCURRENCES, gone, [], JOB_ASSETS)).toEqual({ ok: false, reason: `Frame 3: ${NO_LONGER_OFFERED}` });
+    expect(checkPropagation(OCCURRENCES, gone, [], JOB_ASSETS)).toEqual({ ok: false, reason: `Frame 4 · source 3: ${NO_LONGER_OFFERED}` });
   });
 });
 
@@ -390,7 +390,7 @@ describe("choosing proposals", () => {
   });
 
   it("refuses two proposals on one picture", () => {
-    expect(selectionProblem([proposal("q1", 1), proposal("q5", 5)])).toBe("Frames 1 and 5 show the same picture — keep one proposal there.");
+    expect(selectionProblem([proposal("q1", 1), proposal("q5", 5)])).toBe("Source frames 1 and 5 show the same picture — keep one proposal there.");
     expect(selectionProblem([proposal("p4", 4), proposal("p7", 7)])).toBeNull();
   });
 });
@@ -405,7 +405,7 @@ describe("reviewing in bulk", () => {
     const other = { ...proposal("k7", 7, 1), seed_occurrence_id: "o1" };
     expect(pendingFromKeyframe([...SET.proposals, other], new Map([...PENDING, ["k7", "pending" as const]]), "o1")).toEqual(["k7"]);
     expect(frameRange("5", "2")).toBe("The range ends before it starts");
-    expect(frameRange(" 2", "x")).toBe("Type a first and a last frame");
+    expect(frameRange(" 2", "x")).toBe("Type a first and a last source frame");
     expect(frameRange("2", "5")).toEqual({ start: 2, end: 5 });
   });
 
@@ -467,18 +467,18 @@ describe("reviewing in bulk", () => {
     expect(preview.sending.map((one) => one.id)).toEqual(["p5"]);
     expect(preview).toMatchObject({ holding: [5], conflict: null, accepted: [4], stale: [7] });
     expect(acceptWithheld(preview)).toBeNull();
-    expect(previewSummary(preview)).toBe("Stores 1 label on frame 5, all or none.");
+    expect(previewSummary(preview)).toBe("Stores 1 label on source frame 5, all or none.");
     expect(Object.fromEntries(previewLines(preview).map((one) => [one.key, one.text]))).toEqual({
-      holding: "Frame 5 already holds labels — each proposal is added beside them; nothing stored is changed.",
-      accepted: "Frame 4: already accepted — not sent again.",
-      stale: "Frame 7: stale — not sent; propagate again for it.",
+      holding: "Source frame 5 already holds labels — each proposal is added beside them; nothing stored is changed.",
+      accepted: "Source frame 4: already accepted — not sent again.",
+      stale: "Source frame 7: stale — not sent; propagate again for it.",
     });
   });
 
   it("withholds an acceptance two proposals on one picture would have refused, and says an all-accepted selection is nothing to do", () => {
     const both = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p5", "p5b"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: true });
-    expect(acceptWithheld(both)).toBe("Frame 5 holds two proposals — keep one.");
-    expect(previewSummary(both)).toBe("Frame 5 holds two proposals — keep one.");
+    expect(acceptWithheld(both)).toBe("Source frame 5 holds two proposals — keep one.");
+    expect(previewSummary(both)).toBe("Source frame 5 holds two proposals — keep one.");
     expect(previewLines(both)).toEqual([]);
     const done = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4"]), statuses: new Map([["p4", "accepted" as const]]), jobAssets: JOB_ASSETS, read: true });
     expect(acceptWithheld(done)).toBe("Every selected proposal is already stored — nothing to accept");
@@ -492,8 +492,8 @@ describe("reviewing in bulk", () => {
   });
 
   it("says frame spans compactly, and an acceptance that found everything already stored as nothing new", () => {
-    expect(positionsWords([7, 2, 3, 4, 9, 3])).toBe("frames 2–4, 7, 9");
-    expect(positionsWords([5])).toBe("frame 5");
+    expect(positionsWords([7, 2, 3, 4, 9, 3])).toBe("source frames 2–4, 7, 9");
+    expect(positionsWords([5])).toBe("source frame 5");
     expect(propagationAcceptanceWords({ written: [], already_accepted: 3 })).toBe("Nothing new was stored — all 3 were already accepted.");
     expect(propagationAcceptanceWords({ written: [], already_accepted: 0 })).toBe("Nothing new was stored.");
   });

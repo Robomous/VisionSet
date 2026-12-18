@@ -45,10 +45,13 @@ import {
   type SequenceRun,
 } from "./propagationModel";
 import type { FrameOccurrence } from "./trackQueries";
+import { frameName, type TimelineAsset } from "./trackTimelineModel";
 
 export interface PropagationPanelProps {
   readonly occurrences: readonly FrameOccurrence[];
   readonly currentPosition: number | null;
+  /** The job's frames, so a keyframe is named as the editor counts it too. */
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
   /** Every seed to list: those offered now and the chosen ones no longer offered (`seedList`). */
   readonly candidates: readonly SeedCandidate[];
   readonly check: PropagationCheck;
@@ -114,7 +117,13 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
   return (
     <div className="flex flex-col gap-2" data-testid="propagation-panel">
       <div className="grid grid-cols-2 gap-3">
-        <SeedFields candidates={props.candidates} form={form} busy={busy} onToggle={(seed) => onSession((now) => toggledSeed(now, seed))} />
+        <SeedFields
+          candidates={props.candidates}
+          jobAssets={props.jobAssets}
+          form={form}
+          busy={busy}
+          onToggle={(seed) => onSession((now) => toggledSeed(now, seed))}
+        />
         <ModelField ids={ids} form={form} models={models} loading={props.modelsLoading} connection={connection} busy={busy} setForm={setForm} />
       </div>
       <RangeFields
@@ -150,19 +159,21 @@ type SetForm = (patch: Partial<PropagationForm>) => void;
 
 const GEOMETRY_WORD: Readonly<Record<string, string>> = { bbox: "box", mask: "mask" };
 
-function seedWords(seed: SeedCandidate): string {
+function seedWords(seed: SeedCandidate, jobAssets: ReadonlyMap<string, TimelineAsset>): string {
   const shape = seed.geometry === null ? "" : ` · ${GEOMETRY_WORD[seed.geometry] ?? seed.geometry}`;
   const from = seed.from === "selection" ? " · the selected object" : "";
-  return `Frame ${seed.position} · ${seed.labelClass}${shape}${from}`;
+  return `${frameName(seed.position, jobAssets.get(seed.assetId)?.index)} · ${seed.labelClass}${shape}${from}`;
 }
 
 function SeedFields({
   candidates,
+  jobAssets,
   form,
   busy,
   onToggle,
 }: {
   readonly candidates: readonly SeedCandidate[];
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
   readonly form: PropagationForm;
   readonly busy: boolean;
   readonly onToggle: (seed: SeedCandidate) => void;
@@ -192,7 +203,7 @@ function SeedFields({
                 <label htmlFor={id} className={cn("flex min-w-0 flex-col", !usable && "text-muted-foreground")}>
                   <span className="flex items-center gap-1">
                     {usable && <SequenceMarkIcon mark="keyframe" className="size-3" />}
-                    <span className="truncate">{seedWords(seed)}</span>
+                    <span className="truncate">{seedWords(seed, jobAssets)}</span>
                   </span>
                   {!usable && <span id={`${id}-why`}>{seed.unusable}</span>}
                 </label>
@@ -278,10 +289,10 @@ function RangeFields({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-end gap-2">
         {direction}
-        <fieldset className="grid w-36 shrink-0 grid-cols-2 gap-2" disabled={busy}>
-          <legend className="sr-only">Frames</legend>
-          <NumberField id={`${ids}-start`} label="First" value={form.start} testId="propagation-start" onChange={(start) => edit({ start })} />
-          <NumberField id={`${ids}-end`} label="Last" value={form.end} testId="propagation-end" onChange={(end) => edit({ end })} />
+        <fieldset className="grid w-44 shrink-0 grid-cols-2 gap-2" disabled={busy}>
+          <legend className="sr-only">Source frames</legend>
+          <NumberField id={`${ids}-start`} label="First source" value={form.start} testId="propagation-start" onChange={(start) => edit({ start })} />
+          <NumberField id={`${ids}-end`} label="Last source" value={form.end} testId="propagation-end" onChange={(end) => edit({ end })} />
         </fieldset>
         {action}
       </div>

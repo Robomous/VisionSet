@@ -32,6 +32,21 @@ export function timelineAssetsOf(
   );
 }
 
+/**
+ * A frame named both ways a person meets it: as the editor counts the job's
+ * frames, and by its position in the source. Where the job does not hold the
+ * frame, only the source position is known, and it says so.
+ */
+export function frameName(position: number, jobIndex: number | null | undefined): string {
+  return jobIndex == null ? `Source frame ${position}` : `Frame ${jobIndex + 1} · source ${position}`;
+}
+
+/** {@link frameName} inside a sentence. */
+export function frameNameIn(position: number, jobIndex: number | null | undefined): string {
+  const name = frameName(position, jobIndex);
+  return name.charAt(0).toLowerCase() + name.slice(1);
+}
+
 /** What one occurrence shows of keyframes and a propagation: icon and words, never a colour alone. */
 export type SequenceMark = "keyframe" | "pending" | "accepted" | "stale" | "rejected" | "gap";
 
@@ -263,7 +278,7 @@ export function timelineCells(input: TimelineInput): readonly TimelineCell[] {
 
 /** What a cell says to a screen reader and in its tooltip. */
 export function cellWords(cell: TimelineCell): string {
-  const parts = [`Frame ${cell.position}`];
+  const parts = [frameName(cell.position, cell.jobIndex)];
   if (cell.state === "outside") parts.push(cell.observed ? SIGN_WORDS.outsideObserved : SIGN_WORDS.outside);
   else parts.push(cell.observed ? SIGN_WORDS.observed : SIGN_WORDS.gap);
   if (cell.locked !== null) parts.push(cell.locked);

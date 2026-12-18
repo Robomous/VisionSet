@@ -525,11 +525,11 @@ describe("launching a propagation", () => {
     await userEvent.click(screen.getByTestId("propagation-direction-backward"));
     await userEvent.type(screen.getByTestId("propagation-start"), "1");
     await userEvent.type(screen.getByTestId("propagation-end"), "9");
-    expect(launchReason()).toBe("Frame 9 is not a position of this sequence.");
+    expect(launchReason()).toBe("Source frame 9 is not a position of this sequence.");
     await userEvent.clear(screen.getByTestId("propagation-end"));
     await userEvent.type(screen.getByTestId("propagation-end"), "3");
     expect(screen.getByTestId("propagation-check").textContent).toBe(
-      "No frame of 1–3 lies before the keyframes before another keyframe — widen the range or change direction.",
+      "No frame of source frames 1–3 lies before the keyframes before another keyframe — widen the range or change direction.",
     );
     await userEvent.click(screen.getByTestId("propagation-launch"));
     expect(writes()).toEqual([]);
@@ -718,10 +718,12 @@ describe("reviewing what a propagation proposed", () => {
     world.reviewGate = null;
   });
 
-  it("names each row's frame and its keyframe in full, and counts proposals over frames", async () => {
+  it("names each row's frame as the editor counts it and by its source position, and its keyframe alike", async () => {
     await reviewing();
-    expect(screen.getByTestId("propagation-proposal-p3").textContent).toContain("Frame 3");
-    expect(screen.getByTestId("propagation-proposal-p3-source").textContent).toBe("from keyframe 1");
+    expect(screen.getByTestId("propagation-proposal-p3").textContent).toContain("Frame 4 · source 3");
+    expect(screen.getByTestId("propagation-proposal-p3-source").textContent).toBe("from the keyframe on frame 2 · source 1");
+    expect(screen.getByRole("button", { name: "Frame 4 · source 3" }).getAttribute("title")).toBe("Open frame 4 · source 3");
+    expect(screen.getByLabelText("Source frames from")).toBeTruthy();
     expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals on 3 frames");
   });
 
@@ -794,16 +796,16 @@ describe("a proposal's score and where it came from", () => {
       const box = screen.getByRole("checkbox", { name });
       return (box.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "<missing>").join(" | ");
     };
-    expect(described("Keep Frame 3, from keyframe 1")).toBe(
-      "from keyframe 1 | Model score 0.62 of 1 — a raw model score, not a probability; it is not calibrated. | low for this run. Among the lowest quarter of this run's scores — relative to this run only, not a fixed threshold.",
+    expect(described("Keep Frame 4 · source 3, from the keyframe on frame 2 · source 1")).toBe(
+      "from the keyframe on frame 2 · source 1 | Model score 0.62 of 1 — a raw model score, not a probability; it is not calibrated. | low for this run. Among the lowest quarter of this run's scores — relative to this run only, not a fixed threshold.",
     );
-    expect(described("Keep Frame 4, from keyframe 1 · a nearer keyframe also answered")).toBe(
-      "from keyframe 1 · a nearer keyframe also answered | Model score 0.85 of 1 — a raw model score, not a probability; it is not calibrated.",
+    expect(described("Keep Frame 5 · source 4, from the keyframe on frame 2 · source 1 · a nearer keyframe also answered")).toBe(
+      "from the keyframe on frame 2 · source 1 · a nearer keyframe also answered | Model score 0.85 of 1 — a raw model score, not a probability; it is not calibrated.",
     );
-    expect(described("Keep Frame 4, from keyframe 1")).toBe(
-      `from keyframe 1 | Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. | ${EDITED}`,
+    expect(described("Keep Frame 5 · source 4, from the keyframe on frame 2 · source 1")).toBe(
+      `from the keyframe on frame 2 · source 1 | Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. | ${EDITED}`,
     );
-    expect(screen.getByRole("checkbox", { name: "Keep Frame 4, from keyframe 1", description: `from keyframe 1 Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. ${EDITED}` })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 5 · source 4, from the keyframe on frame 2 · source 1", description: `from the keyframe on frame 2 · source 1 Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. ${EDITED}` })).toBeTruthy();
 
     const staleRow = screen.getByTestId("propagation-proposal-p4");
     expect(screen.queryByTestId("propagation-proposal-p4-low")).toBeNull();
@@ -816,7 +818,7 @@ describe("a proposal's score and where it came from", () => {
     expect(lowCell.querySelector("svg[data-low]")).not.toBeNull();
     expect(lowCell.querySelector("svg[data-low]")?.parentElement?.querySelector("svg[data-mark]")).toBeNull();
     expect(lowCell.querySelector('svg[data-mark="pending"]')?.getAttribute("class")).not.toContain("size-3 ");
-    expect(screen.getByRole("checkbox", { name: "Keep Frame 3, from keyframe 1" }).className).toContain("focus-visible:ring-foreground");
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 4 · source 3, from the keyframe on frame 2 · source 1" }).className).toContain("focus-visible:ring-foreground");
     expect(lowCell.className).toContain("focus-visible:ring-foreground");
     const staleCell = screen.getByTestId("track-cell-occ-4");
     expect(staleCell.dataset["mark"]).toBe("stale");
@@ -834,7 +836,7 @@ describe("a proposal's score and where it came from", () => {
     await userEvent.keyboard("{Enter}");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const details = screen.getByTestId("propagation-origin-details");
-    for (const fact of ["facebook/sam2.1-hiera-tiny", "rev", "facebook/sam2.1-hiera-tiny@rev", "transformers", "nearest_seed_v1", "Forward", "1–5", "Keyframe1"]) {
+    for (const fact of ["facebook/sam2.1-hiera-tiny", "rev", "facebook/sam2.1-hiera-tiny@rev", "transformers", "nearest_seed_v1", "Forward", "Source frames1–5", "KeyframeFrame 2 · source 1"]) {
       expect(details.textContent).toContain(fact);
     }
     await userEvent.keyboard(" ");
@@ -868,7 +870,7 @@ describe("reviewing in bulk", () => {
     await reviewing();
     await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on frame 2, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on source frame 2, all or none.");
     await userEvent.click(screen.getByTestId("propagation-accept"));
     await waitFor(() => expect(status("p2")).toBe("accepted"));
     expect(accepts().map((one) => one.proposals.map((p) => p.id))).toEqual([["p2"]]);
@@ -965,7 +967,7 @@ describe("reviewing in bulk", () => {
     const preview = screen.getByTestId("propagation-preview");
     expect(preview.getAttribute("role")).toBeNull();
     expect(within(preview).getAllByRole("status")).toEqual([screen.getByTestId("propagation-preview-summary")]);
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 3 labels on frames 2–4, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 3 labels on source frames 2–4, all or none.");
   });
 
   it("says truthfully what an undo left pending, and clears the notice and the outcome on the next action", async () => {
@@ -1002,7 +1004,7 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-proposal-p4-select"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p4b-select"));
     const preview = screen.getByTestId("propagation-preview");
-    expect(preview.textContent).toBe("Accept is withheld: Frame 4 holds two proposals — keep one.");
+    expect(preview.textContent).toBe("Accept is withheld: Source frame 4 holds two proposals — keep one.");
     expect(preview.querySelector("svg")).not.toBeNull();
   });
 
@@ -1021,7 +1023,7 @@ describe("reviewing in bulk", () => {
     await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
     await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
     await userEvent.click(screen.getByTestId("propagation-select-frames"));
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 2 labels on frames 3–4, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 2 labels on source frames 3–4, all or none.");
     await userEvent.click(screen.getByTestId("propagation-select-invert"));
     expect(screen.getByTestId("propagation-accept").textContent).toBe("Accept 1 selected");
     expect(screen.getByTestId("propagation-proposal-p2-select").getAttribute("data-state")).toBe("checked");
@@ -1085,7 +1087,7 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-accept"));
     expect((await screen.findByTestId("propagation-error")).textContent).toContain("Nothing was stored.");
     await waitFor(() => expect(status("p3")).toBe("stale"));
-    expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Frame 3: stale — not sent; propagate again for it.");
+    expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Source frame 3: stale — not sent; propagate again for it.");
     expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(EDITED);
     world.refuseAccept = null;
     await userEvent.click(screen.getByTestId("propagation-accept"));
@@ -1101,7 +1103,7 @@ describe("reviewing in bulk", () => {
     world.accepted = new Set(["p2"]);
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
     expect(screen.getByTestId("propagation-preview-holding").textContent).toBe(
-      "Frame 1 already holds labels — each proposal is added beside them; nothing stored is changed.",
+      "Source frame 1 already holds labels — each proposal is added beside them; nothing stored is changed.",
     );
     expect(screen.getByTestId("propagation-preview-unread")).toBeTruthy();
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));

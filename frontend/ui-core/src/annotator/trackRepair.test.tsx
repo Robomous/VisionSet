@@ -95,7 +95,7 @@ describe("splitting a track", () => {
   it("asks first, then cuts at this frame's occurrence and follows the new track", async () => {
     const props = mount();
     await userEvent.click(screen.getByTestId("track-split"));
-    expect(screen.getByTestId("track-repair-confirm").textContent).toMatch(/Split car #1 at frame 2\?.*undo does not take it back/);
+    expect(screen.getByTestId("track-repair-confirm").textContent).toMatch(/Split car #1 at frame 2 · source 2\?.*undo does not take it back/);
     expect(writes()).toEqual([]);
     await userEvent.click(screen.getByTestId("track-repair-yes"));
     await waitFor(() => expect(props.onFocus).toHaveBeenCalledWith({ trackId: "track-9", position: 2, passed: 0 }));
@@ -151,8 +151,8 @@ describe("resetting a track from here", () => {
   it("removes the writable frames from here on, keeping the settled and the other job's, and names them", async () => {
     const props = mount();
     await userEvent.click(screen.getByTestId("track-reset"));
-    expect(screen.getByTestId("track-repair-confirm").textContent).toMatch(/Remove 2 frames of car #1 from frame 2 on\?/);
-    expect(screen.getByTestId("track-reset-kept").textContent).toBe("Frame 3 stays: accepted, not writable hereFrame 5 stays: outside this job");
+    expect(screen.getByTestId("track-repair-confirm").textContent).toMatch(/Remove 2 frames of car #1 from frame 2 · source 2 on\?/);
+    expect(screen.getByTestId("track-reset-kept").textContent).toBe("Frame 3 · source 3 stays: accepted, not writable hereSource frame 5 stays: outside this job");
     await userEvent.click(screen.getByTestId("track-repair-yes"));
     await waitFor(() => expect(props.onOutcome).toHaveBeenLastCalledWith({ tone: "done", text: expect.stringMatching(/^Removed 2 frames from car #1 — the objects stay/) }));
     expect(writes()).toEqual([

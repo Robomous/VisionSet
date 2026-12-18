@@ -147,6 +147,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
         <PropagationPanel
           occurrences={props.occurrences}
           currentPosition={props.currentPosition}
+          jobAssets={props.jobAssets}
           candidates={listed}
           check={check}
           session={session}

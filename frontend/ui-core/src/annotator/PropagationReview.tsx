@@ -13,7 +13,7 @@ import { useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type 
 
 import { DescriptionRow } from "../patterns/DataDisplay";
 import { formatScore } from "./reviewQueue";
-import { LOW_FOR_RUN, LOW_FOR_RUN_NOTE, scoreWords, type TimelineAsset } from "./trackTimelineModel";
+import { LOW_FOR_RUN, LOW_FOR_RUN_NOTE, frameName, frameNameIn, scoreWords, type TimelineAsset } from "./trackTimelineModel";
 import { LowScoreIcon, SequenceMarkIcon } from "./TrackTimeline";
 import { Withheld } from "./Withheld";
 import {
@@ -83,7 +83,8 @@ const NOTHING_TO_INVERT = "Invert selection needs a pending proposal — none is
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
   const { origin } = set;
-  const seedPosition = new Map(origin.seeds.map((one) => [one.occurrence_id, one.position]));
+  const indexOf = (assetId: string): number | undefined => props.jobAssets.get(assetId)?.index;
+  const seedName = new Map(origin.seeds.map((one) => [one.occurrence_id, frameNameIn(one.position, indexOf(one.asset_id))]));
   const preview = acceptancePreview({
     proposals: set.proposals,
     selected: session.selected,
@@ -108,7 +109,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   return (
     <section className="flex flex-col gap-2" aria-label="Proposed by propagation" data-testid="propagation-review">
       <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-provenance">
-        <Origin origin={origin} />
+        <Origin origin={origin} indexOf={indexOf} />
         <span className="break-words text-muted-foreground">{originWords(origin)}</span>
         <span className="text-muted-foreground" data-testid="propagation-spread">
           {spreadWords(set.proposals)} · {plural(set.frames_run, "frame", "frames")} asked · {plural(set.skipped.length, "frame", "frames")} skipped
@@ -139,14 +140,24 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
       ) : (
         <>
           {/* Keyed by what was accepted, so a range typed before an acceptance does not outlive it. */}
-          <SelectionTools key={counts.accepted} set={set} statuses={statuses} session={session} onSession={act} accepting={accepting} pending={pending} />
+          <SelectionTools
+            key={counts.accepted}
+            set={set}
+            statuses={statuses}
+            session={session}
+            onSession={act}
+            accepting={accepting}
+            pending={pending}
+            indexOf={indexOf}
+          />
           <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
             {set.proposals.map((proposal) => (
               <ProposalRow
                 key={proposal.id}
                 proposal={proposal}
                 status={statuses.get(proposal.id) ?? "pending"}
-                seedPosition={seedPosition.get(proposal.seed_occurrence_id) ?? null}
+                name={frameName(proposal.position, indexOf(proposal.asset_id))}
+                seedName={seedName.get(proposal.seed_occurrence_id) ?? null}
                 stale={staleReason(proposal, set.proposals, statuses, props.reasons?.get(proposal.id))}
                 low={low.has(proposal.id)}
                 selected={session.selected.has(proposal.id)}
@@ -244,6 +255,7 @@ function SelectionTools({
   onSession,
   accepting,
   pending,
+  indexOf,
 }: {
   readonly set: PropagationProposalSet;
   readonly statuses: ReadonlyMap<string, ProposalStatus>;
@@ -251,6 +263,7 @@ function SelectionTools({
   readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
   readonly accepting: boolean;
   readonly pending: readonly string[];
+  readonly indexOf: (assetId: string) => number | undefined;
 }): JSX.Element {
   const ids = useId();
   const [start, setStart] = useState("");
@@ -262,7 +275,7 @@ function SelectionTools({
     : typeof range === "string"
       ? range
       : inRange.length === 0
-        ? `No pending proposal in frames ${range.start}–${range.end}`
+        ? `No pending proposal in source frames ${range.start}–${range.end}`
         : null;
   const anyPending = set.proposals.some((one) => statuses.get(one.id) === "pending");
   const invertReason = accepting ? "Accepting…" : anyPending ? null : NOTHING_TO_INVERT;
@@ -321,7 +334,7 @@ function SelectionTools({
           <legend className="sr-only">Select by frames</legend>
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${ids}-from`} className="text-xs font-medium text-muted-foreground">
-              Frames from
+              Source frames from
             </Label>
             <Input
               id={`${ids}-from`}
@@ -377,7 +390,7 @@ function SelectionTools({
                   }}
                 >
                   <SequenceMarkIcon mark="keyframe" className="size-3" />
-                  {seed.position} ({answered.length})
+                  {frameName(seed.position, indexOf(seed.asset_id))} ({answered.length})
                 </Button>
               </Withheld>
             );
@@ -431,7 +444,8 @@ function countOf(statuses: ReadonlyMap<string, ProposalStatus>): Record<Proposal
 function ProposalRow({
   proposal,
   status,
-  seedPosition,
+  name,
+  seedName,
   stale,
   low,
   selected,
@@ -443,7 +457,9 @@ function ProposalRow({
 }: {
   readonly proposal: PropagationProposal;
   readonly status: ProposalStatus;
-  readonly seedPosition: number | null;
+  /** The frame, named as the editor counts it and by its source position. */
+  readonly name: string;
+  readonly seedName: string | null;
   /** Why it reads stale, or null. */
   readonly stale: string | null;
   /** Its score is among the lowest of this run's. */
@@ -456,7 +472,7 @@ function ProposalRow({
   readonly onOpen: (() => void) | null;
 }): JSX.Element {
   const id = `propagation-proposal-${proposal.id}`;
-  const words = proposalWords(proposal, seedPosition);
+  const words = proposalWords(proposal, name, seedName);
   const pending = status === "pending";
   const described = [`${id}-source`, `${id}-score-words`, low ? `${id}-low` : null, stale === null ? null : `${id}-stale`].filter((one) => one !== null).join(" ");
   return (
@@ -474,15 +490,15 @@ function ProposalRow({
       <span className="flex min-w-0 flex-1 flex-col text-xs">
         <span className="flex flex-wrap items-center gap-x-1.5">
           {onOpen === null ? (
-            <span className="font-medium tabular-nums">Frame {proposal.position}</span>
+            <span className="font-medium tabular-nums">{name}</span>
           ) : (
             <button
               type="button"
               className="rounded-sm font-medium tabular-nums underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-foreground"
-              title={`Open frame ${proposal.position}`}
+              title={`Open ${name.charAt(0).toLowerCase()}${name.slice(1)}`}
               onClick={onOpen}
             >
-              Frame {proposal.position}
+              {name}
             </button>
           )}
           <span className="flex items-center gap-1 text-muted-foreground" data-testid={`${id}-status`}>
@@ -498,7 +514,7 @@ function ProposalRow({
           )}
         </span>
         <span className="break-words text-muted-foreground" id={`${id}-source`} data-testid={`${id}-source`}>
-          {proposalSource(proposal, seedPosition)}
+          {proposalSource(proposal, seedName)}
         </span>
         {stale !== null && (
           <span className="break-words text-muted-foreground" id={`${id}-stale`} data-testid={`${id}-stale`}>
@@ -569,9 +585,15 @@ function Score({ score, id }: { readonly score: number; readonly id: string }): 
 }
 
 /** Where the proposals came from, folded under one line until asked for. */
-function Origin({ origin }: { readonly origin: PropagationProposalSet["origin"] }): JSX.Element {
+function Origin({
+  origin,
+  indexOf,
+}: {
+  readonly origin: PropagationProposalSet["origin"];
+  readonly indexOf: (assetId: string) => number | undefined;
+}): JSX.Element {
   const way = DIRECTIONS.find((one) => one.value === origin.direction)?.label ?? origin.direction;
-  const keyframes = [...origin.seeds].sort((a, b) => a.position - b.position).map((one) => one.position);
+  const keyframes = [...origin.seeds].sort((a, b) => a.position - b.position).map((one) => frameName(one.position, indexOf(one.asset_id)));
   return (
     <Collapsible data-testid="propagation-origin">
       <CollapsibleTrigger
@@ -590,10 +612,10 @@ function Origin({ origin }: { readonly origin: PropagationProposalSet["origin"] 
           <DescriptionRow term="Runtime">{origin.runtime ?? "not recorded"}</DescriptionRow>
           <DescriptionRow term="Algorithm">{origin.algorithm}</DescriptionRow>
           <DescriptionRow term="Direction">{way}</DescriptionRow>
-          <DescriptionRow term="Frames">
+          <DescriptionRow term="Source frames">
             {origin.start}–{origin.end}
           </DescriptionRow>
-          <DescriptionRow term={keyframes.length === 1 ? "Keyframe" : "Keyframes"}>{keyframes.join(", ")}</DescriptionRow>
+          <DescriptionRow term={keyframes.length === 1 ? "Keyframe" : "Keyframes"}>{keyframes.join("; ")}</DescriptionRow>
         </dl>
       </CollapsibleContent>
     </Collapsible>

@@ -24,7 +24,7 @@ import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import type { components, KnownMembers } from "../generated/api";
 import type { AcceptHistory, KnownRun, PropagationRefreshLaunch } from "./propagationCorrection";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import { byPosition, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
+import { byPosition, frameName, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
 
 export type SequenceRun = components["schemas"]["SequenceRunOut"];
 export type PropagationProposal = components["schemas"]["PropagationProposalBody"];
@@ -297,34 +297,34 @@ export function checkPropagation(
   if (seeds.length === 0) return { ok: false, reason: "Choose a reviewed keyframe to start from." };
   if (seeds.length > MAX_SEEDS) return { ok: false, reason: `At most ${MAX_SEEDS} keyframes seed one run.` };
   const unusable = seeds.find((one) => one.unusable !== null);
-  if (unusable !== undefined) return { ok: false, reason: `Frame ${unusable.position}: ${unusable.unusable}` };
+  if (unusable !== undefined) return { ok: false, reason: `${frameName(unusable.position, jobAssets.get(unusable.assetId)?.index)}: ${unusable.unusable}` };
   if (new Set(seeds.map((one) => one.labelClass)).size > 1) {
     return { ok: false, reason: "The keyframes chosen are of different classes — one run carries one object." };
   }
   if (form.direction === null) return { ok: false, reason: "Choose a direction." };
   const start = wholeNumber(form.start);
   const end = wholeNumber(form.end);
-  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last frame — positions of this sequence." };
+  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last source frame — positions of this sequence." };
   if (start > end) return { ok: false, reason: "The range ends before it starts." };
   const held = new Set(occurrences.map((one) => one.position));
   for (const position of [start, end]) {
-    if (!held.has(position)) return { ok: false, reason: `Frame ${position} is not a position of this sequence.` };
+    if (!held.has(position)) return { ok: false, reason: `Source frame ${position} is not a position of this sequence.` };
   }
   const count = occurrences.filter((one) => one.position >= start && one.position <= end).length;
   if (count > MAX_SEQUENCE_OCCURRENCES) {
     return {
       ok: false,
-      reason: `Frames ${start}–${end} hold ${count} frames, and one run covers at most ${MAX_SEQUENCE_OCCURRENCES} — choose a shorter range.`,
+      reason: `Source frames ${start}–${end} hold ${count} frames, and one run covers at most ${MAX_SEQUENCE_OCCURRENCES} — choose a shorter range.`,
     };
   }
   const outside = seeds.find((one) => one.position < start || one.position > end);
-  if (outside !== undefined) return { ok: false, reason: `The keyframe at frame ${outside.position} is outside frames ${start}–${end}.` };
+  if (outside !== undefined) return { ok: false, reason: `The keyframe at source frame ${outside.position} is outside source frames ${start}–${end}.` };
   const range = { start, end };
   const reach = [...reachEach(occurrences, seeds, range, form.direction).values()];
   if (reach.length === 0) {
     return {
       ok: false,
-      reason: `No frame of ${start}–${end} lies ${WAY[form.direction]} the keyframes before another keyframe — widen the range or change direction.`,
+      reason: `No frame of source frames ${start}–${end} lies ${WAY[form.direction]} the keyframes before another keyframe — widen the range or change direction.`,
     };
   }
   const taking = reach.filter(({ occurrence }) => {
@@ -540,8 +540,8 @@ export function selectionProblem(chosen: readonly PropagationProposal[]): string
   const byAsset = new Map<string, number>();
   for (const one of chosen) {
     const other = byAsset.get(one.asset_id);
-    if (other === one.position) return `Frame ${other} holds two proposals — keep one.`;
-    if (other !== undefined) return `Frames ${other} and ${one.position} show the same picture — keep one proposal there.`;
+    if (other === one.position) return `Source frame ${other} holds two proposals — keep one.`;
+    if (other !== undefined) return `Source frames ${other} and ${one.position} show the same picture — keep one proposal there.`;
     byAsset.set(one.asset_id, one.position);
   }
   return null;
@@ -655,14 +655,17 @@ export function sequenceMarks(input: {
   return marks;
 }
 
-/** Where a proposal came from, beside its frame: its keyframe, and whether another keyframe answered nearer. */
-export function proposalSource(proposal: PropagationProposal, seedPosition: number | null): string {
-  const from = seedPosition === null ? "from a keyframe" : `from keyframe ${seedPosition}`;
+/**
+ * Where a proposal came from, beside its frame: its keyframe, named as
+ * {@link frameNameIn} names it, and whether another keyframe answered nearer.
+ */
+export function proposalSource(proposal: PropagationProposal, seedName: string | null): string {
+  const from = seedName === null ? "from a keyframe" : `from the keyframe on ${seedName}`;
   return proposal.rank === 0 ? from : `${from} · a nearer keyframe also answered`;
 }
 
-export function proposalWords(proposal: PropagationProposal, seedPosition: number | null): string {
-  return `Frame ${proposal.position}, ${proposalSource(proposal, seedPosition)}`;
+export function proposalWords(proposal: PropagationProposal, name: string, seedName: string | null): string {
+  return `${name}, ${proposalSource(proposal, seedName)}`;
 }
 
 /** How many proposals on how many frames: a frame two keyframes reach holds two. */
@@ -713,7 +716,7 @@ export function propagationAcceptanceWords(result: SequenceAcceptance): string {
 
 export function originWords(origin: PropagationOrigin): string {
   const way = DIRECTIONS.find((one) => one.value === origin.direction)?.label ?? origin.direction;
-  return `${origin.label_class} · frames ${origin.start}–${origin.end} · ${way.toLowerCase()} · ${plural(origin.seeds.length, "keyframe", "keyframes")}`;
+  return `${origin.label_class} · source frames ${origin.start}–${origin.end} · ${way.toLowerCase()} · ${plural(origin.seeds.length, "keyframe", "keyframes")}`;
 }
 
 /** Each proposal's status: accepted or stale as the kernel reads it, else rejected where the reviewer said so, else pending. */
@@ -777,7 +780,7 @@ export function pendingFromKeyframe(
 export function frameRange(start: string, end: string): SequenceRange | string {
   const first = wholeNumber(start);
   const last = wholeNumber(end);
-  if (first === null || last === null) return "Type a first and a last frame";
+  if (first === null || last === null) return "Type a first and a last source frame";
   if (first > last) return "The range ends before it starts";
   return { start: first, end: last };
 }
@@ -829,7 +832,7 @@ export function acceptWithheld(preview: AcceptancePreview): string | null {
   return "Select the proposals to keep";
 }
 
-/** Positions in words, consecutive ones as a span: `frames 2–4, 7`. */
+/** Source positions in words, consecutive ones as a span: `source frames 2–4, 7`. */
 export function positionsWords(positions: readonly number[]): string {
   const sorted = [...new Set(positions)].sort((a, b) => a - b);
   const spans: string[] = [];
@@ -839,7 +842,7 @@ export function positionsWords(positions: readonly number[]): string {
     spans.push(to === at ? `${sorted[at]}` : `${sorted[at]}–${sorted[to]}`);
     at = to + 1;
   }
-  return `${sorted.length === 1 ? "frame" : "frames"} ${spans.join(", ")}`;
+  return `${sorted.length === 1 ? "source frame" : "source frames"} ${spans.join(", ")}`;
 }
 
 export interface PreviewLine {

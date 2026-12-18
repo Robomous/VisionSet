@@ -240,7 +240,7 @@ import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import { historyHold, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
 import { AcceptHistoryNotice, AcceptHoldBanner, acceptHostAction, useAcceptHistoryKeys } from "./acceptHistoryWiring";
 import { HistoryIsland } from "./historyIsland";
-import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
+import { adjacentTrack, frameNameIn, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
@@ -2728,7 +2728,7 @@ function Workspace({
       const on = observationOf(readTracks, frame.minted.get(annotation.id) ?? annotation.id);
       if (on === null) continue;
       marks.set(annotation.id, {
-        label: `${sequenceTrackLabel(on.track, trackSequences)} at frame ${on.observation.position}`,
+        label: `${sequenceTrackLabel(on.track, trackSequences)} at ${frameNameIn(on.observation.position, timelineAssets.get(on.observation.asset_id)?.index)}`,
         onShow: () => {
           onTrackFocus({ trackId: on.track.id, position: on.observation.position, passed: 0 });
           onTrackArrival({ assetId: asset.id });
@@ -2737,7 +2737,7 @@ function Workspace({
       });
     }
     return marks;
-  }, [trackSequences, readTracks, snapshot.document, scanDocument, frame.minted, onTrackFocus, onTrackArrival, asset.id, openTracks]);
+  }, [trackSequences, readTracks, snapshot.document, scanDocument, frame.minted, onTrackFocus, onTrackArrival, asset.id, openTracks, timelineAssets]);
   /**
    * The class a track keeps each drawn object to. The tracks read of each
    * source the frame sits in are the fresher word on their own tracks — a

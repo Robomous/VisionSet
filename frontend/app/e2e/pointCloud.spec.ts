@@ -1201,11 +1201,11 @@ test("a scan of a sequence lists its tracks, steps to the next scan on its cuboi
   await closeTracks(page);
 
   await page.getByTestId("object-track-0").click();
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at 1");
+  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 1");
   await page.getByTestId("track-next").click();
   await expect(page.getByTestId("asset-position")).toContainText("Scan 2 of 2");
   await openTracks(page);
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at 2");
+  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 2");
   await expect(page.getByTestId("object-row-1")).toHaveAttribute("data-selected", "true");
   await expect(page.getByTestId("object-row-0")).toHaveAttribute("data-selected", "false");
 
@@ -1220,7 +1220,7 @@ test("a scan of a sequence lists its tracks, steps to the next scan on its cuboi
   await openTracks(page);
   await expect(page.getByTestId("track-observe")).toHaveAttribute("data-reason", "The track already follows an object on this frame");
   await page.getByTestId("track-start").click();
-  await expect(page.getByTestId("track-done")).toHaveText("Started a track at frame 1");
+  await expect(page.getByTestId("track-done")).toHaveText("Started a track at frame 1 · source 1");
   await expect(page.getByTestId("object-track-1")).toBeVisible();
 
   const writes = sent
