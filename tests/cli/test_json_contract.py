@@ -213,6 +213,7 @@ from visionset.kernel.domain import (
     SubsetQuality,
     SubsetStatus,
     Task,
+    TextQueryEcho,
     Track,
     TrackDetail,
     TrackingAuth,
@@ -332,6 +333,14 @@ SIMILARITY_ASSETS = SIMILARITY_REGIONS.model_copy(
             VectorHit(key="a", asset_id=ASSET.id, annotation_id=None, occurrence_id=None, score=-1),
         ),
         "next_cursor": None,
+    }
+)
+SIMILARITY_TEXT = SIMILARITY_ASSETS.model_copy(
+    update={
+        "text": TextQueryEcho(
+            text="a red car",
+            model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="t"),
+        )
     }
 )
 
@@ -1265,7 +1274,7 @@ def test_the_catalogue_and_an_occurrence_page_agree_value_for_value_with_the_res
     )
 
 
-@pytest.mark.parametrize("value", [SIMILARITY_REGIONS, SIMILARITY_ASSETS])
+@pytest.mark.parametrize("value", [SIMILARITY_REGIONS, SIMILARITY_ASSETS, SIMILARITY_TEXT])
 def test_a_similarity_search_agrees_value_for_value_with_the_rest_model(
     value: SimilarityResult,
 ) -> None:

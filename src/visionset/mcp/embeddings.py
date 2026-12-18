@@ -14,7 +14,7 @@ from uuid import UUID
 from pydantic import Field
 
 from visionset import wire
-from visionset.inference import embedding_session, workspace_embedder
+from visionset.inference import embedding_session, run_similarity_search, workspace_embedder
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     NEAR_DUPLICATE_DEFAULT_CANDIDATES,
@@ -46,7 +46,6 @@ from visionset.kernel.services import (
     ProjectService,
     QualityService,
     ReleaseService,
-    VectorIndexService,
 )
 from visionset.mcp._errors import Refusal, from_arguments
 from visionset.mcp._resolve import ProjectRef, identifier
@@ -417,6 +416,17 @@ def search_similar(
         str | None,
         Field(description="A check: the frame occurrence the annotation is observed at now."),
     ] = None,
+    text: Annotated[
+        str | None,
+        Field(
+            description="Search by this English description instead of an asset or annotation: "
+            "at most 300 characters and 64 tokens, never truncated."
+        ),
+    ] = None,
+    kind: Annotated[
+        EmbeddingSubjectKind | None,
+        Field(description="What a text search ranks: `asset` (default) or `region`. Text only."),
+    ] = None,
     tag: Annotated[
         str | None,
         Field(description="Search this release's images instead of the dataset's trunk."),
@@ -455,15 +465,21 @@ def search_similar(
     square: Square = _DEFAULTS.square,
     mask_outside: MaskOutside = _DEFAULTS.mask_outside,
 ) -> shapes.SimilaritySearch | Refusal:
-    """Find the dataset images, or regions, nearest one asset or region already embedded.
+    """Find the dataset images, or regions, nearest one asset or region already embedded, or a text.
 
     The subject's own current vector under the curated model is the query: nothing is
-    uploaded, no model runs and nothing is written. An asset searches asset vectors and a
+    uploaded or written, and for an asset or region subject no model runs. A `text` query runs
+    the curated SigLIP 2 text tower, which encodes it into the same space, once and never
+    stored: English only, no prompt template; a blank, over-long, control or invisible-character
+    text is `TEXT_QUERY_INVALID`, an encoder
+    that is not the stored vectors' admitted pair `TEXT_ENCODER_UNSUPPORTED`, and weights not
+    in the cache `INFERENCE_CONNECTION_NOT_SET_UP`. An asset searches asset vectors and a
     region searches region vectors. Filters and `exclude_self` narrow the candidates before
     they are ranked by cosine in [-1, 1], higher is closer, ties by asset, annotation,
     occurrence and key; pages run to rank 1000. No current vector is `EMBEDDING_NOT_FOUND`;
-    a region search over a release, a split filter with no folds, or both or neither of
-    `asset_id` and `annotation_id` is `EMBEDDING_INVALID`. A cursor of another search is
+    a region search over a release, a split filter with no folds, both or neither of
+    `asset_id` and `annotation_id`, `text` beside either, or `kind` without `text` is
+    `EMBEDDING_INVALID`. A cursor of another search is
     `ANALYTICS_TOKEN_INVALID`, one issued before a vector or label changed
     `ANALYTICS_SELECTION_STALE`: search again.
     """
@@ -476,6 +492,8 @@ def search_similar(
             occurrence_id=None
             if occurrence_id is None
             else identifier(occurrence_id, what="occurrence_id"),
+            text=text,
+            kind=kind,
             filters={
                 "classes": classes or [],
                 "geometry_kinds": geometry_kinds or [],
@@ -498,7 +516,7 @@ def search_similar(
             scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
             query = query.model_copy(update={"scope": scope})
         model = workspace_embedder(workspace).model
-        found = VectorIndexService(workspace).search(resolved.id, query, model)
+        found = run_similarity_search(workspace, resolved.id, query, model)
         return wire.similarity_search(found)
 
 

@@ -873,8 +873,11 @@ export const checkSequenceRunOut: Check<Schemas["SequenceRunOut"]> =
 export const checkSimilarityHitOut: Check<Schemas["SimilarityHitOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "score": [true, isNumber] } as const);
 
+export const checkTextQueryOut: Check<Schemas["TextQueryOut"]> =
+  /*#__PURE__*/ object({ "language": [true, isString], "limits": [true, isString], "model": [true, checkEmbeddingModelOut], "text": [true, isString] } as const);
+
 export const checkSimilaritySearchOut: Check<Schemas["SimilaritySearchOut"]> =
-  /*#__PURE__*/ object({ "considered": [true, isInteger], "evidence_revision": [true, isString], "extraction": [true, either([checkRegionExtractionOut, isNull] as const)], "hits": [true, arrayOf(checkSimilarityHitOut)], "identity": [true, isString], "metric": [true, isString], "model": [true, checkEmbeddingModelOut], "next_cursor": [true, either([isString, isNull] as const)], "scope": [true, checkSimilarityScopeOut], "score": [true, isString], "size": [true, isInteger], "subject_kind": [true, isString], "version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "considered": [true, isInteger], "evidence_revision": [true, isString], "extraction": [true, either([checkRegionExtractionOut, isNull] as const)], "hits": [true, arrayOf(checkSimilarityHitOut)], "identity": [true, isString], "metric": [true, isString], "model": [true, checkEmbeddingModelOut], "next_cursor": [true, either([isString, isNull] as const)], "scope": [true, checkSimilarityScopeOut], "score": [true, isString], "size": [true, isInteger], "subject_kind": [true, isString], "text": [true, either([checkTextQueryOut, isNull] as const)], "version": [true, isInteger] } as const);
 
 export const checkSourceCalibrationOut: Check<Schemas["SourceCalibrationOut"]> =
   /*#__PURE__*/ object({ "calibration": [true, either([checkCalibrationOut, isNull] as const)], "source_id": [true, isString] } as const);

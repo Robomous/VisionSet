@@ -3058,7 +3058,7 @@ def embedding_evidence(value: EmbeddingEvidence) -> shapes.EmbeddingEvidence:
 
 
 def similarity_search(value: SimilarityResult) -> shapes.SimilaritySearch:
-    """One page of the dataset images or regions nearest a subject already embedded."""
+    """One page of the dataset images or regions nearest a subject already embedded, or a text."""
     rule = value.extraction
     return {
         "identity": value.identity,
@@ -3075,6 +3075,14 @@ def similarity_search(value: SimilarityResult) -> shapes.SimilaritySearch:
             "mask_outside": rule.mask_outside,
         },
         "subject_kind": value.subject_kind.value,
+        "text": None
+        if value.text is None
+        else {
+            "text": value.text.text,
+            "model": embedding_model(value.text.model),
+            "language": value.text.language,
+            "limits": value.text.limits,
+        },
         "scope": {"kind": value.scope.kind.value, "id": str(value.scope.id)},
         "evidence_revision": value.evidence_revision,
         "size": value.size,

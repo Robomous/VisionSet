@@ -14367,7 +14367,7 @@
       },
       "SimilaritySearchBody": {
         "additionalProperties": false,
-        "description": "Search by one asset or one annotation's region that already has a current vector.",
+        "description": "Search by an asset or an annotation's region that has a current vector, or by text.",
         "properties": {
           "annotation_id": {
             "anyOf": [
@@ -14424,6 +14424,16 @@
               "splits": []
             }
           },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingSubjectKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "limit": {
             "default": 50,
             "maximum": 200.0,
@@ -14471,6 +14481,17 @@
             "default": true,
             "title": "Square",
             "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
           }
         },
         "title": "SimilaritySearchBody",
@@ -14542,6 +14563,16 @@
             "title": "Subject Kind",
             "type": "string"
           },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextQueryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -14555,6 +14586,7 @@
           "model",
           "extraction",
           "subject_kind",
+          "text",
           "scope",
           "evidence_revision",
           "size",
@@ -15831,6 +15863,35 @@
         "title": "Task",
         "type": "string",
         "x-visionset-open": true
+      },
+      "TextQueryOut": {
+        "additionalProperties": false,
+        "description": "The text searched with, the text side that encoded it, and the limits it is read under.",
+        "properties": {
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "limits": {
+            "title": "Limits",
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "model",
+          "language",
+          "limits"
+        ],
+        "title": "TextQueryOut",
+        "type": "object"
       },
       "TextSpecBody": {
         "additionalProperties": false,
@@ -29763,7 +29824,7 @@
     },
     "/projects/{project_id}/embeddings/search": {
       "post": {
-        "description": "The dataset images, or regions, nearest one asset or region that is already embedded.\n\nThe subject's own current vector under the curated model is the query; nothing is\nuploaded, no model runs and nothing is written. An asset searches asset vectors and a\nregion searches region vectors. Candidates are the dataset's trunk, or a release's images\nwith `release_id`; `filters` and `exclude_self` narrow them before they are ranked by\ncosine, best first, ties by asset, annotation, occurrence and key. Pages run to rank\n1,000. A subject with no current vector is `EMBEDDING_NOT_FOUND`; a region search over\na release, a split filter with no folds or a subject naming both or neither is\n`EMBEDDING_INVALID`; an unknown project, asset, annotation or release is\n`PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `ANNOTATION_NOT_FOUND` or `RELEASE_NOT_FOUND`; a\ncursor of another search is `ANALYTICS_TOKEN_INVALID`, and one issued before a vector or\nlabel changed `ANALYTICS_SELECTION_STALE`. The service also knows `DATASET_NOT_FOUND` and\n`ANALYTICS_SCOPE_UNSUPPORTED`, which a request here, scoped to its project's own dataset or\na release, never raises. See `docs/content/quality.md#similarity-search`.",
+        "description": "The dataset images, or regions, nearest one already embedded asset or region, or a text.\n\nThe subject's own current vector under the curated model is the query; nothing is uploaded\nor written, and for an asset or region subject no model runs. A `text` query runs the\ncurated SigLIP 2 text tower, which encodes it once, never stored, into the same space and\nranks `kind` vectors: English, at most 300 characters and 64 tokens, no prompt template. An\nasset searches asset vectors and a region searches region vectors. Candidates are the\ndataset's trunk, or a release's images with `release_id`; `filters` and `exclude_self`\nnarrow them before they are ranked by cosine, best first, ties by asset, annotation,\noccurrence and key. Pages run to rank 1,000. A subject with no current vector is\n`EMBEDDING_NOT_FOUND`; a region search over a release, a split filter with no folds, a\nsubject naming both or neither, a text beside either, or `kind` without text is\n`EMBEDDING_INVALID`; a blank, over-long, control or invisible-character text is\n`TEXT_QUERY_INVALID`; an encoder that is not the stored vectors' admitted pair is\n`TEXT_ENCODER_UNSUPPORTED`, and uncached weights `INFERENCE_CONNECTION_NOT_SET_UP`; an\nunknown project, asset, annotation or release is `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`,\n`ANNOTATION_NOT_FOUND` or `RELEASE_NOT_FOUND`; a cursor of another search is\n`ANALYTICS_TOKEN_INVALID`, and one issued before a vector or label changed\n`ANALYTICS_SELECTION_STALE`. The service also knows `DATASET_NOT_FOUND` and\n`ANALYTICS_SCOPE_UNSUPPORTED`, which a request here, scoped to its project's own dataset or\na release, never raises. See `docs/content/quality.md#similarity-search`.",
         "operationId": "search_similar",
         "parameters": [
           {

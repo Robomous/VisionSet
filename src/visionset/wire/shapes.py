@@ -2229,6 +2229,14 @@ class SimilarityHitRow(TypedDict):
 
 
 @closed
+class TextQueryEcho(TypedDict):
+    text: str
+    model: EmbeddingModelIdentity
+    language: str
+    limits: str
+
+
+@closed
 class SimilaritySearch(TypedDict):
     identity: str
     version: int
@@ -2237,6 +2245,7 @@ class SimilaritySearch(TypedDict):
     model: EmbeddingModelIdentity
     extraction: RegionExtractionRule | None
     subject_kind: str
+    text: TextQueryEcho | None
     scope: SimilarityScope
     evidence_revision: str
     size: int
