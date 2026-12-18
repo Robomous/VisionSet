@@ -97,6 +97,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.DepthWouldReplaceSupplied: "DEPTH_WOULD_REPLACE_SUPPLIED",
     errors.EmbeddingInvalid: "EMBEDDING_INVALID",
     errors.EmbeddingNotFound: "EMBEDDING_NOT_FOUND",
+    errors.TextQueryInvalid: "TEXT_QUERY_INVALID",
+    errors.TextEncoderUnsupported: "TEXT_ENCODER_UNSUPPORTED",
     errors.DestructiveSchemaChange: "DESTRUCTIVE_SCHEMA_CHANGE",
     errors.DisallowedGeometry: "DISALLOWED_GEOMETRY",
     errors.DuplicateClassificationTag: "DUPLICATE_CLASSIFICATION_TAG",

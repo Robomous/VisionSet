@@ -204,6 +204,8 @@ from visionset.kernel import (
     SourceNotSequence,
     StaleWrite,
     SuggestionCandidatesExceeded,
+    TextEncoderUnsupported,
+    TextQueryInvalid,
     ThumbnailNotCached,
     TokenNameTaken,
     TokenNotFound,
@@ -699,6 +701,8 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     DepthResolutionMismatch: _Http(422),
     DepthMapInvalid: _Http(422),
     EmbeddingInvalid: _Http(422),
+    TextQueryInvalid: _Http(422),
+    TextEncoderUnsupported: _Http(422),
     # A source's kind and an occurrence's asset are fixed, so no state change
     # makes the same track request fit.
     SourceNotSequence: _Http(422),

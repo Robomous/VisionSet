@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-202 codes, alphabetical.
+204 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -180,6 +180,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `SOURCE_NOT_SEQUENCE` | 422 | A track was asked of a source that is not a sequence. |  |  |
 | `STALE_WRITE` | 409 | Something moved between the caller's read and the caller's write. |  |  |
 | `SUGGESTION_CANDIDATES_EXCEEDED` | 422 | A suggestion request names more candidate regions than one call may score. |  |  |
+| `TEXT_ENCODER_UNSUPPORTED` | 422 | The text encoder is not the curated, admitted pair of the stored image vectors. |  |  |
+| `TEXT_QUERY_INVALID` | 422 | A text query is not one the text encoder reads: empty, too long, or not plain text. |  |  |
 | `THUMBNAIL_NOT_CACHED` | 404 | No preview has been rendered for this asset. | Call `backfill_thumbnails` for this project to render the missing previews, or ask for `full=true` to read the original bytes. |  |
 | `TOKEN_NAME_TAKEN` | 409 | Another token in this workspace already uses that name. |  |  |
 | `TOKEN_NOT_FOUND` | 404 | No API token with that id or name lives in this workspace. |  |  |

@@ -487,6 +487,12 @@
     "SuggestionCandidatesExceeded": [
       "VisionSetError"
     ],
+    "TextEncoderUnsupported": [
+      "VisionSetError"
+    ],
+    "TextQueryInvalid": [
+      "VisionSetError"
+    ],
     "ThumbnailNotCached": [
       "VisionSetError"
     ],
@@ -806,6 +812,8 @@
     "SourceNotSequence": "SOURCE_NOT_SEQUENCE",
     "StaleWrite": "STALE_WRITE",
     "SuggestionCandidatesExceeded": "SUGGESTION_CANDIDATES_EXCEEDED",
+    "TextEncoderUnsupported": "TEXT_ENCODER_UNSUPPORTED",
+    "TextQueryInvalid": "TEXT_QUERY_INVALID",
     "ThumbnailNotCached": "THUMBNAIL_NOT_CACHED",
     "TokenNameTaken": "TOKEN_NAME_TAKEN",
     "TokenNotFound": "TOKEN_NOT_FOUND",
@@ -1496,7 +1504,7 @@
         "build": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "EmbeddingSubjectKind", "default": "<EmbeddingSubjectKind.ASSET: 'asset'>", "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}, {"annotation": "RegionExtraction", "default": "RegionExtraction(context_margin=0.1, min_side=32, square=True, mask_outside=False)", "kind": "POSITIONAL_OR_KEYWORD", "name": "extraction"}], "returns": "VectorIndex"},
         "query": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "VectorIndex", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "index"}, {"annotation": "EmbeddingVector", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "vector"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "k"}, {"annotation": "Collection[UUID] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "members"}], "returns": "VectorQueryResult"},
         "rebuild": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "VectorIndex", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "index"}], "returns": "VectorIndex"},
-        "search": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SimilarityQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "SimilarityResult"}
+        "search": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SimilarityQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "TextEmbeddingProvider | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "encoder"}], "returns": "SimilarityResult"}
       }
     },
     "VideoImportService": {

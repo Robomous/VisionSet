@@ -761,6 +761,24 @@ class EmbeddingNotFound(VisionSetError):
     """The asset holds no stored embedding under that key."""
 
 
+class TextQueryInvalid(VisionSetError):
+    """A text query is not one the text encoder reads: empty, too long, or not plain text.
+
+    Blank once trimmed, longer than the character bound or the encoder's token window,
+    holding a control character, or not a string at all. A query is never truncated. The
+    remedy is a shorter, plain description.
+    """
+
+
+class TextEncoderUnsupported(VisionSetError):
+    """The text encoder is not the curated, admitted pair of the stored image vectors.
+
+    Another checkpoint, one whose admission is not ``admitted``, or one whose text lands
+    in another space than the vectors searched: incompatible spaces are never compared.
+    Refused before any model runs.
+    """
+
+
 class DepthWouldReplaceSupplied(VisionSetError):
     """A model's estimate would replace a depth map that was supplied, measured or imported.
 

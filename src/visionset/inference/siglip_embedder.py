@@ -358,6 +358,13 @@ def workspace_embedder(workspace: WorkspaceService, *, device: str = CPU) -> Sig
     inside :func:`embedding_session`.
     """
 
+    return SiglipEmbedder(
+        blob_reader(workspace), device=device, classifier=shared_classifier(device)
+    )
+
+
+def shared_classifier(device: str = CPU) -> SiglipClassifier:
+    """This process's one curated SigLIP 2 model on ``device``; constructing it loads nothing."""
     key = (DEFAULT_MODEL_ID, DEFAULT_REVISION, device)
     with _RUN_GUARD:
         classifier = _CLASSIFIERS.get(key)
@@ -366,7 +373,14 @@ def workspace_embedder(workspace: WorkspaceService, *, device: str = CPU) -> Sig
                 DEFAULT_MODEL_ID, DEFAULT_REVISION, device=device, precision=None
             )
             _CLASSIFIERS[key] = classifier
-    return SiglipEmbedder(blob_reader(workspace), device=device, classifier=classifier)
+    return classifier
+
+
+@contextmanager
+def model_held() -> Iterator[None]:
+    """The shared model, held by one run at a time, image or text."""
+    with _RUN:
+        yield
 
 
 @contextmanager
@@ -374,5 +388,5 @@ def embedding_session(
     workspace: WorkspaceService, *, device: str = CPU
 ) -> Iterator[SiglipEmbedder]:
     """The shared embedder, held by one run at a time so concurrent requests never load twice."""
-    with _RUN:
+    with model_held():
         yield workspace_embedder(workspace, device=device)
