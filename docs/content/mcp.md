@@ -46,7 +46,7 @@ Cursor, OpenCode and every other client use the configuration above.
 
 ### Destructive tools are not offered unless you ask
 
-`delete_project`, `delete_batch`, `delete_inference_connection` and `delete_preprocessing_recipe` are **absent from the listing** unless the server was started
+`delete_project`, `delete_batch`, `delete_inference_connection`, `delete_preprocessing_recipe` and `delete_curation_view` are **absent from the listing** unless the server was started
 with `--allow-destructive` (or, for the module form, `VISIONSET_MCP_ALLOW_DESTRUCTIVE=1`):
 
 ```json
@@ -315,6 +315,13 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `query_analytics` | One metric over a project's dataset trunk, or a release with `tag`: unit, denominator, coverage, provenance, the evidence revision and buckets in key order, at most `limit` (default 50, at most 200) with `next_cursor`, each with a `selection.token`. An unserved metric is `status=unavailable` with a reason. Reads only. |
 | `compare_analytics` | One metric over two sides of a project, each its trunk, a release (`*_tag`) or a selection token (`*_selection`): both full results, `compatible` with the `incompatibilities` that withhold every delta, per-key `deltas`, and `overlap` tokens for the shared and one-sided assets. Sides of two projects are `ANALYTICS_COMPARISON_REFUSED`. Reads only. See [analytics](analytics.md#comparing-two-sides). |
 | `list_selection_occurrences` | The asset and frame-occurrence ids behind a selection token, paged with `limit` and `offset`. A token whose scope changed is `ANALYTICS_SELECTION_STALE`: query again. |
+| `create_curation_view` | Save a [curation view](curation.md) on a project: what to compute (`kind`), over the dataset trunk or a release (`tag`), with every default written into the stored spec. `mode="frozen"` computes it now and keeps its ordered ids. |
+| `list_curation_views` | A project's saved curation views, oldest first, each with its revision count. |
+| `get_curation_view` | A view's revision, a page of its ordered items, and its evidence against the workspace now: `fresh`, `stale` or `missing`. Never recomputes. |
+| `revise_curation_view` | Add a revision with a new spec; earlier revisions are kept. |
+| `run_curation_view` | Compute a query view again as a new revision; review statuses carry over by item key. A frozen view is `CURATION_VIEW_FROZEN`. |
+| `freeze_curation_view` | Compute a view's spec and keep the ordered result as a frozen revision. |
+| `set_curation_item_status` | Mark one item `pending`, `reviewed` or `skipped`. Bookkeeping on the view only: no label, job, dataset or release changes. |
 | `list_formats` | Installed exporters, which are lossy, what each can write, and the targets it writes for. |
 | `list_export_targets` | The models a release can be exported for, each with the format it resolves to and its hints. |
 | `format_matrix` | Every installed importer and exporter once per direction, with its geometries, lossiness and the tests recorded for it ([verification matrix](architecture/backend/formats.md#verification-matrix)). |
@@ -388,6 +395,7 @@ is left out of a backup, are in [workspaces.md](workspaces.md#backup-verify-and-
 | `delete_project` | **Destructive.** Removes the project, its dataset, its batches, its jobs and its annotations. Requires `confirm: true` as well - the parameter is unchanged; what changed is that the tool is not in the listing unless somebody started the server for it. |
 | `delete_inference_connection` | **Destructive.** Removes a model connection's configuration and nothing else: annotations keep their model provenance (identity is copied at write time), and cached weights stay on disk. Requires `confirm: true`. |
 | `delete_preprocessing_recipe` | **Destructive.** Removes a pre-processing recipe and nothing else: every export that used it kept its own copy of the spec. Requires `confirm: true`. |
+| `delete_curation_view` | **Destructive.** Removes a saved curation view, its revisions and their review statuses, and nothing a view names. Requires `confirm: true`. |
 
 ## `get_asset_image`, and the coordinate frame
 
@@ -524,7 +532,7 @@ Never merged into one, because they guard different things:
 
 | | guards | on |
 | --- | --- | --- |
-| `confirm` | destroying data | `delete_project`, `delete_batch`, `delete_inference_connection`, `delete_preprocessing_recipe` |
+| `confirm` | destroying data | `delete_project`, `delete_batch`, `delete_inference_connection`, `delete_preprocessing_recipe`, `delete_curation_view` |
 | `allow_destructive` | narrowing a contract | `create_schema_version`, `publish_schema_draft` |
 | `allow_lossy` | emitting an incomplete copy of something that stays intact | `export_release` |
 

@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-205 codes, alphabetical.
+210 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -57,6 +57,11 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `CONFIRMATION_REQUIRED` | 409 | A destructive operation was called without ``confirm=True``. |  | `confirm` |
 | `CONSTRAINT_VIOLATED` | 500 | The store refused a write that broke one of its constraints. |  |  |
 | `CORRUPT_MEDIA` | 422 | An accepted format whose bytes will not decode. |  |  |
+| `CURATION_ITEM_NOT_FOUND` | 404 | The view's revision holds no item under that key. |  |  |
+| `CURATION_VIEW_FROZEN` | 409 | The view's newest revision is frozen, so it is not rerun. |  |  |
+| `CURATION_VIEW_NAME_TAKEN` | 409 | Another curation view of this project already carries that name. |  |  |
+| `CURATION_VIEW_NOT_FOUND` | 404 | The project has no curation view under that name, or the view no such revision. |  |  |
+| `CURATION_VIEW_SPEC_INVALID` | 422 | A curation view's spec cannot be stored or run as written. |  |  |
 | `DATASET_NOT_FOUND` | 404 | No dataset with that id lives in this workspace. |  |  |
 | `DEPTH_MAP_INVALID` | 422 | A depth map is not a metric depth raster this build can store. |  |  |
 | `DEPTH_NOT_APPLICABLE` | 409 | A depth map was offered for an asset that has no pixel grid to carry one. |  |  |

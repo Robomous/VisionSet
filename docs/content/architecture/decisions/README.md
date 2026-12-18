@@ -90,6 +90,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | [A vector index is an exact cosine scan over stored embeddings](a-vector-index-is-an-exact-scan-over-stored-embeddings.md) | Nearest vectors are found by scoring every current vector of one model and subject kind with a reproducible `fsum` cosine, ties broken by subject; the index is derived and stores nothing, a rebuild equals a fresh build, and no ANN is shipped. |
 | [A near-duplicate group is an anchored clique](a-near-duplicate-group-is-an-anchored-clique.md) | Exact duplicates are a content digest; near duplicates are stored vectors at least a threshold apart in cosine, retrieved from the exact index and scored again, grouped so that every pair in a group clears the threshold, with chains reported as bridges, never merged. |
 
+## Saved curation views
+
+| Page | The rule |
+| --- | --- |
+| [A saved view records its evidence and never recomputes](a-saved-view-records-its-evidence-and-never-recomputes.md) | A curation view wraps an existing computation with a normalized spec and immutable revisions; a computed revision records its scope, algorithm and vector evidence, a read reports `fresh`, `stale` or `missing` without recomputing, and review status writes through to nothing. |
+
 ## Tracking across frames
 
 | Page | The rule |

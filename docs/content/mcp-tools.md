@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-137 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+144 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -117,6 +117,13 @@ error envelope, and the three gate words.
 | `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Measure one metric over a project's dataset trunk, or over a release with `tag`. |
 | `compare_analytics` | `project`, `metric`, `baseline_tag`?, `baseline_selection`?, `proposed_tag`?, `proposed_selection`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `mode`?, `embedding_model`? | Compare one metric over two sides of a project: its trunk, a release, or a selection. |
 | `list_selection_occurrences` | `token`, `limit`?, `offset`? | List the asset and frame-occurrence ids behind a selection, by asset then occurrence. |
+| `list_curation_views` | `project` | List a project's saved curation views, oldest first, each with its revision count. |
+| `get_curation_view` | `project`, `name`, `revision`?, `status`?, `limit`?, `offset`? | Read a saved view: its spec, a page of its ordered items, and whether it is current. |
+| `create_curation_view` | `project`, `name`, `kind`, `tag`?, `spec`?, `mode`? | Save a curation view: what to compute, over which scope, with which parameters. |
+| `revise_curation_view` | `project`, `name`, `kind`, `tag`?, `spec`?, `mode`? | Add a revision with a new spec. Earlier revisions and their items are kept unchanged. |
+| `run_curation_view` | `project`, `name` | Compute a view's newest spec again and store the result as a new revision. |
+| `freeze_curation_view` | `project`, `name` | Compute a view's newest spec and keep its ordered result as a frozen revision. |
+| `set_curation_item_status` | `project`, `name`, `key`, `status`, `revision`? | Record one item's review status on the view. |
 | `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`?, `exclude_estimated_depth`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |
 | `list_release_assets` | `project`, `tag`, `split`?, `limit`?, `offset`? | List the assets a release froze, a page at a time, without its annotations. |
@@ -163,3 +170,4 @@ Absent from the listing unless the server was started for them (#108). A `confir
 | `delete_project` | `project`, `confirm`? | Delete a project and everything under it. Destructive; requires `confirm=true`. |
 | `delete_inference_connection` | `connection`, `confirm`? | Remove a connection. Annotations keep the model provenance they recorded. |
 | `delete_preprocessing_recipe` | `project`, `name`, `confirm`? | Delete a pre-processing recipe. Destructive; requires `confirm=true`. |
+| `delete_curation_view` | `project`, `name`, `confirm`? | Delete a saved curation view. Destructive; requires `confirm=true`. |
