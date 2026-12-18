@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-204 codes, alphabetical.
+205 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -119,6 +119,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_PARTITION` | 422 | The proposed segments are not an exact partition of the batch. |  |  |
 | `INVALID_PROJECTION_PARAMETERS` | 422 | A projection parameter is out of range, needs a ``limit`` it was not given, contradicts the kind (a class minimum needs region vectors), or asks for class minimums above the ``limit``. |  |  |
 | `INVALID_REPRESENTATIVENESS_PARAMETERS` | 422 | An embedding-representativeness parameter is out of range, not finite, or contradicts the kind (grouping by class needs region vectors). |  |  |
+| `INVALID_REVIEW_QUEUE_PARAMETERS` | 422 | A review-queue parameter or weight is out of range or not finite, or every weight is 0. |  |  |
 | `INVALID_SCHEMA` | 422 | A proposed schema version is not a valid schema. |  |  |
 | `INVALID_SEQUENCE_RANGE` | 422 | A sequence range does not start and end at held positions, or covers too many. |  |  |
 | `INVALID_SEQUENCE_REQUEST` | 422 | A sequence request is malformed, or not one source's ordered frames, seeded on them. |  |  |

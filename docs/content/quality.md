@@ -537,6 +537,181 @@ about the method's limits:
 - Two real objects of one class overlapping at `duplicate_iou` or more collapse into one prediction
   before matching, so the second is never suggested.
 
+## Review queues
+
+A review queue orders review candidates for a person to look at: which suspect label, suggested
+missing object or other task to open first. It ranks only what the caller supplies, under weights
+the caller can change, and is read only like the reports above: **every item is a candidate to
+review, not a confirmed error**. Nothing is labeled, no asset, batch, job or annotation moves, and
+no model runs, so runtime admission stays the explicit step it is wherever predictions are made.
+It does not retrain anything and makes no claim about a model trained on what is reviewed.
+
+```python
+evidence = review_evidence(suspect=suspect_report, missing=missing_report, reviewed=done)
+quality.rank_review_queue(dataset.id, evidence)
+quality.rank_review_queue(
+    dataset.id,
+    evidence,
+    ReviewQueueParameters(size=20, weights=ReviewWeights(diversity=2.0), max_per_sequence=3),
+    embedding_model=model,
+)
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.rank_review_queue(dataset_id, evidence=None, parameters=None, *, embedding_model=None)` |
+| REST | `POST /datasets/{id}/review-queue?size=&seed=&...` with body `{"candidates": [...], "suspect_report": REPORT, "missing_report": REPORT, "reviewed": [...], "reopen": [...], "reopen_all": false}` |
+| CLI | `visionset dataset review-queue -p PROJECT [--evidence FILE] [--size N] [--seed N] [--reopen KEY ...] [--reopen-all] [--vectors] [--json]` |
+| MCP | `get_review_queue(project, candidates?, suspect_report?, missing_report?, reviewed?, reopen?, reopen_all?, size?, seed?, ...)` |
+
+Every surface returns the same queue for the same state, evidence and parameters. The CLI exits 0
+whenever the queue was produced; its `FILE` is `{"candidates": [...], "suspect": REPORT,
+"missing": REPORT, "reviewed": [...], "reopen": [...]}`, where each `REPORT` is the `--json`
+output of `dataset suspect-annotations` or `dataset missing-annotations`. `--vectors`, and
+`use_vectors` over MCP and REST, measure diversity with the curated embedding model's stored
+vectors. Over REST a malformed report, a repeated key or a `reopen` key that was not reviewed is
+422 `VALIDATION_ERROR`.
+
+### What a candidate is
+
+A candidate has a `key` distinct within the evidence (1 to 1,024 characters), a `kind` (any label
+of 1 to 64 characters), a `unit_id` (a trunk member's asset id or a frame occurrence of one; anything
+else is refused with `ASSET_NOT_IN_DATASET`), a `label_class`, and optionally the `annotation_id`
+it is about, a `model`, a `reason`, and its evidence:
+
+- `probabilities`: a **full class distribution**, at least two classes whose probabilities sum to 1
+  within 0.001;
+- `disagreement`: how strongly the evidence disagrees with what is stored, in [0, 1];
+- `confidence`: a model's reported confidence in its own label, in [0, 1].
+
+`review_evidence` builds the evidence from candidates you hold and from what a
+[suspect](#suspect-annotations) and a [missing-annotation](#missing-annotations) report list. A
+finding becomes a `suspect_class`, `suspect_geometry` or `suspect_duplicate` candidate keyed
+`suspect/KIND/MODEL/ANNOTATION/RELATED` (`-` for no model) and a suggestion a `missing` candidate
+keyed `missing/MODEL/PREDICTION`; each carries its report's score as `disagreement`, its reason, and
+its unit id, so an occurrence keeps its own identity. A `reviewed_negative` suggestion contradicts
+what a person stated, so it becomes a `missing_reviewed_negative` candidate that is already
+reviewed. Each report lists at most 20 entries: `sources` records every report used with its
+exact `count`, how many it `listed` and whether it was `truncated`. For a longer queue, build the
+candidates from your own evidence. At most 10,000 candidates and 10,000 reviewed keys are accepted.
+
+### Reviewed candidates and reopening
+
+`reviewed` names the keys a person already reviewed; they are left out of the queue and counted in
+`reviewed_excluded`. `reopen` names reviewed keys to queue again, and `reopen_all` reopens every one;
+a reopened item says so in `reopened` and its reason. A `reopen` key that was not reviewed is a
+validation error. A candidate whose `annotation_id` is no longer stored on its asset was acted on
+since its evidence was gathered, or was never one of its labels: it is counted in `gone`, never
+queued, so a mistyped id drops its candidate rather than refusing the call.
+
+### How the queue is ranked
+
+The queue is built greedily, at most `size` items. At each step every open candidate gets three
+components, each normalized on its own to [0, 1]:
+
+| Component | Raw value | Normalized |
+| --- | --- | --- |
+| `uncertainty` | the normalized entropy of `probabilities` (`uncertainty=entropy`, the default) or one minus the margin between its top two (`margin`); without a full distribution, the proxy `disagreement`, else one minus `confidence`, else 0 | min-max over the eligible candidates; 0 for all when they are equal |
+| `diversity` | the distance to the nearest item already queued: greedy k-center | divided by the largest such distance among the open candidates; 1 for everyone at the first step |
+| `coverage` | how many of its class and its group (the sequence it sits in, or its asset when it is in none) the queue does not hold yet | divided by the most any open candidate adds |
+
+The candidate with the highest weighted mean of the three is taken. A tie, after rounding the score
+to 9 places, goes to the candidate earlier in a permutation of the keys drawn from `seed`, and the
+item says `tied`. `max_per_class` and `max_per_sequence` cap how many items one class or one
+sequence may take; a candidate that would pass a cap is not open, and when the caps stop the
+queue before `size` the rest are counted in `held_by_quota`.
+
+The distance between two candidates is half the cosine distance of their assets' stored whole-image
+vectors under `embedding_model` (`vector`), or the share of asset, class and group they differ in
+(`categorical`). The two are not on comparable scales, so one queue uses one of them: vectors only
+when every eligible candidate's asset holds a usable one, categorical otherwise. Vectors are read
+only for the candidates' assets, and only when there are at most 500; `vector_reason` says why none
+were used. A frame
+occurrence's sequence is its source; an asset unit's is the source of its first occurrence.
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `size` | 50 | 1 to 500 |
+| `weights` (`uncertainty`, `diversity`, `coverage`) | 1, 1, 1 | each 0 to 1,000, at least one above 0 |
+| `seed` | 0 | 0 to 2,147,483,647 |
+| `uncertainty` | `entropy` | `entropy` or `margin` |
+| `max_per_class`, `max_per_sequence` | none | 1 to 10,000 |
+
+A value out of range or not finite, or every weight 0, is refused with
+`INVALID_REVIEW_QUEUE_PARAMETERS` before anything is read. None of the defaults is calibrated. Raw
+uncertainty is rounded to 9 places before it is normalized, so values equal but for float noise
+normalize equally. Each step weighs every open candidate, so the cost grows with `size` times the
+number of candidates: seconds, not milliseconds, at 10,000 candidates and a `size` of 500.
+
+### What a review queue carries
+
+`version` (currently 1), `subject_id` (the dataset's id), the `parameters`, a read-only `note`,
+`workspace_revision` (a digest of what was read: each candidate's asset, label revision and
+sequence, and the vectors used), `evidence_revision` (a digest of the supplied evidence, in any
+order), `sources`, `embedding_model`, `vectors` (eligible candidates' assets with a vector) and
+`vector_reason`, then the counts `candidates`, `gone`, `reviewed_excluded`, `eligible`,
+`reopened`, `queued`, `remaining`, `held_by_quota` and `ties`, `uncertainty_sources` (how many
+eligible candidates took each source), and `items`. Equal revisions and parameters give an equal
+queue; the queue carries no time.
+
+Each item has its `rank`, `key`, `kind`, `unit_id`, `asset_id`, `annotation_id` with its current
+`annotation_revision`, `sequence_id`, `label_class`, `model`, `score` (the weighted mean, rounded
+to 4 places), the three `components`, the raw `uncertainty` and its `uncertainty_source`
+(`entropy`, `margin`, `disagreement`, `confidence` or `none`), the `distance` to the nearest
+earlier item with its `distance_basis`, `adds_class` and `adds_group`, `tied`, `reopened`, a
+`reason`, and the candidate's own `evidence` text.
+
+### Measured on a synthetic review pool
+
+The selected method is the one above. `tests/kernel/test_review_queue_evaluation.py` compares four
+orderings of one seeded synthetic candidate pool: no image content, no real model, no annotator
+and no public dataset. The numbers describe that pool only.
+
+- **Pool:** 12 sequences of 10 frames, each frame with a 16-dimensional unit vector near its
+  sequence's centre, two candidates a frame (240), of classes `car`, `person`, `van` and `bike` at
+  shares 0.5, 0.25, 0.15 and 0.1. Errors are drawn at a rate of 0.06 by default, 0.45 in six
+  seeded hard sequence and class pairs, and 0.7 in one **near-duplicate sequence** whose 20
+  candidates are all `car`, whose frames almost coincide, and whose evidence is a near-flat
+  distribution; 30 candidates are errors, 9 of them in that sequence. An error cluster is a sequence and class holding an error; there are 14.
+- **Simulated evidence:** 40 % of the other candidates carry a four-class distribution whose top
+  share is 0.3 to 0.75 for an error and 0.45 to 0.95 otherwise, 40 % a `disagreement` of 0.35 to
+  0.95 or 0.05 to 0.8, and 20 % a `confidence` of 0.3 to 0.8 or 0.45 to 0.99, so the evidence
+  overlaps.
+- **Orderings:** a random order (the mean of 20 seeds), the queue with weights 1, 0, 0
+  (uncertainty only), 0, 1, 0 (diversity only), and the defaults 1, 1, 1, all with vectors and
+  seed 0.
+- **Scoring at K = 20 and 40:** precision at K is the share of the first K that are errors;
+  coverage the share of error clusters with an error among them; and **simulated effort per error
+  found** prices the first K in order under a made-up cost model, never measured annotator data:
+  1 to review an item, 0.5 more when it is in another sequence than the previous one, and 1, 2 or
+  3 more to correct a class, a geometry or a missing object. "Near-duplicates" counts items from
+  the near-duplicate sequence.
+
+| Ordering | Precision at 20 | Coverage at 20 | Simulated effort per error at 20 | Near-duplicates at 20 | Precision at 40 | Coverage at 40 | Simulated effort per error at 40 | Near-duplicates at 40 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| random (mean of 20 seeds) | 0.1375 | 0.1714 | 12.4545 | 1.95 | 0.135 | 0.3143 | 12.662 | 3.85 |
+| uncertainty only (weights 1, 0, 0) | 0.6 | 0.4286 | 3.875 | 12 | 0.45 | 0.5714 | 4.9722 | 18 |
+| diversity only (weights 0, 1, 0) | 0.05 | 0.0714 | 31.5 | 1 | 0.075 | 0.2143 | 21.8333 | 1 |
+| combined (defaults 1, 1, 1) | 0.4 | 0.5 | 5.8125 | 1 | 0.3 | 0.6429 | 7.0417 | 1 |
+
+The test pins these numbers and the table, requires the combined queue to cover more error clusters
+than uncertainty alone and to beat the random order on both precision and coverage, and checks
+that a pool whose errors are shuffled away from the evidence loses that precision. What the pool
+shows, and what it does not:
+
+- Uncertainty alone spends 12 of its first 20 items on one near-duplicate sequence and finds 6 of
+  that sequence's 9 errors, which are one repeated mistake. The combined queue takes one item
+  there and spreads over more sequences and classes: higher coverage, lower precision and a higher
+  simulated effort per error found. Which trade suits a review depends on whether repeated errors
+  are worth finding one by one; the weights are the knob.
+- Diversity alone ignores the evidence and does worse than chance on this pool: k-center favours
+  frames far from the rest, and errors here are not.
+- The uncertainty proxies are mixed on one scale, so a pool whose candidates carry different kinds
+  of evidence ranks them against each other as if they were comparable; they are not calibrated.
+- The cost model is invented to make the effort column computable. It is not a measurement of any
+  annotator, and no learning curve was run, so nothing here says that reviewing in this order
+  trains a better model.
+
 ## Embedding evidence
 
 The embedding-evidence report says which trunk members carry stored embeddings and which stored

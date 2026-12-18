@@ -1969,6 +1969,91 @@ class EmbeddingModelIdentity(TypedDict):
 
 
 @closed
+class ReviewWeights(TypedDict):
+    uncertainty: float
+    diversity: float
+    coverage: float
+
+
+@closed
+class ReviewQueueParameters(TypedDict):
+    size: int
+    weights: ReviewWeights
+    seed: int
+    uncertainty: str
+    max_per_class: int | None
+    max_per_sequence: int | None
+
+
+@closed
+class ReviewSource(TypedDict):
+    name: str
+    version: int
+    subject_id: str
+    count: int
+    listed: int
+    truncated: bool
+
+
+@closed
+class ReviewComponents(TypedDict):
+    uncertainty: float
+    diversity: float
+    coverage: float
+
+
+@closed
+class ReviewItem(TypedDict):
+    rank: int
+    key: str
+    kind: str
+    unit_id: str
+    asset_id: str
+    annotation_id: str | None
+    annotation_revision: str | None
+    sequence_id: str | None
+    label_class: str
+    model: str | None
+    score: float
+    components: ReviewComponents
+    uncertainty: float
+    uncertainty_source: str
+    distance: float | None
+    distance_basis: str | None
+    adds_class: bool
+    adds_group: bool
+    tied: bool
+    reopened: bool
+    reason: str
+    evidence: str | None
+
+
+@closed
+class ReviewQueue(TypedDict):
+    version: int
+    subject_id: str
+    parameters: ReviewQueueParameters
+    note: str
+    workspace_revision: str
+    evidence_revision: str
+    sources: list[ReviewSource]
+    embedding_model: EmbeddingModelIdentity | None
+    vectors: int
+    vector_reason: str | None
+    candidates: int
+    gone: int
+    reviewed_excluded: int
+    eligible: int
+    reopened: int
+    queued: int
+    remaining: int
+    held_by_quota: int
+    ties: int
+    uncertainty_sources: dict[str, int]
+    items: list[ReviewItem]
+
+
+@closed
 class EmbeddingOutcomeRow(TypedDict):
     kind: str
     asset_id: str

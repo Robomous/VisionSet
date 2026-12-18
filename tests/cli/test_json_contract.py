@@ -71,6 +71,7 @@ from tests.fixtures.samples import (
     RECIPE_ASSESSMENT_REFUSED,
     RECIPE_USAGE,
     RELEASE,
+    REVIEW_QUEUE,
     SCHEMA_CHANGE_PREVIEW,
     SCHEMA_DIFF,
     SCHEMA_DRAFT,
@@ -236,6 +237,7 @@ from visionset.server import (
     inference_models,
     models,
     near_duplicate_models,
+    review_queue_models,
     signal_models,
     similarity_models,
 )
@@ -1049,6 +1051,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.suspect_annotation_report(SUSPECT_ANNOTATION_REPORT),
         signal_models.SuspectAnnotationReportOut,
     ),
+    ("review_queue", wire.review_queue(REVIEW_QUEUE), review_queue_models.ReviewQueueOut),
     (
         "embedding_evidence",
         wire.embedding_evidence(EMBEDDING_EVIDENCE),
@@ -1796,6 +1799,7 @@ SHAPES: dict[str, Any] = {
     "missing_annotation_report": shapes.MissingAnnotationReport,
     "split_leakage": shapes.SplitLeakage,
     "split_leakage_without_a_model": shapes.SplitLeakage,
+    "review_queue": shapes.ReviewQueue,
     "analytics_metric_info": wire_analytics.AnalyticsMetricInfo,
     "analytics_metric_page": wire_analytics.AnalyticsMetricPage,
     "analytics_result": wire_analytics.AnalyticsResult,

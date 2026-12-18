@@ -69,6 +69,9 @@ from visionset.kernel.domain import (
     RegionNow,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    ReviewEvidence,
+    ReviewQueue,
+    ReviewQueueParameters,
     SplitFold,
     SplitLeakageEvidence,
     SplitLeakageQuery,
@@ -80,10 +83,19 @@ from visionset.kernel.domain import (
     SuspectPredictions,
     SuspicionThresholds,
     UnreviewedBatch,
+    annotation_revision,
     assess_embedding_evidence,
     asset_embedding_key,
 )
-from visionset.kernel.domain.embedding_outliers import OutlierSubject, assess_outliers, too_many
+from visionset.kernel.domain.embedding_outliers import (
+    OUTLIER_MAX_VECTORS,
+    OutlierSubject,
+    assess_outliers,
+    digest_of,
+    too_many,
+    unit_of,
+    usable,
+)
 from visionset.kernel.domain.embedding_projection import assess_projection, sample_names
 from visionset.kernel.domain.embedding_representativeness import (
     GroupedSubject,
@@ -110,6 +122,7 @@ from visionset.kernel.domain.near_duplicates import (
 )
 from visionset.kernel.domain.prediction_comparison import GeometryMetric, measurable
 from visionset.kernel.domain.quality import assemble, capped
+from visionset.kernel.domain.review_queue import PlacedCandidate, build_review_queue
 from visionset.kernel.domain.split_leakage import (
     FOLD_ORDER,
     AssetPair,
@@ -575,6 +588,118 @@ class QualityService:
             ignored_regions=len(given.ignored),
             thresholds=limits,
             units=outcomes,
+        )
+
+    def rank_review_queue(
+        self,
+        dataset_id: UUID,
+        evidence: ReviewEvidence | None = None,
+        parameters: ReviewQueueParameters | None = None,
+        *,
+        embedding_model: EmbeddingModel | None = None,
+    ) -> ReviewQueue:
+        """Rank supplied review candidates on the trunk for a person to look at.
+
+        Read-only: nothing is labeled, and no asset, batch, job or annotation moves. Runs no
+        model, so no runtime admission is consulted: ``evidence`` holds candidates the caller
+        built, each naming a member's asset id or a frame occurrence of one as its
+        ``unit_id``. A candidate naming a label no longer stored on its asset is counted as
+        ``gone`` and left out. With ``embedding_model``, the stored whole-image vectors of the
+        candidates' assets measure diversity when there are at most 500 and every eligible
+        candidate's asset holds one; otherwise a categorical distance does. Equal workspace
+        state, evidence and parameters give an equal queue, in any input order.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            AssetNotInDataset: a candidate's ``unit_id`` names neither a member nor a frame
+                occurrence of one.
+            WorkspaceCorrupt: a current vector's blob is gone or altered.
+        """
+        limits = parameters or ReviewQueueParameters()
+        given = evidence or ReviewEvidence()
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = {one.id: one for one in assets_of(uow, dataset)}
+            units = _prediction_units(uow, dataset_id, given.unit_ids(), set(members))
+            held = sorted(set(units.values()))
+            labels = {
+                asset_id: {one.id: one for one in uow.annotations.list(asset_id)}
+                for asset_id in held
+            }
+            sequences = _sequences(uow, units)
+            scan = (
+                None
+                if embedding_model is None
+                else _scan(
+                    uow,
+                    [members[asset_id] for asset_id in held],
+                    embedding_model,
+                    EmbeddingSubjectKind.ASSET,
+                    DEFAULT_REGION_EXTRACTION,
+                )
+            )
+        placed: list[PlacedCandidate] = []
+        gone: list[str] = []
+        for one in given.candidates:
+            asset_id = units[one.unit_id]
+            label = None if one.annotation_id is None else labels[asset_id].get(one.annotation_id)
+            if one.annotation_id is not None and label is None:
+                gone.append(one.key)
+                continue
+            placed.append(
+                PlacedCandidate(
+                    candidate=one,
+                    asset_id=asset_id,
+                    sequence_id=sequences[one.unit_id],
+                    annotation_revision=None if label is None else annotation_revision(label),
+                )
+            )
+        vectors, reason, digest = self._review_vectors(dataset.project_id, scan, embedding_model)
+        return build_review_queue(
+            subject_id=str(dataset.id),
+            evidence=given,
+            parameters=limits,
+            placed=placed,
+            gone=gone,
+            vectors=vectors,
+            embedding_model=embedding_model,
+            vector_reason=reason,
+            vector_digest=digest,
+        )
+
+    def _review_vectors(
+        self, project_id: UUID, scan: _Scan | None, model: EmbeddingModel | None
+    ) -> tuple[dict[UUID, tuple[float, ...]], str | None, str | None]:
+        """Unit whole-image vectors by asset, why none were read, and a digest of those used."""
+        if scan is None or model is None:
+            return {}, "no embedding model was given: distances are categorical", None
+        if len(scan.current) > OUTLIER_MAX_VECTORS:
+            return (
+                {},
+                f"{len(scan.current)} current vectors exceed the {OUTLIER_MAX_VECTORS} one queue "
+                "reads, so none was read and distances are categorical",
+                None,
+            )
+        embeddings = EmbeddingService(self._workspace)
+        subjects = usable(
+            [
+                OutlierSubject(
+                    asset_id=asset_id,
+                    annotation_id=None,
+                    occurrence_id=None,
+                    key=key,
+                    values=embeddings.read(project_id, asset_id, key).values,
+                )
+                for asset_id, _, _, key in scan.current
+            ]
+        )
+        if not subjects:
+            return {}, "no candidate's asset holds a usable current vector", digest_of(subjects)
+        return (
+            {one.asset_id: unit_of(one.values) for one in subjects},
+            None,
+            digest_of(subjects),
         )
 
     def assess_embeddings(
@@ -1664,6 +1789,19 @@ def _prediction_units(
             )
         units[unit_id] = occurrence.asset_id
     return units
+
+
+def _sequences(uow: UnitOfWork, units: dict[UUID, UUID]) -> dict[UUID, UUID | None]:
+    """The source each unit sits in: an occurrence's own, an asset's first, or none."""
+    found: dict[UUID, UUID | None] = {}
+    for unit_id, asset_id in units.items():
+        if unit_id != asset_id:
+            occurrence = uow.frame_occurrences.get(unit_id)
+            found[unit_id] = None if occurrence is None else occurrence.source_id
+            continue
+        first = next(iter(uow.occurrences_of(asset_id)), None)
+        found[unit_id] = None if first is None else first.source_id
+    return found
 
 
 def _reviewed_labels(

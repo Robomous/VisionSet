@@ -567,6 +567,11 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _v("missing_annotations"),
         rest=_no("missing-annotations-not-rest"),
     ),
+    "dataset_review_queue": Operation(
+        _o("dataset review-queue"),
+        _o("get_review_queue"),
+        _v("review_queue"),
+    ),
     "dataset_suspect_annotations": Operation(
         _o("dataset suspect-annotations"),
         _o("get_suspect_annotations"),

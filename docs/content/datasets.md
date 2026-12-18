@@ -293,6 +293,7 @@ GET    /datasets/{id}/outliers                       → 200 EmbeddingOutlierRep
 GET    /datasets/{id}/representativeness             → 200 EmbeddingRepresentativenessReportOut
 GET    /datasets/{id}/subset                         → 200 EmbeddingSubsetReportOut
 POST   /datasets/{id}/suspect-annotations            → 200 SuspectAnnotationReportOut
+POST   /datasets/{id}/review-queue                   → 200 ReviewQueueOut
 POST   /batches/{id}/promote                         → 200 AssetPage
 ```
 

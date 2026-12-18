@@ -19,7 +19,7 @@ from typing import Annotated, Final
 from uuid import UUID
 
 import typer
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from visionset import wire
 from visionset.cli._errors import validation_summary
@@ -31,6 +31,7 @@ from visionset.cli._quality import (
     print_projection,
     print_quality,
     print_representativeness,
+    print_review_queue,
     print_subset,
     print_suspects,
 )
@@ -50,6 +51,7 @@ from visionset.kernel.domain import (
     DatasetChange,
     EmbeddingSubjectKind,
     ImageSignalThresholds,
+    MissingAnnotationReport,
     MissingEvidence,
     MissingThresholds,
     OutlierMethod,
@@ -57,10 +59,16 @@ from visionset.kernel.domain import (
     ProjectionParameters,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    ReviewCandidate,
+    ReviewEvidence,
+    ReviewQueueParameters,
     SubsetMethod,
     SubsetParameters,
+    SuspectAnnotationReport,
     SuspectPredictions,
     SuspicionThresholds,
+    UncertaintyMethod,
+    review_evidence,
 )
 from visionset.kernel.services import (
     DatasetService,
@@ -713,6 +721,106 @@ def dataset_missing_annotations(
         dataset = ProjectService(service).get_dataset(resolved.id)
         report = QualityService(service).assess_missing_annotations(dataset.id, given, thresholds)
     print_missing(report, json_out=json_out)
+
+
+class _QueueFile(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    candidates: list[ReviewCandidate] = Field(default_factory=list)
+    suspect: SuspectAnnotationReport | None = None
+    missing: MissingAnnotationReport | None = None
+    reviewed: list[str] = Field(default_factory=list)
+    reopen: list[str] = Field(default_factory=list)
+
+
+def _queue_evidence(path: Path | None, reopen: list[str], reopen_all: bool) -> ReviewEvidence:
+    try:
+        given = (
+            _QueueFile()
+            if path is None
+            else _QueueFile.model_validate(json.loads(path.read_bytes().decode("utf-8")))
+        )
+        return review_evidence(
+            candidates=given.candidates,
+            suspect=given.suspect,
+            missing=given.missing,
+            reviewed=given.reviewed,
+            reopen=[*given.reopen, *reopen],
+            reopen_all=reopen_all,
+        )
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, ValidationError):
+            raise typer.BadParameter(validation_summary(exc)) from exc
+        raise typer.BadParameter(f"{path} is not readable JSON: {exc}") from exc
+
+
+@dataset_app.command("review-queue")
+def dataset_review_queue(
+    project: ProjectOption,
+    evidence: Annotated[
+        Path | None,
+        typer.Option(
+            help='A JSON file {"candidates": [{key, kind, unit_id, label_class, annotation_id?, '
+            'model?, probabilities?, disagreement?, confidence?, reason?}], "suspect": REPORT, '
+            '"missing": REPORT, "reviewed": [KEY], "reopen": [KEY]}; REPORT is the --json output '
+            "of suspect-annotations or missing-annotations. Omit to queue nothing."
+        ),
+    ] = None,
+    size: Annotated[int | None, _threshold("Most items to queue, 1 to 500.")] = None,
+    seed: Annotated[int | None, _threshold("Seed of the tie-breaking order.")] = None,
+    uncertainty: Annotated[
+        UncertaintyMethod | None,
+        _threshold("entropy or margin, for candidates carrying a full class distribution."),
+    ] = None,
+    uncertainty_weight: Annotated[float | None, _threshold("Weight of uncertainty.")] = None,
+    diversity_weight: Annotated[float | None, _threshold("Weight of diversity.")] = None,
+    coverage_weight: Annotated[float | None, _threshold("Weight of coverage.")] = None,
+    max_per_class: Annotated[int | None, _threshold("Most items one class may take.")] = None,
+    max_per_sequence: Annotated[int | None, _threshold("Most items one sequence may take.")] = None,
+    reopen: Annotated[
+        list[str] | None,
+        typer.Option(help="KEY of a reviewed candidate to queue again. Repeatable."),
+    ] = None,
+    reopen_all: Annotated[
+        bool, typer.Option("--reopen-all", help="Queue every reviewed candidate again.")
+    ] = False,
+    vectors: Annotated[
+        bool,
+        typer.Option(
+            "--vectors",
+            help="Measure diversity with the stored whole-image vectors of the curated model.",
+        ),
+    ] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Rank review candidates by uncertainty, diversity and coverage for a person to look at.
+
+    A ranking only: nothing is labeled and no state moves, and no model runs. Reviewed candidates
+    are left out unless reopened. A parameter out of range exits 1 with
+    INVALID_REVIEW_QUEUE_PARAMETERS. Exits 0 whenever the queue was produced.
+    """
+    given = _queue_evidence(evidence, reopen or [], reopen_all)
+    with opened_workspace(workspace) as service:
+        parameters = ReviewQueueParameters.overriding(
+            uncertainty_weight=uncertainty_weight,
+            diversity_weight=diversity_weight,
+            coverage_weight=coverage_weight,
+            size=size,
+            seed=seed,
+            uncertainty=uncertainty,
+            max_per_class=max_per_class,
+            max_per_sequence=max_per_sequence,
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        queue = QualityService(service).rank_review_queue(
+            dataset.id,
+            given,
+            parameters,
+            embedding_model=workspace_embedder(service).model if vectors else None,
+        )
+    print_review_queue(queue, json_out=json_out)
 
 
 @dataset_app.command("remove-asset")

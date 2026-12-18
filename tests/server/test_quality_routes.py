@@ -107,3 +107,68 @@ def test_asking_never_changes_the_release(client: TestClient, release: str) -> N
 
     assert client.get(f"/releases/{release}/manifest").content == before
     assert client.get(f"/releases/{release}").json() == row
+
+
+def _members(client: TestClient, dataset: str) -> list[str]:
+    return [one["id"] for one in client.get(f"/datasets/{dataset}/assets").json()["items"]]
+
+
+def test_a_review_queue_ranks_candidates_and_writes_nothing(
+    client: TestClient, dataset: str
+) -> None:
+    first, second, _ = _members(client, dataset)
+    suspects = client.post(f"/datasets/{dataset}/suspect-annotations", json={"predictions": []})
+    changes = client.get(f"/datasets/{dataset}/changes").content
+    body = {
+        "candidates": [
+            {"key": "a", "kind": "custom", "unit_id": first, "label_class": "sign"},
+            {
+                "key": "b",
+                "kind": "custom",
+                "unit_id": second,
+                "label_class": "sign",
+                "disagreement": 0.9,
+            },
+        ],
+        "suspect_report": suspects.json(),
+        "reviewed": ["a"],
+    }
+
+    response = client.post(f"/datasets/{dataset}/review-queue", json=body, params={"seed": 3})
+
+    assert response.status_code == 200
+    queue = response.json()
+    assert [one["key"] for one in queue["items"]] == ["b"]
+    assert queue["reviewed_excluded"] == 1
+    assert queue["parameters"]["seed"] == 3
+    assert [one["name"] for one in queue["sources"]] == ["suspect_annotations"]
+    reopened = client.post(
+        f"/datasets/{dataset}/review-queue", json={**body, "reopen": ["a"]}
+    ).json()
+    assert {one["key"]: one["reopened"] for one in reopened["items"]} == {"a": True, "b": False}
+    assert client.get(f"/datasets/{dataset}/changes").content == changes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"reopen": ["never-reviewed"]},
+        {"suspect_report": {"version": 1}},
+        {"missing_report": {"subject_id": "x"}},
+    ],
+    ids=["reopen-not-reviewed", "malformed-suspect-report", "malformed-missing-report"],
+)
+def test_review_queue_evidence_that_does_not_validate_is_422(
+    client: TestClient, dataset: str, body: dict[str, object]
+) -> None:
+    response = client.post(f"/datasets/{dataset}/review-queue", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_an_unknown_review_queue_dataset_is_404(client: TestClient) -> None:
+    response = client.post(f"/datasets/{uuid4()}/review-queue", json={})
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "DATASET_NOT_FOUND"

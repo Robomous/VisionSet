@@ -13316,6 +13316,623 @@
         "title": "ResumeTargetOut",
         "type": "object"
       },
+      "ReviewCandidate": {
+        "additionalProperties": false,
+        "description": "One review task and the evidence for it.\n\n``unit_id`` is a dataset member's asset id or a frame occurrence of one; ``annotation_id``\nthe stored label it is about, if any. ``probabilities`` is a full class distribution: at\nleast two classes, summing to 1 within ``DISTRIBUTION_TOLERANCE``. ``disagreement`` is how\nstrongly the evidence disagrees with what is stored, in [0, 1]; ``confidence`` a model's\nreported confidence in its own label.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "disagreement": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disagreement"
+          },
+          "key": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Kind",
+            "type": "string"
+          },
+          "label_class": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Label Class",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "probabilities": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probabilities"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "unit_id",
+          "label_class"
+        ],
+        "title": "ReviewCandidate",
+        "type": "object"
+      },
+      "ReviewComponentsOut": {
+        "description": "The three normalized components an item was ranked on, each in [0, 1].",
+        "properties": {
+          "coverage": {
+            "title": "Coverage",
+            "type": "number"
+          },
+          "diversity": {
+            "title": "Diversity",
+            "type": "number"
+          },
+          "uncertainty": {
+            "title": "Uncertainty",
+            "type": "number"
+          }
+        },
+        "required": [
+          "uncertainty",
+          "diversity",
+          "coverage"
+        ],
+        "title": "ReviewComponentsOut",
+        "type": "object"
+      },
+      "ReviewItemOut": {
+        "description": "One queued candidate at its rank, with why it is there. Never a confirmed error.",
+        "properties": {
+          "adds_class": {
+            "title": "Adds Class",
+            "type": "boolean"
+          },
+          "adds_group": {
+            "title": "Adds Group",
+            "type": "boolean"
+          },
+          "annotation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "annotation_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Revision"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "components": {
+            "$ref": "#/components/schemas/ReviewComponentsOut"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance"
+          },
+          "distance_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Basis"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reopened": {
+            "title": "Reopened",
+            "type": "boolean"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "sequence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Id"
+          },
+          "tied": {
+            "title": "Tied",
+            "type": "boolean"
+          },
+          "uncertainty": {
+            "title": "Uncertainty",
+            "type": "number"
+          },
+          "uncertainty_source": {
+            "title": "Uncertainty Source",
+            "type": "string"
+          },
+          "unit_id": {
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "key",
+          "kind",
+          "unit_id",
+          "asset_id",
+          "annotation_id",
+          "annotation_revision",
+          "sequence_id",
+          "label_class",
+          "model",
+          "score",
+          "components",
+          "uncertainty",
+          "uncertainty_source",
+          "distance",
+          "distance_basis",
+          "adds_class",
+          "adds_group",
+          "tied",
+          "reopened",
+          "reason",
+          "evidence"
+        ],
+        "title": "ReviewItemOut",
+        "type": "object"
+      },
+      "ReviewQueueBody": {
+        "additionalProperties": false,
+        "description": "What one queue weighs. Every field is optional; an empty body queues nothing.",
+        "properties": {
+          "candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ReviewCandidate"
+            },
+            "maxItems": 10000,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "missing_report": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Report"
+          },
+          "reopen": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Reopen",
+            "type": "array"
+          },
+          "reopen_all": {
+            "default": false,
+            "title": "Reopen All",
+            "type": "boolean"
+          },
+          "reviewed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Reviewed",
+            "type": "array"
+          },
+          "suspect_report": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspect Report"
+          }
+        },
+        "title": "ReviewQueueBody",
+        "type": "object"
+      },
+      "ReviewQueueOut": {
+        "description": "Supplied candidates ranked for a person to review. A ranking only: nothing is written.",
+        "properties": {
+          "candidates": {
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "embedding_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingModelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_revision": {
+            "title": "Evidence Revision",
+            "type": "string"
+          },
+          "gone": {
+            "title": "Gone",
+            "type": "integer"
+          },
+          "held_by_quota": {
+            "title": "Held By Quota",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ReviewQueueParametersOut"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "reopened": {
+            "title": "Reopened",
+            "type": "integer"
+          },
+          "reviewed_excluded": {
+            "title": "Reviewed Excluded",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "ties": {
+            "title": "Ties",
+            "type": "integer"
+          },
+          "uncertainty_sources": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Uncertainty Sources",
+            "type": "object"
+          },
+          "vector_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector Reason"
+          },
+          "vectors": {
+            "title": "Vectors",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "workspace_revision": {
+            "title": "Workspace Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "subject_id",
+          "parameters",
+          "note",
+          "workspace_revision",
+          "evidence_revision",
+          "sources",
+          "embedding_model",
+          "vectors",
+          "vector_reason",
+          "candidates",
+          "gone",
+          "reviewed_excluded",
+          "eligible",
+          "reopened",
+          "queued",
+          "remaining",
+          "held_by_quota",
+          "ties",
+          "uncertainty_sources",
+          "items"
+        ],
+        "title": "ReviewQueueOut",
+        "type": "object"
+      },
+      "ReviewQueueParametersOut": {
+        "properties": {
+          "max_per_class": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Class"
+          },
+          "max_per_sequence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Per Sequence"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "uncertainty": {
+            "title": "Uncertainty",
+            "type": "string"
+          },
+          "weights": {
+            "$ref": "#/components/schemas/ReviewWeightsOut"
+          }
+        },
+        "required": [
+          "size",
+          "weights",
+          "seed",
+          "uncertainty",
+          "max_per_class",
+          "max_per_sequence"
+        ],
+        "title": "ReviewQueueParametersOut",
+        "type": "object"
+      },
+      "ReviewSourceOut": {
+        "description": "A report candidates were taken from, and whether its list was cut.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "listed": {
+            "title": "Listed",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "subject_id",
+          "count",
+          "listed",
+          "truncated"
+        ],
+        "title": "ReviewSourceOut",
+        "type": "object"
+      },
+      "ReviewWeightsOut": {
+        "properties": {
+          "coverage": {
+            "title": "Coverage",
+            "type": "number"
+          },
+          "diversity": {
+            "title": "Diversity",
+            "type": "number"
+          },
+          "uncertainty": {
+            "title": "Uncertainty",
+            "type": "number"
+          }
+        },
+        "required": [
+          "uncertainty",
+          "diversity",
+          "coverage"
+        ],
+        "title": "ReviewWeightsOut",
+        "type": "object"
+      },
       "RuntimeDecisionOut": {
         "description": "Whether a model may run on this machine's local runtime, and if not why.",
         "properties": {
@@ -16691,6 +17308,14 @@
         ],
         "title": "TrackingStatusOut",
         "type": "object"
+      },
+      "UncertaintyMethod": {
+        "enum": [
+          "entropy",
+          "margin"
+        ],
+        "title": "UncertaintyMethod",
+        "type": "string"
       },
       "Verdict": {
         "description": "What one step does with one kind of label.",
@@ -21370,6 +21995,243 @@
         "summary": "Dataset Representativeness",
         "tags": [
           "embeddings"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/review-queue": {
+      "post": {
+        "description": "Rank supplied review candidates by uncertainty, diversity and coverage. Changes nothing.\n\nA POST because the body carries the candidates; no model runs and nothing is labeled.\nReviewed keys are left out unless reopened. An unknown dataset is 404 `DATASET_NOT_FOUND`,\nand a candidate naming no member or frame occurrence of one 404 `ASSET_NOT_IN_DATASET`;\na parameter out of range is 422 `INVALID_REVIEW_QUEUE_PARAMETERS`.\nSee `docs/content/quality.md#review-queues`.",
+        "operationId": "dataset_review_queue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Size"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "uncertainty",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UncertaintyMethod"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Uncertainty"
+            }
+          },
+          {
+            "in": "query",
+            "name": "uncertainty_weight",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Uncertainty Weight"
+            }
+          },
+          {
+            "in": "query",
+            "name": "diversity_weight",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Diversity Weight"
+            }
+          },
+          {
+            "in": "query",
+            "name": "coverage_weight",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Coverage Weight"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_per_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Per Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_per_sequence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Per Sequence"
+            }
+          },
+          {
+            "in": "query",
+            "name": "use_vectors",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Use Vectors",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewQueueBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQueueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Review Queue",
+        "tags": [
+          "datasets"
         ]
       }
     },

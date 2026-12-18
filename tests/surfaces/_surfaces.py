@@ -48,6 +48,8 @@ from visionset.kernel.domain import (
     LabelClass,
     MissingEvidence,
     MissingThresholds,
+    ReviewEvidence,
+    ReviewQueueParameters,
     SampleRange,
     SuspectPredictions,
     SuspicionThresholds,
@@ -389,6 +391,52 @@ def _missing_evidence(world: World, evidence: str) -> dict[str, Any]:
     }
 
 
+def _review_evidence(world: World, evidence: str) -> dict[str, Any]:
+    """One candidate per uncertainty source, one reviewed and one whose label is gone."""
+    said: list[dict[str, Any]] = [
+        {
+            "key": "entropy",
+            "unit_id": world.assets[0],
+            "label_class": "sign",
+            "probabilities": {"sign": 0.5, "stop": 0.3, "yield": 0.2},
+        },
+        {
+            "key": "disagreement",
+            "unit_id": world.assets[1],
+            "label_class": "stop",
+            "disagreement": 0.8,
+        },
+        {"key": "confidence", "unit_id": world.assets[2], "label_class": "sign", "confidence": 0.4},
+        {"key": "bare", "unit_id": world.assets[0], "label_class": "stop"},
+        {"key": "reviewed", "unit_id": world.assets[1], "label_class": "sign", "disagreement": 0.9},
+        {
+            "key": "gone",
+            "unit_id": world.assets[2],
+            "label_class": "sign",
+            "annotation_id": str(UUID(int=77)),
+            "disagreement": 0.7,
+        },
+    ]
+    if evidence == "stray":
+        said = [{"key": "stray", "unit_id": UUID(int=99), "label_class": "sign"}]
+    return {
+        "candidates": [{**one, "kind": "custom", "unit_id": str(one["unit_id"])} for one in said],
+        "reviewed": ["reviewed"] if evidence != "stray" else [],
+        "reopen": ["reviewed"] if evidence == "reopen" else [],
+    }
+
+
+def _queue(report: dict[str, Any]) -> Outcome:
+    """The revisions digest ids that differ per world; every other field is compared."""
+    return ok(
+        report={
+            key: value
+            for key, value in report.items()
+            if key not in {"workspace_revision", "evidence_revision"}
+        }
+    )
+
+
 def _signals(report: dict[str, Any]) -> Outcome:
     """Evidence is sorted by asset id, which differs per world; compare it by scrubbed name."""
     for signal in report["signals"]:
@@ -669,6 +717,15 @@ class Sdk(Surface):
 
         return self._try(act)
 
+    def review_queue(self, evidence: str, size: int | None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            given = ReviewEvidence.model_validate(_review_evidence(self.world, evidence))
+            parameters = ReviewQueueParameters.overriding(size=size)
+            queue = QualityService(ws).rank_review_queue(self.world.dataset_id, given, parameters)
+            return _queue(self._scrub(plain(wire.review_queue(queue))))
+
+        return self._try(act)
+
     def dataset_changes(self) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             found = DatasetService(ws).changes(self.world.dataset_id)
@@ -938,6 +995,14 @@ class Rest(Surface):
             json={"predictions": _suspect_predictions(self.world, evidence)},
         )
         return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
+
+    def review_queue(self, evidence: str, size: int | None) -> Outcome:
+        response = self.client.post(
+            f"/datasets/{self.world.dataset_id}/review-queue",
+            params={} if size is None else {"size": size},
+            json=_review_evidence(self.world, evidence),
+        )
+        return self._fold(self._answer(response, 200), lambda body: _queue(self._scrub(body)))
 
     def dataset_changes(self) -> Outcome:
         response = self.client.get(f"/datasets/{self.world.dataset_id}/changes")
@@ -1242,6 +1307,19 @@ class Cli(Surface):
         )
         return self._fold(code, body, lambda found: ok(report=self._scrub(found)))
 
+    def review_queue(self, evidence: str, size: int | None) -> Outcome:
+        document = self.scratch / "queue.json"
+        given = _review_evidence(self.world, evidence)
+        reopen = given.pop("reopen")
+        document.write_text(json.dumps(given))
+        extra = [] if size is None else ["--size", str(size)]
+        for key in reopen:
+            extra += ["--reopen", key]
+        code, body = self._run(
+            "dataset", "review-queue", "--project", PROJECT, "--evidence", str(document), *extra
+        )
+        return self._fold(code, body, lambda found: _queue(self._scrub(found)))
+
     def dataset_changes(self) -> Outcome:
         code, body = self._run("dataset", "changes", "--project", PROJECT)
         return self._fold(code, body, lambda document: _changes_fields(document, self.names))
@@ -1491,6 +1569,16 @@ class Mcp(Surface):
             lambda body: ok(report=self._scrub(body)),
             project=PROJECT,
             **_missing_evidence(self.world, evidence),
+            **extra,
+        )
+
+    def review_queue(self, evidence: str, size: int | None) -> Outcome:
+        extra: dict[str, Any] = {} if size is None else {"size": size}
+        return self._fold(
+            "get_review_queue",
+            lambda body: _queue(self._scrub(body)),
+            project=PROJECT,
+            **_review_evidence(self.world, evidence),
             **extra,
         )
 

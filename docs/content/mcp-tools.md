@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-136 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+137 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -112,6 +112,7 @@ error envelope, and the three gate words.
 | `get_image_signals` | `project`, `min_short_edge`?, `max_aspect_ratio`?, `min_sharpness`?, `min_brightness`?, `max_brightness`?, `max_clipped_fraction`?, `min_contrast`? | Measure blur, exposure and resolution of every image in a project's dataset. |
 | `get_suspect_annotations` | `project`, `predictions`?, `min_confidence`?, `match_iou`?, `geometry_iou`?, `duplicate_iou`? | Rank a project's reviewed dataset labels by evidence that they may be wrong. |
 | `get_missing_annotations` | `project`, `predictions`?, `negatives`?, `ignored`?, `min_confidence`?, `class_confidence`?, `match_iou`?, `duplicate_iou`?, `region_cover`?, `min_area`? | Suggest objects a model found that no label in a project's dataset covers. |
+| `get_review_queue` | `project`, `candidates`?, `suspect_report`?, `missing_report`?, `reviewed`?, `reopen`?, `reopen_all`?, `size`?, `seed`?, `uncertainty`?, `uncertainty_weight`?, `diversity_weight`?, `coverage_weight`?, `max_per_class`?, `max_per_sequence`?, `use_vectors`? | Rank review candidates in a project's dataset by uncertainty, diversity and coverage. |
 | `list_analytics_metrics` | `project`, `tag`? | List every analytics metric: its unit, its groupings, and whether this build computes it. |
 | `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Measure one metric over a project's dataset trunk, or over a release with `tag`. |
 | `compare_analytics` | `project`, `metric`, `baseline_tag`?, `baseline_selection`?, `proposed_tag`?, `proposed_selection`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `mode`?, `embedding_model`? | Compare one metric over two sides of a project: its trunk, a release, or a selection. |
