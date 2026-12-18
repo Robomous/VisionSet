@@ -242,7 +242,7 @@ import {
 } from "./trackQueries";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import { acceptStepWords } from "./propagationCorrection";
-import { acceptHistoryBindings, PENDING_BINDINGS, PropagationHistoryContext, useFrameEdits, usePropagationHistory } from "./propagationHistory";
+import { acceptHistoryBindings, historyHold, PENDING_BINDINGS, PropagationHistoryContext, useFrameEdits, usePropagationHistory } from "./propagationHistory";
 import type { PropagationSession } from "./propagationModel";
 import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
@@ -1205,6 +1205,10 @@ function Workspace({
   const isScan = asset.modality === "point_cloud";
   const depth = useDepthDisplay(projectId, asset, !isScan, depthView, onDepthView);
   const depthOffered = !isScan && (depth.depth !== null || depth.descriptor.isError);
+  // While an accept is undone or redone the frame takes no edits, so nothing is
+  // written between the undo's read-back and its delete (`historyHold`).
+  const acceptHold = historyHold(trackRun.propagation.history);
+  const annotatable = declares(asset, ASSET_ACTION.annotate) && acceptHold === null;
   // The scan's cuboids live in their own store beside the image one, held by the
   // same frame session so an autosave keeps them as it keeps a box. Read-only is
   // the same wire declaration `readOnly` below reads.
@@ -1212,7 +1216,7 @@ function Workspace({
     asset,
     schema,
     loaded,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     session:
       frame.scanStore === null
         ? null
@@ -1250,7 +1254,7 @@ function Workspace({
     store: frame.maskStore,
     tool: toolFor(store.document, activeClass, activeTool),
     activeClass,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     hiddenIds,
     sceneSelected: snapshot.selection.size > 0,
   });
@@ -1375,7 +1379,7 @@ function Workspace({
     store: frame.poseStore,
     tool: toolFor(store.document, activeClass, activeTool),
     activeClass,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     hiddenIds,
     sceneSelected: snapshot.selection.size > 0,
     suggesting: session !== null,
@@ -1390,7 +1394,7 @@ function Workspace({
     assetId: asset.id,
     schema: store.document.schema,
     schemaVersion: schemaVersion ?? 0,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     frameSession,
     commit: commitLatest,
     onRecorded: (recorded) => setSavedRecords((known) => new Map([...known, ...recorded])),
@@ -1399,9 +1403,15 @@ function Workspace({
   const maskKeys = masks?.bindings;
   const poseKeys = poses?.bindings;
   const reviewKeys = proposalReview.bindings;
-  const nudgeKeys = selectionNudgeBindings(snapshot.document, snapshot.selection, !declares(asset, ASSET_ACTION.annotate));
+  const nudgeKeys = selectionNudgeBindings(snapshot.document, snapshot.selection, !annotatable);
   // Read here, ahead of the Tracks region's own read of the same query, so the track keys can join the overrides.
-  const inSequence = (useAssetOccurrences(projectId, asset.id).data?.length ?? 0) > 0;
+  const frameOccurrences = useAssetOccurrences(projectId, asset.id).data;
+  const inSequence = (frameOccurrences?.length ?? 0) > 0;
+  // An accepted propagation is undone or redone only from a frame of its own job and sequence.
+  const historyScope = useMemo(
+    () => ({ jobId, sourceIds: [...new Set((frameOccurrences ?? []).map((one) => one.source_id))] }),
+    [jobId, frameOccurrences],
+  );
   const trackKeys = inSequence ? TRACK_BINDINGS : undefined;
   // No action declares propagation. `pre_label` is the job's declaration for an unattended
   // model run into it — open batch, unfinished job — the two job-wide gates propagation
@@ -1415,7 +1425,11 @@ function Workspace({
   );
   useFrameEdits({ store, masks: frame.maskStore, poses: frame.poseStore, scan: frame.scanStore }, trackRun.propagation, setPropagation);
   // An accepted propagation is a step of its own: the keys take it back only while it is the last one.
-  const acceptKeys = acceptHistoryBindings(trackRun.propagation.history, propagationWithheld);
+  const acceptKeys = acceptHistoryBindings(trackRun.propagation.history, propagationWithheld, historyScope);
+  // What the last undo or redo of an accept said belongs to the frame it was said on, as every editor notice does.
+  useEffect(() => {
+    setPropagation((now) => (now.historyNotice === null || now.history.pending !== null ? now : { ...now, historyNotice: null }));
+  }, [setPropagation]);
   // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
   // The selection's arrow nudge goes first, so a selected joint's nudge wins over it.
   const maskBindings = useMemo(
@@ -2448,6 +2462,7 @@ function Workspace({
     withheld: propagationWithheld,
     saveThen: attempt,
     forget: (ids) => frameSession.forget(ids, quietRef.current),
+    scope: historyScope,
   });
 
   /**
@@ -2614,9 +2629,10 @@ function Workspace({
    * undoing their own work. An afternoon's boxes, stranded in a tab.
    */
   const canAnnotate = declares(asset, ASSET_ACTION.annotate);
-  const readOnly = !canAnnotate;
+  const readOnly = !canAnnotate || acceptHold !== null;
+  const viewingOnly = acceptHold ?? "Viewing only";
   const observeWithheld = readOnly
-    ? "Viewing only"
+    ? viewingOnly
     : declares(asset, ASSET_ACTION.observe)
       ? null
       : (REFUSAL_PROSE[withheldCode(asset, ASSET_ACTION.observe) ?? ""] ?? "Adding to a track is not available on this frame.");
@@ -3318,7 +3334,7 @@ function Workspace({
         schemaVersion={schemaVersion}
         run={trackRun}
         onRun={onTrackRun}
-        withheld={readOnly ? "Viewing only" : null}
+        withheld={readOnly ? viewingOnly : null}
         propagationWithheld={propagationWithheld}
         observeWithheld={observeWithheld}
         selectionCount={trackSelectionCount}
@@ -3583,7 +3599,17 @@ function Workspace({
           withholds there, so this banner — and the correction route it carries —
           is the one surface that can still say something actionable.
         */}
-        {readOnly && (!skipped || workflowBecause !== null) && (
+        {canAnnotate && acceptHold !== null && (
+          <p
+            role="status"
+            className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground"
+            data-testid="accept-hold-banner"
+          >
+            <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {acceptHold}
+          </p>
+        )}
+        {!canAnnotate && (!skipped || workflowBecause !== null) && (
           <p
             className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground"
             data-testid="readonly-banner"

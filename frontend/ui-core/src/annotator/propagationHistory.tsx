@@ -7,7 +7,12 @@
  * them through the page's own delete path only when every one is still exactly
  * as the acceptance stored it; otherwise it is refused whole, so a correction
  * is never deleted. A redo sends the same proposals through the same atomic
- * acceptance, which the server may refuse as stale.
+ * acceptance, which the server may refuse as stale. While either is out the
+ * page takes no edits (`historyHold`), so nothing can be written between the
+ * read-back and the delete.
+ *
+ * Each step belongs to the job and sequence its run was made on; the keys and
+ * the buttons act on it only while the open frame is in that sequence.
  */
 
 import { ACCEPT_REDO_BINDINGS, ACCEPT_UNDO_BINDINGS, type Binding } from "@visionset/annotator";
@@ -27,9 +32,12 @@ import {
   keyRedo,
   keyUndo,
   redoneAccept,
+  redoStepIn,
   undoGuard,
   undoneAccept,
+  undoStepIn,
   type AcceptStep,
+  type HistoryScope,
   type StoredLabel,
 } from "./propagationCorrection";
 import { propagationAcceptanceWords, propagationRefusal, type PropagationOutcome, type PropagationSession } from "./propagationModel";
@@ -37,18 +45,43 @@ import { useAcceptSequenceProposals } from "./propagationQueries";
 
 export type HistoryPlace = "keys" | "review";
 
-export const EDITED_DURING = "a frame was edited or left while the undo ran — nothing was removed, so the edit stays.";
+export const EDITED_DURING = "the frame was left or edited before the labels could be removed — nothing was removed.";
+
+/** Why the open frame takes no edits while an accept is undone or redone, or null when none is out. */
+export function historyHold(history: AcceptHistory): string | null {
+  if (history.pending === "undo") return "Undoing the accept — this frame takes no edits until it is done.";
+  if (history.pending === "redo") return "Redoing the accept — this frame takes no edits until it is done.";
+  return null;
+}
+
+/** How many frames an undo reads back at once. */
+export const READ_BACK_CONCURRENCY = 4;
+
+/** `run` over every item, at most `limit` at a time, answers in the items' order. */
+export async function boundedAll<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const answers: R[] = new Array<R>(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const at = next;
+      next += 1;
+      answers[at] = await run(items[at]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return answers;
+}
 
 /**
  * The key overrides for an accepted propagation: `mod+z` while it is the last
  * step taken, else `mod+shift+z` while an undone one can be stored again, else
  * none, so the keys keep the frame's own undo and redo.
  */
-export function acceptHistoryBindings(history: AcceptHistory, withheld: string | null): readonly Binding[] | undefined {
+export function acceptHistoryBindings(history: AcceptHistory, withheld: string | null, scope: HistoryScope): readonly Binding[] | undefined {
   if (history.pending !== null) return PENDING_BINDINGS;
   if (withheld !== null) return undefined;
-  if (keyUndo(history) !== null) return ACCEPT_UNDO_BINDINGS;
-  if (keyRedo(history) !== null) return ACCEPT_REDO_BINDINGS;
+  if (keyUndo(history, scope) !== null) return ACCEPT_UNDO_BINDINGS;
+  if (keyRedo(history, scope) !== null) return ACCEPT_REDO_BINDINGS;
   return undefined;
 }
 
@@ -81,9 +114,11 @@ export interface PropagationHistoryInput {
   readonly saveThen: (then: () => void, failed?: () => void) => void;
   /** The undone labels left the server: drop them from the frame on screen. */
   readonly forget: (ids: readonly string[]) => void;
+  /** The job and the open frame's sequences: a step of another is neither shown nor taken back. */
+  readonly scope: HistoryScope;
 }
 
-export function usePropagationHistory({ jobId, batchId, session, onSession, withheld, saveThen, forget }: PropagationHistoryInput): PropagationHistoryHandle {
+export function usePropagationHistory({ jobId, batchId, session, onSession, withheld, saveThen, forget, scope }: PropagationHistoryInput): PropagationHistoryHandle {
   const client = useApiClient();
   const remove = useSaveAnnotations(jobId, undefined);
   const accept = useAcceptSequenceProposals(jobId, batchId);
@@ -127,20 +162,21 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
 
   async function readBack(step: AcceptStep): Promise<ReadonlyMap<string, StoredLabel>> {
     const assets = [...new Set(step.written.map((one) => one.asset_id))];
-    const pages = await Promise.all(
-      assets.map(async (assetId) =>
-        unwrap(
-          await client.GET("/jobs/{job_id}/assets/{asset_id}/annotations", { params: { path: { job_id: jobId, asset_id: assetId } } }),
-          checkListAssetAnnotations,
-        ).items,
-      ),
+    const pages = await boundedAll(assets, READ_BACK_CONCURRENCY, async (assetId) =>
+      unwrap(
+        await client.GET("/jobs/{job_id}/assets/{asset_id}/annotations", { params: { path: { job_id: jobId, asset_id: assetId } } }),
+        checkListAssetAnnotations,
+      ).items,
     );
     return new Map(pages.flat().map((one) => [one.id, one]));
   }
 
+  const undoStep = undoStepIn(history, scope);
+  const redoStep = redoStepIn(history, scope);
+
   function undo(place: HistoryPlace): void {
-    const step = history.done.at(-1);
-    if (step === undefined || !begin(place, "undo")) return;
+    const step = undoStep;
+    if (step === null || !begin(place, "undo")) return;
     const refused = (text: string) => settle((now) => said(place, { tone: "error", text: `Undo refused — ${text}` })({ ...now, history: historySettled(now.history) }));
     saveThen(
       () =>
@@ -165,8 +201,8 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
   }
 
   function redo(place: HistoryPlace): void {
-    const step = history.undone.at(-1);
-    if (step === undefined || !begin(place, "redo")) return;
+    const step = redoStep;
+    if (step === null || !begin(place, "redo")) return;
     saveThen(
       () =>
         void accept.mutateAsync({ origin: step.origin, proposals: step.proposals }).then(
@@ -189,13 +225,11 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
     );
   }
 
-  const undoStep = history.done.at(-1) ?? null;
-  const redoStep = history.undone.at(-1) ?? null;
   return {
     undoStep,
     redoStep,
-    keyUndo: keyUndo(history) !== null && reason === null,
-    keyRedo: keyRedo(history) !== null && reason === null,
+    keyUndo: keyUndo(history, scope) !== null && reason === null,
+    keyRedo: keyRedo(history, scope) !== null && reason === null,
     withheld: reason,
     pending,
     undo,

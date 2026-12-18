@@ -25,7 +25,7 @@ import {
 import type { components } from "../generated/api";
 import { batchKeys, type BackgroundJob } from "../screens/queries";
 import { jobKeys } from "./jobQueries";
-import { SEQUENCE_PROPOSAL_JOB, SEQUENCE_REFRESH_JOB } from "./propagationCorrection";
+import { sequenceJobRecords, watchedActive, type SequenceJobRecord } from "./propagationCorrection";
 import type { PropagationDirection, PropagationOrigin, PropagationProposal, SequenceAcceptance, SequenceRun } from "./propagationModel";
 import { trackKeys } from "./trackQueries";
 
@@ -183,16 +183,20 @@ export function useRefreshSequence(jobId: string) {
   });
 }
 
-const SEQUENCE_KINDS = new Set([SEQUENCE_PROPOSAL_JOB, SEQUENCE_REFRESH_JOB]);
-
-/** Every background job, polled while a propagation or repropagation is still queued or running. */
-export function useSequenceJobs(enabled: boolean): UseQueryResult<readonly BackgroundJob[], Error> {
+/**
+ * The workspace's sequence runs, read once when asked for and polled only while
+ * one of `watched` — the runs this page started for the sequence — is queued or
+ * running; another person's or another sequence's run never keeps it polling.
+ * The list has no paging, so each answer is cut to the sequence runs and their
+ * results, which carry every proposal, are not kept.
+ */
+export function useSequenceJobs(enabled: boolean, watched: ReadonlySet<string>): UseQueryResult<readonly SequenceJobRecord[], Error> {
   const client = useApiClient();
   return usePollingQuery({
     queryKey: propagationKeys.jobs,
     enabled,
-    isSettled: (items) => !items.some((one) => SEQUENCE_KINDS.has(one.type) && (one.state === "queued" || one.state === "running")),
-    queryFn: async () => unwrap(await client.GET("/background-jobs", {}), checkListBackgroundJobs).items,
+    isSettled: (records) => !watchedActive(records, watched),
+    queryFn: async () => sequenceJobRecords(unwrap(await client.GET("/background-jobs", {}), checkListBackgroundJobs).items),
   });
 }
 

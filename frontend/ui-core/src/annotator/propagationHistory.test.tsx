@@ -13,10 +13,12 @@ const bump = { label: "bump", apply: (doc: Doc): Doc => ({ n: doc.n + 1 }) };
 
 const STEP = {
   key: "s1",
-  origin: {} as PropagationOrigin,
+  origin: { job_id: "job", source_id: "src" } as PropagationOrigin,
   proposals: [],
   written: [{ id: "p2", asset_id: "a2" } as never],
 };
+
+const SCOPE = { jobId: "job", sourceIds: ["src"] };
 
 let session: PropagationSession;
 
@@ -33,12 +35,12 @@ describe("an acceptance as the last step", () => {
     const first = new AnnotatorStore<Doc>({ n: 0 });
     const view = render(<Frame store={first} initial={accepted} />);
     act(() => first.highlightVertex({ id: "a", index: 0 }));
-    expect(keyUndo(session.history)?.key).toBe("s1");
+    expect(keyUndo(session.history, SCOPE)?.key).toBe("s1");
     const replaced = new AnnotatorStore<Doc>({ n: 5 });
     view.rerender(<Frame store={replaced} initial={accepted} />);
-    expect(keyUndo(session.history)?.key).toBe("s1");
+    expect(keyUndo(session.history, SCOPE)?.key).toBe("s1");
     act(() => replaced.execute(bump));
-    expect(keyUndo(session.history)).toBeNull();
+    expect(keyUndo(session.history, SCOPE)).toBeNull();
     expect(session.history.done).toHaveLength(1);
   });
 
@@ -47,8 +49,8 @@ describe("an acceptance as the last step", () => {
     store.execute(bump);
     const undone = { ...IDLE_PROPAGATION, history: undoneAccept(recordedAccept(IDLE_PROPAGATION.history, STEP), "s1") };
     render(<Frame store={store} initial={undone} />);
-    expect(keyRedo(session.history)?.key).toBe("s1");
+    expect(keyRedo(session.history, SCOPE)?.key).toBe("s1");
     act(() => void store.undo());
-    expect(keyRedo(session.history)).toBeNull();
+    expect(keyRedo(session.history, SCOPE)).toBeNull();
   });
 });

@@ -214,16 +214,31 @@ export class FrameSession {
 
   /**
    * Rows deleted on a path other than this page's save — an acceptance undone.
-   * Dropped from the record and, when `quiet`, from the frame on screen, which
-   * is rebuilt as `receive` would; otherwise the record keeps them, so the next
-   * plan neither patches a missing row nor creates it again, and a later read
-   * settles them.
+   * Dropped from the record and from the frame on screen. When `quiet` the frame
+   * is rebuilt from the record, as `receive` would; otherwise it is rebuilt from
+   * its own documents without those rows, as `repin` does, so other unsaved work
+   * stays and the next plan neither patches a row that is gone nor creates it
+   * again. Either way the history goes, since its entries may name those rows.
    */
   forget(ids: readonly string[], quiet: boolean): void {
     const gone = new Set(ids);
-    if (!quiet || !this.state.server.some((one) => gone.has(one.id))) return;
+    if (!this.state.server.some((one) => gone.has(one.id))) return;
     const server = this.state.server.filter((one) => !gone.has(one.id));
-    this.set({ ...storesOf(this.state.store.document.asset, this.schema, server), server, minted: new Map() });
+    const { asset } = this.state.store.document;
+    if (quiet) {
+      this.set({ ...storesOf(asset, this.schema, server), server, minted: new Map() });
+      return;
+    }
+    const kept = (annotations: ReadonlyMap<string, unknown> | undefined): unknown[] =>
+      [...(annotations?.entries() ?? [])].flatMap(([id, one]) => (gone.has(id) ? [] : [one]));
+    this.set({
+      ...this.state,
+      store: storeOf(asset, this.schema, kept(this.state.store.document.annotations)),
+      scanStore: scanStoreOf(asset, this.schema, kept(this.state.scanStore?.document.annotations)),
+      maskStore: maskStoreOf(asset, this.schema, kept(this.state.maskStore?.document.annotations)),
+      poseStore: poseStoreOf(asset, this.schema, kept(this.state.poseStore?.document.annotations)),
+      server,
+    });
   }
 
   /**

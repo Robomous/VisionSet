@@ -553,13 +553,8 @@ describe("FrameSession: a read never takes back work", () => {
     expect(session.getSnapshot().store).toBe(store);
   });
 
-  it("forgets rows deleted elsewhere only when quiet, so the next plan neither patches nor recreates them", () => {
+  it("forgets rows deleted elsewhere from the record and the frame, so the next plan neither patches nor recreates them", () => {
     const session = new FrameSession(ASSET, SCHEMA, [loaded("a"), loaded("p2"), loaded("p3")]);
-    const { store } = session.getSnapshot();
-
-    session.forget(["p2", "p3"], false);
-    expect(session.getSnapshot().store).toBe(store);
-    expect(isEmptyPlan(session.plan())).toBe(true);
 
     session.forget(["p2", "p3", "elsewhere"], true);
     expect([...session.getSnapshot().store.document.annotations.keys()]).toEqual(["a"]);
@@ -571,7 +566,20 @@ describe("FrameSession: a read never takes back work", () => {
     expect(session.getSnapshot()).toBe(settled);
   });
 
-    it("takes a new read in when nothing could be lost, and ignores one that says nothing new", () => {
+  it("forgets rows deleted elsewhere while there is unsaved work, keeping that work", () => {
+    const session = new FrameSession(ASSET, SCHEMA, [loaded("a"), loaded("p2"), loaded("p3")]);
+    session.getSnapshot().store.execute(addAnnotationCommand(drawnLocally("local-1")));
+
+    session.forget(["p2", "p3"], false);
+    expect([...session.getSnapshot().store.document.annotations.keys()].sort()).toEqual(["a", "local-1"]);
+    expect(session.getSnapshot().server.map((one) => one.id)).toEqual(["a"]);
+    const plan = session.plan();
+    expect(plan.created.map((one) => one.id)).toEqual(["local-1"]);
+    expect(plan.updated).toEqual([]);
+    expect(plan.deleted).toEqual([]);
+  });
+
+  it("takes a new read in when nothing could be lost, and ignores one that says nothing new", () => {
     const first = [loaded("a")];
     const session = new FrameSession(ASSET, SCHEMA, first);
     const { store } = session.getSnapshot();

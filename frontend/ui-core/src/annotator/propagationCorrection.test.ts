@@ -17,10 +17,19 @@ import {
   refreshedSession,
   refreshKeptWords,
   refreshSeeds,
+  refreshSeedWords,
+  refreshWithheld,
+  REFRESH_HISTORY_PENDING,
   REFRESH_OVERTAKEN,
+  REFRESH_PROPOSE_AGAIN,
+  REFRESH_STALE,
+  redoStepIn,
+  sequenceJobRecords,
   sequenceJobs,
   undoGuard,
   undoneAccept,
+  undoStepIn,
+  watchedActive,
   type AcceptStep,
   type StoredLabel,
 } from "./propagationCorrection";
@@ -39,7 +48,16 @@ import {
   type SequenceRun,
 } from "./propagationModel";
 
-const ORIGIN = { job_id: "job", source_id: "src", label_class: "car", start: 1, end: 5, seeds: [] } as unknown as PropagationOrigin;
+const ORIGIN = {
+  job_id: "job",
+  source_id: "src",
+  label_class: "car",
+  start: 1,
+  end: 5,
+  seeds: [{ occurrence_id: "occ-1", annotation_id: "ann-1", position: 1 }],
+} as unknown as PropagationOrigin;
+
+const SCOPE = { jobId: "job", sourceIds: ["src"] };
 
 function proposal(position: number, asset = `a${position}`): PropagationProposal {
   return {
@@ -130,9 +148,26 @@ describe("stale reasons in words", () => {
       count: 3,
       positions: [2, 3, 6],
       reasons: ["a keyframe was edited since the run", UNKNOWN_STALE_REASON],
+      proposeAgain: false,
     });
     expect(invalidationWords(invalidation!)).toBe("3 suggestions invalidated — frames 2–3, 6.");
     expect(invalidationOf(proposals, new Map([["p2", "pending"]]), reasons)).toBeNull();
+  });
+
+  it("says only proposing again helps when the schema pin or the model moved, which a refresh cannot answer", () => {
+    const proposals = [proposal(2), proposal(3)];
+    const statuses = new Map<string, ProposalStatus>([
+      ["p2", "stale"],
+      ["p3", "stale"],
+    ]);
+    for (const reason of ["schema_changed", "model_changed"]) {
+      expect(invalidationOf(proposals, statuses, new Map([["p2", ["seed_edited"]], ["p3", [reason]]]))?.proposeAgain).toBe(true);
+    }
+    expect(invalidationOf(proposals, statuses, new Map([["p2", ["seed_edited"]], ["p3", ["range_changed"]]]))?.proposeAgain).toBe(false);
+    const withheld = { withheld: null, accepting: false, refreshing: false, runWorking: false, historyPending: false, proposeAgain: false };
+    expect(refreshWithheld(withheld)).toBeNull();
+    expect(refreshWithheld({ ...withheld, proposeAgain: true })).toBe(REFRESH_PROPOSE_AGAIN);
+    expect(refreshWithheld({ ...withheld, historyPending: true })).toBe(REFRESH_HISTORY_PENDING);
   });
 });
 
@@ -182,7 +217,8 @@ describe("a repropagation", () => {
       ...extra,
     });
     expect(refreshKeptWords(run({ state: "cancelled" }))).toContain("cancelled — the suggestions shown are kept");
-    expect(refreshKeptWords(run({ error_code: "PROPOSAL_STALE" }))).toContain("A keyframe changed again while the repropagation ran");
+    expect(refreshKeptWords(run({ error_code: "PROPOSAL_STALE" }))).toBe(REFRESH_STALE);
+    expect(REFRESH_STALE).not.toMatch(/keyframe/i);
     expect(refreshKeptWords(run({ error_code: "INFERENCE_CONNECTION_NOT_FOUND" }))).toContain("The repropagation failed — the suggestions shown are kept.");
     expect(
       refreshKeptWords(run({ state: "succeeded", refresh: { affected: [], carried: [], superseded: [] }, proposals: { origin: ORIGIN, proposals: [], skipped: [], discarded: 0, frames_run: 0 } })),
@@ -190,14 +226,30 @@ describe("a repropagation", () => {
     expect(REFRESH_OVERTAKEN).toContain("not shown");
   });
 
-  it("sends the keyframes chosen now that are usable and of the run's class", () => {
+  it("sends the run's own keyframes whatever the form holds, plus chosen keyframes of the run's own track", () => {
     const listed = [
-      { key: "k1", occurrenceId: "occ-1", annotationId: "ann-1", position: 1, labelClass: "car", unusable: null },
       { key: "k2", occurrenceId: "occ-2", annotationId: "ann-2", position: 2, labelClass: "car", unusable: "No longer on the followed track" },
       { key: "k3", occurrenceId: "occ-3", annotationId: "ann-3", position: 3, labelClass: "bus", unusable: null },
       { key: "k4", occurrenceId: "occ-4", annotationId: "ann-4", position: 4, labelClass: "car", unusable: null },
+      { key: "other", occurrenceId: "occ-5", annotationId: "other-car", position: 5, labelClass: "car", unusable: null },
+      { key: "k6", occurrenceId: "occ-6", annotationId: "ann-6", position: 6, labelClass: "car", unusable: null },
     ];
-    expect(refreshSeeds(listed, new Set(["k1", "k2", "k3"]), ORIGIN)).toEqual([{ occurrenceId: "occ-1", annotationId: "ann-1", position: 1 }]);
+    const observation = (position: number, annotation: string) => ({ occurrence_id: `occ-${position}`, annotation_id: annotation });
+    const runTrack = { observations: [observation(1, "ann-1"), observation(2, "ann-2"), observation(3, "ann-3"), observation(4, "ann-4"), observation(6, "ann-6")] };
+    const own = { occurrenceId: "occ-1", annotationId: "ann-1", position: 1, from: "run" };
+    const all = new Set(listed.map((one) => one.key));
+
+    expect(refreshSeeds(ORIGIN, null, listed, all)).toEqual([own]);
+    expect(refreshSeeds(ORIGIN, runTrack, listed, new Set())).toEqual([own]);
+    expect(refreshSeeds(ORIGIN, runTrack, listed, all)).toEqual([
+      own,
+      { occurrenceId: "occ-4", annotationId: "ann-4", position: 4, from: "added" },
+      { occurrenceId: "occ-6", annotationId: "ann-6", position: 6, from: "added" },
+    ]);
+    const anotherTrack = { observations: [observation(4, "ann-4"), observation(5, "other-car")] };
+    expect(refreshSeeds(ORIGIN, anotherTrack, listed, all)).toEqual([own]);
+    expect(refreshSeedWords(refreshSeeds(ORIGIN, runTrack, listed, all))).toBe("From the run's keyframe 1 and keyframes 4, 6 added from its track as they are now.");
+    expect(refreshSeedWords([own as never])).toBe("From the run's keyframe 1 as they are now.");
   });
 });
 
@@ -208,7 +260,7 @@ describe("the sequence's jobs", () => {
   it("lists this page's runs of the source and settled runs whose answer names this job and source", () => {
     const origin = (jobId: string, sourceId: string) => ({ origin: { job_id: jobId, source_id: sourceId } });
     const rows = sequenceJobs(
-      [
+      sequenceJobRecords([
         job("mine", "annotation.sequence_refresh", "running"),
         job("other-source", "annotation.sequence_proposal", "queued"),
         job("settled", "annotation.sequence_proposal", "succeeded", { sequence_proposals: { proposals: origin("job", "src") } }),
@@ -216,7 +268,8 @@ describe("the sequence's jobs", () => {
         job("elsewhere", "annotation.sequence_proposal", "succeeded", { sequence_proposals: { proposals: origin("job-2", "src") } }),
         job("ingest", "ingest", "running"),
         job("garbled", "annotation.sequence_proposal", "succeeded", { sequence_proposals: "nonsense" }),
-      ],
+        job("other-sequence", "annotation.sequence_refresh", "succeeded", { sequence_refresh: { refresh: { proposals: origin("job", "src-2") } } }),
+      ]),
       { jobId: "job", sourceId: "src", known: [{ id: "mine", sourceId: "src" }, { id: "other-source", sourceId: "src-2" }] },
     );
     expect(rows.map((one) => [one.id, one.words, one.active])).toEqual([
@@ -224,6 +277,20 @@ describe("the sequence's jobs", () => {
       ["settled", "Propagation · done", false],
       ["settled-refresh", "Repropagation · failed", false],
     ]);
+  });
+
+  it("keeps no run's result, and is worth reading again only while a run this page started is active", () => {
+    const records = sequenceJobRecords([
+      job("mine", "annotation.sequence_proposal", "succeeded", { sequence_proposals: { proposals: { origin: { job_id: "job", source_id: "src" }, proposals: [1, 2, 3] } } }),
+      job("theirs", "annotation.sequence_proposal", "running"),
+      job("ingest", "ingest", "running"),
+    ]);
+    expect(records.map((one) => one.id)).toEqual(["mine", "theirs"]);
+    expect(JSON.stringify(records)).not.toContain("proposals");
+    expect(records[0]!.origin).toEqual({ jobId: "job", sourceId: "src" });
+    expect(watchedActive(records, new Set(["mine"]))).toBe(false);
+    expect(watchedActive(records, new Set(["theirs"]))).toBe(true);
+    expect(watchedActive(records, new Set())).toBe(false);
   });
 });
 
@@ -237,20 +304,43 @@ describe("accept as an editor step", () => {
 
   it("is the last step until a frame is edited, which also forgets an undone one", () => {
     const one = recordedAccept(EMPTY_ACCEPT_HISTORY, step("s1"));
-    expect(keyUndo(one)?.key).toBe("s1");
+    expect(keyUndo(one, SCOPE)?.key).toBe("s1");
     expect(recordedAccept(one, { ...step("s2"), written: [] })).toBe(one);
     const edited = frameEdited(one);
-    expect(keyUndo(edited)).toBeNull();
+    expect(keyUndo(edited, SCOPE)).toBeNull();
     expect(edited.done).toHaveLength(1);
     expect(frameEdited(edited)).toBe(edited);
     const undone = undoneAccept(one, "s1");
-    expect(keyUndo(undone)).toBeNull();
-    expect(keyRedo(undone)?.key).toBe("s1");
-    expect(keyRedo(frameEdited(undone))).toBeNull();
+    expect(keyUndo(undone, SCOPE)).toBeNull();
+    expect(keyRedo(undone, SCOPE)?.key).toBe("s1");
+    expect(keyRedo(frameEdited(undone), SCOPE)).toBeNull();
     const redone = redoneAccept(undone, "s1", [label("p2", "a2")]);
-    expect(keyUndo(redone)?.written.map((one) => one.id)).toEqual(["p2"]);
+    expect(keyUndo(redone, SCOPE)?.written.map((one) => one.id)).toEqual(["p2"]);
     expect(redoneAccept(undone, "s1", []).done).toHaveLength(0);
-    expect(keyUndo({ ...one, pending: "undo" })).toBeNull();
+    expect(keyUndo({ ...one, pending: "undo" }, SCOPE)).toBeNull();
+  });
+
+  it("acts on a step only from its own job and sequence", () => {
+    const one = recordedAccept(EMPTY_ACCEPT_HISTORY, step("s1"));
+    const elsewhere = { jobId: "job", sourceIds: ["src-2"] };
+    expect(undoStepIn(one, SCOPE)?.key).toBe("s1");
+    expect(undoStepIn(one, elsewhere)).toBeNull();
+    expect(undoStepIn(one, { jobId: "job-2", sourceIds: ["src"] })).toBeNull();
+    expect(keyUndo(one, elsewhere)).toBeNull();
+    expect(acceptHistoryBindings(one, null, elsewhere)).toBeUndefined();
+    const undone = undoneAccept(one, "s1");
+    expect(redoStepIn(undone, SCOPE)?.key).toBe("s1");
+    expect(redoStepIn(undone, elsewhere)).toBeNull();
+    expect(keyRedo(undone, elsewhere)).toBeNull();
+    expect(undoStepIn(one, { jobId: "job", sourceIds: ["src-2", "src"] })?.key).toBe("s1");
+  });
+
+  it("drops what could be redone when a new acceptance is recorded", () => {
+    const undone = undoneAccept(recordedAccept(EMPTY_ACCEPT_HISTORY, step("s1")), "s1");
+    expect(undone.undone).toHaveLength(1);
+    const again = recordedAccept(undone, step("s2"));
+    expect(again.undone).toEqual([]);
+    expect(again.done.map((one) => one.key)).toEqual(["s2"]);
   });
 
   it("refuses an undo whole when any accepted label was edited or removed since", () => {
@@ -274,7 +364,7 @@ describe("accept as an editor step", () => {
   it("binds the undo key only while the acceptance is the last step, and the redo key only while one is undone", () => {
     const schema = { classes: [], version: 1 } as never;
     const keyOf = (history: typeof EMPTY_ACCEPT_HISTORY, withheld: string | null = null, shift = false) =>
-      resolve(defaultRegistry(schema, acceptHistoryBindings(history, withheld) ?? []), { key: "z", modifiers: { ctrl: true, meta: false, shift, alt: false } });
+      resolve(defaultRegistry(schema, acceptHistoryBindings(history, withheld, SCOPE) ?? []), { key: "z", modifiers: { ctrl: true, meta: false, shift, alt: false } });
     const one = recordedAccept(EMPTY_ACCEPT_HISTORY, step("s1"));
     expect(keyOf(one)).toEqual({ kind: "host", name: ACCEPT_UNDO });
     expect(keyOf(frameEdited(one))).not.toEqual({ kind: "host", name: ACCEPT_UNDO });
@@ -283,7 +373,7 @@ describe("accept as an editor step", () => {
     expect(keyOf(undone, null, true)).toEqual({ kind: "host", name: ACCEPT_REDO });
     expect(keyOf(undone)).not.toEqual({ kind: "host", name: ACCEPT_UNDO });
     expect(keyOf(frameEdited(undone), null, true)).not.toEqual({ kind: "host", name: ACCEPT_REDO });
-    expect(acceptHistoryBindings(EMPTY_ACCEPT_HISTORY, null)).toBeUndefined();
+    expect(acceptHistoryBindings(EMPTY_ACCEPT_HISTORY, null, SCOPE)).toBeUndefined();
     const pending = historyBegun(one, "undo");
     expect(keyOf(pending, "The job is finished")).toEqual({ kind: "host", name: ACCEPT_UNDO });
     expect(keyOf(pending, null, true)).toEqual({ kind: "host", name: ACCEPT_REDO });
@@ -296,14 +386,19 @@ describe("accept as an editor step", () => {
     const undone = undoneAccept(undoing, "s1");
     expect(undone).toEqual({ done: [], undone: [], pending: null, editedDuring: false });
     const refused = historySettled(undoing);
-    expect(keyUndo(refused)).toBeNull();
+    expect(keyUndo(refused, SCOPE)).toBeNull();
     expect(refused.done).toHaveLength(1);
     expect(historySettled(historyBegun(one, "undo"))).toEqual(one);
 
     const back = undoneAccept(one, "s1");
     const redone = redoneAccept(frameEdited(historyBegun(back, "redo")), "s1", [label("p2", "a2")]);
     expect(redone.done.map((one) => one.key)).toEqual(["s1"]);
-    expect(keyUndo(redone)).toBeNull();
+    expect(keyUndo(redone, SCOPE)).toBeNull();
     expect(redone.undone).toEqual([]);
+
+    const two = undoneAccept(undoneAccept(recordedAccept(recordedAccept(EMPTY_ACCEPT_HISTORY, step("s1")), step("s2")), "s2"), "s1");
+    expect(two.undone.map((one) => one.key)).toEqual(["s2", "s1"]);
+    expect(redoneAccept(historyBegun(two, "redo"), "s1", [label("p2", "a2")]).undone.map((one) => one.key)).toEqual(["s2"]);
+    expect(redoneAccept(frameEdited(historyBegun(two, "redo")), "s1", [label("p2", "a2")]).undone).toEqual([]);
   });
 });

@@ -23,7 +23,7 @@ export function InvalidatedSuggestions({
   standing,
   cancelAsked,
   withheld,
-  keyframes,
+  seedsNote,
   onRepropagate,
   onCancel,
 }: {
@@ -34,8 +34,8 @@ export function InvalidatedSuggestions({
   readonly cancelAsked: boolean;
   /** Why *Repropagate* is withheld, or null. */
   readonly withheld: string | null;
-  /** Positions of the keyframes a repropagation would send. */
-  readonly keyframes: readonly number[];
+  /** The keyframes a repropagation would send, in words, or empty. */
+  readonly seedsNote: string;
   readonly onRepropagate: () => void;
   readonly onCancel: () => void;
 }): JSX.Element | null {
@@ -107,7 +107,7 @@ export function InvalidatedSuggestions({
         </div>
       )}
       <p className="break-words text-muted-foreground" data-testid="propagation-refresh-note">
-        {keyframes.length === 0 ? "" : `From ${keyframes.length === 1 ? "keyframe" : "keyframes"} ${keyframes.join(", ")} as they are now. `}
+        {seedsNote === "" ? "" : `${seedsNote} `}
         Only the frames a correction changed are asked again, and only when you press it; nothing is stored until you accept, and
         accepted labels are never touched.
       </p>
@@ -125,6 +125,17 @@ export function SequenceJobs({
   readonly failed: string | null;
   readonly onCancel: (row: SequenceJobRow) => void;
 }): JSX.Element | null {
+  // A cancelled row loses its button, so focus moves to the row rather than falling to the page.
+  const cancelled = useRef<string | null>(null);
+  const rowRefs = useRef(new Map<string, HTMLLIElement>());
+  useEffect(() => {
+    const id = cancelled.current;
+    if (id === null) return;
+    const row = rows.find((one) => one.id === id);
+    if (row !== undefined && row.active && !row.cancelAsked) return;
+    cancelled.current = null;
+    if (row !== undefined) rowRefs.current.get(id)?.focus();
+  }, [rows]);
   if (failed !== null) {
     return (
       <p className="text-xs text-muted-foreground" role="status" data-testid="propagation-jobs-failed">
@@ -138,7 +149,17 @@ export function SequenceJobs({
       <h4 className="font-medium text-muted-foreground">Propagation jobs</h4>
       <ul className="flex flex-col gap-0.5">
         {rows.map((row) => (
-          <li key={row.id} className="flex flex-wrap items-center gap-2" data-testid={`propagation-job-${row.id}`} data-state={row.state}>
+          <li
+            key={row.id}
+            ref={(node) => {
+              if (node === null) rowRefs.current.delete(row.id);
+              else rowRefs.current.set(row.id, node);
+            }}
+            tabIndex={-1}
+            className="flex flex-wrap items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            data-testid={`propagation-job-${row.id}`}
+            data-state={row.state}
+          >
             <span className="min-w-0 flex-1 break-words">{row.words}</span>
             {row.active && (
               <Button
@@ -148,7 +169,10 @@ export function SequenceJobs({
                 aria-label={`Cancel the ${row.kind}`}
                 data-testid={`propagation-job-cancel-${row.id}`}
                 disabled={row.cancelAsked}
-                onClick={() => onCancel(row)}
+                onClick={() => {
+                  cancelled.current = row.id;
+                  onCancel(row);
+                }}
               >
                 {row.cancelAsked ? "Stopping…" : "Cancel"}
               </Button>
@@ -161,12 +185,21 @@ export function SequenceJobs({
 }
 
 /** *Undo accept* and *Redo accept*, beside the acceptance's outcome. Focus moves to the counterpart a press brings in. */
-export function AcceptHistoryControls({ handle }: { readonly handle: PropagationHistoryHandle | null }): JSX.Element | null {
+export function AcceptHistoryControls({
+  handle,
+  sourceId,
+}: {
+  readonly handle: PropagationHistoryHandle | null;
+  /** The sequence these controls sit under: a step of another sequence is not offered here. */
+  readonly sourceId: string;
+}): JSX.Element | null {
   const undoButton = useRef<HTMLButtonElement>(null);
   const redoButton = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<{ readonly to: "undo" | "redo"; readonly from: string } | null>(null);
-  const undoKey = handle?.undoStep?.key;
-  const redoKey = handle?.redoStep?.key;
+  const undoStep = handle?.undoStep?.origin.source_id === sourceId ? handle.undoStep : null;
+  const redoStep = handle?.redoStep?.origin.source_id === sourceId ? handle.redoStep : null;
+  const undoKey = undoStep?.key;
+  const redoKey = redoStep?.key;
   const pending = handle?.pending ?? null;
   const keys = `${undoKey ?? ""}|${redoKey ?? ""}`;
   useEffect(() => {
@@ -176,8 +209,8 @@ export function AcceptHistoryControls({ handle }: { readonly handle: Propagation
     if (next.from === keys) return;
     (next.to === "redo" ? redoButton.current : undoButton.current)?.focus();
   }, [keys, pending]);
-  if (handle === null || (handle.undoStep === null && handle.redoStep === null)) return null;
-  const { undoStep, redoStep, withheld } = handle;
+  if (handle === null || (undoStep === null && redoStep === null)) return null;
+  const { withheld } = handle;
   return (
     <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Accept history" data-testid="propagation-history">
       {undoStep !== null && (
@@ -218,6 +251,7 @@ export function AcceptHistoryControls({ handle }: { readonly handle: Propagation
           >
             <Redo2 className="size-3.5" aria-hidden="true" />
             Redo accept
+            {handle.keyRedo && <Kbd className="ml-1">{`⇧${modKey()}Z`}</Kbd>}
           </Button>
         </Withheld>
       )}
