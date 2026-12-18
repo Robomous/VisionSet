@@ -22,18 +22,14 @@ from typing import Final
 from uuid import UUID
 
 from visionset.inference.masks import shapes_from
+from visionset.inference.pipeline_specs import validate_pipeline
 from visionset.inference.prelabel import (
-    OutputSelection,
     RegionDrop,
-    ResolvedOffers,
     class_by_answer,
-    effective_produces,
     mapped_class,
     minimum_confidence_for,
     plan_for,
     require_detectable_schema,
-    resolve_offers,
-    shapes_prose,
 )
 from visionset.inference.proposals import ProposalSet
 from visionset.inference.providers import ProviderPool, resident
@@ -41,7 +37,6 @@ from visionset.kernel.domain import (
     DEFAULT_TOLERANCE,
     BboxGeometry,
     BoxPrompt,
-    CompatibilityQuestion,
     ComponentRole,
     GeometryType,
     InferenceComponent,
@@ -49,48 +44,32 @@ from visionset.kernel.domain import (
     LabelPolicy,
     ModelCapability,
     OriginComponent,
+    PipelineSpec,
     PredictionRequest,
     PredictionTarget,
     Proposal,
     ProposalOrigin,
     SegmentedMask,
-    ServedCapability,
-    ServedFamily,
     Task,
     TextPrompt,
-    compatible_offers,
     media_type_of,
     proposal_id,
     require_boxes_on_asset,
     require_image,
-    shapes_of,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.errors import (
     AssetNotInJob,
-    GeometryNotProduced,
     PipelineConnectionReused,
     SegmenterAnswerMisaligned,
     UnsupportedPrompt,
-    UnsupportedTask,
 )
 from visionset.kernel.ports import ModelProvider, PointSegmenter
 from visionset.kernel.services import (
-    InferenceConnectionService,
     IngestService,
     JobService,
     WorkspaceService,
 )
-
-DETECTOR_OFFER = CompatibilityQuestion(
-    task=Task.DETECT,
-    prompt=ModelCapability.TEXT_DETECT,
-    geometries=frozenset({GeometryType.BBOX}),
-)
-"""What a pipeline's detector must answer: boxes, for words."""
-
-SEGMENTER_OFFER = CompatibilityQuestion(task=Task.SEGMENT, prompt=ModelCapability.BOX_SUGGEST)
-"""What a pipeline's segmenter must answer: an outline, for a box."""
 
 MAX_SEGMENTED_DETECTIONS: Final = 100
 """The most detections one proposal sends to the segmenter.
@@ -171,43 +150,58 @@ def propose_pipeline(
             "segmenter; a pipeline runs two models, so name a different connection for one "
             "of them, or ask the one model alone"
         )
-    if task is not None and task is not Task.SEGMENT:
-        raise UnsupportedTask(
-            f"a detector-and-segmenter pipeline answers segment, not {task.value}; ask the "
-            "detector alone for boxes"
-        )
-    if prompt is not None and prompt is not ModelCapability.TEXT_DETECT:
-        raise UnsupportedPrompt(
-            f"a detector-and-segmenter pipeline asks its detector with text_detect, not "
-            f"{prompt.value}; omit the prompt or ask with text_detect"
-        )
-    connections = InferenceConnectionService(workspace)
-    detector = connections.get(detector_connection_id)
-    segmenter = connections.get(segmenter_connection_id)
+    return run_segmentation_pipeline(
+        workspace,
+        PipelineSpec.detector_and_segmenter(detector_connection_id, segmenter_connection_id),
+        job_id=job_id,
+        asset_id=asset_id,
+        task=task,
+        prompt=prompt,
+        geometries=geometries,
+        class_geometries=class_geometries,
+        minimum_confidence=minimum_confidence,
+        segmenter_minimum_confidence=segmenter_minimum_confidence,
+        label_policy=label_policy,
+        pool=pool,
+    )
+
+
+def run_segmentation_pipeline(
+    workspace: WorkspaceService,
+    spec: PipelineSpec,
+    *,
+    job_id: UUID,
+    asset_id: UUID,
+    task: Task | None,
+    prompt: ModelCapability | None,
+    geometries: frozenset[GeometryType] | None,
+    class_geometries: Mapping[str, frozenset[GeometryType]] | None,
+    minimum_confidence: float | None,
+    segmenter_minimum_confidence: float,
+    label_policy: LabelPolicy,
+    pool: ProviderPool | None,
+) -> ProposalSet:
+    """:func:`propose_pipeline` for a detector-and-segmenter ``spec``, validated here first.
+
+    Raises:
+        InvalidPipeline: ``spec`` is not one chain of typed stages.
+        PipelineStageUnsupported: ``spec`` is not a composition this build runs.
+        PipelineRevisionMismatch: a stage's connection no longer runs its pin.
+        Every other error :func:`propose_pipeline` raises, in the same order.
+    """
     resolved = pool or resident()
-    detecting = resolve_offers(
-        resolved.served(detector, workspace_root=workspace.root),
-        OutputSelection(
-            task=Task.DETECT,
-            prompt=ModelCapability.TEXT_DETECT,
-            geometries=frozenset({GeometryType.BBOX}),
-            label_policy=label_policy,
-        ),
-        connection_name=detector.name,
+    validated = validate_pipeline(
+        workspace,
+        spec,
+        task=task,
+        prompt=prompt,
+        geometries=geometries,
+        label_policy=label_policy,
+        pool=resolved,
     )
-    outlining = _segmenter_offers(
-        resolved.served(segmenter, workspace_root=workspace.root), segmenter.name
-    )
-    produces = _produced(shapes_of(outlining), geometries)
-    composite = ResolvedOffers(
-        prompt=ModelCapability.TEXT_DETECT,
-        offers=(
-            ServedCapability(
-                task=Task.SEGMENT, prompt=ModelCapability.TEXT_DETECT, produces=produces
-            ),
-        ),
-        produces=produces,
-    )
+    detector, segmenter = validated.connections
+    detecting, composite = validated.detecting, validated.composite
+    produces = composite.produces
     floor = minimum_confidence_for(minimum_confidence, detecting.tasks)
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     if asset_id not in job.progress:
@@ -377,29 +371,6 @@ def propose_pipeline(
         regions_out_of_bounds=out_of_bounds,
         instances_unsegmented=unsegmented,
     )
-
-
-def _segmenter_offers(declared: ServedFamily, connection_name: str) -> tuple[ServedCapability, ...]:
-    offers = compatible_offers(declared, SEGMENTER_OFFER)
-    if not offers:
-        raise UnsupportedPrompt(
-            f"connection {connection_name!r} runs a model that cannot outline what is inside a "
-            "box, so it cannot be a pipeline's segmenter; use a connection whose model is "
-            "asked for segment with box_suggest"
-        )
-    return offers
-
-
-def _produced(
-    declared: frozenset[GeometryType], selection: frozenset[GeometryType] | None
-) -> frozenset[GeometryType]:
-    if selection is not None and selection - declared:
-        raise GeometryNotProduced(
-            f"a detector-and-segmenter pipeline writes {shapes_prose(declared)}, not "
-            f"{shapes_prose(frozenset(selection - declared))}; ask the detector alone for "
-            "boxes, or omit the selection"
-        )
-    return effective_produces(declared, selection)
 
 
 def clipped_to_asset(

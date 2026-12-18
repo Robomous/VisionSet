@@ -146,6 +146,7 @@ from visionset.kernel import (
     InvalidName,
     InvalidOutlierParameters,
     InvalidPartition,
+    InvalidPipeline,
     InvalidProjectionParameters,
     InvalidRepresentativenessParameters,
     InvalidReviewQueueParameters,
@@ -175,6 +176,8 @@ from visionset.kernel import (
     ObservationNotFound,
     OccurrenceAlreadyObserved,
     PipelineConnectionReused,
+    PipelineRevisionMismatch,
+    PipelineStageUnsupported,
     PoseAnswerMisaligned,
     PreLabelRunConflict,
     PreLabelRunFailed,
@@ -700,6 +703,11 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # One connection named as both stages of a pipeline. 422: the body is what is
     # wrong, and the remedy is another connection for one of the stages.
     PipelineConnectionReused: _Http(422),
+    InvalidPipeline: _Http(422),
+    PipelineStageUnsupported: _Http(422),
+    # A stage pins a revision its connection no longer runs. 409: the specification
+    # may be right and the connection moved; either side can be changed to agree.
+    PipelineRevisionMismatch: _Http(409),
     # A click past the edge of the picture. 422 beside UNSUPPORTED_PROMPT and
     # not 404 with the asset's own code: the asset is real and was found, and
     # what is wrong is a coordinate in the body. Its own code rather than that

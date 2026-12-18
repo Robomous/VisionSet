@@ -309,6 +309,9 @@
     "InvalidPartition": [
       "VisionSetError"
     ],
+    "InvalidPipeline": [
+      "VisionSetError"
+    ],
     "InvalidProjectionParameters": [
       "VisionSetError"
     ],
@@ -395,6 +398,12 @@
       "VisionSetError"
     ],
     "PipelineConnectionReused": [
+      "VisionSetError"
+    ],
+    "PipelineRevisionMismatch": [
+      "VisionSetError"
+    ],
+    "PipelineStageUnsupported": [
       "VisionSetError"
     ],
     "PoseAnswerMisaligned": [
@@ -772,6 +781,7 @@
     "InvalidName": "INVALID_NAME",
     "InvalidOutlierParameters": "INVALID_OUTLIER_PARAMETERS",
     "InvalidPartition": "INVALID_PARTITION",
+    "InvalidPipeline": "INVALID_PIPELINE",
     "InvalidProjectionParameters": "INVALID_PROJECTION_PARAMETERS",
     "InvalidRepresentativenessParameters": "INVALID_REPRESENTATIVENESS_PARAMETERS",
     "InvalidReviewQueueParameters": "INVALID_REVIEW_QUEUE_PARAMETERS",
@@ -801,6 +811,8 @@
     "ObservationNotFound": "OBSERVATION_NOT_FOUND",
     "OccurrenceAlreadyObserved": "OCCURRENCE_ALREADY_OBSERVED",
     "PipelineConnectionReused": "PIPELINE_CONNECTION_REUSED",
+    "PipelineRevisionMismatch": "PIPELINE_REVISION_MISMATCH",
+    "PipelineStageUnsupported": "PIPELINE_STAGE_UNSUPPORTED",
     "PoseAnswerMisaligned": "POSE_ANSWER_MISALIGNED",
     "PreLabelRunConflict": "PRE_LABEL_RUN_CONFLICT",
     "PreLabelRunFailed": "PRE_LABEL_RUN_FAILED",

@@ -50,22 +50,19 @@ from uuid import UUID
 from PIL import Image, UnidentifiedImageError
 
 from visionset.inference.pipeline import clipped_to_asset, pipeline_stage
+from visionset.inference.pipeline_specs import KEYPOINTS_ONLY, validate_pipeline
 from visionset.inference.prelabel import (
-    OutputSelection,
     PreLabelClassGeometry,
     PreLabelExcludedClass,
     PreLabelExclusionReason,
     PreLabelPlan,
     RegionDrop,
-    ResolvedOffers,
     class_by_answer,
     mapped_class,
     minimum_confidence_for,
     plan_for,
     prompt_for,
     require_detectable_schema,
-    resolve_offers,
-    shapes_prose,
 )
 from visionset.inference.proposals import ProposalSet
 from visionset.inference.providers import ProviderPool, resident
@@ -73,22 +70,19 @@ from visionset.kernel.domain import (
     AnnotationSchema,
     BboxGeometry,
     BoxPrompt,
-    CompatibilityQuestion,
     ComponentRole,
     EstimatedPose,
     GeometryType,
     KeypointsGeometry,
     LabelPolicy,
     ModelCapability,
+    PipelineSpec,
     PredictionRequest,
     PredictionTarget,
     Proposal,
     ProposalOrigin,
-    ServedCapability,
-    ServedFamily,
     Task,
     VertexVisibility,
-    compatible_offers,
     media_type_of,
     proposal_id,
     require_boxes_on_asset,
@@ -96,7 +90,6 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import (
     AssetNotInJob,
-    GeometryNotProduced,
     KeypointSkeletonMismatch,
     PipelineConnectionReused,
     PoseAnswerMisaligned,
@@ -106,20 +99,10 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import KeypointEstimator, ModelProvider
 from visionset.kernel.services import (
-    InferenceConnectionService,
     IngestService,
     JobService,
     WorkspaceService,
 )
-
-POSE_OFFER: Final = CompatibilityQuestion(
-    task=Task.POSE,
-    prompt=ModelCapability.BOX_SUGGEST,
-    geometries=frozenset({GeometryType.KEYPOINTS}),
-)
-"""What a pose pipeline's estimator must answer: keypoints, for a box."""
-
-KEYPOINTS_ONLY: Final = frozenset({GeometryType.KEYPOINTS})
 
 MAX_POSE_DETECTIONS: Final = 100
 """The most detections one proposal sends to the estimator.
@@ -273,42 +256,55 @@ def propose_pose_pipeline(
             f"connection {detector_connection_id} was named as both the detector and the pose "
             "model; a pipeline runs two models, so name a different connection for one of them"
         )
-    if task is not None and task is not Task.POSE:
-        raise UnsupportedTask(
-            f"a detector-and-pose pipeline answers pose, not {task.value}; ask the detector "
-            "alone for boxes"
-        )
-    if geometries is not None and geometries != KEYPOINTS_ONLY:
-        raise GeometryNotProduced(
-            f"a detector-and-pose pipeline writes keypoints, not "
-            f"{shapes_prose(frozenset(geometries - KEYPOINTS_ONLY)) or 'nothing'}; omit the "
-            "selection or ask for keypoints"
-        )
-    connections = InferenceConnectionService(workspace)
-    detector = connections.get(detector_connection_id)
-    estimator_connection = connections.get(pose_connection_id)
+    return run_pose_pipeline(
+        workspace,
+        PipelineSpec.detector_and_pose(detector_connection_id, pose_connection_id),
+        job_id=job_id,
+        asset_id=asset_id,
+        task=task,
+        prompt=prompt,
+        geometries=geometries,
+        class_geometries=class_geometries,
+        minimum_confidence=minimum_confidence,
+        label_policy=label_policy,
+        pool=pool,
+    )
+
+
+def run_pose_pipeline(
+    workspace: WorkspaceService,
+    spec: PipelineSpec,
+    *,
+    job_id: UUID,
+    asset_id: UUID,
+    task: Task | None,
+    prompt: ModelCapability | None,
+    geometries: frozenset[GeometryType] | None,
+    class_geometries: Mapping[str, frozenset[GeometryType]] | None,
+    minimum_confidence: float | None,
+    label_policy: LabelPolicy,
+    pool: ProviderPool | None,
+) -> ProposalSet:
+    """:func:`propose_pose_pipeline` for a detector-and-pose ``spec``, validated here first.
+
+    Raises:
+        InvalidPipeline: ``spec`` is not one chain of typed stages.
+        PipelineStageUnsupported: ``spec`` is not a composition this build runs.
+        PipelineRevisionMismatch: a stage's connection no longer runs its pin.
+        Every other error :func:`propose_pose_pipeline` raises, in the same order.
+    """
     resolved = pool or resident()
-    detecting = resolve_offers(
-        resolved.served(detector, workspace_root=workspace.root),
-        OutputSelection(
-            task=Task.DETECT,
-            prompt=prompt,
-            geometries=frozenset({GeometryType.BBOX}),
-            label_policy=label_policy,
-        ),
-        connection_name=detector.name,
+    validated = validate_pipeline(
+        workspace,
+        spec,
+        task=task,
+        prompt=prompt,
+        geometries=geometries,
+        label_policy=label_policy,
+        pool=resolved,
     )
-    _pose_offers(
-        resolved.served(estimator_connection, workspace_root=workspace.root),
-        estimator_connection.name,
-    )
-    composite = ResolvedOffers(
-        prompt=detecting.prompt,
-        offers=(
-            ServedCapability(task=Task.POSE, prompt=detecting.prompt, produces=KEYPOINTS_ONLY),
-        ),
-        produces=KEYPOINTS_ONLY,
-    )
+    detector, estimator_connection = validated.connections
+    detecting, composite = validated.detecting, validated.composite
     floor = minimum_confidence_for(minimum_confidence, detecting.tasks)
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     if asset_id not in job.progress:
@@ -472,17 +468,6 @@ def propose_pose_pipeline(
         regions_out_of_bounds=out_of_bounds,
         instances_unsegmented=unestimated,
     )
-
-
-def _pose_offers(declared: ServedFamily, connection_name: str) -> tuple[ServedCapability, ...]:
-    offers = compatible_offers(declared, POSE_OFFER)
-    if not offers:
-        raise UnsupportedPrompt(
-            f"connection {connection_name!r} runs a model that cannot estimate the joints of a "
-            "person inside a box, so it cannot be a pipeline's pose model; use a connection "
-            "whose model is asked for pose with box_suggest"
-        )
-    return offers
 
 
 def _require_upright(content: bytes, asset_id: UUID) -> None:
