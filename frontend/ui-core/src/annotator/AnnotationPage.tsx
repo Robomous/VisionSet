@@ -120,10 +120,6 @@ import {
   TRACK_BINDINGS,
   PREV_TRACK,
   NEXT_TRACK,
-  ACCEPT_UNDO,
-  ACCEPT_REDO,
-  ACCEPT_UNDO_BINDINGS,
-  ACCEPT_REDO_BINDINGS,
   acceptedAnnotations,
   chosenSuggestions,
   addAnnotationsCommand,
@@ -182,7 +178,7 @@ import {
 } from "@visionset/annotator/react";
 import { WireFormatError, parseAssetDescriptor } from "@visionset/annotator";
 import { carriedAcross } from "./carriedTool";
-import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, ListChecks, Loader2, MonitorSmartphone, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, ListChecks, Loader2, MonitorSmartphone, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -241,9 +237,9 @@ import {
   type TrackSequence,
 } from "./trackQueries";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
-import { acceptStepWords } from "./propagationCorrection";
-import { acceptHistoryBindings, historyHold, PENDING_BINDINGS, PropagationHistoryContext, useFrameEdits, usePropagationHistory } from "./propagationHistory";
-import type { PropagationSession } from "./propagationModel";
+import { historyHold, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
+import { AcceptHistoryNotice, AcceptHoldBanner, acceptHostAction, useAcceptHistoryKeys } from "./acceptHistoryWiring";
+import { HistoryIsland } from "./historyIsland";
 import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
@@ -255,7 +251,6 @@ import { queueShown } from "./suggestReview";
 import { CanvasShapeMenu, type ShapeMenuRequest } from "./CanvasShapeMenu";
 import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
-import { modKey } from "./modKey";
 import { ScanShortcutSheet, ShortcutSheet } from "./ShortcutSheet";
 import { runSelectionNudge, selectionNudgeBindings } from "./selectionNudge";
 import { ScanToolPalette, ToolPalette } from "./ToolPalette";
@@ -1205,8 +1200,6 @@ function Workspace({
   const isScan = asset.modality === "point_cloud";
   const depth = useDepthDisplay(projectId, asset, !isScan, depthView, onDepthView);
   const depthOffered = !isScan && (depth.depth !== null || depth.descriptor.isError);
-  // While an accept is undone or redone the frame takes no edits, so nothing is
-  // written between the undo's read-back and its delete (`historyHold`).
   const acceptHold = historyHold(trackRun.propagation.history);
   const annotatable = declares(asset, ASSET_ACTION.annotate) && acceptHold === null;
   // The scan's cuboids live in their own store beside the image one, held by the
@@ -1407,29 +1400,15 @@ function Workspace({
   // Read here, ahead of the Tracks region's own read of the same query, so the track keys can join the overrides.
   const frameOccurrences = useAssetOccurrences(projectId, asset.id).data;
   const inSequence = (frameOccurrences?.length ?? 0) > 0;
-  // An accepted propagation is undone or redone only from a frame of its own job and sequence.
-  const historyScope = useMemo(
-    () => ({ jobId, sourceIds: [...new Set((frameOccurrences ?? []).map((one) => one.source_id))] }),
-    [jobId, frameOccurrences],
-  );
   const trackKeys = inSequence ? TRACK_BINDINGS : undefined;
-  // No action declares propagation. `pre_label` is the job's declaration for an unattended
-  // model run into it — open batch, unfinished job — the two job-wide gates propagation
-  // has; whether each frame takes a proposal is the server's to judge.
-  const propagationWithheld = declares({ allowed_actions: jobActions }, JOB_ACTION.preLabel)
-    ? null
-    : "This job is finished or its batch is not open for annotation.";
-  const setPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
-    (update) => onTrackRun((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
-    [onTrackRun],
-  );
-  useFrameEdits({ store, masks: frame.maskStore, poses: frame.poseStore, scan: frame.scanStore }, trackRun.propagation, setPropagation);
-  // An accepted propagation is a step of its own: the keys take it back only while it is the last one.
-  const acceptKeys = acceptHistoryBindings(trackRun.propagation.history, propagationWithheld, historyScope);
-  // What the last undo or redo of an accept said belongs to the frame it was said on, as every editor notice does.
-  useEffect(() => {
-    setPropagation((now) => (now.historyNotice === null || now.history.pending !== null ? now : { ...now, historyNotice: null }));
-  }, [setPropagation]);
+  const { scope: historyScope, withheld: propagationWithheld, setPropagation, keys: acceptKeys } = useAcceptHistoryKeys({
+    jobId,
+    jobActions,
+    frameOccurrences,
+    propagation: trackRun.propagation,
+    onTrackRun,
+    stores: { store, masks: frame.maskStore, poses: frame.poseStore, scan: frame.scanStore },
+  });
   // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
   // The selection's arrow nudge goes first, so a selected joint's nudge wins over it.
   const maskBindings = useMemo(
@@ -2013,14 +1992,7 @@ function Workspace({
    * `false` for anything else, which is what that return value is for.
    */
   function hostAction(name: string): boolean {
-    if (name === ACCEPT_UNDO) {
-      propagationHistory.undo("keys");
-      return true;
-    }
-    if (name === ACCEPT_REDO) {
-      propagationHistory.redo("keys");
-      return true;
-    }
+    if (acceptHostAction(name, propagationHistory)) return true;
     if (name === TOGGLE_HELP) {
       setHelpOpen((open) => !open);
       return true;
@@ -3254,59 +3226,16 @@ function Workspace({
           {(confirmMove !== undefined && !readOnly) || lastFrame ? (
             <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
           ) : null}
-          {(
-            [
-              // While poses or masks have the keyboard the island steps their history, as the keys do;
-              // an accepted propagation that is the last step comes first, as it does for the keys.
-              acceptKeys === PENDING_BINDINGS
-                ? { testId: "tool-undo", can: false, label: "", empty: propagationHistory.withheld ?? "", keys: `${modKey()}Z`, run: nothing, Icon: Undo2 }
-                : acceptKeys === ACCEPT_UNDO_BINDINGS && propagationHistory.undoStep !== null
-                ? { testId: "tool-undo", can: true, label: `Undo accept — ${acceptStepWords(propagationHistory.undoStep)}`, empty: "Nothing to undo", keys: `${modKey()}Z`, run: () => propagationHistory.undo("keys"), Icon: Undo2 }
-                : poseHistory !== null
-                ? { testId: "tool-undo", can: poseHistory.canUndo, label: poseHistory.undoLabel === null ? "Undo pose edit" : `Undo ${poseHistory.undoLabel}`, empty: "No pose edit to undo", keys: `${modKey()}Z`, run: poseHistory.undo, Icon: Undo2 }
-                : maskHistory !== null
-                ? { testId: "tool-undo", can: maskHistory.canUndo, label: maskHistory.undoLabel === null ? "Undo mask edit" : `Undo ${maskHistory.undoLabel}`, empty: "No mask edit to undo", keys: `${modKey()}Z`, run: maskHistory.undo, Icon: Undo2 }
-                : { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-              acceptKeys === PENDING_BINDINGS
-                ? { testId: "tool-redo", can: false, label: "", empty: propagationHistory.withheld ?? "", keys: `⇧${modKey()}Z`, run: nothing, Icon: Redo2 }
-                : acceptKeys === ACCEPT_REDO_BINDINGS && propagationHistory.redoStep !== null
-                ? { testId: "tool-redo", can: true, label: `Redo accept — ${acceptStepWords(propagationHistory.redoStep)}`, empty: "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => propagationHistory.redo("keys"), Icon: Redo2 }
-                : poseHistory !== null
-                ? { testId: "tool-redo", can: poseHistory.canRedo, label: poseHistory.redoLabel === null ? "Redo pose edit" : `Redo ${poseHistory.redoLabel}`, empty: "No pose edit to redo", keys: `⇧${modKey()}Z`, run: poseHistory.redo, Icon: Redo2 }
-                : maskHistory !== null
-                ? { testId: "tool-redo", can: maskHistory.canRedo, label: maskHistory.redoLabel === null ? "Redo mask edit" : `Redo ${maskHistory.redoLabel}`, empty: "No mask edit to redo", keys: `⇧${modKey()}Z`, run: maskHistory.redo, Icon: Redo2 }
-                : { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
-            ]
-          ).map(({ testId, can, label, empty, keys, run, Icon }) => (
-            <Tooltip key={testId}>
-              <TooltipTrigger asChild>
-                {/* `aria-disabled`, not `disabled`, so the reason stays readable on hover and focus. */}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  data-testid={testId}
-                  aria-label={can ? label : empty}
-                  aria-disabled={!can || undefined}
-                  className={cn("size-8 rounded-md", !can && "cursor-not-allowed opacity-40")}
-                  onMouseDown={keepCanvasFocus}
-                  onClick={() => {
-                    if (can) run();
-                  }}
-                >
-                  <Icon className="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {can ? (
-                  <>
-                    {label} <Kbd>{keys}</Kbd>
-                  </>
-                ) : (
-                  empty
-                )}
-              </TooltipContent>
-            </Tooltip>
-          ))}
+          <HistoryIsland
+            acceptKeys={acceptKeys}
+            accept={propagationHistory}
+            poseHistory={poseHistory}
+            maskHistory={maskHistory}
+            scan={scan}
+            snapshot={snapshot}
+            store={store}
+            readOnly={readOnly}
+          />
         </>
       )}
     </div>
@@ -3599,16 +3528,7 @@ function Workspace({
           withholds there, so this banner — and the correction route it carries —
           is the one surface that can still say something actionable.
         */}
-        {canAnnotate && acceptHold !== null && (
-          <p
-            role="status"
-            className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground"
-            data-testid="accept-hold-banner"
-          >
-            <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            {acceptHold}
-          </p>
-        )}
+        {canAnnotate && acceptHold !== null && <AcceptHoldBanner hold={acceptHold} />}
         {!canAnnotate && (!skipped || workflowBecause !== null) && (
           <p
             className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground"
@@ -3971,15 +3891,7 @@ function Workspace({
               practice: each is a single press, and react-query clears the error
               on the next attempt.
             */}
-            {trackRun.propagation.historyNotice !== null && (
-              <EditorNotice
-                testId="accept-history-notice"
-                tone={trackRun.propagation.historyNotice.tone === "error" ? "warn" : "calm"}
-                icon={trackRun.propagation.historyNotice.tone === "error" ? <TriangleAlert className="size-4" /> : <Undo2 className="size-4" />}
-              >
-                {trackRun.propagation.historyNotice.text}
-              </EditorNotice>
-            )}
+            {trackRun.propagation.historyNotice !== null && <AcceptHistoryNotice notice={trackRun.propagation.historyNotice} />}
 
             {actionRefusal !== null && (
               <EditorNotice
