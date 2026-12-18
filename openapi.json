@@ -9906,7 +9906,8 @@
             "type": "array"
           },
           "prompt": {
-            "$ref": "#/components/schemas/ModelCapability"
+            "title": "Prompt",
+            "type": "string"
           },
           "stages": {
             "items": {

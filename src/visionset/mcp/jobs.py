@@ -514,9 +514,6 @@ def propose_annotations(
     `confidence` is the detector's, off-frame joints get visibility 0,
     `instances_unsegmented` counts people given no pose.
 
-    With `pipeline`, its stages say what runs; the two options above are its
-    built-in forms and propose the same.
-
     To store some, pass `origin` and the chosen proposals unchanged to
     `accept_proposals`.
 

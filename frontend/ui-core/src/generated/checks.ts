@@ -655,7 +655,7 @@ export const checkPipelineStageOut: Check<Schemas["PipelineStageOut"]> =
   /*#__PURE__*/ object({ "connection_id": [true, isString], "id": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "role": [true, checkComponentRole] } as const);
 
 export const checkPipelineValidationOut: Check<Schemas["PipelineValidationOut"]> =
-  /*#__PURE__*/ object({ "pipeline_id": [true, isString], "produces": [true, arrayOf(checkGeometryType)], "prompt": [true, checkModelCapability], "stages": [true, arrayOf(checkPipelineStageOut)] } as const);
+  /*#__PURE__*/ object({ "pipeline_id": [true, isString], "produces": [true, arrayOf(checkGeometryType)], "prompt": [true, isString], "stages": [true, arrayOf(checkPipelineStageOut)] } as const);
 
 export const checkPreLabelConfirmationOut: Check<Schemas["PreLabelConfirmationOut"]> =
   /*#__PURE__*/ object({ "below_threshold": [true, isInteger], "confirmed": [true, arrayOf(isString)], "job_id": [true, isString], "min_confidence": [true, either([isNumber, isNull] as const)], "not_model_labeled": [true, isInteger], "unscored": [true, isInteger] } as const);

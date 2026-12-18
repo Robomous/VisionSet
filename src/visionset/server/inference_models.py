@@ -1007,8 +1007,8 @@ class PipelineValidationOut(BaseModel):
     """A pipeline every check passed. Its id is the SHA-256 of the canonical specification."""
 
     pipeline_id: str
-    #: The prompt kind the detector is asked with.
-    prompt: ModelCapability
+    #: The prompt kind the detector is asked with, a `ModelCapability` member.
+    prompt: str
     #: The shapes the pipeline writes.
     produces: list[GeometryType]
     stages: list[PipelineStageOut]
@@ -1017,7 +1017,7 @@ class PipelineValidationOut(BaseModel):
     def of(cls, value: ValidatedPipeline) -> Self:
         return cls(
             pipeline_id=value.pipeline_id,
-            prompt=value.composite.prompt,
+            prompt=value.composite.prompt.value,
             produces=sorted(value.composite.produces, key=lambda shape: shape.value),
             stages=[
                 PipelineStageOut(

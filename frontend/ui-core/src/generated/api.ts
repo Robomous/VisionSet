@@ -9705,7 +9705,8 @@ export interface components {
             pipeline_id: string;
             /** Produces */
             produces: components["schemas"]["GeometryType"][];
-            prompt: components["schemas"]["ModelCapability"];
+            /** Prompt */
+            prompt: string;
             /** Stages */
             stages: components["schemas"]["PipelineStageOut"][];
         };
