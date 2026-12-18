@@ -15,7 +15,7 @@ from uuid import UUID
 
 from fastapi import Query
 
-from visionset.inference import embedding_session, workspace_embedder
+from visionset.inference import embedding_session, run_similarity_search, workspace_embedder
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     EmbeddingSubject,
@@ -29,7 +29,7 @@ from visionset.kernel.domain import (
     SubsetParameters,
 )
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
-from visionset.kernel.services import EmbeddingService, QualityService, VectorIndexService
+from visionset.kernel.services import EmbeddingService, QualityService
 from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.embedding_evidence_models import (
     EmbeddingEvidenceOut,
@@ -110,24 +110,30 @@ def embed_confirmed_regions(
 def search_similar(
     workspace: WorkspaceDep, project_id: UUID, body: SimilaritySearchBody
 ) -> SimilaritySearchOut:
-    """The dataset images, or regions, nearest one asset or region that is already embedded.
+    """The dataset images, or regions, nearest one already embedded asset or region, or a text.
 
-    The subject's own current vector under the curated model is the query; nothing is
-    uploaded, no model runs and nothing is written. An asset searches asset vectors and a
-    region searches region vectors. Candidates are the dataset's trunk, or a release's images
-    with `release_id`; `filters` and `exclude_self` narrow them before they are ranked by
-    cosine, best first, ties by asset, annotation, occurrence and key. Pages run to rank
-    1,000. A subject with no current vector is `EMBEDDING_NOT_FOUND`; a region search over
-    a release, a split filter with no folds or a subject naming both or neither is
-    `EMBEDDING_INVALID`; an unknown project, asset, annotation or release is
-    `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `ANNOTATION_NOT_FOUND` or `RELEASE_NOT_FOUND`; a
-    cursor of another search is `ANALYTICS_TOKEN_INVALID`, and one issued before a vector or
-    label changed `ANALYTICS_SELECTION_STALE`. The service also knows `DATASET_NOT_FOUND` and
+    The subject's own current vector under the curated model is the query; nothing is uploaded
+    or written, and for an asset or region subject no model runs. A `text` query runs the
+    curated SigLIP 2 text tower, which encodes it once, never stored, into the same space and
+    ranks `kind` vectors: English, at most 300 characters and 64 tokens, no prompt template. An
+    asset searches asset vectors and a region searches region vectors. Candidates are the
+    dataset's trunk, or a release's images with `release_id`; `filters` and `exclude_self`
+    narrow them before they are ranked by cosine, best first, ties by asset, annotation,
+    occurrence and key. Pages run to rank 1,000. A subject with no current vector is
+    `EMBEDDING_NOT_FOUND`; a region search over a release, a split filter with no folds, a
+    subject naming both or neither, a text beside either, or `kind` without text is
+    `EMBEDDING_INVALID`; a blank, over-long, control or invisible-character text is
+    `TEXT_QUERY_INVALID`; an encoder that is not the stored vectors' admitted pair is
+    `TEXT_ENCODER_UNSUPPORTED`, and uncached weights `INFERENCE_CONNECTION_NOT_SET_UP`; an
+    unknown project, asset, annotation or release is `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND`,
+    `ANNOTATION_NOT_FOUND` or `RELEASE_NOT_FOUND`; a cursor of another search is
+    `ANALYTICS_TOKEN_INVALID`, and one issued before a vector or label changed
+    `ANALYTICS_SELECTION_STALE`. The service also knows `DATASET_NOT_FOUND` and
     `ANALYTICS_SCOPE_UNSUPPORTED`, which a request here, scoped to its project's own dataset or
     a release, never raises. See `docs/content/quality.md#similarity-search`.
     """
     model = workspace_embedder(workspace).model
-    found = VectorIndexService(workspace).search(project_id, body.to_query(), model)
+    found = run_similarity_search(workspace, project_id, body.to_query(), model)
     return SimilaritySearchOut.of(found)
 
 

@@ -1061,6 +1061,8 @@ Similarity search ranks a dataset's images, or regions, by how near their stored
 one asset or region that is already embedded. It is read-only: it runs no model, reads no weights,
 uploads nothing and changes no annotation, embedding or other row. It is the query surface of
 [the exact vector index](architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings.md).
+A search by an English description instead of an embedded subject is [text search](#text-search),
+the one form that runs a model.
 
 ```python
 from visionset.kernel.domain import SimilarityQuery, SimilaritySubject
@@ -1147,7 +1149,8 @@ pages of one search, read with unchanged evidence, concatenate to the one big pa
 
 ### Intended limits
 
-- **By reference only.** No search by an uploaded or arbitrary image, and no query by a vector.
+- **By reference only.** No search by an uploaded or arbitrary image, and no query by a vector;
+  the one other subject is a [text](#text-search).
 - **Same-kind only.** No asset-to-region or region-to-asset search.
 - **No region search over a release.** Search a release's images by asset.
 - **The index is built for every call.** Nothing is cached and no hidden state is kept: each
@@ -1160,6 +1163,143 @@ pages of one search, read with unchanged evidence, concatenate to the one big pa
   members, whatever `limit` asks for.
 - **Depth 1,000.** Pages stop at rank 1,000.
 - **Exact only.** No approximate index; a later one would be measured against this search.
+
+## Text search
+
+Text search ranks a dataset's images, or regions, by how near their stored embeddings are to an
+English description. It is [similarity search](#similarity-search) with a text subject: the same
+candidates, scope, filters, score, ties, pages, cursors and result, with the text echoed. It is
+read-only: the text tower of the one admitted image/text encoder encodes the query once, in memory;
+nothing is uploaded, stored or logged, and no annotation, embedding or other row changes.
+
+```python
+from visionset.inference import text_session
+from visionset.kernel.domain import SimilarityQuery
+from visionset.kernel.services import VectorIndexService
+
+query = SimilarityQuery.checked(text="two red cars on a wet road", limit=20)
+with text_session() as encoder:
+    page = VectorIndexService(workspace).search(
+        project.id, query, encoder.pair.image, encoder=encoder
+    )
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `VectorIndexService.search(project_id, SimilarityQuery.checked(text=..., kind=...), model, encoder=...)`; `visionset.inference.text_session()` holds the curated encoder |
+| REST | `POST /projects/{id}/embeddings/search` with `text` and, optionally, `kind` (`asset` or `region`), beside the other search fields |
+| CLI | `visionset embed search -p PROJECT --text TEXT [--regions] [...the other search options]` |
+| MCP | `search_similar(project, text, kind?, ...)` |
+
+REST, the CLI and MCP search the curated SigLIP 2 model's vectors with that checkpoint's own text
+tower; the SDK searches the vectors of the `EmbeddingModel` it is given with the encoder it is given.
+
+### Supported model matrix
+
+| Encoder | Image vectors its text is compared with | Text side | Text search |
+| --- | --- | --- | --- |
+| `google/siglip2-base-patch16-224` at `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2`, admitted | the curated embedder's: that checkpoint and revision under its image preprocessing hash | the same checkpoint's text tower and Gemma tokenizer, `tokenizer.json` pinned by its SHA-256 in the curated manifest | supported, English |
+| the same checkpoint, admission not `admitted` | none | none | refused, `TEXT_ENCODER_UNSUPPORTED` |
+| any other checkpoint or revision: other SigLIP 2 sizes, NaFlex variants, SigLIP 1, CLIP and the rest | none | none | refused, `TEXT_ENCODER_UNSUPPORTED` |
+
+An encoder names its pair: the text side's identity (model id, revision and a text preprocessing
+hash) and the image `EmbeddingModel` its text lands in. A search refuses, **before anything is
+read or run**, an encoder that is not admitted or whose image side is not exactly the model of the
+vectors searched, the same model id, revision and image preprocessing hash: incompatible spaces are
+never compared. The curated encoder refuses another checkpoint at construction, before any file is
+read. Admitting another pair is a model admission with its own evaluation, never a setting.
+
+### The query contract
+
+| Input | Answer |
+| --- | --- |
+| English text, trimmed, 1 to 300 characters and at most 64 tokens | searched |
+| blank once trimmed, longer than 300 characters, or more than 64 tokens of the checkpoint's tokenizer, end-of-sequence included | `TEXT_QUERY_INVALID`; never truncated |
+| anywhere in the text, leading and trailing included: a control character (Unicode `Cc`: NUL, tab, newline, escape and the rest), a format character (`Cf`: zero-width spaces and joiners, the byte-order mark, bidirectional marks and overrides), a line or paragraph separator (`Zl`, `Zp`) or a lone surrogate | `TEXT_QUERY_INVALID`; never trimmed away |
+| not a string | `TEXT_QUERY_INVALID` in the SDK; `VALIDATION_ERROR` over REST and MCP, whose fields are typed |
+| `text` beside `asset_id`, `annotation_id` or `occurrence_id`, or `kind` without `text` | `EMBEDDING_INVALID` |
+| a language other than English | searched, not detected and not refused: the checkpoint was trained on multilingual data, but no other language was measured here, so its results are **unverified** |
+
+The 300-character bound is checked first, without the tokenizer; the 64-token window is counted
+by the checkpoint's own tokenizer once the encoder is loaded, after the project, scope and cursor
+are checked. Missing weights are `INFERENCE_CONNECTION_NOT_SET_UP`; nothing downloads.
+
+### How a text is encoded
+
+Whitespace runs collapse to one space and the text is lower-cased, as SigLIP 2 was trained on
+lower-cased text and its tokenizer does not lower-case. **No prompt template** is applied: zero-shot
+classification wraps a class name in `this is a photo of {label}.`, and a retrieval query is already
+a description. The Gemma tokenizer appends an end-of-sequence token and no beginning one, and the
+ids are padded to 64 as the model was trained. The vector is `get_text_features(...).pooler_output`
+in float32, not normalised, as the stored image vectors are not; the score is a cosine, which does
+not depend on the length. The text preprocessing hash is the SHA-256 of these rules (scheme
+`visionset.siglip-text-query.v1`) and of the pinned `tokenizer.json`. The text runs on the process's
+one shared model in float32, held one run at a time with embedding runs only while the text is
+encoded, so the rest of a search never waits on it.
+
+### What a text result carries
+
+Everything a [similarity result](#what-a-result-carries) carries, with `subject_kind` the `kind`
+asked (`asset` by default), and `text`: the text as searched (trimmed), `model` (the text side's
+identity), `language` (`en`) and `limits` (one sentence of this contract). `text` is null for a
+search by an asset or region. `exclude_self` has no self to drop. A cursor is also bound to the
+text, its `kind` and the text side's identity. The text is held for the call and echoed in the
+answer only: it is not written to the workspace, an embedding or a log, and a cursor carries only a
+digest of it.
+
+### Evaluating text search
+
+`scripts/eval_text_search.py` measures retrieval on a held-out synthetic set judged by
+construction; nothing is fitted or tuned on it. Each image is a light grey ground with one, two or
+three flat shapes of one kind and one colour, all in its left or right half, drawn with Pillow from
+the seed: four factors, `shape` (circle, square, triangle), `colour` (red, green, blue, yellow),
+`count` (one to three) and `side` (left, right), 72 combinations, each drawn `--per-caption` times
+with its own ground shade, sizes and places. Each combination is one query, its generated caption
+(`two red circles on the left`), read as written. A query's **relevant** images are its own
+combination's; its **hard negatives** differ in exactly one factor, a swapped colour, shape, count or
+side. Recall@K is the share of queries with a relevant image in the first K, and nDCG@10 uses binary
+relevance over every relevant image. Hard top-1 is the share of queries whose first image is a hard
+negative; each factor column is the share whose first image agrees with the query on that factor.
+
+`siglip` runs the SDK path: the images are ingested, promoted, embedded by the curated embedder and
+searched with `VectorIndexService.search` and the curated text encoder. `pixels` is a floor with no
+model, the share of an image's pixels within 60 of the query's colour word; `chance` is the exact
+expectation of a uniformly random ranking. Measured on 2026-12-18 at `3584503e` plus this change,
+seed 1772, two images per caption (144 images, 72 queries), 224 px, on one Linux machine (12th Gen
+Intel Core i7-12700K, 20 logical CPUs), Python 3.13, CPU only, with
+`python scripts/eval_text_search.py`:
+
+| Method | Images | Queries | R@1 | R@5 | R@10 | nDCG@10 | Hard top-1 | Colour | Shape | Count | Side |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| siglip | 144 | 72 | 0.5278 | 1.0 | 1.0 | 0.786 | 0.4722 | 1.0 | 1.0 | 1.0 | 0.5278 |
+| pixels | 144 | 72 | 0.0556 | 0.1944 | 0.3333 | 0.1548 | 0.2778 | 1.0 | 0.3333 | 0.3333 | 0.5 |
+| chance | 144 | 72 | 0.0139 | 0.0685 | 0.1345 | 0.0387 | 0.1111 | 0.25 | 0.3333 | 0.3333 | 0.5 |
+
+Two runs gave the same table. With `--per-caption 4` (288 images) SigLIP 2 gave R@1 0.5278, R@5
+0.9861, R@10 1.0 and nDCG@10 0.744, with the same factor columns. Embedding the 144 images took about
+16 s and the 72 searches about 6 s.
+
+What these numbers say, and do not: on this set SigLIP 2's first image always has the asked colour,
+shape and count, and the asked side only as often as chance; every rank-1 miss is the swapped-side
+hard negative. **Left and right are not read**, so a query that depends on where something is in
+the frame is not supported in practice. The colour floor shows how far colour alone goes. The set is
+flat synthetic shapes, not photographs, and was measured in English only; region search, other
+languages, negation and real data were not evaluated, and nothing here calibrates a score.
+`--photos DIR` (or `VISIONSET_TEXT_SEARCH_PHOTOS`) runs the same metrics on photographs you supply,
+with `DIR/captions.json` mapping each file name to its English captions; nothing of them is
+committed, and no such run is recorded here.
+
+### Text search limits
+
+- **One pair, English.** Only the admitted SigLIP 2 base pair; multilingual queries are unverified.
+- **No spatial relations.** Left and right were at chance in the evaluation above.
+- **64 tokens, never truncated.** A longer description is refused; shorten it.
+- **No prompt templates or ensembles.** The query is read as written, lower-cased.
+- **Scores are uncalibrated cosines.** Not a probability, not comparable between two queries, and
+  no threshold is offered: a page is the nearest vectors, relevant or not.
+- **Stored vectors only.** An image or region without a current vector is never found; embed first.
+- **The cost of similarity search, plus one forward pass of the text tower**, and the model load the
+  first time a process encodes a text.
 
 ## Near duplicates
 

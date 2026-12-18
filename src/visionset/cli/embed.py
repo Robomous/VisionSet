@@ -5,8 +5,9 @@
 with ``--assets`` the whole images too, and stores each vector beside its asset; a vector
 already stored under the same content, model and extraction rule is reused. ``list`` shows
 what an asset carries and whether each vector is still current. ``search`` ranks the dataset's
-images or regions by how near they are to one already embedded, and ``near-duplicates`` lists
-identical images and groups of near-identical ones; both read no weights. Weights are read
+images or regions by how near they are to one already embedded, or to a text the curated text
+tower encodes, and ``near-duplicates`` lists identical images and groups of near-identical
+ones; neither reads weights except to encode a text. Weights are read
 from the local Hugging Face cache only; ``visionset inference download`` is the one way they
 arrive.
 """
@@ -32,6 +33,7 @@ from visionset.inference.siglip_embedder import (
     blob_reader,
     workspace_embedder,
 )
+from visionset.inference.siglip_text_encoder import run_similarity_search
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     MAX_EMBEDDING_SUBJECTS,
@@ -60,7 +62,6 @@ from visionset.kernel.services import (
     ProjectService,
     QualityService,
     ReleaseService,
-    VectorIndexService,
     WorkspaceService,
 )
 
@@ -269,6 +270,13 @@ def embed_search(
             "--occurrence", help="A check: the frame occurrence the annotation is observed at."
         ),
     ] = None,
+    text: Annotated[
+        str | None,
+        typer.Option("--text", help="Search with this English description instead."),
+    ] = None,
+    regions: Annotated[
+        bool, typer.Option("--regions", help="With --text, rank regions instead of images.")
+    ] = False,
     release: ReleaseOption = None,
     classes: Annotated[
         list[str] | None,
@@ -298,12 +306,14 @@ def embed_search(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Rank the dataset's images, or regions, by how near they are to one already embedded.
+    """Rank the dataset's images, or regions, by how near they are to one embedded, or to a text.
 
-    The subject's own current vector under the curated model is the query; nothing runs a
-    model and nothing is written. An asset searches images and an annotation searches
-    regions. Filters and --include-self apply before ranking; scores are cosine in [-1, 1],
-    higher is closer. --release searches a release's images, by asset only.
+    The subject's own current vector under the curated model is the query; nothing is written,
+    and for an asset or annotation no model runs. An asset searches images and an annotation
+    searches regions. --text is encoded by the curated SigLIP 2 text tower into the same space,
+    once and never stored: English, at most 300 characters and 64 tokens, no prompt template; it
+    ranks images, or regions with --regions. Filters and --include-self apply before ranking;
+    scores are cosine in [-1, 1], higher is closer. --release searches a release's images only.
     """
     with domain_errors():
         try:
@@ -311,6 +321,8 @@ def embed_search(
                 asset_id=asset,
                 annotation_id=annotation,
                 occurrence_id=occurrence,
+                text=text,
+                kind=EmbeddingSubjectKind.REGION if regions else None,
                 filters={
                     "classes": classes or [],
                     "geometry_kinds": geometry_kinds or [],
@@ -335,7 +347,7 @@ def embed_search(
             scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=found.id)
             query = query.model_copy(update={"scope": scope})
         model = workspace_embedder(service).model
-        result = VectorIndexService(service).search(resolved.id, query, model)
+        result = run_similarity_search(service, resolved.id, query, model)
     if json_out:
         document(wire.similarity_search(result))
         return
@@ -343,6 +355,8 @@ def embed_search(
 
 
 def _print_search(result: SimilarityResult) -> None:
+    if result.text is not None:
+        typer.echo(f"text: {result.text.text!r} ({result.text.limits})")
     typer.echo(
         f"{result.subject_kind.value} search over {result.scope.kind.value} {result.scope.id}: "
         f"{result.considered} considered of {result.size} indexed ({result.score})"

@@ -199,6 +199,11 @@ from visionset.inference.siglip_embedder import (
     workspace_embedder,
 )
 from visionset.inference.siglip_provider import SiglipClassifier, SiglipProvider
+from visionset.inference.siglip_text_encoder import (
+    SiglipTextEncoder,
+    run_similarity_search,
+    text_session,
+)
 from visionset.inference.stub_provider import (
     STUB_FAMILY,
     STUB_MODEL_ID,
@@ -260,6 +265,7 @@ __all__ = [
     "SiglipClassifier",
     "SiglipEmbedder",
     "SiglipProvider",
+    "SiglipTextEncoder",
     "StubProvider",
     "Tipsv2DepthEstimator",
     "Tipsv2DepthProvider",
@@ -271,7 +277,9 @@ __all__ = [
     "installed",
     "registered",
     "reset",
+    "run_similarity_search",
     "serving",
+    "text_session",
     "MPS_FALLBACK_VARIABLE",
     "enable_mps_fallback",
     "DEFAULT_EMBEDDING_CAPACITY",

@@ -9,7 +9,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.fixtures.embeddings import MODEL, FakeEmbedder, session_of
+from tests.fixtures.embeddings import (
+    MODEL,
+    FakeEmbedder,
+    FakeTextEncoder,
+    session_of,
+    text_session_of,
+)
+from tests.kernel.test_text_search import EDGE_REFUSALS
 from tests.server._api import api_client
 from tests.server._flow import a_box, annotated_batch, asset_ids, open_job
 from tests.server._jobs import InlineDispatcher
@@ -389,6 +396,72 @@ def test_a_search_refuses_what_it_cannot_answer(
     response = _search(client, project, **sent)
 
     assert (response.status_code, response.json()["code"]) == (status, code), response.text
+
+
+@pytest.fixture()
+def text_encoder(monkeypatch: pytest.MonkeyPatch) -> FakeTextEncoder:
+    fake = FakeTextEncoder()
+    monkeypatch.setattr(
+        "visionset.inference.siglip_text_encoder.text_session", text_session_of(fake)
+    )
+    return fake
+
+
+def test_a_text_search_ranks_every_image_and_echoes_the_text_it_encoded(
+    client: TestClient,
+    embedder: FakeEmbedder,
+    text_encoder: FakeTextEncoder,
+    confirmed: tuple[str, str, list[str]],
+) -> None:
+    project, batch, assets = confirmed
+    assert client.post(f"/batches/{batch}/promote").status_code == 200
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets})
+    asked = len(embedder.requests)
+
+    response = _search(client, project, text="  A red car ")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["subject_kind"] == "asset" and body["considered"] == 3
+    assert {hit["asset_id"] for hit in body["hits"]} == set(assets)
+    assert body["text"]["text"] == "A red car"
+    assert body["text"]["model"] == text_encoder.pair.text.model_dump()
+    assert body["text"]["language"] == "en"
+    assert body["model"] == text_encoder.pair.image.model_dump()
+    assert text_encoder.asked == ["A red car"]
+    assert len(embedder.requests) == asked
+    assert _search(client, project, asset_id=assets[0]).json()["text"] is None
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ({"text": ""}, "TEXT_QUERY_INVALID"),
+        ({"text": "a\u0000car"}, "TEXT_QUERY_INVALID"),
+        *(({"text": text}, "TEXT_QUERY_INVALID") for _, text in EDGE_REFUSALS),
+        ({"text": "x" * 301}, "TEXT_QUERY_INVALID"),
+        ({"text": " ".join(["car"] * 64)}, "TEXT_QUERY_INVALID"),
+        ({"text": 5}, "VALIDATION_ERROR"),
+        ({"text": "a car", "asset_id": "first"}, "EMBEDDING_INVALID"),
+        ({"text": "a car", "kind": "frame"}, "VALIDATION_ERROR"),
+        ({"kind": "region", "asset_id": "first"}, "EMBEDDING_INVALID"),
+    ],
+)
+def test_a_text_search_refuses_an_unsupported_text(
+    client: TestClient,
+    embedder: FakeEmbedder,
+    text_encoder: FakeTextEncoder,
+    confirmed: tuple[str, str, list[str]],
+    body: dict[str, Any],
+    code: str,
+) -> None:
+    project, _, assets = confirmed
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets})
+    sent = {key: assets[0] if value == "first" else value for key, value in body.items()}
+
+    response = _search(client, project, **sent)
+
+    assert (response.status_code, response.json()["code"]) == (422, code), response.text
 
 
 def test_a_search_of_an_unknown_project_is_not_found(

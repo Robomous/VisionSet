@@ -1,6 +1,6 @@
 """Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844), their
 outliers (#1776), their representativeness (#1775), their diverse subsets (#1777), similarity
-search (#1771), near-duplicate evidence (#1774) and split leakage (#1778).
+search (#1771), text search (#1772), near-duplicate evidence (#1774) and split leakage (#1778).
 
 Embedding whole images, embedding the regions of confirmed assets, listing what an asset
 carries, and searching by an embedded asset or region, with the same stand-in for the SigLIP 2
@@ -18,7 +18,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from tests.fixtures.embeddings import MODEL, FakeEmbedder, session_of
+from tests.fixtures.embeddings import (
+    MODEL,
+    FakeEmbedder,
+    FakeTextEncoder,
+    session_of,
+    text_session_of,
+)
 from tests.surfaces._scenario import ALL, NO_CLI, NO_REST, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, ok, plain, refused
 from tests.surfaces._world import TAG, World
@@ -49,18 +55,29 @@ from visionset.kernel.services import (
 )
 
 MISSING_WEIGHTS = "embed-weights-missing"
+TEXT_WEIGHTS_MISSING = "embed-search-by-text-weights-missing"
+FOREIGN_TEXT_ENCODER = "embed-search-by-text-of-another-space"
 
 
 _SERVED: list[FakeEmbedder] = [FakeEmbedder()]
+_SERVED_TEXT: list[FakeTextEncoder] = [FakeTextEncoder()]
 
 
 def _fake() -> FakeEmbedder:
     return _SERVED[0]
 
 
-def serve_embedder(monkeypatch: pytest.MonkeyPatch, *, missing_weights: bool = False) -> None:
+def serve_embedder(
+    monkeypatch: pytest.MonkeyPatch, *, missing_weights: bool = False, foreign_encoder: bool = False
+) -> None:
     fake = FakeEmbedder(missing_weights=missing_weights)
     _SERVED[0] = fake
+    image = MODEL.model_copy(update={"preprocessing_hash": "other"}) if foreign_encoder else MODEL
+    text = FakeTextEncoder(image=image, missing_weights=missing_weights)
+    _SERVED_TEXT[0] = text
+    monkeypatch.setattr(
+        "visionset.inference.siglip_text_encoder.text_session", text_session_of(text)
+    )
     session = session_of(fake)
     for module in ("visionset.server.routes.embeddings", "visionset.mcp.embeddings"):
         monkeypatch.setattr(f"{module}.workspace_embedder", lambda ws: fake)
@@ -450,11 +467,15 @@ class SdkVerbs:
         cursor: str | None = None,
         project: str = "known",
         min_side: int = 32,
+        text: str | None = None,
+        kind: str | None = None,
     ) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             try:
                 query = SimilarityQuery.checked(
                     **{k: v and UUID(v) for k, v in _subject(self.world, subject).items()},
+                    text=text,
+                    kind=None if kind is None else EmbeddingSubjectKind(kind),
                     scope=AnalyticsScopeRef(
                         kind=AnalyticsScopeKind.RELEASE, id=self.world.release_id
                     )
@@ -469,7 +490,8 @@ class SdkVerbs:
             except ValidationError:
                 return refused("VALIDATION_ERROR", None)
             project_id = uuid4() if project == "unknown" else self.world.project_id
-            found = VectorIndexService(ws).search(project_id, query, MODEL)
+            encoder = None if text is None else _SERVED_TEXT[0]
+            found = VectorIndexService(ws).search(project_id, query, MODEL, encoder=encoder)
             return _searched(self, plain(wire.similarity_search(found)))
 
         return _validation(self._try(act))
@@ -628,6 +650,8 @@ class RestVerbs:
         cursor: str | None = None,
         project: str = "known",
         min_side: int = 32,
+        text: str | None = None,
+        kind: str | None = None,
     ) -> Outcome:
         body: dict[str, Any] = {
             k: v for k, v in _subject(self.world, subject).items() if v is not None
@@ -641,6 +665,10 @@ class RestVerbs:
         }
         if release:
             body["release_id"] = str(self.world.release_id)
+        if text is not None:
+            body["text"] = text
+        if kind is not None:
+            body["kind"] = kind
         project_id = uuid4() if project == "unknown" else self.world.project_id
         response = self.client.post(f"/projects/{project_id}/embeddings/search", json=body)
         return _validation(
@@ -756,11 +784,15 @@ class CliVerbs:
         cursor: str | None = None,
         project: str = "known",
         min_side: int = 32,
+        text: str | None = None,
+        kind: str | None = None,
     ) -> Outcome:
         named = _subject(self.world, subject)
         flags = [
             *(["--asset", named["asset_id"]] if named["asset_id"] else []),
             *(["--annotation", named["annotation_id"]] if named["annotation_id"] else []),
+            *(["--text", text] if text is not None else []),
+            *(["--regions"] if kind == "region" else []),
             *(["--release", TAG] if release else []),
             *(f"--class={one}" for one in classes or []),
             *(f"--split={one}" for one in splits or []),
@@ -924,6 +956,8 @@ class McpVerbs:
         cursor: str | None = None,
         project: str = "known",
         min_side: int = 32,
+        text: str | None = None,
+        kind: str | None = None,
     ) -> Outcome:
         named = {k: v for k, v in _subject(self.world, subject).items() if v is not None}
         return _validation(
@@ -933,6 +967,8 @@ class McpVerbs:
                 project="no-such-project" if project == "unknown" else PROJECT,
                 min_side=min_side,
                 **named,
+                **({} if text is None else {"text": text}),
+                **({} if kind is None else {"kind": kind}),
                 **({"tag": TAG} if release else {}),
                 classes=classes or [],
                 splits=splits or [],
@@ -1397,6 +1433,112 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=with_everything_embedded,
         refusal="ANALYTICS_TOKEN_INVALID",
+    ),
+    Scenario(
+        "embed-search-by-text",
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": "A red car"},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={
+            "subject_kind": "asset",
+            "considered": 3,
+            "size": 3,
+            "text.text": "A red car",
+            "text.language": "en",
+            "text.model.preprocessing_hash": "text-p",
+        },
+    ),
+    Scenario(
+        "embed-search-regions-by-text",
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": "a red car", "kind": "region"},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"subject_kind": "region", "considered": 3, "extraction.square": True},
+    ),
+    Scenario(
+        "embed-search-a-release-by-text",
+        "released",
+        "embed_search",
+        {"subject": "none", "text": "a red car", "release": True},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"scope.kind": "release", "considered": 3},
+    ),
+    Scenario(
+        "embed-search-by-text-one-class",
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": "a red car", "classes": ["lane"]},
+        ALL,
+        prepare=with_everything_embedded,
+        expected={"considered": 0, "hits": []},
+    ),
+    Scenario(
+        "embed-search-by-a-blank-text",
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": "   "},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="TEXT_QUERY_INVALID",
+    ),
+    Scenario(
+        "embed-search-by-a-text-with-a-control-character",
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": "a red\tcar"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="TEXT_QUERY_INVALID",
+    ),
+    Scenario(
+        "embed-search-by-a-text-over-the-token-window",
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": " ".join(["car"] * 64)},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="TEXT_QUERY_INVALID",
+    ),
+    Scenario(
+        "embed-search-by-text-beside-an-asset",
+        "promoted",
+        "embed_search",
+        {"text": "a red car"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="EMBEDDING_INVALID",
+    ),
+    Scenario(
+        "embed-search-a-kind-without-text",
+        "promoted",
+        "embed_search",
+        {"kind": "region"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="EMBEDDING_INVALID",
+    ),
+    Scenario(
+        FOREIGN_TEXT_ENCODER,
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": "a red car"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="TEXT_ENCODER_UNSUPPORTED",
+    ),
+    Scenario(
+        TEXT_WEIGHTS_MISSING,
+        "promoted",
+        "embed_search",
+        {"subject": "none", "text": "a red car"},
+        ALL,
+        prepare=with_everything_embedded,
+        refusal="INFERENCE_CONNECTION_NOT_SET_UP",
     ),
     Scenario(
         "embed-search-unknown-project-naming-no-subject",

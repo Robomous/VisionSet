@@ -15,7 +15,7 @@ so an entry that went stale after the build is never returned.
 
 :meth:`VectorIndexService.search` is the one operation the surfaces serve: it builds an
 index for the call, ranks the scope's filtered candidates against a subject already embedded,
-and pages the result.
+or against a text query a paired encoder puts in the same space, and pages the result.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from visionset.kernel.adapters.in_memory_vector_index import InMemoryVectorIndex
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     SIMILARITY_MAX_DEPTH,
+    AdmissionState,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     Asset,
@@ -40,6 +41,9 @@ from visionset.kernel.domain import (
     SimilarityResult,
     SimilaritySubject,
     StoredEmbedding,
+    TextEncoderPair,
+    TextQueryEcho,
+    TextSubject,
     asset_embedding_key,
 )
 from visionset.kernel.domain.vector_index import (
@@ -56,8 +60,14 @@ from visionset.kernel.errors import (
     EmbeddingInvalid,
     EmbeddingNotFound,
     ProjectNotFound,
+    TextEncoderUnsupported,
 )
-from visionset.kernel.ports import UnitOfWork, VectorIndex, VectorIndexBuilder
+from visionset.kernel.ports import (
+    TextEmbeddingProvider,
+    UnitOfWork,
+    VectorIndex,
+    VectorIndexBuilder,
+)
 from visionset.kernel.services._scope_evidence import (
     bound,
     check_cursor,
@@ -175,7 +185,12 @@ class VectorIndexService:
         )
 
     def search(
-        self, project_id: UUID, query: SimilarityQuery, model: EmbeddingModel
+        self,
+        project_id: UUID,
+        query: SimilarityQuery,
+        model: EmbeddingModel,
+        *,
+        encoder: TextEmbeddingProvider | None = None,
     ) -> SimilarityResult:
         """The dataset images or regions nearest the subject's own current vector, one page.
 
@@ -188,7 +203,15 @@ class VectorIndexService:
         :data:`SIMILARITY_MAX_DEPTH`. A cursor is bound to the query and to the index
         identity and the scope's evidence revision it was issued at.
 
+        A text subject is encoded by ``encoder`` and ranks ``model`` vectors of its ``kind``.
+        The encoder must be admitted and its pair's image side must be ``model``, checked
+        before anything is read or run; the text is encoded once, after every other check,
+        echoed in the result and never stored.
+
         Raises:
+            TextEncoderUnsupported: a text subject with no encoder, one not admitted, or one
+                whose text lands in another space than ``model``.
+            TextQueryInvalid: the encoder refuses the text, such as one over its token window.
             ProjectNotFound: no such project in this workspace.
             DatasetNotFound: the scope names a dataset that is not this project's.
             ReleaseNotFound: the scope names a release that is not of this project's dataset.
@@ -204,8 +227,12 @@ class VectorIndexService:
                 evidence revision.
             WorkspaceCorrupt: a stored vector's blob is gone or does not match its
                 descriptor, or the scope's members cannot be read.
+            InferenceConnectionNotSetUp: a text subject, and the encoder's weights are not
+                in the Hugging Face cache.
         """
         subject = query.subject
+        text = isinstance(subject, TextSubject)
+        encoded_by = _require_pair(encoder, model).text if text else None
         spec = VectorIndexSpec.of(model, subject.kind, query.extraction)
         trunk = ProjectService(self._workspace).get_dataset(project_id)
         scope = query.scope or AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=trunk.id)
@@ -216,16 +243,31 @@ class VectorIndexService:
             raise EmbeddingInvalid(_RELEASE_REGIONS)
         if needs_folds(None, query.filters) and not evidence.has_folds:
             raise EmbeddingInvalid(_NO_SPLITS)
-        params = bound(query.params(scope, model))
+        shape = query.params(scope, model)
+        if encoded_by is not None:
+            shape["encoder"] = encoded_by.model_dump(mode="json")
+        params = bound(shape)
         read = read_cursor(query.cursor, params)
         offset = _offset(read)
         current = self._current(project_id, spec)
-        key = self._subject_key(project_id, subject, spec, current)
+        key = (
+            None
+            if isinstance(subject, TextSubject)
+            else self._subject_key(project_id, subject, spec, current)
+        )
         index = self._builder(spec, [self._entry(spec, row) for row in current.values()])
         revision = f"{index.identity}+{evidence.revision}"
         check_cursor(read, revision)
-        held = next(entry for entry in index.entries() if entry.key == key)
-        vector = EmbeddingVector(len(held.values), array("f", held.values))
+        echo = None
+        held = None
+        if isinstance(subject, TextSubject):
+            assert encoder is not None and encoded_by is not None
+            vector = encoder.embed_text(subject.text)
+            echo = TextQueryEcho(text=subject.text, model=encoded_by)
+        else:
+            held = next(entry for entry in index.entries() if entry.key == key)
+            vector = EmbeddingVector(len(held.values), array("f", held.values))
+        exclude = query.exclude_self and not text
         if region:
             labels = {
                 label.source.id
@@ -235,9 +277,7 @@ class VectorIndexService:
             }
 
             def keep(entry: IndexedVector) -> bool:
-                return entry.annotation_id in labels and not (
-                    query.exclude_self and entry.key == key
-                )
+                return entry.annotation_id in labels and not (exclude and entry.key == key)
         else:
             assets = {
                 member.asset_id
@@ -247,7 +287,7 @@ class VectorIndexService:
 
             def keep(entry: IndexedVector) -> bool:
                 return entry.asset_id in assets and not (
-                    query.exclude_self and entry.asset_id == held.asset_id
+                    exclude and held is not None and entry.asset_id == held.asset_id
                 )
 
         end = min(offset + query.limit, SIMILARITY_MAX_DEPTH)
@@ -260,6 +300,7 @@ class VectorIndexService:
             model=model,
             extraction=index.spec.extraction,
             subject_kind=subject.kind,
+            text=echo,
             scope=scope,
             evidence_revision=evidence.revision,
             size=found.size,
@@ -324,6 +365,27 @@ class VectorIndexService:
 
     def _entry(self, spec: VectorIndexSpec, row: StoredEmbedding) -> IndexedVector:
         return index_entry(spec, row, read_stored(self._workspace.blob_store, row))
+
+
+def _require_pair(encoder: TextEmbeddingProvider | None, model: EmbeddingModel) -> TextEncoderPair:
+    if encoder is None:
+        raise TextEncoderUnsupported(
+            "a text search needs the curated paired image/text encoder, and none was given"
+        )
+    pair = encoder.pair
+    if pair.admission is not AdmissionState.ADMITTED:
+        raise TextEncoderUnsupported(
+            f"{pair.text.model_id}@{pair.text.revision} is not admitted "
+            f"({pair.admission.value}); text is encoded by the admitted pair only"
+        )
+    if pair.image != model:
+        raise TextEncoderUnsupported(
+            f"the encoder's text lands in the space of {pair.image.model_id}@"
+            f"{pair.image.revision} under preprocessing {pair.image.preprocessing_hash}, and "
+            f"the vectors searched are {model.model_id}@{model.revision} under "
+            f"{model.preprocessing_hash}; incompatible spaces are never compared"
+        )
+    return pair
 
 
 def current_embeddings(
