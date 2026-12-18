@@ -255,9 +255,11 @@ export interface AcceptHistory {
   readonly done: readonly AcceptStep[];
   readonly undone: readonly AcceptStep[];
   readonly pending: "undo" | "redo" | null;
+  /** A frame was edited while the undo or redo was out, so it lands before that edit. */
+  readonly editedDuring: boolean;
 }
 
-export const EMPTY_ACCEPT_HISTORY: AcceptHistory = { done: [], undone: [], pending: null };
+export const EMPTY_ACCEPT_HISTORY: AcceptHistory = { done: [], undone: [], pending: null, editedDuring: false };
 
 /** A new acceptance: the last step, and the redo it replaces is gone. */
 export function recordedAccept(history: AcceptHistory, step: Omit<AcceptStep, "covered">): AcceptHistory {
@@ -265,31 +267,48 @@ export function recordedAccept(history: AcceptHistory, step: Omit<AcceptStep, "c
   return { ...history, done: [...history.done, { ...step, covered: false }], undone: [] };
 }
 
-/** A frame was edited: an acceptance before it is no longer the last step, and an undone one cannot be redone. */
-export function frameEdited(history: AcceptHistory): AcceptHistory {
-  const top = history.done.at(-1);
-  if ((top === undefined || top.covered) && history.undone.length === 0) return history;
-  return {
-    ...history,
-    done: top === undefined || top.covered ? history.done : [...history.done.slice(0, -1), { ...top, covered: true }],
-    undone: [],
-  };
+function covered(done: readonly AcceptStep[]): readonly AcceptStep[] {
+  const top = done.at(-1);
+  return top === undefined || top.covered ? done : [...done.slice(0, -1), { ...top, covered: true }];
 }
 
-/** The acceptance `key` taken back: it moves to the redo side, wherever it stood. */
+/**
+ * A frame was edited: an acceptance before it is no longer the last step, and an
+ * undone one cannot be redone. While an undo or redo is out the edit is noted
+ * and applied when it lands, so the step in flight is never lost.
+ */
+export function frameEdited(history: AcceptHistory): AcceptHistory {
+  if (history.pending !== null) return history.editedDuring ? history : { ...history, editedDuring: true };
+  const done = covered(history.done);
+  if (done === history.done && history.undone.length === 0) return history;
+  return { ...history, done, undone: [] };
+}
+
+export function historyBegun(history: AcceptHistory, pending: "undo" | "redo"): AcceptHistory {
+  return { ...history, pending, editedDuring: false };
+}
+
+export function historySettled(history: AcceptHistory): AcceptHistory {
+  const settled = { ...history, pending: null, editedDuring: false };
+  return history.editedDuring ? frameEdited(settled) : settled;
+}
+
+/** The acceptance `key` taken back: it moves to the redo side, unless a frame was edited after the undo began. */
 export function undoneAccept(history: AcceptHistory, key: string): AcceptHistory {
   const step = history.done.find((one) => one.key === key);
-  if (step === undefined) return { ...history, pending: null };
-  return { done: history.done.filter((one) => one.key !== key), undone: [...history.undone, { ...step, covered: false }], pending: null };
+  if (step === undefined) return historySettled(history);
+  const done = history.done.filter((one) => one.key !== key);
+  if (history.editedDuring) return { done: covered(done), undone: [], pending: null, editedDuring: false };
+  return { done, undone: [...history.undone, { ...step, covered: false }], pending: null, editedDuring: false };
 }
 
 /** The undone acceptance `key` stored again, with what the server wrote this time; nothing written leaves no step. */
 export function redoneAccept(history: AcceptHistory, key: string, written: readonly StoredLabel[]): AcceptHistory {
   const step = history.undone.find((one) => one.key === key);
-  if (step === undefined) return { ...history, pending: null };
-  const undone = history.undone.filter((one) => one.key !== key);
-  if (written.length === 0) return { ...history, undone, pending: null };
-  return { done: [...history.done, { ...step, written, covered: false }], undone, pending: null };
+  if (step === undefined) return historySettled(history);
+  const undone = history.editedDuring ? [] : history.undone.filter((one) => one.key !== key);
+  const done = written.length === 0 ? history.done : [...history.done, { ...step, written, covered: history.editedDuring }];
+  return { done: history.editedDuring ? covered(done) : done, undone, pending: null, editedDuring: false };
 }
 
 /** The step the undo key takes back: the last acceptance, only while nothing was edited after it. */

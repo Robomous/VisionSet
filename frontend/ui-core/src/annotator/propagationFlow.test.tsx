@@ -16,10 +16,10 @@ import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
 import { ACCEPT_DROPPED, REFRESHING } from "./SequencePropagation";
-import { NO_REFRESH_SEEDS } from "./propagationCorrection";
+import { frameEdited, NO_REFRESH_SEEDS } from "./propagationCorrection";
 import { PROPAGATION_PROSE, seedKey, type SeedCandidate } from "./propagationModel";
 import { IDLE_PROPAGATION, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
-import { PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
+import { EDITED_DURING, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
 
 /** What a row says for the review's `seed_edited`, the reason this world gives every stale proposal. */
 const EDITED = staleSentence(["seed_edited"]);
@@ -167,6 +167,7 @@ interface World {
   /** Each stale proposal's reasons, where the review names others than `seed_edited`. */
   reasons: Map<string, string[]>;
   refreshRun: Record<string, unknown>;
+  refreshLost: boolean;
   refuseRefresh: Refusal | null;
   refreshCancel: Record<string, unknown>;
   jobs: Record<string, unknown>[] | null;
@@ -236,7 +237,9 @@ function answer(method: string, path: string, body: unknown, query: URLSearchPar
   if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/refresh`) {
     return world.refuseRefresh === null ? json({ ...QUEUED, id: REFRESH, type: "annotation.sequence_refresh" }, 202) : json(world.refuseRefresh.body, world.refuseRefresh.status);
   }
-  if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${REFRESH}`) return json(world.refreshRun);
+  if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${REFRESH}`) {
+    return world.refreshLost ? json({ code: "NOT_FOUND", message: "No such job" }, 404) : json(world.refreshRun);
+  }
   if (method === "POST" && path === `/background-jobs/${REFRESH}/cancel`) {
     world.refreshRun = world.refreshCancel;
     return json({ ...QUEUED, id: REFRESH, state: "running", cancel_requested: true });
@@ -261,6 +264,7 @@ function answer(method: string, path: string, body: unknown, query: URLSearchPar
 }
 
 beforeEach(() => {
+  forget.mockClear();
   world = {
     run: sequenceRun("running", { done: 1, total: 4 }),
     connections: [connection(DETECTOR, "org/detector"), connection(SAM, "facebook/sam2.1-hiera-tiny")],
@@ -276,6 +280,7 @@ beforeEach(() => {
     acceptGate: null,
     reasons: new Map(),
     refreshRun: sequenceRun("running", { id: REFRESH, done: 0, total: 2 }),
+    refreshLost: false,
     refuseRefresh: null,
     refreshCancel: sequenceRun("cancelled", { id: REFRESH, outcome: "cancelled" }),
     jobs: [],
@@ -301,6 +306,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const forget = vi.fn<(ids: readonly string[]) => void>();
 const openAsset = vi.fn((_index: number, then: () => void) => then());
 /** The page's save-first path: it records that it ran, then lets `then` run unless a save is held. */
 const saveThen = vi.fn((then: () => void, failed?: () => void) => {
@@ -336,11 +342,12 @@ function WithHistory({
     (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
     [onSession],
   );
-  const handle = usePropagationHistory({ jobId: JOB, batchId: "batch", session: session.propagation, onSession: onPropagation, withheld, saveThen });
+  const handle = usePropagationHistory({ jobId: JOB, batchId: "batch", session: session.propagation, onSession: onPropagation, withheld, saveThen, forget });
   return (
     <PropagationHistoryContext.Provider value={handle}>
       <button type="button" data-testid="harness-key-undo" onClick={() => handle.undo("keys")} />
       <button type="button" data-testid="harness-key-redo" onClick={() => handle.redo("keys")} />
+      <button type="button" data-testid="harness-frame-edit" onClick={() => onPropagation((now) => ({ ...now, history: frameEdited(now.history) }))} />
       <p data-testid="harness-key-notice">{session.propagation.historyNotice?.text ?? ""}</p>
       <p data-testid="harness-key-binds">{`${handle.keyUndo ? "undo" : ""}${handle.keyRedo ? "redo" : ""}`}</p>
       {children}
@@ -1128,6 +1135,18 @@ describe("after a correction", () => {
     expect(status("p2")).toBe("pending");
   });
 
+  it("lets go of a repropagation it cannot read, keeps the suggestions and gives Accept back", async () => {
+    await correcting();
+    world.refreshLost = true;
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toMatch(
+      /^The repropagation could not be read — the suggestions shown are kept; it may still be running in Propagation jobs\./,
+    );
+    expect(screen.queryByTestId("propagation-refresh-status")).toBeNull();
+    expect(status("p3")).toBe("stale");
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).not.toBe(REFRESHING);
+  });
+
   it("forgets a repropagation still running when the run is discarded", async () => {
     const queryClient = await correcting();
     await userEvent.click(screen.getByTestId("propagation-repropagate"));
@@ -1216,6 +1235,7 @@ describe("undoing an accept", () => {
     const reads = sent.filter((one) => one.method === "GET" && one.path.endsWith("/annotations")).map((one) => one.path);
     expect(reads.sort()).toEqual(["a2", "a3", "a4"].map((asset) => `/jobs/${JOB}/assets/${asset}/annotations`));
     expect(sent.findIndex((one) => one.method === "SAVE")).toBeLessThan(sent.findIndex((one) => one.method === "DELETE"));
+    expect(forget).toHaveBeenLastCalledWith(["p2", "p3", "p4"]);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("propagation-redo-accept")));
     expect(screen.queryByTestId("propagation-undo-accept")).toBeNull();
     expect(screen.getByTestId("harness-key-binds").textContent).toBe("redo");
@@ -1238,6 +1258,33 @@ describe("undoing an accept", () => {
     expect(deletes()).toEqual([]);
     expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
     expect(screen.getByTestId("propagation-undo-accept")).toBeTruthy();
+  });
+
+  it("refuses the undo, and removes nothing, when a frame is edited while it runs, and the edit then covers the step", async () => {
+    await accepted();
+    world.deferredSaves = [];
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("");
+    await userEvent.click(screen.getByTestId("harness-frame-edit"));
+    world.deferredSaves.splice(0).forEach((then) => then());
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(`Undo refused — ${EDITED_DURING}`);
+    expect(deletes()).toEqual([]);
+    expect(forget).not.toHaveBeenCalled();
+    expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
+    expect(screen.getByTestId("propagation-undo-accept")).toBeTruthy();
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("");
+  });
+
+  it("keeps the second press of the key on the undo in flight, so it never steps the frame's history", async () => {
+    await accepted();
+    world.deferredSaves = [];
+    const saveCallsBeforeUndo = saveThen.mock.calls.length;
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    world.deferredSaves.splice(0).forEach((then) => then());
+    expect((await screen.findByTestId("harness-key-notice")).textContent).toMatch(/^Accept undone/);
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(saveThen.mock.calls.length).toBe(saveCallsBeforeUndo + 1);
   });
 
   it("says a refused delete in words and keeps the step", async () => {

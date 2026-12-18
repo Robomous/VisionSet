@@ -62,6 +62,10 @@ const NOTHING: readonly never[] = [];
 
 export const REFRESHING = "Repropagating — wait for it or cancel it";
 
+function refreshUnreadWords(cause: unknown): string {
+  return `The repropagation could not be read — the suggestions shown are kept; it may still be running in Propagation jobs. ${propagationRefusal(cause)}`;
+}
+
 let acceptSteps = 0;
 
 export const ACCEPT_DROPPED = "Nothing was sent — the run or the selection changed while the frame was saving. Review the selection and accept again.";
@@ -113,11 +117,12 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
   const actions = usePropagationActions(props, check, listed);
   const history = useContext(PropagationHistoryContext);
   const invalidation = answer.set === null ? null : invalidationOf(answer.set.proposals, answer.statuses, answer.reasons);
-  const refreshing = refreshInFlight(session.refresh, actions.refreshRun.data);
+  const refreshing = refreshInFlight(session.refresh, actions.refreshRun.data) && !actions.refreshRun.isError;
+  const refreshBusy = refreshing || actions.refreshAsked;
   const refreshReason = refreshWithheld({
     withheld: props.withheld,
     accepting: actions.accepting,
-    refreshing,
+    refreshing: refreshBusy,
     runWorking: runInFlight(session, answer.run.data, answer.run.error),
     seeds: actions.refreshSeeds.length,
   });
@@ -179,7 +184,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
           reviewError={answer.review.isError ? propagationRefusal(answer.review.error) : null}
           session={session}
           onSession={onSession}
-          withheld={props.withheld ?? (refreshing ? REFRESHING : null)}
+          withheld={props.withheld ?? (refreshBusy ? REFRESHING : history?.pending != null ? history.withheld : null)}
           accepting={actions.accepting}
           onAccept={actions.accept}
           openOccurrence={props.openOccurrence}
@@ -230,6 +235,7 @@ function usePropagationActions(
   // Held from the press until the request settles or the save fails, so a second press is refused at once.
   const acceptInFlight = useRef(false);
   const [acceptAsked, setAcceptAsked] = useState(false);
+  const [refreshAsked, setRefreshAsked] = useState(false);
   const latest = useRef(session);
   useLayoutEffect(() => {
     latest.current = session;
@@ -326,19 +332,26 @@ function usePropagationActions(
 
   function repropagate(): void {
     const runId = session.launch?.runId;
-    if (set === null || runId === undefined || refreshSeedList.length === 0) return;
+    if (set === null || runId === undefined || refreshSeedList.length === 0 || refreshAsked) return;
     const seeds = refreshSeedList;
+    setRefreshAsked(true);
+    const settled = () => setRefreshAsked(false);
     onSession((now) => ({ ...now, outcome: null }));
-    saveThen(() =>
-      refreshMutation.mutateAsync({ origin: set.origin, proposals: set.proposals, seeds }).then(
-        (job) =>
-          onSession((now) => ({
-            ...now,
-            refresh: { runId: job.id, fromRunId: runId, cancelAsked: false },
-            runs: [...now.runs, { id: job.id, sourceId }],
-          })),
-        (cause: unknown) => onSession((now) => ({ ...now, outcome: { tone: "error", text: `Nothing was repropagated. ${propagationRefusal(cause)}` } })),
-      ),
+    saveThen(
+      () =>
+        void refreshMutation
+          .mutateAsync({ origin: set.origin, proposals: set.proposals, seeds })
+          .then(
+            (job) =>
+              onSession((now) => ({
+                ...now,
+                refresh: { runId: job.id, fromRunId: runId, cancelAsked: false },
+                runs: [...now.runs, { id: job.id, sourceId }],
+              })),
+            (cause: unknown) => onSession((now) => ({ ...now, outcome: { tone: "error", text: `Nothing was repropagated. ${propagationRefusal(cause)}` } })),
+          )
+          .finally(settled),
+      settled,
     );
   }
 
@@ -372,6 +385,15 @@ function usePropagationActions(
     );
   }
 
+  const lostRefresh = session.refresh !== null && refreshRun.data === undefined ? refreshRun.error : null;
+  useEffect(() => {
+    if (lostRefresh === null) return;
+    const runId = session.refresh?.runId;
+    onSession((now) =>
+      now.refresh?.runId !== runId ? now : { ...now, refresh: null, outcome: { tone: "error", text: refreshUnreadWords(lostRefresh) } },
+    );
+  }, [lostRefresh, session.refresh, onSession]);
+
   const settledRefresh = refreshRun.data;
   useEffect(() => {
     if (settledRefresh === undefined || refreshInFlight(session.refresh, settledRefresh) || session.refresh?.runId !== settledRefresh.id) return;
@@ -396,6 +418,7 @@ function usePropagationActions(
     launching: propose.isPending,
     cancelling: cancelJob.isPending,
     accepting: acceptAsked || acceptMutation.isPending,
+    refreshAsked,
     launch,
     cancel,
     accept,

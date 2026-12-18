@@ -242,7 +242,7 @@ import {
 } from "./trackQueries";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import { acceptStepWords } from "./propagationCorrection";
-import { acceptHistoryBindings, PropagationHistoryContext, useFrameEdits, usePropagationHistory } from "./propagationHistory";
+import { acceptHistoryBindings, PENDING_BINDINGS, PropagationHistoryContext, useFrameEdits, usePropagationHistory } from "./propagationHistory";
 import type { PropagationSession } from "./propagationModel";
 import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
@@ -2439,6 +2439,7 @@ function Workspace({
     },
     [commit],
   );
+  const quietRef = useRef(false);
   const propagationHistory = usePropagationHistory({
     jobId,
     batchId,
@@ -2446,6 +2447,7 @@ function Workspace({
     onSession: setPropagation,
     withheld: propagationWithheld,
     saveThen: attempt,
+    forget: (ids) => frameSession.forget(ids, quietRef.current),
   });
 
   /**
@@ -2973,6 +2975,7 @@ function Workspace({
   const quiet = !dirty && !save.isPending && !busy;
   useEffect(() => {
     frameSession.receive(loaded, quiet);
+    quietRef.current = quiet;
   }, [frameSession, loaded, quiet]);
   useEffect(() => {
     frameSession.repin(schema);
@@ -3239,14 +3242,18 @@ function Workspace({
             [
               // While poses or masks have the keyboard the island steps their history, as the keys do;
               // an accepted propagation that is the last step comes first, as it does for the keys.
-              acceptKeys === ACCEPT_UNDO_BINDINGS && propagationHistory.undoStep !== null
+              acceptKeys === PENDING_BINDINGS
+                ? { testId: "tool-undo", can: false, label: "", empty: propagationHistory.withheld ?? "", keys: `${modKey()}Z`, run: nothing, Icon: Undo2 }
+                : acceptKeys === ACCEPT_UNDO_BINDINGS && propagationHistory.undoStep !== null
                 ? { testId: "tool-undo", can: true, label: `Undo accept — ${acceptStepWords(propagationHistory.undoStep)}`, empty: "Nothing to undo", keys: `${modKey()}Z`, run: () => propagationHistory.undo("keys"), Icon: Undo2 }
                 : poseHistory !== null
                 ? { testId: "tool-undo", can: poseHistory.canUndo, label: poseHistory.undoLabel === null ? "Undo pose edit" : `Undo ${poseHistory.undoLabel}`, empty: "No pose edit to undo", keys: `${modKey()}Z`, run: poseHistory.undo, Icon: Undo2 }
                 : maskHistory !== null
                 ? { testId: "tool-undo", can: maskHistory.canUndo, label: maskHistory.undoLabel === null ? "Undo mask edit" : `Undo ${maskHistory.undoLabel}`, empty: "No mask edit to undo", keys: `${modKey()}Z`, run: maskHistory.undo, Icon: Undo2 }
                 : { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-              acceptKeys === ACCEPT_REDO_BINDINGS && propagationHistory.redoStep !== null
+              acceptKeys === PENDING_BINDINGS
+                ? { testId: "tool-redo", can: false, label: "", empty: propagationHistory.withheld ?? "", keys: `⇧${modKey()}Z`, run: nothing, Icon: Redo2 }
+                : acceptKeys === ACCEPT_REDO_BINDINGS && propagationHistory.redoStep !== null
                 ? { testId: "tool-redo", can: true, label: `Redo accept — ${acceptStepWords(propagationHistory.redoStep)}`, empty: "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => propagationHistory.redo("keys"), Icon: Redo2 }
                 : poseHistory !== null
                 ? { testId: "tool-redo", can: poseHistory.canRedo, label: poseHistory.redoLabel === null ? "Redo pose edit" : `Redo ${poseHistory.redoLabel}`, empty: "No pose edit to redo", keys: `⇧${modKey()}Z`, run: poseHistory.redo, Icon: Redo2 }

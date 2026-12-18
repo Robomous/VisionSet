@@ -213,6 +213,20 @@ export class FrameSession {
   }
 
   /**
+   * Rows deleted on a path other than this page's save — an acceptance undone.
+   * Dropped from the record and, when `quiet`, from the frame on screen, which
+   * is rebuilt as `receive` would; otherwise the record keeps them, so the next
+   * plan neither patches a missing row nor creates it again, and a later read
+   * settles them.
+   */
+  forget(ids: readonly string[], quiet: boolean): void {
+    const gone = new Set(ids);
+    if (!quiet || !this.state.server.some((one) => gone.has(one.id))) return;
+    const server = this.state.server.filter((one) => !gone.has(one.id));
+    this.set({ ...storesOf(this.state.store.document.asset, this.schema, server), server, minted: new Map() });
+  }
+
+  /**
    * The annotation query answered.
    *
    * Taken in only when `quiet` — no unsaved work, no save out, nothing in

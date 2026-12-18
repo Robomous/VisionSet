@@ -553,7 +553,25 @@ describe("FrameSession: a read never takes back work", () => {
     expect(session.getSnapshot().store).toBe(store);
   });
 
-  it("takes a new read in when nothing could be lost, and ignores one that says nothing new", () => {
+  it("forgets rows deleted elsewhere only when quiet, so the next plan neither patches nor recreates them", () => {
+    const session = new FrameSession(ASSET, SCHEMA, [loaded("a"), loaded("p2"), loaded("p3")]);
+    const { store } = session.getSnapshot();
+
+    session.forget(["p2", "p3"], false);
+    expect(session.getSnapshot().store).toBe(store);
+    expect(isEmptyPlan(session.plan())).toBe(true);
+
+    session.forget(["p2", "p3", "elsewhere"], true);
+    expect([...session.getSnapshot().store.document.annotations.keys()]).toEqual(["a"]);
+    expect(session.getSnapshot().server.map((one) => one.id)).toEqual(["a"]);
+    expect(isEmptyPlan(session.plan())).toBe(true);
+
+    const settled = session.getSnapshot();
+    session.forget(["p2"], true);
+    expect(session.getSnapshot()).toBe(settled);
+  });
+
+    it("takes a new read in when nothing could be lost, and ignores one that says nothing new", () => {
     const first = [loaded("a")];
     const session = new FrameSession(ASSET, SCHEMA, first);
     const { store } = session.getSnapshot();

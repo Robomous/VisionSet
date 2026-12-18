@@ -695,8 +695,8 @@ how far it got and offers *Cancel repropagation* (the queue's cancel), which tak
 rejections and the last bulk rejection follow each carried proposal to its new id, and a superseded
 or rerun proposal leaves them; the outcome says which frames were rerun, how many suggestions are
 new, kept or replaced, and the focus moves to it. Accepted labels and every frame it did not affect
-are untouched. A cancelled run, a failed one, or one a keyframe changed under again
-(`PROPOSAL_STALE`) keeps the list shown and says so; discarding the run forgets a repropagation
+are untouched. A cancelled run, a failed one, one a keyframe changed under again
+(`PROPOSAL_STALE`), or one that cannot be read keeps the list shown and says so; discarding the run forgets a repropagation
 still working.
 
 **Propagation jobs** lists, under the review, the sequence's `annotation.sequence_proposal` and
@@ -784,15 +784,19 @@ exactly the labels that acceptance stored (named in its description: *Removes th
 frames 2–4 the last accept stored*): it saves first, reads each label back, and deletes them in one
 request through the page's own delete path (`DELETE /jobs/{id}/annotations`) only when every one is
 still as stored. One edited or removed since refuses the whole undo with the frame and nothing
-removed, so a correction is never deleted; a refusal from the server — a batch no longer open, a
-finished job — is said in words. *Redo accept* sends the same proposals through the same atomic
+removed, so a correction is never deleted, and so does a frame edited or left while the undo runs;
+a refusal from the server — a batch no longer open, a finished job — is said in words. The labels
+leave the frame on screen at once when it has nothing unsaved. The check and the delete are two
+requests, so an edit made through another client between them is not seen. *Redo accept* sends the same proposals through the same atomic
 acceptance, which may refuse them as stale and says so. Each is withheld while the job does not
 declare `pre_label` and while the other is in flight; the focus moves to the counterpart a press
 brings in. `mod+z` and `mod+shift+z` — and the tool strip's undo and redo, which then read *Undo
 accept — …* — reach it only while it is the last step taken: the first edit of a frame's document
 after it (a command, or the frame's own undo or redo) hands the keys back to the frame's history and
 forgets an undone acceptance, while the accepted labels arriving on the frame on screen do not count
-as an edit. The keys answer in the editor's notices; the buttons answer in the review.
+as an edit. While an undo or redo is out both keys stay with it and do nothing more, the tool strip
+says so, and *Accept selected* waits. The keys answer in the editor's notices; the buttons answer
+in the review.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and

@@ -414,7 +414,7 @@ export const IDLE_PROPAGATION: PropagationSession = {
   outcome: null,
   refresh: null,
   runs: [],
-  history: { done: [], undone: [], pending: null },
+  history: { done: [], undone: [], pending: null, editedDuring: false },
   historyNotice: null,
 };
 

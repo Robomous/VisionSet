@@ -164,15 +164,18 @@ export function SequenceJobs({
 export function AcceptHistoryControls({ handle }: { readonly handle: PropagationHistoryHandle | null }): JSX.Element | null {
   const undoButton = useRef<HTMLButtonElement>(null);
   const redoButton = useRef<HTMLButtonElement>(null);
-  const focusNext = useRef<"undo" | "redo" | null>(null);
+  const focusNext = useRef<{ readonly to: "undo" | "redo"; readonly from: string } | null>(null);
   const undoKey = handle?.undoStep?.key;
   const redoKey = handle?.redoStep?.key;
+  const pending = handle?.pending ?? null;
+  const keys = `${undoKey ?? ""}|${redoKey ?? ""}`;
   useEffect(() => {
-    const target = focusNext.current === "redo" ? redoButton.current : focusNext.current === "undo" ? undoButton.current : null;
-    if (target === null) return;
+    const next = focusNext.current;
+    if (next === null || pending !== null) return;
     focusNext.current = null;
-    target.focus();
-  }, [undoKey, redoKey]);
+    if (next.from === keys) return;
+    (next.to === "redo" ? redoButton.current : undoButton.current)?.focus();
+  }, [keys, pending]);
   if (handle === null || (handle.undoStep === null && handle.redoStep === null)) return null;
   const { undoStep, redoStep, withheld } = handle;
   return (
@@ -188,7 +191,7 @@ export function AcceptHistoryControls({ handle }: { readonly handle: Propagation
             data-testid="propagation-undo-accept"
             onClick={() => {
               if (withheld !== null) return;
-              focusNext.current = "redo";
+              focusNext.current = { to: "redo", from: keys };
               handle.undo("review");
             }}
           >
@@ -209,7 +212,7 @@ export function AcceptHistoryControls({ handle }: { readonly handle: Propagation
             data-testid="propagation-redo-accept"
             onClick={() => {
               if (withheld !== null) return;
-              focusNext.current = "undo";
+              focusNext.current = { to: "undo", from: keys };
               handle.redo("review");
             }}
           >

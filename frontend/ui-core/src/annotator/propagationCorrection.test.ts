@@ -5,6 +5,8 @@ import type { KnownMembers } from "../generated/api";
 import {
   EMPTY_ACCEPT_HISTORY,
   frameEdited,
+  historyBegun,
+  historySettled,
   invalidationOf,
   invalidationWords,
   keyRedo,
@@ -282,5 +284,26 @@ describe("accept as an editor step", () => {
     expect(keyOf(undone)).not.toEqual({ kind: "host", name: ACCEPT_UNDO });
     expect(keyOf(frameEdited(undone), null, true)).not.toEqual({ kind: "host", name: ACCEPT_REDO });
     expect(acceptHistoryBindings(EMPTY_ACCEPT_HISTORY, null)).toBeUndefined();
+    const pending = historyBegun(one, "undo");
+    expect(keyOf(pending, "The job is finished")).toEqual({ kind: "host", name: ACCEPT_UNDO });
+    expect(keyOf(pending, null, true)).toEqual({ kind: "host", name: ACCEPT_REDO });
+  });
+
+  it("applies a frame edit made while an undo or redo was out once it lands, so the step in flight is never lost", () => {
+    const one = recordedAccept(EMPTY_ACCEPT_HISTORY, step("s1"));
+    const undoing = frameEdited(historyBegun(one, "undo"));
+    expect(undoing.done).toEqual(one.done);
+    const undone = undoneAccept(undoing, "s1");
+    expect(undone).toEqual({ done: [], undone: [], pending: null, editedDuring: false });
+    const refused = historySettled(undoing);
+    expect(keyUndo(refused)).toBeNull();
+    expect(refused.done).toHaveLength(1);
+    expect(historySettled(historyBegun(one, "undo"))).toEqual(one);
+
+    const back = undoneAccept(one, "s1");
+    const redone = redoneAccept(frameEdited(historyBegun(back, "redo")), "s1", [label("p2", "a2")]);
+    expect(redone.done.map((one) => one.key)).toEqual(["s1"]);
+    expect(keyUndo(redone)).toBeNull();
+    expect(redone.undone).toEqual([]);
   });
 });
