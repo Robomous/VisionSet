@@ -2684,6 +2684,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/sequence-proposals/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Sequence Proposals
+         * @description Recompute a run after a keyframe correction, only where it changed. Writes nothing.
+         *
+         *     Send the run's `origin` and `proposals` unchanged, and every keyframe of the object now
+         *     in `seeds`. The run read back holds the new proposals and `refresh`. Progress,
+         *     cancellation and `PROPOSAL_STALE` are as for propose.
+         *
+         *     Refused before anything queues: 422 `PROPOSAL_MISMATCH`, `INVALID_SEQUENCE_REQUEST`,
+         *     `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`, `SOURCE_NOT_SEQUENCE`,
+         *     `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`, `ANNOTATION_NOT_AT_OCCURRENCE`; 404
+         *     `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`,
+         *     `ASSET_NOT_IN_JOB`, `INFERENCE_CONNECTION_NOT_FOUND`, `SOURCE_NOT_FOUND`; 409
+         *     `PROPOSAL_STALE`, `KEYFRAME_CLASS_MISMATCH`, `ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,
+         *     `INFERENCE_CONNECTION_NOT_SET_UP`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.
+         */
+        post: operations["refresh_sequence_proposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}/sequence-proposals/review": {
         parameters: {
             query?: never;
@@ -2717,9 +2749,9 @@ export interface paths {
         };
         /**
          * Get Sequence Run
-         * @description A propose run's state and progress, and its proposals once it completed or was cancelled.
+         * @description A propose or refresh run's state and progress, and its proposals once it ended.
          *
-         *     404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's propose run.
+         *     404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's.
          */
         get: operations["get_sequence_run"];
         put?: never;
@@ -6950,6 +6982,22 @@ export interface components {
             width: number;
         };
         /**
+         * CarriedProposalOut
+         * @description A proposal kept unchanged: its id in the corrected run and in this one.
+         */
+        CarriedProposalOut: {
+            /**
+             * New Id
+             * Format: uuid
+             */
+            new_id: string;
+            /**
+             * Old Id
+             * Format: uuid
+             */
+            old_id: string;
+        };
+        /**
          * ChangeKind
          * @description Whether a change preserves the meaning of existing annotations.
          * @enum {string}
@@ -11062,6 +11110,12 @@ export interface components {
             regions_out_of_bounds: number;
         };
         /**
+         * ProposalStaleReason
+         * @description One cause of a ``stale`` status.
+         * @enum {string}
+         */
+        ProposalStaleReason: "seed_edited" | "seed_deleted" | "seed_unjudged" | "schema_changed" | "model_changed" | "range_changed" | "frame_changed" | "frame_settled" | "overtaken" | "already_propagated" | (string & {});
+        /**
          * ProposalStatus
          * @enum {string}
          */
@@ -12315,7 +12369,32 @@ export interface components {
         /** SequenceProposalStateOut */
         SequenceProposalStateOut: {
             proposal: components["schemas"]["PropagationProposalBody"];
+            /** Reasons */
+            reasons: components["schemas"]["ProposalStaleReason"][];
             status: components["schemas"]["ProposalStatus"];
+        };
+        /**
+         * SequenceRefreshOut
+         * @description What a refresh run changed against the run it corrected.
+         */
+        SequenceRefreshOut: {
+            /** Affected */
+            affected: string[];
+            /** Carried */
+            carried: components["schemas"]["CarriedProposalOut"][];
+            /** Superseded */
+            superseded: string[];
+        };
+        /**
+         * SequenceRefreshRequest
+         * @description A run to recompute, and every keyframe of the object now.
+         */
+        SequenceRefreshRequest: {
+            origin: components["schemas"]["PropagationOriginBody"];
+            /** Proposals */
+            proposals: components["schemas"]["PropagationProposalBody"][];
+            /** Seeds */
+            seeds: components["schemas"]["KeyframeRefBody"][];
         };
         /**
          * SequenceReviewOut
@@ -12352,6 +12431,7 @@ export interface components {
             id: string;
             outcome: components["schemas"]["SequenceOutcome"] | null;
             proposals: components["schemas"]["PropagationProposalSetOut"] | null;
+            refresh: components["schemas"]["SequenceRefreshOut"] | null;
             state: components["schemas"]["BackgroundJobState"];
             /** Total */
             total: number | null;
@@ -19324,6 +19404,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProposalAcceptanceOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    refresh_sequence_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceRefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundJobOut"];
                 };
             };
             /** @description Missing or invalid bearer token */
@@ -26983,6 +27143,7 @@ export interface KnownMembers {
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
   ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | "text_recognize" | "visual_prompt";
   PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | "incompatible_skeleton" | "not_a_text_class";
+  ProposalStaleReason: "seed_edited" | "seed_deleted" | "seed_unjudged" | "schema_changed" | "model_changed" | "range_changed" | "frame_changed" | "frame_settled" | "overtaken" | "already_propagated";
   ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination" | "format_unsupported";
   SuggestParameter: "tolerance";
   Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth" | "text_recognize";
