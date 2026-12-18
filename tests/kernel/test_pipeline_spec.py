@@ -130,26 +130,42 @@ def test_what_does_not_parse_is_an_invalid_pipeline(raw: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "stages",
+    ("stages", "reason"),
     [
-        pytest.param([detector(input="segmenter"), segmenter()], id="cycle"),
-        pytest.param([detector(), segmenter(input="segmenter")], id="reads-itself"),
-        pytest.param([detector(), segmenter(input="finder")], id="unknown-input"),
-        pytest.param([detector(), segmenter(id="detector")], id="duplicate-id"),
-        pytest.param([detector(id="image"), segmenter(input="image")], id="image-as-id"),
-        pytest.param([segmenter(), detector()], id="listed-out-of-order"),
-        pytest.param([detector(), segmenter(), pose()], id="fork"),
+        pytest.param([detector(input="segmenter"), segmenter()], "not one chain", id="cycle"),
         pytest.param(
-            [detector(), segmenter(), {**detector(id="again", input="segmenter")}],
+            [detector(), segmenter(input="segmenter")], "its own output", id="reads-itself"
+        ),
+        pytest.param([detector(), segmenter(input="finder")], "no stage", id="unknown-input"),
+        pytest.param([detector(), segmenter(id="detector")], "share an id", id="duplicate-id"),
+        pytest.param(
+            [detector(id="image"), segmenter(input="image")], "cannot be a stage", id="image-id"
+        ),
+        pytest.param([segmenter(), detector()], "run in the order", id="listed-out-of-order"),
+        pytest.param([detector(), segmenter(), pose()], "all read", id="fork"),
+        pytest.param([detector(), segmenter(input="image")], "all read", id="two-read-the-image"),
+        pytest.param(
+            [detector(), segmenter(), detector(id="again", input="segmenter")],
+            "role appears twice",
             id="duplicate-role",
         ),
-        pytest.param([detector(), segmenter(input="image")], id="segmenter-reads-the-image"),
-        pytest.param([detector(), segmenter(), pose(input="segmenter")], id="pose-reads-masks"),
-        pytest.param([pose(input="image")], id="pose-reads-the-image"),
+        pytest.param(
+            [segmenter(input="image")], "reads boxes, but 'image' gives image", id="port-image"
+        ),
+        pytest.param(
+            [detector(), segmenter(), pose(input="segmenter")],
+            "reads boxes, but 'segmenter' gives masks",
+            id="port-masks",
+        ),
+        pytest.param(
+            [pose(input="image")], "reads boxes, but 'image' gives image", id="pose-port-image"
+        ),
     ],
 )
-def test_a_malformed_graph_is_refused(stages: list[dict[str, Any]]) -> None:
-    with pytest.raises(InvalidPipeline):
+def test_a_malformed_graph_is_refused_for_its_own_reason(
+    stages: list[dict[str, Any]], reason: str
+) -> None:
+    with pytest.raises(InvalidPipeline, match=reason):
         judged(*stages)
 
 
@@ -168,6 +184,7 @@ def test_a_malformed_graph_is_refused(stages: list[dict[str, Any]]) -> None:
         {"minimum_confidence": "high"},
         {"minimum_confidence": True},
         {"minimum_confidence": float("nan")},
+        {"minimum_confidence": 10**400},
     ],
 )
 def test_a_parameter_that_is_not_a_replayable_value_is_refused(

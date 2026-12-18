@@ -9692,9 +9692,7 @@ export interface components {
          */
         PipelineValidateRequest: {
             /** Pipeline */
-            pipeline: {
-                [key: string]: unknown;
-            };
+            pipeline: unknown;
             /** Prompt */
             prompt?: string | null;
         };
@@ -10923,9 +10921,7 @@ export interface components {
             /** Minimum Confidence */
             minimum_confidence?: number | null;
             /** Pipeline */
-            pipeline?: {
-                [key: string]: unknown;
-            } | null;
+            pipeline?: unknown;
             /** Pose Connection Id */
             pose_connection_id?: string | null;
             /** Prompt */

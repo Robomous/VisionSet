@@ -987,7 +987,8 @@ class PipelineValidateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    pipeline: dict[str, Any]
+    #: Anything that is not a specification is 422 `INVALID_PIPELINE`, as on propose.
+    pipeline: Any
     #: `ProposalRequest.prompt`.
     prompt: str | None = None
 

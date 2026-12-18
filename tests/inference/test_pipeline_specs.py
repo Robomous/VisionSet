@@ -211,10 +211,9 @@ def test_the_segmenter_shorthand_records_the_origin_it_always_has(world: Segment
 
 
 def test_the_pose_shorthand_records_the_origin_it_always_has(pose_world: PoseWorld) -> None:
-    proposed = pose_world.propose()
+    proposed = pose_world.propose(minimum_confidence=0.5)
 
     origin = proposed.origin
-    floor = origin.components[0].component.parameters["minimum_confidence"]
     expected = ProposalOrigin(
         job_id=pose_world.fixture.job_id,
         asset_id=pose_world.fixture.assets[0],
@@ -233,7 +232,7 @@ def test_the_pose_shorthand_records_the_origin_it_always_has(pose_world: PoseWor
                 ComponentRole.DETECTOR,
                 Task.DETECT,
                 ModelCapability.CLASS_LIST,
-                float(floor),
+                0.5,
             ),
             component(
                 pose_world.estimator,
@@ -363,7 +362,11 @@ def test_a_malformed_specification_is_refused_before_any_runner(
 
 
 def test_a_port_mismatch_is_refused_before_any_runner(world: SegmentWorld) -> None:
-    _refused(world, stages(world, input="image"), InvalidPipeline)
+    lone_segmenter = {"stages": stages(world, input="image")["stages"][1:]}
+
+    with pytest.raises(InvalidPipeline, match="reads boxes, but 'image' gives image"):
+        through(world, lone_segmenter)
+    assert world.pool.built == 0
 
 
 def test_a_lone_detector_is_refused_before_any_runner(world: SegmentWorld) -> None:

@@ -479,7 +479,7 @@ def propose_annotations(
         ),
     ] = None,
     pipeline: Annotated[
-        dict[str, Any] | None,
+        Any,
         Field(
             description=(
                 'A pipeline specification, {"stages": [...]}, whose stages say what runs; '
@@ -592,7 +592,7 @@ def propose_annotations(
 
 def validate_pipeline(
     pipeline: Annotated[
-        dict[str, Any],
+        Any,
         Field(
             description=(
                 'The specification: {"stages": [{"id", "role", "connection_id", "input", '

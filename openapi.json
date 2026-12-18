@@ -9871,9 +9871,7 @@
         "description": "A pipeline specification to check, and the prompt kind its detector would be asked with.",
         "properties": {
           "pipeline": {
-            "additionalProperties": true,
-            "title": "Pipeline",
-            "type": "object"
+            "title": "Pipeline"
           },
           "prompt": {
             "anyOf": [
@@ -12553,15 +12551,6 @@
             "title": "Minimum Confidence"
           },
           "pipeline": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "title": "Pipeline"
           },
           "pose_connection_id": {

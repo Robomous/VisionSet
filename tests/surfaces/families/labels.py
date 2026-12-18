@@ -315,6 +315,13 @@ def _intent(value: str) -> AcceptIntent:
     return AcceptIntent(value)
 
 
+def _connection_of(world: World, connection: str) -> str:
+    """A fresh id for ``unknown``, a connection the world named, else the world's first."""
+    if connection == "unknown":
+        return str(uuid4())
+    return str(world.named.get(connection, world.named["connection"]))
+
+
 def _second_role(second: str) -> str:
     """The option naming a world's second connection: ``segmenter`` by that name, else ``pose``."""
     return "segmenter" if second == "segmenter" else "pose"
@@ -414,11 +421,7 @@ class RestVerbs:
         second: str | None = None,
         pipeline: str | None = None,
     ) -> Outcome:
-        body: dict[str, Any] = {
-            "connection_id": str(
-                uuid4() if connection == "unknown" else self.world.named["connection"]
-            )
-        }
+        body: dict[str, Any] = {"connection_id": _connection_of(self.world, connection)}
         if task is not None:
             body["task"] = task
         if minimum_confidence is not None:
@@ -496,7 +499,7 @@ class CliVerbs:
         second: str | None = None,
         pipeline: str | None = None,
     ) -> Outcome:
-        named = str(uuid4()) if connection == "unknown" else str(self.world.named["connection"])
+        named = _connection_of(self.world, connection)
         if pipeline is not None:
             path = self.scratch / "pipeline.json"
             path.write_text(json.dumps(pipeline_document(self.world, pipeline)), encoding="utf-8")
@@ -587,7 +590,7 @@ class McpVerbs:
         second: str | None = None,
         pipeline: str | None = None,
     ) -> Outcome:
-        named = str(uuid4()) if connection == "unknown" else str(self.world.named["connection"])
+        named = _connection_of(self.world, connection)
         arguments: dict[str, Any] = {
             "job_id": str(self.world.job_id),
             "asset_id": str(_asset_of(self.world, asset)),

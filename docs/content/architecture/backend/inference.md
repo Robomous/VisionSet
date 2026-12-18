@@ -974,13 +974,15 @@ builds no runner. In order:
 `propose_with_pipeline` then hands the validated stages to the same runner the shorthand uses.
 A stage's `minimum_confidence` is the floor the shorthand takes as an argument; the request's
 `minimum_confidence` is the detector's when its stage sets none, and is refused when both are set
-and differ. A request's `connection_id` must be the first stage's, and a pipeline beside a
-segmenter or pose connection is `INVALID_PIPELINE`.
+and differ. A request's `connection_id` is looked up first and must be the first stage's, and a
+pipeline beside a segmenter or pose connection is `INVALID_PIPELINE`, as is a `pipeline` that is
+not an object. On the CLI a file that is not JSON is a usage error, before anything is read.
 
 **Identity.** `pipeline_id` is the SHA-256 of the canonical JSON of the parsed specification:
 defaults filled, keys sorted, whole-number floats written as integers. Equal content is an equal
 id wherever it is written down; a changed connection, pin, parameter or stage id is another
-pipeline. It is not recorded on a proposal or a label: `origin.components` already carries every
+pipeline, and so is a parameter left out beside the same parameter set to the value it would
+take: the id names what was written, not what it resolves to. It is not recorded on a proposal or a label: `origin.components` already carries every
 stage's connection, model, revision, driver and parameters, and adding a field to the origin would
 change the id of every composite proposal. The stages a written-out pipeline records are
 byte-identical to the shorthand's, so the same stages propose the same proposals, ids included.

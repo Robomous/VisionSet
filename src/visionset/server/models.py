@@ -3158,9 +3158,9 @@ class ProposalRequest(BaseModel):
     pose_connection_id: UUID | None = None
     #: A pipeline specification, `{"stages": [...]}`, read by `PipelineSpec.read`:
     #: its stages say what runs, `connection_id` must be its first stage's, and
-    #: neither second connection above may be named beside it. A malformed one is
-    #: 422 `INVALID_PIPELINE`; see `POST /inference/pipelines/validate`.
-    pipeline: dict[str, Any] | None = None
+    #: neither second connection above may be named beside it. Anything that is not
+    #: a specification is 422 `INVALID_PIPELINE`; see `POST /inference/pipelines/validate`.
+    pipeline: Any = None
     #: The task to ask among the model's offers, a `Task` member. Absent: what
     #: a run has always asked. One the model has no offer for is 422 `UNSUPPORTED_TASK`.
     task: str | None = None

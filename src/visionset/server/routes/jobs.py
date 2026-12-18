@@ -49,7 +49,12 @@ from visionset.kernel.errors import (
     InvalidSequenceRange,
     ProposalMismatch,
 )
-from visionset.kernel.services import JobService, ProposalService, TrackService
+from visionset.kernel.services import (
+    InferenceConnectionService,
+    JobService,
+    ProposalService,
+    TrackService,
+)
 from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
 from visionset.kernel.services.keyframe_service import KeyframeService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
@@ -448,6 +453,8 @@ def propose_annotations(
         else {name: frozenset(shapes) for name, shapes in body.class_geometries.items()}
     )
     label_policy = body.label_policy or LabelPolicy.MULTI_LABEL
+    if body.pipeline is not None:
+        InferenceConnectionService(workspace).get(body.connection_id)
     require_one_composition(body.pipeline, body.segmenter_connection_id, body.pose_connection_id)
     require_one_second_stage(body.segmenter_connection_id, body.pose_connection_id)
     if body.pipeline is not None:

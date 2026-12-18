@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Final
@@ -275,12 +274,9 @@ def _require_parameters(stage: PipelineStage) -> None:
             f"{', '.join(accepted) if accepted else 'no parameters'}, not {', '.join(unknown)}"
         )
     floor = stage.parameters.get("minimum_confidence")
+    # The range is compared before anything converts the value: an integer past float's
+    # range compares fine but overflows a conversion, and NaN fails the comparison.
     if floor is not None and (
-        isinstance(floor, bool)
-        or not isinstance(floor, int | float)
-        or not math.isfinite(floor)
-        or not 0.0 <= floor <= 1.0
+        isinstance(floor, bool) or not isinstance(floor, int | float) or not 0.0 <= floor <= 1.0
     ):
-        raise InvalidPipeline(
-            f"stage {stage.id!r}: minimum_confidence is a number from 0 to 1, not {floor!r}"
-        )
+        raise InvalidPipeline(f"stage {stage.id!r}: minimum_confidence is a number from 0 to 1")

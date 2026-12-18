@@ -66,7 +66,7 @@ def text_pair(world: World) -> None:
                 world.named[key] = added.id
 
 
-def pipeline_document(world: World, kind: str) -> dict[str, Any]:
+def pipeline_document(world: World, kind: str) -> Any:
     """The specification a scenario sends, built from the world's own connection ids."""
     detector, segmenter = str(world.named["connection"]), str(world.named["segmenter"])
     first = {"id": "detector", "role": "detector", "connection_id": detector}
@@ -93,6 +93,8 @@ def pipeline_document(world: World, kind: str) -> dict[str, Any]:
         return {"stages": [first]}
     if kind == "secret":
         return {"stages": [{**first, "parameters": {"api_key": "abc"}}, second]}
+    if kind == "list":
+        return [first, second]
     if kind == "unparsable":
         return {"stages": [{**first, "role": "tracker"}, second]}
     raise AssertionError(kind)
@@ -185,4 +187,15 @@ SCENARIOS: tuple[Scenario, ...] = (
     _propose(
         "pipeline-propose-pinned-elsewhere", {"pipeline": "pinned"}, "PIPELINE_REVISION_MISMATCH"
     ),
+    _propose(
+        "pipeline-propose-unknown-connection",
+        {"pipeline": "segment", "connection": "unknown"},
+        "INFERENCE_CONNECTION_NOT_FOUND",
+    ),
+    _propose(
+        "pipeline-propose-another-first-connection",
+        {"pipeline": "segment", "connection": "segmenter"},
+        "INVALID_PIPELINE",
+    ),
+    _validate("pipeline-validate-not-an-object", "list", "INVALID_PIPELINE"),
 )
