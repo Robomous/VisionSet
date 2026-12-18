@@ -7,19 +7,37 @@
 
 import { Button, cn } from "@robomous/ui-core";
 import { Waypoints } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { useConnections, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
 import { PropagationPanel } from "./PropagationPanel";
+import { AcceptHistoryControls, InvalidatedSuggestions, SequenceJobs } from "./PropagationCorrection";
 import { PropagationReview } from "./PropagationReview";
 import { useCancelBackgroundJob } from "./trackProposalQueries";
+import {
+  invalidationOf,
+  reasonsOf,
+  recordedAccept,
+  refreshDoneWords,
+  refreshedSession,
+  refreshInFlight,
+  refreshKeptWords,
+  refreshSeeds,
+  refreshStanding,
+  refreshWithheld,
+  REFRESH_OVERTAKEN,
+  sequenceJobs,
+  type SequenceJobRow,
+} from "./propagationCorrection";
+import { PropagationHistoryContext } from "./propagationHistory";
 import {
   checkPropagation,
   propagationAcceptanceWords,
   propagationLaunched,
   propagationModels,
   propagationRefusal,
+  runInFlight,
   seedCandidates,
   seedList,
   statusesOf,
@@ -27,11 +45,24 @@ import {
   type PropagationSession,
   type SelectedSeed,
 } from "./propagationModel";
-import { useAcceptSequenceProposals, useCancelledRun, useProposeSequence, useSequenceReview, useSequenceRun } from "./propagationQueries";
+import {
+  useAcceptSequenceProposals,
+  useCancelledRun,
+  useProposeSequence,
+  useRefreshSequence,
+  useSequenceJobs,
+  useSequenceJobsReread,
+  useSequenceReview,
+  useSequenceRun,
+} from "./propagationQueries";
 import type { FrameOccurrence, Track } from "./trackQueries";
 import type { TimelineAsset } from "./trackTimelineModel";
 
 const NOTHING: readonly never[] = [];
+
+export const REFRESHING = "Repropagating — wait for it or cancel it";
+
+let acceptSteps = 0;
 
 export const ACCEPT_DROPPED = "Nothing was sent — the run or the selection changed while the frame was saving. Review the selection and accept again.";
 
@@ -43,7 +74,8 @@ export function usePropagationAnswer(jobId: string, sourceId: string, session: P
   const proposals = set?.proposals ?? NOTHING;
   const review = useSequenceReview(jobId, set === null ? null : (launch?.runId ?? null), set?.origin ?? null, proposals, session.rejected);
   const statuses = useMemo(() => statusesOf(review.data, proposals, session.rejected), [review.data, proposals, session.rejected]);
-  return { run, set, review, statuses };
+  const reasons = useMemo(() => reasonsOf(review.data), [review.data]);
+  return { run, set, review, statuses, reasons };
 }
 
 export type PropagationAnswer = ReturnType<typeof usePropagationAnswer>;
@@ -78,7 +110,17 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
   const connections = useConnections(session.open || session.launch !== null);
   const items = connections.data?.items ?? NOTHING;
   const models = useMemo(() => propagationModels(items), [items]);
-  const actions = usePropagationActions(props, check);
+  const actions = usePropagationActions(props, check, listed);
+  const history = useContext(PropagationHistoryContext);
+  const invalidation = answer.set === null ? null : invalidationOf(answer.set.proposals, answer.statuses, answer.reasons);
+  const refreshing = refreshInFlight(session.refresh, actions.refreshRun.data);
+  const refreshReason = refreshWithheld({
+    withheld: props.withheld,
+    accepting: actions.accepting,
+    refreshing,
+    runWorking: runInFlight(session, answer.run.data, answer.run.error),
+    seeds: actions.refreshSeeds.length,
+  });
 
   return (
     <>
@@ -119,12 +161,25 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
         <PropagationReview
           set={answer.set}
           statuses={answer.statuses}
+          reasons={answer.reasons}
+          correction={
+            <InvalidatedSuggestions
+              invalidation={invalidation}
+              refreshing={refreshing}
+              standing={refreshStanding(actions.refreshRun.data, session.refresh?.cancelAsked ?? false)}
+              cancelAsked={session.refresh?.cancelAsked ?? false}
+              withheld={refreshReason}
+              keyframes={actions.refreshSeeds.map((one) => one.position).sort((a, b) => a - b)}
+              onRepropagate={actions.repropagate}
+              onCancel={actions.cancelRefresh}
+            />
+          }
           reviewRead={answer.review.data !== undefined && !answer.review.isError && !answer.review.isPlaceholderData}
           jobAssets={props.jobAssets}
           reviewError={answer.review.isError ? propagationRefusal(answer.review.error) : null}
           session={session}
           onSession={onSession}
-          withheld={props.withheld}
+          withheld={props.withheld ?? (refreshing ? REFRESHING : null)}
           accepting={actions.accepting}
           onAccept={actions.accept}
           openOccurrence={props.openOccurrence}
@@ -133,26 +188,45 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
 
       {session.outcome !== null && (
         <p
+          ref={actions.outcomeRef}
+          tabIndex={-1}
           role={session.outcome.tone === "error" ? "alert" : "status"}
           data-testid={session.outcome.tone === "error" ? "propagation-error" : "propagation-done"}
-          className={cn("text-xs", session.outcome.tone === "error" ? "text-destructive" : "text-muted-foreground")}
+          className={cn("text-xs outline-none", session.outcome.tone === "error" ? "text-destructive" : "text-muted-foreground")}
         >
           {session.outcome.text}
         </p>
       )}
+
+      <AcceptHistoryControls handle={history} />
+
+      <SequenceJobs rows={actions.jobs} failed={actions.jobsFailed} onCancel={actions.cancelJob} />
     </>
   );
 }
 
 /** Launching a run, cancelling it, and accepting what the reviewer kept. */
 function usePropagationActions(
-  { jobId, batchId, sourceId, session, onSession, answer, saveThen }: SequencePropagationProps,
+  { jobId, batchId, sourceId, occurrences, session, onSession, answer, saveThen }: SequencePropagationProps,
   check: ReturnType<typeof checkPropagation>,
+  listed: ReturnType<typeof seedList>,
 ) {
   const propose = useProposeSequence(jobId);
+  const refreshMutation = useRefreshSequence(jobId);
+  const refreshRun = useSequenceRun(jobId, session.refresh?.runId ?? null);
+  const knowsRuns = session.runs.some((one) => one.sourceId === sourceId);
+  const jobsRead = useSequenceJobs(session.open || knowsRuns);
+  const rereadJobs = useSequenceJobsReread();
+  const outcomeRef = useRef<HTMLParagraphElement>(null);
   const cancelJob = useCancelBackgroundJob();
   const cancelled = useCancelledRun(jobId);
   const acceptMutation = useAcceptSequenceProposals(jobId, batchId);
+  const set = answer.set;
+  const refreshSeedList = set === null ? [] : refreshSeeds(listed, session.form.seeds, set.origin);
+  const jobs = useMemo(
+    () => sequenceJobs(jobsRead.data ?? [], { jobId, sourceId, known: session.runs }),
+    [jobsRead.data, jobId, sourceId, session.runs],
+  );
   // Held from the press until the request settles or the save fails, so a second press is refused at once.
   const acceptInFlight = useRef(false);
   const [acceptAsked, setAcceptAsked] = useState(false);
@@ -209,7 +283,6 @@ function usePropagationActions(
   }
 
   function accept(chosen: readonly PropagationProposal[]): void {
-    const set = answer.set;
     const runId = session.launch?.runId;
     if (set === null || runId === undefined || chosen.length === 0 || acceptInFlight.current) return;
     const ids = new Set(chosen.map((one) => one.id));
@@ -227,12 +300,22 @@ function usePropagationActions(
         acceptMutation
           .mutateAsync({ origin: set.origin, proposals: chosen })
           .then(
-            (result) =>
+            (result) => {
+              const stored = new Set(result.written.map((one) => one.id));
+              acceptSteps += 1;
               onSession((later) => ({
                 ...later,
                 selected: new Set([...later.selected].filter((id) => !ids.has(id))),
                 outcome: { tone: "done", text: propagationAcceptanceWords(result) },
-              })),
+                historyNotice: null,
+                history: recordedAccept(later.history, {
+                  key: `accept-${acceptSteps}`,
+                  origin: set.origin,
+                  proposals: chosen.filter((one) => stored.has(one.id)),
+                  written: result.written,
+                }),
+              }));
+            },
             (cause: unknown) => onSession((later) => ({ ...later, outcome: { tone: "error", text: `Nothing was stored. ${propagationRefusal(cause)}` } })),
           )
           .finally(acceptSettled);
@@ -241,6 +324,74 @@ function usePropagationActions(
     );
   }
 
+  function repropagate(): void {
+    const runId = session.launch?.runId;
+    if (set === null || runId === undefined || refreshSeedList.length === 0) return;
+    const seeds = refreshSeedList;
+    onSession((now) => ({ ...now, outcome: null }));
+    saveThen(() =>
+      refreshMutation.mutateAsync({ origin: set.origin, proposals: set.proposals, seeds }).then(
+        (job) =>
+          onSession((now) => ({
+            ...now,
+            refresh: { runId: job.id, fromRunId: runId, cancelAsked: false },
+            runs: [...now.runs, { id: job.id, sourceId }],
+          })),
+        (cause: unknown) => onSession((now) => ({ ...now, outcome: { tone: "error", text: `Nothing was repropagated. ${propagationRefusal(cause)}` } })),
+      ),
+    );
+  }
+
+  function cancelRefresh(): void {
+    const runId = session.refresh?.runId;
+    if (runId === undefined) return;
+    onSession((now) => (now.refresh?.runId === runId ? { ...now, refresh: { ...now.refresh, cancelAsked: true } } : now));
+    cancelJob.mutateAsync(runId).then(
+      () => {
+        cancelled(runId);
+        rereadJobs();
+      },
+      (cause: unknown) =>
+        onSession((now) => ({
+          ...now,
+          refresh: now.refresh?.runId === runId ? { ...now.refresh, cancelAsked: false } : now.refresh,
+          outcome: { tone: "error", text: refusalProse(cause) },
+        })),
+    );
+  }
+
+  function cancelListed(row: SequenceJobRow): void {
+    if (row.id === session.refresh?.runId) return cancelRefresh();
+    if (row.id === session.launch?.runId) return cancel();
+    cancelJob.mutateAsync(row.id).then(
+      () => {
+        cancelled(row.id);
+        rereadJobs();
+      },
+      (cause: unknown) => onSession((now) => ({ ...now, outcome: { tone: "error", text: refusalProse(cause) } })),
+    );
+  }
+
+  const settledRefresh = refreshRun.data;
+  useEffect(() => {
+    if (settledRefresh === undefined || refreshInFlight(session.refresh, settledRefresh) || session.refresh?.runId !== settledRefresh.id) return;
+    const run = settledRefresh;
+    const focused = document.activeElement;
+    const hadFocus = focused === document.body || focused?.closest("[data-testid='propagation-invalidated']") != null;
+    onSession((now) => {
+      if (now.refresh?.runId !== run.id) return now;
+      if (now.launch?.runId !== now.refresh.fromRunId) return { ...now, refresh: null, outcome: { tone: "error", text: REFRESH_OVERTAKEN } };
+      const kept = refreshKeptWords(run);
+      if (kept !== null || run.refresh === null || run.proposals === null) {
+        return { ...now, refresh: null, outcome: { tone: run.state === "cancelled" ? "done" : "error", text: kept ?? REFRESH_OVERTAKEN } };
+      }
+      const positionOf = (id: string): number | undefined => occurrences.find((one) => one.id === id)?.position;
+      return refreshedSession(now, run.id, run.refresh, refreshDoneWords(run.refresh, run.proposals, positionOf));
+    });
+    rereadJobs();
+    if (hadFocus) requestAnimationFrame(() => outcomeRef.current?.focus());
+  }, [settledRefresh, session.refresh, onSession, occurrences, rereadJobs]);
+
   return {
     launching: propose.isPending,
     cancelling: cancelJob.isPending,
@@ -248,5 +399,13 @@ function usePropagationActions(
     launch,
     cancel,
     accept,
+    refreshRun,
+    refreshSeeds: refreshSeedList,
+    repropagate,
+    cancelRefresh,
+    jobs,
+    jobsFailed: jobsRead.isError ? refusalProse(jobsRead.error) : null,
+    cancelJob: cancelListed,
+    outcomeRef,
   };
 }

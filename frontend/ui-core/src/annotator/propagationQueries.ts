@@ -17,12 +17,15 @@ import { usePollingQuery } from "../data/polling";
 import {
   checkAcceptSequenceProposals,
   checkGetSequenceRun,
+  checkListBackgroundJobs,
   checkProposeSequenceJob,
+  checkRefreshSequenceProposals,
   checkReviewSequenceProposals,
 } from "../generated/checks";
 import type { components } from "../generated/api";
 import { batchKeys, type BackgroundJob } from "../screens/queries";
 import { jobKeys } from "./jobQueries";
+import { SEQUENCE_PROPOSAL_JOB, SEQUENCE_REFRESH_JOB } from "./propagationCorrection";
 import type { PropagationDirection, PropagationOrigin, PropagationProposal, SequenceAcceptance, SequenceRun } from "./propagationModel";
 import { trackKeys } from "./trackQueries";
 
@@ -33,6 +36,8 @@ export const propagationKeys = {
   run: (jobId: string, runId: string) => ["sequence-runs", jobId, runId] as const,
   /** Under the job: every write to it can move a proposal's status, so every write rereads it. */
   review: (jobId: string, runId: string) => ["jobs", jobId, "sequence-review", runId] as const,
+  /** Every background job, read for the sequence's runs; not a job id, so never one job's poll. */
+  jobs: ["background-jobs", "sequence-runs"] as const,
 };
 
 export interface ProposeSequenceInput {
@@ -47,6 +52,7 @@ export interface ProposeSequenceInput {
 /** Launch a run. The answer is the queued background job; nothing is written. */
 export function useProposeSequence(jobId: string) {
   const client = useApiClient();
+  const queries = useQueryClient();
   return useMutation({
     mutationFn: async (input: ProposeSequenceInput): Promise<BackgroundJob> =>
       unwrap(
@@ -63,6 +69,7 @@ export function useProposeSequence(jobId: string) {
         }),
         checkProposeSequenceJob,
       ),
+    onSettled: () => void queries.invalidateQueries({ queryKey: propagationKeys.jobs }),
   });
 }
 
@@ -147,4 +154,50 @@ export function useAcceptSequenceProposals(jobId: string, batchId: string) {
 export function useCancelledRun(jobId: string): (runId: string) => void {
   const queries = useQueryClient();
   return useCallback((runId: string) => void queries.invalidateQueries({ queryKey: propagationKeys.run(jobId, runId) }), [queries, jobId]);
+}
+
+export interface RefreshSequenceInput {
+  readonly origin: PropagationOrigin;
+  readonly proposals: readonly PropagationProposal[];
+  readonly seeds: readonly { readonly occurrenceId: string; readonly annotationId: string }[];
+}
+
+/** Recompute a run after a keyframe correction, where it changed. The answer is the queued job; nothing is written. */
+export function useRefreshSequence(jobId: string) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: RefreshSequenceInput): Promise<BackgroundJob> =>
+      unwrap(
+        await client.POST("/jobs/{job_id}/sequence-proposals/refresh", {
+          params: { path: { job_id: jobId } },
+          body: {
+            origin: input.origin,
+            proposals: [...input.proposals],
+            seeds: input.seeds.map((one) => ({ occurrence_id: one.occurrenceId, annotation_id: one.annotationId })),
+          },
+        }),
+        checkRefreshSequenceProposals,
+      ),
+    onSettled: () => void queries.invalidateQueries({ queryKey: propagationKeys.jobs }),
+  });
+}
+
+const SEQUENCE_KINDS = new Set([SEQUENCE_PROPOSAL_JOB, SEQUENCE_REFRESH_JOB]);
+
+/** Every background job, polled while a propagation or repropagation is still queued or running. */
+export function useSequenceJobs(enabled: boolean): UseQueryResult<readonly BackgroundJob[], Error> {
+  const client = useApiClient();
+  return usePollingQuery({
+    queryKey: propagationKeys.jobs,
+    enabled,
+    isSettled: (items) => !items.some((one) => SEQUENCE_KINDS.has(one.type) && (one.state === "queued" || one.state === "running")),
+    queryFn: async () => unwrap(await client.GET("/background-jobs", {}), checkListBackgroundJobs).items,
+  });
+}
+
+/** Read the sequence's jobs again at once, after a launch, a cancel or a settle. */
+export function useSequenceJobsReread(): () => void {
+  const queries = useQueryClient();
+  return useCallback(() => void queries.invalidateQueries({ queryKey: propagationKeys.jobs }), [queries]);
 }

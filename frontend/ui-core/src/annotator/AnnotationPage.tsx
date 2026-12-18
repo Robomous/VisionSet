@@ -120,6 +120,10 @@ import {
   TRACK_BINDINGS,
   PREV_TRACK,
   NEXT_TRACK,
+  ACCEPT_UNDO,
+  ACCEPT_REDO,
+  ACCEPT_UNDO_BINDINGS,
+  ACCEPT_REDO_BINDINGS,
   acceptedAnnotations,
   chosenSuggestions,
   addAnnotationsCommand,
@@ -237,6 +241,9 @@ import {
   type TrackSequence,
 } from "./trackQueries";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
+import { acceptStepWords } from "./propagationCorrection";
+import { acceptHistoryBindings, PropagationHistoryContext, useFrameEdits, usePropagationHistory } from "./propagationHistory";
+import type { PropagationSession } from "./propagationModel";
 import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
@@ -1396,14 +1403,27 @@ function Workspace({
   // Read here, ahead of the Tracks region's own read of the same query, so the track keys can join the overrides.
   const inSequence = (useAssetOccurrences(projectId, asset.id).data?.length ?? 0) > 0;
   const trackKeys = inSequence ? TRACK_BINDINGS : undefined;
+  // No action declares propagation. `pre_label` is the job's declaration for an unattended
+  // model run into it — open batch, unfinished job — the two job-wide gates propagation
+  // has; whether each frame takes a proposal is the server's to judge.
+  const propagationWithheld = declares({ allowed_actions: jobActions }, JOB_ACTION.preLabel)
+    ? null
+    : "This job is finished or its batch is not open for annotation.";
+  const setPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
+    (update) => onTrackRun((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
+    [onTrackRun],
+  );
+  useFrameEdits({ store, masks: frame.maskStore, poses: frame.poseStore, scan: frame.scanStore }, trackRun.propagation, setPropagation);
+  // An accepted propagation is a step of its own: the keys take it back only while it is the last one.
+  const acceptKeys = acceptHistoryBindings(trackRun.propagation.history, propagationWithheld);
   // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
   // The selection's arrow nudge goes first, so a selected joint's nudge wins over it.
   const maskBindings = useMemo(
     () =>
-      maskKeys === undefined && poseKeys === undefined && reviewKeys === undefined && trackKeys === undefined && nudgeKeys.length === 0
+      maskKeys === undefined && poseKeys === undefined && reviewKeys === undefined && trackKeys === undefined && acceptKeys === undefined && nudgeKeys.length === 0
         ? undefined
-        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? []), ...(reviewKeys ?? []), ...(trackKeys ?? [])],
-    [nudgeKeys, maskKeys, poseKeys, reviewKeys, trackKeys],
+        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? []), ...(reviewKeys ?? []), ...(trackKeys ?? []), ...(acceptKeys ?? [])],
+    [nudgeKeys, maskKeys, poseKeys, reviewKeys, trackKeys, acceptKeys],
   );
   /** Whether a dragged polygon vertex snaps to other shapes: the panel's switch, the canvas's rule. */
   const [snapping, setSnapping] = useState(false);
@@ -1979,6 +1999,14 @@ function Workspace({
    * `false` for anything else, which is what that return value is for.
    */
   function hostAction(name: string): boolean {
+    if (name === ACCEPT_UNDO) {
+      propagationHistory.undo("keys");
+      return true;
+    }
+    if (name === ACCEPT_REDO) {
+      propagationHistory.redo("keys");
+      return true;
+    }
     if (name === TOGGLE_HELP) {
       setHelpOpen((open) => !open);
       return true;
@@ -2411,6 +2439,14 @@ function Workspace({
     },
     [commit],
   );
+  const propagationHistory = usePropagationHistory({
+    jobId,
+    batchId,
+    session: trackRun.propagation,
+    onSession: setPropagation,
+    withheld: propagationWithheld,
+    saveThen: attempt,
+  });
 
   /**
    * Open a frame by its position, saving first.
@@ -2577,12 +2613,6 @@ function Workspace({
    */
   const canAnnotate = declares(asset, ASSET_ACTION.annotate);
   const readOnly = !canAnnotate;
-  // No action declares propagation. `pre_label` is the job's declaration for an unattended
-  // model run into it — open batch, unfinished job — the two job-wide gates propagation
-  // has; whether each frame takes a proposal is the server's to judge.
-  const propagationWithheld = declares({ allowed_actions: jobActions }, JOB_ACTION.preLabel)
-    ? null
-    : "This job is finished or its batch is not open for annotation.";
   const observeWithheld = readOnly
     ? "Viewing only"
     : declares(asset, ASSET_ACTION.observe)
@@ -3207,13 +3237,18 @@ function Workspace({
           ) : null}
           {(
             [
-              // While poses or masks have the keyboard the island steps their history, as the keys do.
-              poseHistory !== null
+              // While poses or masks have the keyboard the island steps their history, as the keys do;
+              // an accepted propagation that is the last step comes first, as it does for the keys.
+              acceptKeys === ACCEPT_UNDO_BINDINGS && propagationHistory.undoStep !== null
+                ? { testId: "tool-undo", can: true, label: `Undo accept — ${acceptStepWords(propagationHistory.undoStep)}`, empty: "Nothing to undo", keys: `${modKey()}Z`, run: () => propagationHistory.undo("keys"), Icon: Undo2 }
+                : poseHistory !== null
                 ? { testId: "tool-undo", can: poseHistory.canUndo, label: poseHistory.undoLabel === null ? "Undo pose edit" : `Undo ${poseHistory.undoLabel}`, empty: "No pose edit to undo", keys: `${modKey()}Z`, run: poseHistory.undo, Icon: Undo2 }
                 : maskHistory !== null
                 ? { testId: "tool-undo", can: maskHistory.canUndo, label: maskHistory.undoLabel === null ? "Undo mask edit" : `Undo ${maskHistory.undoLabel}`, empty: "No mask edit to undo", keys: `${modKey()}Z`, run: maskHistory.undo, Icon: Undo2 }
                 : { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-              poseHistory !== null
+              acceptKeys === ACCEPT_REDO_BINDINGS && propagationHistory.redoStep !== null
+                ? { testId: "tool-redo", can: true, label: `Redo accept — ${acceptStepWords(propagationHistory.redoStep)}`, empty: "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => propagationHistory.redo("keys"), Icon: Redo2 }
+                : poseHistory !== null
                 ? { testId: "tool-redo", can: poseHistory.canRedo, label: poseHistory.redoLabel === null ? "Redo pose edit" : `Redo ${poseHistory.redoLabel}`, empty: "No pose edit to redo", keys: `⇧${modKey()}Z`, run: poseHistory.redo, Icon: Redo2 }
                 : maskHistory !== null
                 ? { testId: "tool-redo", can: maskHistory.canRedo, label: maskHistory.redoLabel === null ? "Redo mask edit" : `Redo ${maskHistory.redoLabel}`, empty: "No mask edit to redo", keys: `⇧${modKey()}Z`, run: maskHistory.redo, Icon: Redo2 }
@@ -3264,6 +3299,7 @@ function Workspace({
         </button>
       </p>
     ) : trackSequences === undefined || trackSequences.length === 0 ? null : (
+      <PropagationHistoryContext.Provider value={propagationHistory}>
       <TrackRegion
         jobId={jobId}
         batchId={batchId}
@@ -3290,6 +3326,7 @@ function Workspace({
         onOutcome={onTrackOutcome}
         readFailure={regionFailure === null ? null : { error: regionFailure, retry: retryRegionReads }}
       />
+      </PropagationHistoryContext.Provider>
     );
 
   return (
@@ -3901,6 +3938,16 @@ function Workspace({
               practice: each is a single press, and react-query clears the error
               on the next attempt.
             */}
+            {trackRun.propagation.historyNotice !== null && (
+              <EditorNotice
+                testId="accept-history-notice"
+                tone={trackRun.propagation.historyNotice.tone === "error" ? "warn" : "calm"}
+                icon={trackRun.propagation.historyNotice.tone === "error" ? <TriangleAlert className="size-4" /> : <Undo2 className="size-4" />}
+              >
+                {trackRun.propagation.historyNotice.text}
+              </EditorNotice>
+            )}
+
             {actionRefusal !== null && (
               <EditorNotice
                 testId="action-refusal"
