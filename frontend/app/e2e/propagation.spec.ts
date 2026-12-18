@@ -10,7 +10,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
 import type { Wire } from "./_wire";
-import { focusCanvas, openTracks } from "./_frame";
+import { closeTracks, drag, focusCanvas, frameOf, openTracks } from "./_frame";
 import {
   JOB,
   openJob,
@@ -262,6 +262,59 @@ test("an undo is refused, and nothing removed, when an accepted label was edited
   );
   expect(requestsTo(sent, "DELETE", "/annotations")).toEqual([]);
   expect(tracks.propagation!.labels!.filter((one) => one.id.startsWith("prop-"))).toHaveLength(2);
+});
+
+test("the frame takes no edits while an undo's delete is out, so nothing lands between the read-back and the delete", async ({ page }) => {
+  const tracks = world(propagation(false));
+  const sent = await accepted(page, tracks);
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let deleting = false;
+  await page.route(
+    (url) => url.pathname.endsWith(`/jobs/${JOB}/annotations`),
+    async (route) => {
+      if (route.request().method() === "DELETE") {
+        deleting = true;
+        await held;
+      }
+      await route.fallback();
+    },
+  );
+  await page.getByTestId("propagation-undo-accept").click();
+  await expect.poll(() => deleting).toBe(true);
+  const banner = page.getByTestId("accept-hold-banner");
+  await expect(banner).toHaveText("Undoing the accept — this frame takes no edits until it is done.");
+
+  // prop-b is the accepted label on this frame (asset-1, position 4): try to drag it away.
+  await closeTracks(page);
+  const frame = await frameOf(page, { width: 640, height: 480 });
+  await drag(page, frame.at(125, 80), frame.at(400, 300));
+  await expect(page.getByTestId("save-state")).not.toHaveAttribute("data-state", "edited");
+  expect(requestsTo(sent, "PATCH", "/annotations")).toEqual([]);
+
+  release();
+  await expect(banner).toHaveCount(0);
+  await openTracks(page);
+  await expect(page.getByTestId("propagation-done")).toContainText("Accept undone — removed 2 labels");
+  await expect(banner).toHaveCount(0);
+  expect(requestsTo(sent, "PATCH", "/annotations")).toEqual([]);
+  expect(requestsTo(sent, "POST", "/annotations")).toEqual([]);
+  expect(tracks.propagation!.labels!.some((one) => one.id.startsWith("prop-"))).toBe(false);
+  await expect(page.getByTestId("save-state")).not.toHaveAttribute("data-state", "edited");
+});
+
+test("an undo's notice belongs to the frame it was said on", async ({ page }) => {
+  await accepted(page, world(propagation(false)));
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByTestId("accept-history-notice")).toContainText("Accept undone");
+  await focusCanvas(page);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("annotation-page")).not.toHaveAttribute("data-asset", "asset-1");
+  await expect(page.getByTestId("accept-history-notice")).toHaveCount(0);
 });
 
 test("the invalidated group and the jobs list do not overflow the popover at tablet width", async ({ page }) => {
