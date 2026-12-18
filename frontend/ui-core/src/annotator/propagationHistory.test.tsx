@@ -32,7 +32,7 @@ describe("an acceptance as the last step", () => {
     const accepted = { ...IDLE_PROPAGATION, history: recordedAccept(IDLE_PROPAGATION.history, STEP) };
     const first = new AnnotatorStore<Doc>({ n: 0 });
     const view = render(<Frame store={first} initial={accepted} />);
-    act(() => first.select(first.selection));
+    act(() => first.highlightVertex({ id: "a", index: 0 }));
     expect(keyUndo(session.history)?.key).toBe("s1");
     const replaced = new AnnotatorStore<Doc>({ n: 5 });
     view.rerender(<Frame store={replaced} initial={accepted} />);
