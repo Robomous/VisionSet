@@ -133,7 +133,7 @@ function proposalSet(positions: readonly number[]) {
 }
 
 function sequenceRun(state: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { id: RUN, state, done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, ...extra };
+  return { id: RUN, state, done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, refresh: null, ...extra };
 }
 
 type Refusal = { status: number; body: { code: string; message: string } };
@@ -184,6 +184,7 @@ function answer(method: string, path: string, body: unknown): Response {
       proposals: asked.proposals.map((one) => ({
         proposal: one,
         status: world.accepted.has(one.id) ? "accepted" : world.stale.has(one.id) ? "stale" : asked.rejected.includes(one.id) ? "rejected" : "pending",
+        reasons: !world.accepted.has(one.id) && world.stale.has(one.id) ? ["seed_edited"] : [],
       })),
     });
   }

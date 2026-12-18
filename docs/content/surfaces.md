@@ -46,6 +46,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Propose labels for one asset without writing, then accept some | yes, from one model, a detector with a segmenter (detect and outline) or a detector with a pose model | `POST /jobs/{id}/assets/{asset_id}/proposals` (`segmenter_connection_id` or `pose_connection_id` for a pipeline, or a written-out `pipeline`), `.../proposals/accept` | `inference propose`, `inference accept` | `propose_annotations`, `accept_proposals` |
 | Check a pipeline specification without running a model | no | `POST /inference/pipelines/validate` | `inference pipeline validate` | `validate_pipeline` |
 | Propagate one object from confirmed keyframes through a sequence, then review and accept | The annotator's *Propagate from keyframes* panel, under the sequence timeline | `POST /jobs/{id}/sequence-proposals`, `GET .../sequence-proposals/{run_id}`, `.../review`, `.../accept` ([contract](#sequence-auto-labeling-over-rest)) | `sequence propose`, `sequence show`, `sequence review`, `sequence accept` ([CLI and MCP](#sequence-auto-labeling-on-the-cli-and-mcp)) | `propose_sequence`, `get_sequence_run`, `review_sequence_proposals`, `accept_sequence_proposals` |
+| Recompute a sequence run after a keyframe correction | no | `POST /jobs/{id}/sequence-proposals/refresh` ([contract](#sequence-auto-labeling-over-rest)) | `sequence refresh` | `refresh_sequence_proposals` |
 | Cancel a sequence propose run, wherever it was started | a run the panel started | `POST /background-jobs/{run_id}/cancel` | `sequence cancel` | cancel the `propose_sequence` request |
 | Suggest a shape from a click | yes | `POST /inference/suggest` | **no** | **no** |
 | Detect every instance of a class | yes | `POST /inference/detect` | **no** | **no** |
@@ -96,7 +97,7 @@ surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
 
 ### Sequence auto-labeling over REST
 
-The four routes are a thin client of `visionset.inference.SequenceLabeling`
+The five routes are a thin client of `visionset.inference.SequenceLabeling`
 ([annotations.md](annotations.md#one-contract-for-every-operation)): every rule, refusal and
 transaction boundary is the SDK's, and the routes add transport and status mapping only.
 
@@ -126,8 +127,19 @@ transaction boundary is the SDK's, and the routes add transport and status mappi
   single-asset acceptance; repeating it writes nothing and counts the repeats. A seed edited
   since the run makes accept 409 `PROPOSAL_STALE`, and a seed deleted since makes it 404
   `ANNOTATION_NOT_FOUND`; either way every proposal not yet accepted reads `stale` in review, and
-  an accepted one stays `accepted`.
-- **Not over REST yet.** Refreshing a run after a keyframe correction stays SDK-only.
+  an accepted one stays `accepted`. A `stale` proposal lists every cause in `reasons` (an open
+  vocabulary), and a seed restored exactly to what the run read makes its proposals `pending`
+  again.
+- **Refresh after a correction.** `POST /jobs/{id}/sequence-proposals/refresh` takes the run's
+  `origin` and `proposals` unchanged and `seeds`, every keyframe of the object as it is now. It is
+  validated and planned before anything is queued, with the propose route's refusals plus
+  `PROPOSAL_MISMATCH` and `PROPOSAL_STALE` (the pinned version or the connection's model moved),
+  and answers 202 with an `annotation.sequence_refresh` job. Only the occurrences whose ranked
+  seeds changed are rerun, a keyframe the correction did not touch bounds them, and when none is
+  affected no model runs. The run reads back at `GET .../sequence-proposals/{run_id}` with its
+  proposals and `refresh`: `affected` occurrences, `carried` (`old_id` and `new_id` of each
+  proposal kept unchanged) and `superseded` old ids. It writes nothing, a correction made while it
+  runs fails it with `PROPOSAL_STALE`, and one made after it makes its proposals `stale`.
 
 The same workflow from a Python client: `client` is an HTTP client with `get` and `post`, such as an
 `httpx.Client` (installed separately) whose `base_url` is the server and whose headers carry
@@ -172,7 +184,7 @@ accepted.raise_for_status()
 
 ### Sequence auto-labeling on the CLI and MCP
 
-The CLI's `sequence` commands and the four MCP tools are thin clients of the same
+The CLI's `sequence` commands and the five MCP tools are thin clients of the same
 `SequenceLabeling` contract, and answer the REST documents key for key: a run is what
 `GET .../sequence-proposals/{run_id}` answers, a review and an acceptance what their routes
 answer. The differences are transport only.
@@ -195,7 +207,10 @@ answer. The differences are transport only.
   selection, and `review --rejected ID` marks the caller's rejections. The MCP tools take the
   run's `proposals.origin` and `proposals.proposals` unchanged. Accept is never implied by
   propose and stores all or none.
-- **Not on the CLI or MCP.** Refreshing a run after a keyframe correction stays SDK-only.
+- **Refresh runs inline too.** `sequence refresh FILE --seed …` and
+  `refresh_sequence_proposals` take the run back as review does, with every keyframe of the
+  object now, and record an `annotation.sequence_refresh` run read and cancelled like a propose
+  run. They answer the REST run document, `refresh` included, and write nothing.
 
 The same workflow from a terminal, with `VISIONSET_WORKSPACE` naming the workspace. `video` is a
 connection whose model opens a sequence session, and the variables are the ids of the
@@ -264,7 +279,7 @@ tiers say which surface carries a capability.
 | Capability | Browser | SDK | REST | CLI | MCP | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Propagate one object from confirmed keyframes through a sequence, then review and accept | supported: the annotator's *Propagate from keyframes* panel, over the REST routes | experimental: `SequenceLabeling` is in `visionset.inference`, outside `visionset.kernel.services.__all__` | supported ([contract](#sequence-auto-labeling-over-rest)) | supported ([contract](#sequence-auto-labeling-on-the-cli-and-mcp)) | supported ([contract](#sequence-auto-labeling-on-the-cli-and-mcp)) | Nothing is written before `accept`, which is all or none; once a seed is edited or deleted every proposal not yet accepted reads `stale`, and accept is 409 `PROPOSAL_STALE` or, for a deleted seed, 404 `ANNOTATION_NOT_FOUND` |
-| Recompute a propagation after a keyframe correction | unavailable ([#1763](https://github.com/Robomous/VisionSet/issues/1763)) | experimental: `SequenceLabeling.refresh`, in `visionset.inference` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | SDK only today |
+| Recompute a propagation after a keyframe correction | unavailable ([#1763](https://github.com/Robomous/VisionSet/issues/1763)) | experimental: `SequenceLabeling.refresh`, in `visionset.inference` like the rest of `SequenceLabeling` | supported ([contract](#sequence-auto-labeling-over-rest)) | supported ([contract](#sequence-auto-labeling-on-the-cli-and-mcp)) | supported ([contract](#sequence-auto-labeling-on-the-cli-and-mcp)) | Reruns only the affected frames and writes nothing; never started for the person; a correction after it makes its proposals `stale` |
 | SAM 2.1 carrying keyframes through sequence proposals | experimental | experimental | experimental | experimental | experimental | The four checkpoints [admitted for propagation](architecture/backend/model-admission.md#sam-21-mask-propagation); other models fail the run with `SEQUENCE_SESSION_UNSUPPORTED` |
 | SAM 2.1 mask propagation as a tracking mode (`mask_propagation`) | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Refused with `TRACKING_MODE_UNSUPPORTED` on every surface; the browser shows it withheld |
 | Tracks, track proposals by detection association, and their acceptance | supported | supported: `TrackService` edits tracks and reads and accepts proposals; starting a run from Python is `visionset.inference.propose_tracks`, experimental | supported | supported | supported | The overlap rule's `iou_threshold`, `max_gap` and `minimum_track_length` on every surface |

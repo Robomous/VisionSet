@@ -7,7 +7,8 @@ keyframes, where ``track propose`` links a detector's boxes into tracks.
 
 ``propose`` runs inline and records its run, as ``track propose`` does, so ``show``,
 ``cancel``, ``review`` and ``accept`` take the run id or the document it printed.
-Nothing is written to the dataset except by ``accept``.
+``refresh`` takes that document after a keyframe correction and records a run of its
+own. Nothing is written to the dataset except by ``accept``.
 """
 
 from __future__ import annotations
@@ -24,7 +25,13 @@ from visionset.cli._errors import domain_errors
 from visionset.cli._interrupt import interrupt_cancels
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.inference import SequenceLabeling, keyframe_propose_request, record_sequence_run
+from visionset.inference import (
+    SequenceLabeling,
+    keyframe_propose_request,
+    keyframe_refresh_request,
+    record_refresh_run,
+    record_sequence_run,
+)
 from visionset.kernel import InvalidSequenceRange, ProposalMismatch
 from visionset.kernel.domain import (
     PropagationDirection,
@@ -42,11 +49,12 @@ sequence_app = typer.Typer(
 )
 
 JobArgument = Annotated[UUID, typer.Argument(help="The annotation job, by id.")]
-RunArgument = Annotated[UUID, typer.Argument(help="The propose run, by id.")]
+RunArgument = Annotated[UUID, typer.Argument(help="The propose or refresh run, by id.")]
 DocumentArgument = Annotated[
     str,
     typer.Argument(
-        metavar="FILE", help="A `sequence propose` or `sequence show` --json document, or -."
+        metavar="FILE",
+        help="A `sequence propose`, `refresh` or `show` --json document, or -.",
     ),
 ]
 OnlyOption = Annotated[
@@ -59,7 +67,7 @@ OnlyOption = Annotated[
 EXIT_CANCELLED: Final = 1
 
 _PROPOSAL_COLUMNS: Final = ("ID", "POSITION", "OCCURRENCE", "RANK", "CONFIDENCE")
-_STATUS_COLUMNS: Final = ("ID", "POSITION", "STATUS")
+_STATUS_COLUMNS: Final = ("ID", "POSITION", "STATUS", "REASONS")
 _NONE: Final = "-"
 
 
@@ -143,6 +151,56 @@ def sequence_propose(
         raise typer.Exit(code=EXIT_CANCELLED)
 
 
+@sequence_app.command("refresh")
+def sequence_refresh(
+    job: JobArgument,
+    source: DocumentArgument,
+    seed: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--seed",
+            metavar="OCCURRENCE_ID:ANNOTATION_ID",
+            help="A keyframe of the object as it is now; repeat for every one.",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Recompute a run after a keyframe correction, only where it changed. Writes nothing.
+
+    Pass the run's `--json` document and every keyframe of the object as it is now.
+    Only the frames the correction affects are rerun; the other proposals are carried
+    under the new run. Recorded and cancelled like `sequence propose`, and Ctrl-C keeps
+    the answered frames' proposals and exits 1.
+    """
+    origin, proposals = _selected(source, None)
+    seeds = [_seed(one) for one in seed or []]
+    with opened_workspace(workspace) as service:
+        request = keyframe_refresh_request(
+            service, job_id=job, origin=origin, proposals=proposals, seeds=seeds
+        )
+        with interrupt_cancels(
+            "Cancelling at the next frame; the proposals answered so far are kept. "
+            "Press Ctrl-C again to interrupt now."
+        ) as should_stop:
+            run = record_refresh_run(
+                service,
+                request,
+                on_recorded=lambda run_id: note(f"Sequence refresh run {run_id}."),
+                on_progress=lambda progress: note(
+                    f"Propagating {progress.done}/{progress.total} frame(s)."
+                ),
+                should_stop=should_stop,
+            )
+    _print_run(run, json_out=json_out)
+    if run.result is not None and run.result.outcome is SequenceOutcome.CANCELLED:
+        note(
+            f"Cancelled: {run.result.unanswered} frame(s) unanswered; "
+            "the answered frames' proposals are kept."
+        )
+        raise typer.Exit(code=EXIT_CANCELLED)
+
+
 @sequence_app.command("show")
 def sequence_show(
     job: JobArgument,
@@ -150,7 +208,7 @@ def sequence_show(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Read where a propose run stands, and its proposals once it ended. Writes nothing."""
+    """Read where a propose or refresh run stands, and its proposals once it ended."""
     with opened_workspace(workspace) as service:
         found = SequenceLabeling(service).run(job, run)
     _print_run(found, json_out=json_out)
@@ -163,7 +221,7 @@ def sequence_cancel(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Stop a propose run, wherever it runs. The answered frames' proposals are kept.
+    """Stop a propose or refresh run, wherever it runs. Answered frames' proposals are kept.
 
     A queued run is cancelled outright; a running one stops at its next frame, so
     read it again with `sequence show`. A run that already ended is left as it is.
@@ -185,7 +243,10 @@ def sequence_review(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Read each proposal's status: pending, accepted, rejected or stale. Writes nothing."""
+    """Read each proposal's status: pending, accepted, rejected or stale. Writes nothing.
+
+    A stale proposal lists every cause, such as `seed_edited` or `overtaken`.
+    """
     origin, proposals = _selected(source, only)
     with opened_workspace(workspace) as service:
         states = SequenceLabeling(service).review(
@@ -196,7 +257,15 @@ def sequence_review(
         return
     table(
         _STATUS_COLUMNS,
-        [(str(one.proposal.id), str(one.proposal.position), one.status.value) for one in states],
+        [
+            (
+                str(one.proposal.id),
+                str(one.proposal.position),
+                one.status.value,
+                ",".join(reason.value for reason in one.reasons) or _NONE,
+            )
+            for one in states
+        ],
     )
 
 
@@ -255,6 +324,12 @@ def _print_run(run: SequenceRun, *, json_out: bool) -> None:
         f"{run.result.outcome.value}: {len(proposed.proposals)} proposal(s) over "
         f"{proposed.frames_run} frame(s), {len(proposed.skipped)} skipped. Nothing written."
     )
+    if run.refresh is not None:
+        note(
+            f"Refreshed: {len(run.refresh.affected)} frame(s) affected, "
+            f"{len(run.refresh.carried)} proposal(s) carried, "
+            f"{len(run.refresh.superseded)} superseded."
+        )
 
 
 def _selected(
@@ -269,7 +344,7 @@ def _selected(
         loaded.get("proposals") if isinstance(loaded, dict) and "origin" not in loaded else loaded
     )
     if not isinstance(held, dict) or not isinstance(held.get("proposals"), list):
-        raise typer.BadParameter(f"{source} holds no proposals of a `sequence propose` run")
+        raise typer.BadParameter(f"{source} holds no proposals of a sequence run")
     try:
         origin = wire_sequence.origin_from(held.get("origin") or {})
         proposals = wire_sequence.proposals_from(held["proposals"])

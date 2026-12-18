@@ -1,4 +1,4 @@
-"""Behavioral parity scenarios for sequence auto-labeling (#1765, #1766, #1767).
+"""Behavioral parity scenarios for sequence auto-labeling (#1765, #1766, #1767, #1763).
 
 Every scenario starts on the clip world of ``tests/fixtures/tracks.py`` with a set-up
 connection, and seeds the object from the spare box at position 3 of ``job-b``. The
@@ -31,10 +31,19 @@ from tests.surfaces._world import World
 from tests.surfaces.families.tracks import _detector, _done, _failed, _id, _is_refusal
 
 import visionset.inference.propagation as propagation_module
-from visionset.inference import SequenceLabeling, keyframe_propose_request, record_sequence_run
+from visionset.inference import (
+    SequenceLabeling,
+    keyframe_propose_request,
+    keyframe_refresh_request,
+    record_refresh_run,
+    record_sequence_run,
+)
 from visionset.kernel.domain import (
     SEQUENCE_PROPOSAL_JOB_TYPE,
+    SEQUENCE_REFRESH_JOB_TYPE,
+    Annotation,
     BackgroundJobSpec,
+    BboxGeometry,
     ConnectionType,
     PropagationOrigin,
     PropagationProposal,
@@ -130,11 +139,46 @@ def _seed_deleted(world: World) -> None:
         AnnotationService(workspace).delete(world.named[JOB], [world.named[SEED[1]]])
 
 
+def _seed_moved(world: World) -> None:
+    """The run is read, then the person moves the seed box it was made from."""
+    _proposed(world)
+    with WorkspaceService.open(world.root) as workspace:
+        annotations = AnnotationService(workspace)
+        (seed,) = [
+            one
+            for one in annotations.for_asset(world.named[JOB], world.assets[3])
+            if one.id == world.named[SEED[1]]
+        ]
+        moved = seed.geometry.model_copy(update={"x": seed.geometry.x + 1.0})  # type: ignore[union-attr]
+        annotations.update(world.named[JOB], [seed.model_copy(update={"geometry": moved})])
+
+
+def _keyframe_added(world: World) -> None:
+    """The run is read, then the person confirms the object at position 5 as a keyframe."""
+    _proposed(world)
+    with WorkspaceService.open(world.root) as workspace:
+        (added,) = AnnotationService(workspace).add(
+            world.named[JOB],
+            [
+                Annotation(
+                    asset_id=world.assets[5],
+                    label_class="car",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=1.0, y=1.0, width=5.0, height=5.0),
+                    provenance="human",
+                )
+            ],
+        )
+    world.named["added-5"] = added.id
+
+
 def _recorded(surface: Surface, outcome: Outcome) -> Outcome:
-    """``outcome`` beside every propose run recorded for the job, oldest first."""
+    """``outcome`` beside every propose and refresh run recorded for the job, oldest first."""
     world = surface.world
     with WorkspaceService.open(world.root) as workspace:
-        rows = workspace.job_queue.list(types=[SEQUENCE_PROPOSAL_JOB_TYPE])
+        rows = workspace.job_queue.list(
+            types=[SEQUENCE_PROPOSAL_JOB_TYPE, SEQUENCE_REFRESH_JOB_TYPE]
+        )
         labeling = SequenceLabeling(workspace)
         runs = [
             labeling.run(world.named[JOB], row.id)
@@ -187,6 +231,21 @@ def _run_named(surface: Surface, shape_key: str) -> Any:
     def shape(document: dict[str, Any]) -> Outcome:
         surface.names[document["id"]] = "<run>"
         return _done(surface, **{shape_key: document})
+
+    return shape
+
+
+def _seed_ids(surface: Surface, seeds: list[list[str]]) -> list[tuple[UUID, UUID]]:
+    return [
+        (UUID(_id(surface, occurrence)), UUID(_id(surface, annotation)))
+        for occurrence, annotation in seeds
+    ]
+
+
+def _refresh_named(surface: Surface) -> Any:
+    def shape(document: dict[str, Any]) -> Outcome:
+        surface.names[document["id"]] = "<refresh>"
+        return _done(surface, run=document)
 
     return shape
 
@@ -260,6 +319,24 @@ class SdkVerbs:
             ),
             lambda doc: _done(self, review=doc),
         )
+
+    def sequence_refresh(
+        self, job: str, run: str, seeds: list[list[str]], edit: str | None = None
+    ) -> Outcome:
+        origin, proposals = _typed(self, run, edit)
+
+        def act(workspace: WorkspaceService) -> Any:
+            with _sessions():
+                request = keyframe_refresh_request(
+                    workspace,
+                    job_id=UUID(_id(self, job)),
+                    origin=origin,
+                    proposals=proposals,
+                    seeds=_seed_ids(self, seeds),
+                )
+                return wire_sequence.run(record_refresh_run(workspace, request))
+
+        return _recorded(self, self._sequence(act, _refresh_named(self)))
 
     def sequence_accept(self, job: str, run: str, edit: str | None) -> Outcome:
         origin, proposals = _typed(self, run, edit)
@@ -341,6 +418,32 @@ class RestVerbs:
         )
         return self._rest(response, 200, lambda doc: _done(self, review=doc))
 
+    def sequence_refresh(
+        self, job: str, run: str, seeds: list[list[str]], edit: str | None = None
+    ) -> Outcome:
+        held = _selection(self, run, edit)
+        body = {
+            "origin": held["origin"],
+            "proposals": held["proposals"],
+            "seeds": [
+                {"occurrence_id": str(occurrence), "annotation_id": str(annotation)}
+                for occurrence, annotation in _seed_ids(self, seeds)
+            ],
+        }
+        with _sessions():
+            answer = self._answer(
+                self.client.post(f"/jobs/{_id(self, job)}/sequence-proposals/refresh", json=body),
+                202,
+            )
+        if _is_refusal(answer):
+            return _recorded(self, _failed(self, answer))
+        read = self._answer(
+            self.client.get(f"/jobs/{_id(self, job)}/sequence-proposals/{answer['id']}"), 200
+        )
+        if not _is_refusal(read) and read["state"] == "failed":
+            return _recorded(self, _failed(self, refused(read["error_code"], None)))
+        return _recorded(self, self._fold_rest(read, _refresh_named(self)))
+
     def sequence_accept(self, job: str, run: str, edit: str | None) -> Outcome:
         held = _selection(self, run, edit)
         response = self.client.post(
@@ -400,6 +503,19 @@ class CliVerbs:
         document = self._document(_held(self, run))
         argv = ("sequence", "review", _id(self, job), document, *flags)
         return self._sequence(argv, lambda doc: _done(self, review=doc))
+
+    def sequence_refresh(
+        self, job: str, run: str, seeds: list[list[str]], edit: str | None = None
+    ) -> Outcome:
+        document = self._document(_selection(self, run, edit))
+        flags = [
+            arg
+            for occurrence, annotation in _seed_ids(self, seeds)
+            for arg in ("--seed", f"{occurrence}:{annotation}")
+        ]
+        argv = ("sequence", "refresh", _id(self, job), document, *flags)
+        with _sessions():
+            return _recorded(self, self._sequence(argv, _refresh_named(self)))
 
     def sequence_accept(self, job: str, run: str, edit: str | None) -> Outcome:
         document = self._document(_selection(self, run, edit))
@@ -461,6 +577,24 @@ class McpVerbs:
             proposals=held["proposals"],
             rejected=_rejected(self, run, rejected),
         )
+
+    def sequence_refresh(
+        self, job: str, run: str, seeds: list[list[str]], edit: str | None = None
+    ) -> Outcome:
+        held = _selection(self, run, edit)
+        with _sessions():
+            outcome = self._sequence(
+                "refresh_sequence_proposals",
+                _refresh_named(self),
+                job_id=_id(self, job),
+                origin=held["origin"],
+                proposals=held["proposals"],
+                seeds=[
+                    {"occurrence_id": str(occurrence), "annotation_id": str(annotation)}
+                    for occurrence, annotation in _seed_ids(self, seeds)
+                ],
+            )
+        return _recorded(self, outcome)
 
     def sequence_accept(self, job: str, run: str, edit: str | None) -> Outcome:
         held = _selection(self, run, edit)
@@ -633,14 +767,72 @@ SCENARIOS: tuple[Scenario, ...] = (
         "sequence_review",
         {"job": JOB, "run": "run", "rejected": []},
         prepare=_stale,
-        expected={"review.proposals.0.status": "stale"},
+        expected={
+            "review.proposals.0.status": "stale",
+            "review.proposals.0.reasons": ["model_changed"],
+        },
     ),
     _scenario(
         "review-seed-deleted",
         "sequence_review",
         {"job": JOB, "run": "run", "rejected": []},
         prepare=_seed_deleted,
-        expected={"review.proposals.0.status": "stale", "review.proposals.1.status": "stale"},
+        expected={
+            "review.proposals.0.status": "stale",
+            "review.proposals.1.reasons": ["seed_deleted"],
+        },
+    ),
+    _scenario(
+        "refresh-edited-seed",
+        "sequence_refresh",
+        {"job": JOB, "run": "run", "seeds": [list(SEED)]},
+        prepare=_seed_moved,
+        expected={
+            "run.state": "succeeded",
+            "run.proposals.proposals.0.position": 4,
+            "run.refresh.affected": ["<occ-4>", "<occ-5>"],
+            "run.refresh.carried": [],
+        },
+    ),
+    _scenario(
+        "refresh-added-keyframe-runs-no-model",
+        "sequence_refresh",
+        {"job": JOB, "run": "run", "seeds": [list(SEED), ["occ-5", "added-5"]]},
+        prepare=_keyframe_added,
+        expected={
+            "run.state": "succeeded",
+            "run.proposals.frames_run": 0,
+            "run.proposals.proposals.0.position": 4,
+            "run.refresh.affected": ["<occ-5>"],
+        },
+    ),
+    _scenario(
+        "refresh-no-seed",
+        "sequence_refresh",
+        {"job": JOB, "run": "run", "seeds": []},
+        prepare=_seed_moved,
+        refusal="INVALID_SEQUENCE_REQUEST",
+    ),
+    _scenario(
+        "refresh-edited-proposal",
+        "sequence_refresh",
+        {"job": JOB, "run": "run", "seeds": [list(SEED)], "edit": "confidence"},
+        prepare=_seed_moved,
+        refusal="PROPOSAL_MISMATCH",
+    ),
+    _scenario(
+        "refresh-seed-outside-the-job",
+        "sequence_refresh",
+        {"job": JOB, "run": "run", "seeds": [["occ-2", "van-2"]]},
+        prepare=_seed_moved,
+        refusal="ASSET_NOT_IN_JOB",
+    ),
+    _scenario(
+        "refresh-connection-gone",
+        "sequence_refresh",
+        {"job": JOB, "run": "run", "seeds": [list(SEED)]},
+        prepare=_stale,
+        refusal="INFERENCE_CONNECTION_NOT_FOUND",
     ),
     _scenario(
         "accept",

@@ -97,6 +97,7 @@ visionset track merge TRACK_ID ABSORBED_ID --job JOB_ID
 visionset track split TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
 visionset track delete TRACK_ID --job JOB_ID [--with-annotations]
 visionset sequence propose JOB_ID --connection NAME_OR_ID --source SOURCE_ID --start N --end N --seed OCCURRENCE_ID:ANNOTATION_ID... --direction forward|backward|bidirectional [--runtime DRIVER]
+visionset sequence refresh JOB_ID FILE|- --seed OCCURRENCE_ID:ANNOTATION_ID...   # after a keyframe correction; writes nothing
 visionset sequence show|cancel JOB_ID RUN_ID              # show writes nothing; cancel stops a run anywhere
 visionset sequence review JOB_ID FILE|- [--only PROPOSAL_ID]... [--rejected PROPOSAL_ID]...   # writes nothing
 visionset sequence accept JOB_ID FILE|- [--only PROPOSAL_ID]...   # all or none
