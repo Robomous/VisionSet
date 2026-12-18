@@ -104,11 +104,19 @@ describe("seed candidates", () => {
     ]);
   });
 
-  it("puts the selected object first, once, and refuses a geometry no session takes", () => {
+  it("lists the selected object once, and refuses a geometry no session takes", () => {
     const selected = { occurrence: OCCURRENCES[1]!, annotationId: "ann-1", labelClass: "car", geometry: "polygon" };
     const seeds = seedCandidates(TRACK, selected, JOB_ASSETS);
     expect(seeds[0]).toMatchObject({ from: "selection", unusable: "Only a box or a mask can seed propagation." });
     expect(seeds.filter((one) => one.key === seedKey("o1", "ann-1"))).toHaveLength(1);
+  });
+
+  it("keeps position order whatever is selected or chosen", () => {
+    const selected = { occurrence: OCCURRENCES[5]!, annotationId: "sel", labelClass: "car", geometry: "bbox" };
+    const seeds = seedCandidates(TRACK, selected, JOB_ASSETS);
+    expect(seeds.map((one) => one.position)).toEqual([1, 3, 4, 5, 6]);
+    const stepped = { ...DEFAULT_PROPAGATION_FORM, seeds: chosen(seeds[3]!) };
+    expect(seedList(SEEDS, stepped, JOB_ASSETS).map((one) => one.position)).toEqual([1, 3, 4, 5, 6]);
   });
 
   it("offers nothing for an unsaved selection", () => {
@@ -186,7 +194,8 @@ describe("checking a run", () => {
   it("refuses keyframes of two classes", () => {
     const selected = { occurrence: OCCURRENCES[3]!, annotationId: "other", labelClass: "bus", geometry: "bbox" };
     const seeds = seedCandidates(TRACK, selected, JOB_ASSETS);
-    const check = checkPropagation(OCCURRENCES, { ...ok, seeds: chosen(seeds[0]!, seeds[1]!) }, seeds, JOB_ASSETS);
+    const bus = seeds.find((one) => one.labelClass === "bus")!;
+    const check = checkPropagation(OCCURRENCES, { ...ok, seeds: chosen(seeds[0]!, bus) }, seeds, JOB_ASSETS);
     expect(check).toEqual({ ok: false, reason: "The keyframes chosen are of different classes — one run carries one object." });
   });
 

@@ -21,8 +21,10 @@ import {
   acceptancePreview,
   DIRECTIONS,
   frameRange,
+  inSeedOrder,
   invertedSelection,
   lowForRun,
+  ONE_PER_KEYFRAME,
   originWords,
   pendingFromKeyframe,
   pendingInFrames,
@@ -75,6 +77,9 @@ const BUTTON = "h-8 text-xs pointer-coarse:h-10";
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+const INVERT_TIP = "Swap which pending proposals are selected, one per picture. It rejects nothing.";
+const NOTHING_TO_INVERT = "Invert selection needs a pending proposal — none is left.";
+
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
   const { origin } = set;
@@ -105,12 +110,17 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
       <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-provenance">
         <Origin origin={origin} />
         <span className="break-words text-muted-foreground">{originWords(origin)}</span>
-        <span className="text-muted-foreground">
-          {spreadWords(set)} · {set.frames_run} asked · {set.skipped.length} skipped
+        <span className="text-muted-foreground" data-testid="propagation-spread">
+          {spreadWords(set.proposals)} · {plural(set.frames_run, "frame", "frames")} asked · {plural(set.skipped.length, "frame", "frames")} skipped
           {set.discarded > 0 ? ` · ${set.discarded} answers discarded` : ""}
         </span>
+        {set.proposals.length > new Set(set.proposals.map((one) => one.occurrence_id)).size && (
+          <span className="text-muted-foreground" data-testid="propagation-one-per-keyframe">
+            {ONE_PER_KEYFRAME}
+          </span>
+        )}
         <span className="text-muted-foreground" data-testid="propagation-counts">
-          {(["pending", "accepted", "stale", "rejected"] as const).map((status) => `${counts[status]} ${status}`).join(" · ")}
+          Proposals: {(["pending", "accepted", "stale", "rejected"] as const).map((status) => `${counts[status]} ${status}`).join(" · ")}
         </span>
       </div>
 
@@ -128,7 +138,8 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </p>
       ) : (
         <>
-          <SelectionTools set={set} statuses={statuses} session={session} onSession={act} accepting={accepting} pending={pending} />
+          {/* Keyed by what was accepted, so a range typed before an acceptance does not outlive it. */}
+          <SelectionTools key={counts.accepted} set={set} statuses={statuses} session={session} onSession={act} accepting={accepting} pending={pending} />
           <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
             {set.proposals.map((proposal) => (
               <ProposalRow
@@ -151,7 +162,10 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </>
       )}
 
-      <div className="flex flex-wrap items-center gap-1">
+      <div
+        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-1 border-t border-border bg-popover py-1.5"
+        data-testid="propagation-actions"
+      >
         <Withheld reason={acceptReason}>
           <Button
             size="sm"
@@ -209,7 +223,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
           Discard all
         </Button>
       </div>
-      <p className="sr-only" role="status" aria-live="polite" data-testid="propagation-said">
+      <p className={cn("text-xs text-foreground", said === "" && "sr-only")} role="status" aria-live="polite" data-testid="propagation-said">
         {said}
       </p>
       <p className="text-xs text-muted-foreground">
@@ -251,7 +265,8 @@ function SelectionTools({
         ? `No pending proposal in frames ${range.start}–${range.end}`
         : null;
   const anyPending = set.proposals.some((one) => statuses.get(one.id) === "pending");
-  const seeds = set.origin.seeds;
+  const invertReason = accepting ? "Accepting…" : anyPending ? null : NOTHING_TO_INVERT;
+  const seeds = inSeedOrder(set.origin.seeds.map((one) => ({ ...one, key: one.occurrence_id })));
 
   return (
     <div className="flex flex-col gap-1.5" data-testid="propagation-selection">
@@ -268,16 +283,20 @@ function SelectionTools({
         >
           All pending
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={BUTTON}
-          data-testid="propagation-select-invert"
-          disabled={accepting || !anyPending}
-          onClick={() => onSession((now) => invertedSelection(now, set.proposals, statuses))}
-        >
-          Invert
-        </Button>
+        <Withheld reason={invertReason} tip={INVERT_TIP}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={BUTTON}
+            data-testid="propagation-select-invert"
+            aria-describedby={invertReason === NOTHING_TO_INVERT ? `${ids}-invert-why` : undefined}
+            onClick={() => {
+              if (invertReason === null) onSession((now) => invertedSelection(now, set.proposals, statuses));
+            }}
+          >
+            Invert selection
+          </Button>
+        </Withheld>
         <Withheld reason={accepting ? "Accepting…" : session.selected.size === 0 ? "Nothing is selected" : null}>
         <Button
           variant="ghost"
@@ -292,6 +311,11 @@ function SelectionTools({
         </Button>
         </Withheld>
       </div>
+      {invertReason === NOTHING_TO_INVERT && (
+        <p className="text-xs text-muted-foreground" id={`${ids}-invert-why`} data-testid="propagation-invert-why">
+          {NOTHING_TO_INVERT}
+        </p>
+      )}
       <div className="flex flex-wrap items-end gap-2">
         <fieldset className="flex min-w-0 flex-wrap items-end gap-1.5" disabled={accepting}>
           <legend className="sr-only">Select by frames</legend>

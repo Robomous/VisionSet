@@ -92,8 +92,8 @@ export interface SelectedSeed {
 
 /**
  * The keyframes a run may start from: every observation of the followed track
- * and the object selected on this frame. One an unjudged or foreign frame holds
- * is listed with why, never dropped silently.
+ * and the object selected on this frame, by position. One an unjudged or
+ * foreign frame holds is listed with why, never dropped silently.
  */
 export function seedCandidates(
   track: Track | null,
@@ -117,7 +117,7 @@ export function seedCandidates(
       unusable: seedProblem(jobAssets.get(selected.occurrence.asset_id), selected.geometry),
     });
   }
-  for (const observation of byPosition(track?.observations ?? [])) {
+  for (const observation of track?.observations ?? []) {
     const key = seedKey(observation.occurrence_id, observation.annotation_id);
     if (track === null || seen.has(key)) continue;
     seeds.push({
@@ -132,7 +132,12 @@ export function seedCandidates(
       unusable: seedProblem(jobAssets.get(observation.asset_id), track.geometry_kind ?? null),
     });
   }
-  return seeds;
+  return inSeedOrder(seeds);
+}
+
+/** Seeds by position, so neither choosing one nor selecting an object moves a row. */
+export function inSeedOrder<T extends { readonly position: number; readonly key: string }>(seeds: readonly T[]): T[] {
+  return [...seeds].sort((a, b) => a.position - b.position || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 export interface PropagationForm {
@@ -180,7 +185,7 @@ export function seedList(
       ...one,
       unusable: one.from === "selection" ? seedProblem(jobAssets.get(one.assetId), one.geometry) : NO_LONGER_OFFERED,
     }));
-  return [...candidates, ...kept];
+  return inSeedOrder([...candidates, ...kept]);
 }
 
 export interface SequenceRange {
@@ -600,8 +605,7 @@ export function propagationStanding(run: SequenceRun, cancelAsked: boolean): Pro
       if (cancelAsked) return { tone: "working", text: `Stopping after the frame in hand${of === null ? "" : ` — ${of}`}…` };
       return { tone: "working", text: of === null ? "Counting the frames…" : `Propagating — ${of}…` };
     case "succeeded": {
-      const count = run.proposals?.proposals.length ?? 0;
-      return { tone: "done", text: `Done — ${plural(count, "proposal", "proposals")}. Nothing is stored until you accept.` };
+      return { tone: "done", text: `Done — ${spreadWords(run.proposals?.proposals ?? [])}. Nothing is stored until you accept.` };
     }
     case "cancelled": {
       if (run.proposals === null) return { tone: "cancelled", text: "Cancelled before it started — nothing was proposed and nothing was written." };
@@ -661,12 +665,13 @@ export function proposalWords(proposal: PropagationProposal, seedPosition: numbe
   return `Frame ${proposal.position}, ${proposalSource(proposal, seedPosition)}`;
 }
 
-/** How many proposals over how many frames: a frame two keyframes reach holds two. */
-export function spreadWords(set: PropagationProposalSet): string {
-  const count = set.proposals.length;
-  const frames = new Set(set.proposals.map((one) => one.occurrence_id)).size;
-  return `${plural(count, "proposal", "proposals")} over ${plural(frames, "frame", "frames")}`;
+/** How many proposals on how many frames: a frame two keyframes reach holds two. */
+export function spreadWords(proposals: readonly PropagationProposal[]): string {
+  const frames = new Set(proposals.map((one) => one.occurrence_id)).size;
+  return `${plural(proposals.length, "proposal", "proposals")} on ${plural(frames, "frame", "frames")}`;
 }
+
+export const ONE_PER_KEYFRAME = "A frame between two keyframes gets one proposal from each, so there are more proposals than frames.";
 
 /**
  * The ids whose score is among the lowest quarter of this run's — relative to

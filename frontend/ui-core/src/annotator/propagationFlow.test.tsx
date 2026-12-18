@@ -18,7 +18,7 @@ import { TrackSequenceTools } from "./TrackSequenceTools";
 import { ACCEPT_DROPPED, REFRESHING } from "./SequencePropagation";
 import { frameEdited, REFRESH_HISTORY_PENDING, REFRESH_OVERTAKEN, REFRESH_PROPOSE_AGAIN, REFRESH_STALE, type HistoryScope } from "./propagationCorrection";
 import { PROPAGATION_PROSE, propagationDiscarded, propagationLaunched, seedKey, type SeedCandidate } from "./propagationModel";
-import { IDLE_PROPAGATION, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
+import { IDLE_PROPAGATION, ONE_PER_KEYFRAME, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
 import { EDITED_DURING, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
 
 /** What a row says for the review's `seed_edited`, the reason this world gives every stale proposal. */
@@ -580,6 +580,13 @@ describe("launching a propagation", () => {
     expect(writes()[0]!.body).toMatchObject({ seeds: [{ occurrence_id: "occ-5", annotation_id: "ann-5" }] });
   });
 
+  it("rings a focused seed checkbox in the foreground colour, as a proposal row's", async () => {
+    renderWithData(<Harness />);
+    await openPanel();
+    const box = within(screen.getByTestId("propagation-seed-occ-1")).getByRole("checkbox");
+    expect(box.className).toContain("focus-visible:ring-foreground");
+  });
+
   it("withholds the launch on the job's own declaration, not the frame's", async () => {
     renderWithData(<Harness propagationWithheld="This job is finished or its batch is not open for annotation." />);
     await chooseRun();
@@ -715,7 +722,7 @@ describe("reviewing what a propagation proposed", () => {
     await reviewing();
     expect(screen.getByTestId("propagation-proposal-p3").textContent).toContain("Frame 3");
     expect(screen.getByTestId("propagation-proposal-p3-source").textContent).toBe("from keyframe 1");
-    expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals over 3 frames");
+    expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals on 3 frames");
   });
 
   it("forgets the run on Discard all without sending anything", async () => {
@@ -1020,6 +1027,54 @@ describe("reviewing in bulk", () => {
     expect(screen.getByTestId("propagation-proposal-p2-select").getAttribute("data-state")).toBe("checked");
     await userEvent.click(screen.getByTestId("propagation-select-clear"));
     expect(screen.queryByTestId("propagation-preview")).toBeNull();
+  });
+
+  it("empties the frame range once an acceptance lands, so it never names frames with nothing left", async () => {
+    await reviewing();
+    await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
+    await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
+    await userEvent.click(screen.getByTestId("propagation-select-frames"));
+    world.accepted = new Set(["p3", "p4"]);
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await screen.findByTestId("propagation-done");
+    await waitFor(() => expect(status("p3")).toBe("accepted"));
+    expect((screen.getByTestId("propagation-select-from") as HTMLInputElement).value).toBe("");
+    expect((screen.getByTestId("propagation-select-to") as HTMLInputElement).value).toBe("");
+  });
+
+  it("shows the reject notice on screen, not only to a screen reader", async () => {
+    await reviewing();
+    const said = screen.getByTestId("propagation-said");
+    expect(said.className).toContain("sr-only");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    expect(said.className).not.toContain("sr-only");
+    expect(said.textContent).toContain("never stored");
+  });
+
+  it("names what Invert selection does, and says on screen why it is withheld", async () => {
+    await reviewing();
+    const invert = screen.getByTestId("propagation-select-invert");
+    expect(invert.textContent).toBe("Invert selection");
+    expect(invert.getAttribute("aria-disabled")).toBeNull();
+    expect(screen.queryByTestId("propagation-invert-why")).toBeNull();
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    expect(invert.getAttribute("aria-disabled")).toBe("true");
+    const why = screen.getByTestId("propagation-invert-why");
+    expect(invert.getAttribute("aria-describedby")).toBe(why.id);
+    await userEvent.click(invert);
+    expect(["p2", "p3", "p4"].map(status)).toEqual(["rejected", "rejected", "rejected"]);
+  });
+
+  it("counts proposals on frames, and says why a frame two keyframes reach holds two", async () => {
+    const alternative = { ...proposal(2), id: "p2b", rank: 1 };
+    world.run = sequenceRun("succeeded", { done: 2, total: 2, outcome: "completed", proposals: { ...proposalSet([2, 3]), proposals: [proposal(2), alternative, proposal(3)] } });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    expect(screen.getByTestId("propagation-spread").textContent).toContain("3 proposals on 2 frames");
+    expect(screen.getByTestId("propagation-one-per-keyframe").textContent).toBe(ONE_PER_KEYFRAME);
+    expect(screen.getByTestId("propagation-counts").textContent).toMatch(/^Proposals: 3 pending/);
   });
 
   it("says a refused stale acceptance stored nothing, then shows which selected proposal went stale and sends the rest", async () => {
