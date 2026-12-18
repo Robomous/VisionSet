@@ -302,6 +302,7 @@ describe("a score low for its run", () => {
   it("treats tied scores alike: a tie that fits the quarter is marked whole, one that overfills it is left out", () => {
     expect(ids([0.3, 0.9, 0.3, 0.9, 0.9, 0.9, 0.9, 0.9])).toEqual(["s0", "s2"]);
     expect(ids([0.5, 0.5, 0.5, 0.9])).toEqual([]);
+    expect(ids([0.1, 0.1, 0.5, 0.9])).toEqual([]);
     expect(ids([0.4, 0.5, 0.5, 0.9, 0.9, 0.9, 0.9, 0.9])).toEqual(["s0"]);
   });
 
