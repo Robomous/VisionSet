@@ -16,7 +16,6 @@ from pydantic import ValidationError
 from tests.fixtures.curation import MODEL, CurationWorld, curation_world
 
 from visionset.kernel import (
-    ConstraintViolated,
     CurationItemNotFound,
     CurationViewFrozen,
     CurationViewNameTaken,
@@ -27,6 +26,7 @@ from visionset.kernel import (
     InvalidSubsetParameters,
     ProjectNotFound,
     ReleaseNotFound,
+    StaleWrite,
 )
 from visionset.kernel.domain import (
     AnalyticsQuery,
@@ -743,7 +743,7 @@ def test_a_run_racing_a_revision_is_refused_rather_than_reverting_the_spec(
         return found
 
     monkeypatch.setattr(CurationViewService, "_compute", revise_meanwhile)
-    with pytest.raises(ConstraintViolated):
+    with pytest.raises(StaleWrite, match="gained a revision after revision 1"):
         views.run(world.project.id, "queue")
     latest = views.show(world.project.id, "queue").revision
     assert latest.number == 2 and latest.spec.weights["duplicate"] == 0

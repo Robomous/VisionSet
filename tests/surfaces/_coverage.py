@@ -643,6 +643,30 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "list_export_targets": Operation(
         _o("target list"), _o("list_export_targets"), _v("targets_read"), sdk=_OUTSIDE
     ),
+    "create_curation_view": Operation(
+        _o("curation view create"), _o("create_curation_view"), _v("curation_create")
+    ),
+    "list_curation_views": Operation(
+        _o("curation view list"), _o("list_curation_views"), _v("curation_list")
+    ),
+    "get_curation_view": Operation(
+        _o("curation view show"), _o("get_curation_view"), _v("curation_show")
+    ),
+    "revise_curation_view": Operation(
+        _o("curation view revise"), _o("revise_curation_view"), _v("curation_revise")
+    ),
+    "run_curation_view": Operation(
+        _o("curation view run"), _o("run_curation_view"), _v("curation_run")
+    ),
+    "freeze_curation_view": Operation(
+        _o("curation view freeze"), _o("freeze_curation_view"), _v("curation_freeze")
+    ),
+    "set_curation_item_status": Operation(
+        _o("curation view status"), _o("set_curation_item_status"), _v("curation_status")
+    ),
+    "delete_curation_view": Operation(
+        _o("curation view delete"), _o("delete_curation_view"), _v("curation_delete")
+    ),
     "create_preprocessing_recipe": Operation(
         _o("recipe create"), _o("create_preprocessing_recipe"), _v("recipe_create")
     ),

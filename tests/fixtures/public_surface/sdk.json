@@ -112,6 +112,21 @@
     "CorruptMedia": [
       "MediaError"
     ],
+    "CurationItemNotFound": [
+      "VisionSetError"
+    ],
+    "CurationViewFrozen": [
+      "VisionSetError"
+    ],
+    "CurationViewNameTaken": [
+      "VisionSetError"
+    ],
+    "CurationViewNotFound": [
+      "VisionSetError"
+    ],
+    "CurationViewSpecInvalid": [
+      "VisionSetError"
+    ],
     "DatasetNotFound": [
       "VisionSetError"
     ],
@@ -692,6 +707,11 @@
     "ConfirmationRequired": "CONFIRMATION_REQUIRED",
     "ConstraintViolated": "CONSTRAINT_VIOLATED",
     "CorruptMedia": "CORRUPT_MEDIA",
+    "CurationItemNotFound": "CURATION_ITEM_NOT_FOUND",
+    "CurationViewFrozen": "CURATION_VIEW_FROZEN",
+    "CurationViewNameTaken": "CURATION_VIEW_NAME_TAKEN",
+    "CurationViewNotFound": "CURATION_VIEW_NOT_FOUND",
+    "CurationViewSpecInvalid": "CURATION_VIEW_SPEC_INVALID",
     "DatasetNotFound": "DATASET_NOT_FOUND",
     "DepthMapInvalid": "DEPTH_MAP_INVALID",
     "DepthNotApplicable": "DEPTH_NOT_APPLICABLE",
@@ -902,7 +922,9 @@
       "members": {
         "compare": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsComparisonQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsComparison"},
         "list_metrics": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsScopeRef", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}], "returns": "tuple[AnalyticsMetricInfo, ...]"},
+        "occurrences": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}], "returns": "tuple[OccurrenceRef, ...]"},
         "query": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsResult"},
+        "query_unpaged": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsResult"},
         "resolve_selection": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "OccurrencePage"}
       }
     },
@@ -1001,6 +1023,25 @@
         "set_asset_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "Calibration", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "calibration"}], "returns": "AssetCalibration"},
         "set_source_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "Calibration", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "calibration"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "project_id"}], "returns": "Source"},
         "source_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "project_id"}], "returns": "Calibration | None"}
+      }
+    },
+    "CurationViewService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "CurationViewSpec", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "spec"}, {"annotation": "CurationViewMode", "default": "<CurationViewMode.QUERY: 'query'>", "kind": "KEYWORD_ONLY", "name": "mode"}], "returns": "CurationViewState"},
+        "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "CurationView"},
+        "freeze": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "CurationViewState"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "list[CurationView]"},
+        "revise": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "CurationViewSpec", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "spec"}, {"annotation": "CurationViewMode", "default": "<CurationViewMode.QUERY: 'query'>", "kind": "KEYWORD_ONLY", "name": "mode"}], "returns": "CurationViewState"},
+        "run": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "CurationViewState"},
+        "set_item_status": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "key"}, {"annotation": "CurationItemStatus", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "status"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "revision"}], "returns": "CurationItem"},
+        "show": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "revision"}, {"annotation": "CurationItemStatus | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "status"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "CurationViewDetail"}
       }
     },
     "DatasetService": {

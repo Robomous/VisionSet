@@ -3579,6 +3579,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/curation-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Curation Views
+         * @description Every view of the project, oldest first.
+         */
+        get: operations["list_curation_views"];
+        put?: never;
+        /**
+         * Create Curation View
+         * @description Store a view under a name; `mode=frozen` computes and freezes its result now.
+         *
+         *     The spec is stored with every default written out. Refusals and each kind's
+         *     parameters: `docs/content/curation.md`.
+         */
+        post: operations["create_curation_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/curation-views/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Curation View
+         * @description A revision, its evidence against the workspace now, and a page of its items. Read-only.
+         *
+         *     Never recomputes: missing or stale evidence is reported, not refreshed.
+         */
+        get: operations["get_curation_view"];
+        /**
+         * Revise Curation View
+         * @description Add a revision with a new spec; earlier revisions are kept unchanged.
+         */
+        put: operations["revise_curation_view"];
+        post?: never;
+        /**
+         * Delete Curation View
+         * @description Remove the view, its revisions and their items, and nothing a view names.
+         */
+        delete: operations["delete_curation_view"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/curation-views/{name}/freeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Freeze Curation View
+         * @description Compute the newest spec and store its ordered result as a frozen revision.
+         */
+        post: operations["freeze_curation_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/curation-views/{name}/item-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Curation Item Status
+         * @description Record one item's review status. Bookkeeping on the view only: nothing else changes.
+         */
+        post: operations["set_curation_item_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/curation-views/{name}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Curation View
+         * @description Compute the newest spec again and store the result as a new revision.
+         *
+         *     A view whose newest revision is frozen is refused: freeze it instead.
+         */
+        post: operations["run_curation_view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/dataset": {
         parameters: {
             query?: never;
@@ -7144,6 +7263,278 @@ export interface components {
             provider_id: string;
             runtime: components["schemas"]["RuntimeDecisionOut"];
             weights_cache: components["schemas"]["WeightsCacheOut"] | null;
+        };
+        /** CurationEvidenceCheckOut */
+        CurationEvidenceCheckOut: {
+            /** Component */
+            component: string;
+            /** Current */
+            current: string | null;
+            status: components["schemas"]["CurationFreshness"];
+            /** Stored */
+            stored: string | null;
+        };
+        /**
+         * CurationFreshness
+         * @description How stored evidence compares with the evidence now.
+         *
+         *     ``missing`` is evidence that was never captured or can no longer be read, such as a
+         *     revision never run or a scope that is gone.
+         * @enum {string}
+         */
+        CurationFreshness: "fresh" | "stale" | "missing";
+        /** CurationItemOut */
+        CurationItemOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Group */
+            group: string | null;
+            /** Key */
+            key: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Position */
+            position: number;
+            /** Related Asset Id */
+            related_asset_id: string | null;
+            /** Score */
+            score: number | null;
+            status: components["schemas"]["CurationItemStatus"];
+            /** Status At */
+            status_at: string | null;
+        };
+        /**
+         * CurationItemStatus
+         * @description Where an item stands in a person's review of the view. Recorded on the view only.
+         * @enum {string}
+         */
+        CurationItemStatus: "pending" | "reviewed" | "skipped";
+        /**
+         * CurationItemStatusBody
+         * @description One item's review status, by its key, in the newest revision unless `revision` names one.
+         */
+        CurationItemStatusBody: {
+            /** Key */
+            key: string;
+            /** Revision */
+            revision?: number | null;
+            status: components["schemas"]["CurationItemStatus"];
+        };
+        /**
+         * CurationRevisionOut
+         * @description One immutable revision. `evidence` is null until it is computed.
+         */
+        CurationRevisionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Evidence */
+            evidence: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Items */
+            items: number;
+            mode: components["schemas"]["CurationViewMode"];
+            /** Number */
+            number: number;
+            /** Result Digest */
+            result_digest: string | null;
+            spec: components["schemas"]["CurationSpecOut"];
+            /** Spec Digest */
+            spec_digest: string;
+            /**
+             * View Id
+             * Format: uuid
+             */
+            view_id: string;
+        };
+        /**
+         * CurationSort
+         * @description ``ranked`` keeps the computation's own order; ``asset`` orders by asset, then occurrence.
+         * @enum {string}
+         */
+        CurationSort: "ranked" | "asset";
+        /**
+         * CurationSpecBody
+         * @description What a view computes and over what; omitted fields take the kind's defaults.
+         *
+         *     A vector kind reads the `curated` model whether or not it is named. Each kind's
+         *     fields: `docs/content/curation.md`.
+         */
+        CurationSpecBody: {
+            embedding_model?: components["schemas"]["AnalyticsEmbeddingModel"] | null;
+            /**
+             * @default {
+             *       "classes": [],
+             *       "geometry_kinds": [],
+             *       "splits": []
+             *     }
+             */
+            filters: components["schemas"]["AnalyticsFiltersBody"];
+            kind: components["schemas"]["CurationViewKind"];
+            /**
+             * Parameters
+             * @default {}
+             */
+            parameters: {
+                [key: string]: boolean | number | string | string[] | null;
+            };
+            scope: components["schemas"]["AnalyticsScopeBody"];
+            /** Seed */
+            seed?: number | null;
+            /** @default ranked */
+            sort: components["schemas"]["CurationSort"];
+            /**
+             * Thresholds
+             * @default {}
+             */
+            thresholds: {
+                [key: string]: number;
+            };
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /**
+             * Weights
+             * @default {}
+             */
+            weights: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * CurationSpecOut
+         * @description The stored spec with every default written out; the model is the one it read.
+         */
+        CurationSpecOut: {
+            embedding_model: components["schemas"]["EmbeddingModelOut"] | null;
+            filters: components["schemas"]["AnalyticsFiltersBody"];
+            kind: components["schemas"]["CurationViewKind"];
+            /** Parameters */
+            parameters: {
+                [key: string]: unknown;
+            };
+            scope: components["schemas"]["AnalyticsScopeBody"];
+            /** Seed */
+            seed: number | null;
+            sort: components["schemas"]["CurationSort"];
+            /** Thresholds */
+            thresholds: {
+                [key: string]: number;
+            };
+            /** Version */
+            version: number;
+            /** Weights */
+            weights: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * CurationViewCreate
+         * @description A new view: its name, its spec, and whether to freeze its result now.
+         */
+        CurationViewCreate: {
+            /** @default query */
+            mode: components["schemas"]["CurationViewMode"];
+            /** Name */
+            name: string;
+            spec: components["schemas"]["CurationSpecBody"];
+        };
+        /**
+         * CurationViewDetailOut
+         * @description A revision, its evidence against the workspace now, and a page of its items.
+         *
+         *     Reading never recomputes: `freshness` is `missing` when the revision holds no result,
+         *     `stale` when the scope, algorithm or vectors moved since, and `fresh` otherwise.
+         */
+        CurationViewDetailOut: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Evidence */
+            evidence: components["schemas"]["CurationEvidenceCheckOut"][];
+            freshness: components["schemas"]["CurationFreshness"];
+            /** Items */
+            items: components["schemas"]["CurationItemOut"][];
+            revision: components["schemas"]["CurationRevisionOut"];
+            /** Total */
+            total: number;
+            view: components["schemas"]["CurationViewOut"];
+        };
+        /**
+         * CurationViewKind
+         * @description Which curation computation a view runs.
+         * @enum {string}
+         */
+        CurationViewKind: "analytics_selection" | "review_queue" | "subset_preview" | "near_duplicates" | "split_leakage";
+        /**
+         * CurationViewMode
+         * @description ``query`` is rerun on request; ``frozen`` keeps the result it captured.
+         * @enum {string}
+         */
+        CurationViewMode: "query" | "frozen";
+        /** CurationViewOut */
+        CurationViewOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Revisions */
+            revisions: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CurationViewPage
+         * @description A project's saved curation views, oldest first.
+         */
+        CurationViewPage: {
+            /** Items */
+            items: components["schemas"]["CurationViewOut"][];
+            /** Total */
+            total: number;
+        };
+        /** CurationViewRevise */
+        CurationViewRevise: {
+            /** @default query */
+            mode: components["schemas"]["CurationViewMode"];
+            spec: components["schemas"]["CurationSpecBody"];
+        };
+        /** CurationViewStateOut */
+        CurationViewStateOut: {
+            revision: components["schemas"]["CurationRevisionOut"];
+            view: components["schemas"]["CurationViewOut"];
         };
         /**
          * DatasetAssetOut
@@ -21498,6 +21889,600 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreLabelFanOutOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_curation_views: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurationViewPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_curation_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurationViewCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurationViewStateOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_curation_view: {
+        parameters: {
+            query?: {
+                revision?: number | null;
+                status?: components["schemas"]["CurationItemStatus"] | null;
+                limit?: number;
+                /** @description How many items to skip. Counts from the start of the collection. */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurationViewDetailOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revise_curation_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurationViewRevise"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurationViewStateOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_curation_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    freeze_curation_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurationViewStateOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_curation_item_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurationItemStatusBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurationItemOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_curation_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurationViewStateOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

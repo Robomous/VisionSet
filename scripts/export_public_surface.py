@@ -45,6 +45,7 @@ from visionset.mcp import projects as mcp_projects
 from visionset.mcp import schemas as mcp_schemas
 from visionset.mcp.main import DESTRUCTIVE_TOOLS, build_server
 from visionset.wire import analytics as wire_analytics
+from visionset.wire import curation as wire_curation
 from visionset.wire import sequence as wire_sequence
 from visionset.wire import shapes
 
@@ -363,6 +364,14 @@ CLI_JSON: dict[str, Any] = {
     "analytics metrics": wire_analytics.AnalyticsMetricPage,
     "analytics occurrences": wire_analytics.OccurrenceRefPage,
     "analytics query": wire_analytics.AnalyticsResult,
+    "curation view create": wire_curation.CurationViewState,
+    "curation view delete": wire_curation.CurationViewDeleted,
+    "curation view freeze": wire_curation.CurationViewState,
+    "curation view list": wire_curation.CurationViewPage,
+    "curation view revise": wire_curation.CurationViewState,
+    "curation view run": wire_curation.CurationViewState,
+    "curation view show": wire_curation.CurationViewDetail,
+    "curation view status": wire_curation.CurationItem,
     "annotation add": shapes.Page[shapes.Annotation],
     "annotation delete": shapes.AnnotationsDeleted,
     "annotation list": shapes.Page[shapes.Annotation],

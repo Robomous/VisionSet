@@ -55,6 +55,7 @@ from visionset.mcp import (
     backups,
     batches,
     calibration,
+    curation,
     datasets,
     depth,
     embeddings,
@@ -209,6 +210,13 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (analytics.query_analytics, READS),
     (analytics.compare_analytics, READS),
     (analytics.list_selection_occurrences, READS),
+    (curation.list_curation_views, READS),
+    (curation.get_curation_view, READS),
+    (curation.create_curation_view, WRITES),
+    (curation.revise_curation_view, WRITES),
+    (curation.run_curation_view, WRITES),
+    (curation.freeze_curation_view, WRITES),
+    (curation.set_curation_item_status, WRITES),
     (releases.publish_release, WRITES),
     (releases.list_releases, READS),
     (releases.list_release_assets, READS),
@@ -273,6 +281,7 @@ DESTRUCTIVE_TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]]
     (projects.delete_project, DESTROYS),
     (inference.delete_inference_connection, DESTROYS),
     (preprocessing.delete_preprocessing_recipe, DESTROYS),
+    (curation.delete_curation_view, DESTROYS),
 )
 """Tools that destroy something, registered **only on request**.
 

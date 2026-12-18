@@ -17,6 +17,7 @@ from visionset.cli.assets import asset_app
 from visionset.cli.background_jobs import background_job_app
 from visionset.cli.batches import batch_app
 from visionset.cli.calibration import calibration_app
+from visionset.cli.curation import curation_app
 from visionset.cli.datasets import dataset_app
 from visionset.cli.depth import depth_app
 from visionset.cli.embed import embed_app
@@ -119,6 +120,7 @@ app.add_typer(sequence_app, name="sequence")
 app.add_typer(dataset_app, name="dataset")
 app.add_typer(release_app, name="release")
 app.add_typer(analytics_app, name="analytics")
+app.add_typer(curation_app, name="curation")
 app.command("export")(export)
 app.add_typer(format_app, name="format")
 app.add_typer(geometry_app, name="geometry")

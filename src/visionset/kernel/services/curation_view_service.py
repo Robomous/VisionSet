@@ -248,8 +248,8 @@ class CurationViewService:
             CurationViewSpecInvalid: the spec cannot be stored or, when frozen, run.
             DatasetNotFound: the spec's scope names a dataset that is not this project's.
             ReleaseNotFound: the spec's scope names a release that is not of this project.
-            ConstraintViolated: another writer added a revision first.
-            StaleWrite: the evidence changed while the view was computed.
+            StaleWrite: another writer added a revision first, or the evidence changed while
+                the view was computed.
         """
         normalized = self._admit(project_id, spec)
         with self._workspace.unit_of_work() as uow:
@@ -272,8 +272,8 @@ class CurationViewService:
             DatasetNotFound: the scope's dataset is gone.
             ReleaseNotFound: the scope's release is gone.
             AnalyticsSelectionStale: the evidence moved while the selection was resolved.
-            ConstraintViolated: another writer added a revision first.
-            StaleWrite: the evidence changed while the view was computed.
+            StaleWrite: another writer added a revision first, or the evidence changed while
+                the view was computed.
         """
         head = self._head(project_id, name)
         if head.mode is CurationViewMode.FROZEN:
@@ -295,8 +295,8 @@ class CurationViewService:
             DatasetNotFound: the scope's dataset is gone.
             ReleaseNotFound: the scope's release is gone.
             AnalyticsSelectionStale: the evidence moved while the selection was resolved.
-            ConstraintViolated: another writer added a revision first.
-            StaleWrite: the evidence changed while the view was computed.
+            StaleWrite: another writer added a revision first, or the evidence changed while
+                the view was computed.
         """
         head = self._head(project_id, name)
         computed = self._compute(project_id, head.spec)
@@ -374,14 +374,24 @@ class CurationViewService:
         computed: tuple[list[CurationItem], dict[str, str]] | None,
     ) -> CurationViewState:
         now = datetime.now(UTC)
-        with self._workspace.unit_of_work() as uow:
-            self._require_project(uow, project_id)
-            view = self._require(uow, project_id, name)
-            revision = self._write(uow, view, head + 1, mode, spec, computed, now)
-            return CurationViewState(
-                view=view.model_copy(update={"revisions": head + 1, "updated_at": now}),
-                revision=revision,
-            )
+        moved = StaleWrite(
+            f"curation view {name!r} gained a revision after revision {head} was read; "
+            "read the view again and retry"
+        )
+        try:
+            with self._workspace.unit_of_work() as uow:
+                self._require_project(uow, project_id)
+                view = self._require(uow, project_id, name)
+                newest = uow.curation_views.revision(view.id)
+                if newest is None or newest.number != head:
+                    raise moved
+                revision = self._write(uow, view, head + 1, mode, spec, computed, now)
+                return CurationViewState(
+                    view=view.model_copy(update={"revisions": head + 1, "updated_at": now}),
+                    revision=revision,
+                )
+        except ConstraintViolated as exc:
+            raise moved from exc
 
     def _write(
         self,

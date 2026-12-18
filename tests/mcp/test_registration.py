@@ -127,6 +127,13 @@ SHIPPED = {
     "query_analytics",
     "compare_analytics",
     "list_selection_occurrences",
+    "list_curation_views",
+    "get_curation_view",
+    "create_curation_view",
+    "revise_curation_view",
+    "run_curation_view",
+    "freeze_curation_view",
+    "set_curation_item_status",
     "publish_release",
     "list_releases",
     "list_release_assets",
@@ -177,6 +184,7 @@ DESTRUCTIVE = {
     "delete_project",
     "delete_inference_connection",
     "delete_preprocessing_recipe",
+    "delete_curation_view",
 }
 """Offered only when the server was started with ``--allow-destructive``.
 

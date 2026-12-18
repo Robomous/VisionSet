@@ -315,6 +315,51 @@ export const checkConnectionOut: Check<Schemas["ConnectionOut"]> =
 export const checkConnectionPage: Check<Schemas["ConnectionPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkConnectionOut)], "total": [true, isInteger] } as const);
 
+export const checkCurationItemStatus: Check<Schemas["CurationItemStatus"]> =
+  /*#__PURE__*/ oneOf(["pending", "reviewed", "skipped"] as const);
+
+export const checkCurationItemOut: Check<Schemas["CurationItemOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "group": [true, either([isString, isNull] as const)], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "position": [true, isInteger], "related_asset_id": [true, either([isString, isNull] as const)], "score": [true, either([isNumber, isNull] as const)], "status": [true, checkCurationItemStatus], "status_at": [true, either([isString, isNull] as const)] } as const);
+
+export const checkCurationFreshness: Check<Schemas["CurationFreshness"]> =
+  /*#__PURE__*/ oneOf(["fresh", "stale", "missing"] as const);
+
+export const checkCurationEvidenceCheckOut: Check<Schemas["CurationEvidenceCheckOut"]> =
+  /*#__PURE__*/ object({ "component": [true, isString], "current": [true, either([isString, isNull] as const)], "status": [true, checkCurationFreshness], "stored": [true, either([isString, isNull] as const)] } as const);
+
+export const checkAnalyticsFiltersBody: Check<Schemas["AnalyticsFiltersBody"]> =
+  /*#__PURE__*/ object({ "classes": [true, arrayOf(isString)], "geometry_kinds": [true, arrayOf(checkGeometryType)], "splits": [true, arrayOf(oneOf(["train", "val", "test"] as const))] } as const);
+
+export const checkAnalyticsScopeBody: Check<Schemas["AnalyticsScopeBody"]> =
+  /*#__PURE__*/ object({ "id": [true, isString], "kind": [true, checkAnalyticsScopeKind] } as const);
+
+export const checkCurationSort: Check<Schemas["CurationSort"]> =
+  /*#__PURE__*/ oneOf(["ranked", "asset"] as const);
+
+export const checkCurationViewKind: Check<Schemas["CurationViewKind"]> =
+  /*#__PURE__*/ oneOf(["analytics_selection", "review_queue", "subset_preview", "near_duplicates", "split_leakage"] as const);
+
+export const checkCurationSpecOut: Check<Schemas["CurationSpecOut"]> =
+  /*#__PURE__*/ object({ "embedding_model": [true, either([checkEmbeddingModelOut, isNull] as const)], "filters": [true, checkAnalyticsFiltersBody], "kind": [true, checkCurationViewKind], "parameters": [true, object({})], "scope": [true, checkAnalyticsScopeBody], "seed": [true, either([isInteger, isNull] as const)], "sort": [true, checkCurationSort], "thresholds": [true, mapOf(isNumber)], "version": [true, isInteger], "weights": [true, mapOf(isNumber)] } as const);
+
+export const checkCurationViewMode: Check<Schemas["CurationViewMode"]> =
+  /*#__PURE__*/ oneOf(["query", "frozen"] as const);
+
+export const checkCurationRevisionOut: Check<Schemas["CurationRevisionOut"]> =
+  /*#__PURE__*/ object({ "created_at": [true, isString], "evidence": [true, either([mapOf(isString), isNull] as const)], "id": [true, isString], "items": [true, isInteger], "mode": [true, checkCurationViewMode], "number": [true, isInteger], "result_digest": [true, either([isString, isNull] as const)], "spec": [true, checkCurationSpecOut], "spec_digest": [true, isString], "view_id": [true, isString] } as const);
+
+export const checkCurationViewOut: Check<Schemas["CurationViewOut"]> =
+  /*#__PURE__*/ object({ "created_at": [true, isString], "id": [true, isString], "name": [true, isString], "project_id": [true, isString], "revisions": [true, isInteger], "updated_at": [true, isString] } as const);
+
+export const checkCurationViewDetailOut: Check<Schemas["CurationViewDetailOut"]> =
+  /*#__PURE__*/ object({ "counts": [true, mapOf(isInteger)], "evidence": [true, arrayOf(checkCurationEvidenceCheckOut)], "freshness": [true, checkCurationFreshness], "items": [true, arrayOf(checkCurationItemOut)], "revision": [true, checkCurationRevisionOut], "total": [true, isInteger], "view": [true, checkCurationViewOut] } as const);
+
+export const checkCurationViewPage: Check<Schemas["CurationViewPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkCurationViewOut)], "total": [true, isInteger] } as const);
+
+export const checkCurationViewStateOut: Check<Schemas["CurationViewStateOut"]> =
+  /*#__PURE__*/ object({ "revision": [true, checkCurationRevisionOut], "view": [true, checkCurationViewOut] } as const);
+
 export const checkAssetClassCountOut: Check<Schemas["AssetClassCountOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "label_class": [true, isString] } as const);
 
@@ -1036,6 +1081,7 @@ export const checkCompleteJob = checkJobOut;
 export const checkConfirmPreLabeled = checkPreLabelConfirmationOut;
 export const checkCreateBatch = checkBatchOut;
 export const checkCreateCorrectionBatch = checkBatchOut;
+export const checkCreateCurationView = checkCurationViewStateOut;
 export const checkCreateInferenceConnection = checkConnectionOut;
 export const checkCreatePreprocessingRecipe = checkPreprocessingRecipeOut;
 export const checkCreateProject = checkProjectOut;
@@ -1052,6 +1098,7 @@ export const checkDatasetSubset = checkEmbeddingSubsetReportOut;
 export const checkDatasetSuspectAnnotations = checkSuspectAnnotationReportOut;
 export const checkDeleteAnnotations = checkNoContent;
 export const checkDeleteBatch = checkNoContent;
+export const checkDeleteCurationView = checkNoContent;
 export const checkDeleteInferenceConnection = checkNoContent;
 export const checkDeletePreprocessingRecipe = checkNoContent;
 export const checkDeleteProject = checkNoContent;
@@ -1066,6 +1113,7 @@ export const checkExportRelease = checkBackgroundJobOut;
 export const checkFindNearDuplicates = checkNearDuplicatesOut;
 export const checkFinishBatch = checkBatchFinishedOut;
 export const checkFormatMatrix = checkFormatMatrixOut;
+export const checkFreezeCurationView = checkCurationViewStateOut;
 export const checkGetActiveSchema = checkSchemaVersionOut;
 export const checkGetAsset = checkAssetOut;
 export const checkGetAssetCalibration = checkAssetCalibrationOut;
@@ -1077,6 +1125,7 @@ export const checkGetAssetThumbnail = checkBlob;
 export const checkGetBackgroundJob = checkBackgroundJobOut;
 export const checkGetBackgroundJobArtifact = checkBlob;
 export const checkGetBatch = checkBatchOut;
+export const checkGetCurationView = checkCurationViewDetailOut;
 export const checkGetDataset = checkDatasetOut;
 export const checkGetHome = checkHomeOut;
 export const checkGetInferenceConnection = checkConnectionOut;
@@ -1118,6 +1167,7 @@ export const checkListBatchAssets = checkBatchAssetPage;
 export const checkListBatchJobs = checkJobPage;
 export const checkListBatches = checkBatchPage;
 export const checkListBlockingAssets = checkBlockingAssetPage;
+export const checkListCurationViews = checkCurationViewPage;
 export const checkListDatasetAssetAnnotations = checkAnnotationPage;
 export const checkListDatasetAssets = checkDatasetAssetPage;
 export const checkListDatasetChanges = checkDatasetChangePage;
@@ -1161,11 +1211,14 @@ export const checkRemoveDatasetAsset = checkNoContent;
 export const checkRepinBatch = checkBatchOut;
 export const checkResumeIngest = checkIngestJobOut;
 export const checkReviewSequenceProposals = checkSequenceReviewOut;
+export const checkReviseCurationView = checkCurationViewStateOut;
+export const checkRunCurationView = checkCurationViewStateOut;
 export const checkSaveSchemaDraft = checkSchemaDraftOut;
 export const checkSearchSimilar = checkSimilaritySearchOut;
 export const checkSetAssetCalibration = checkAssetCalibrationOut;
 export const checkSetAssetDepth = checkDepthAttachmentOut;
 export const checkSetAssetProgress = checkAssetProgressOut;
+export const checkSetCurationItemStatus = checkCurationItemOut;
 export const checkSetSourceCalibration = checkSourceCalibrationOut;
 export const checkSetTrackClass = checkTrackOut;
 export const checkSplitTrack = checkTrackSplitOut;
