@@ -12417,7 +12417,7 @@ export interface components {
         };
         /**
          * SequenceRunOut
-         * @description A propose run as it stands. Its proposals are here once it completed or was cancelled.
+         * @description A propose or refresh run as it stands; its proposals once completed or cancelled.
          */
         SequenceRunOut: {
             /** Done */
