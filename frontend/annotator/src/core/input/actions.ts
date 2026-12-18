@@ -437,3 +437,14 @@ export const PREV_TRACK_GAP = "prev-track-gap";
 export const NEXT_TRACK_GAP = "next-track-gap";
 export const PREV_TRACK = "prev-track";
 export const NEXT_TRACK = "next-track";
+
+/**
+ * Accepting a propagation stores labels on several frames at once, outside the
+ * frame's own history, so the host keeps it as a step of its own. A host binds
+ * `mod+z` to `ACCEPT_UNDO` (`ACCEPT_UNDO_BINDINGS`) only while that acceptance
+ * is the last step taken, and `mod+shift+z` to `ACCEPT_REDO`
+ * (`ACCEPT_REDO_BINDINGS`) only while an undone one can be stored again; any
+ * other time the keys keep the frame's undo and redo.
+ */
+export const ACCEPT_UNDO = "accept-undo";
+export const ACCEPT_REDO = "accept-redo";
