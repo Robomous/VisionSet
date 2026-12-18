@@ -116,6 +116,7 @@ SHIPPED = {
     "get_embedding_subset",
     "search_similar",
     "find_near_duplicates",
+    "find_split_leakage",
     "dataset_stats",
     "list_dataset_changes",
     "get_image_signals",

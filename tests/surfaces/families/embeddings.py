@@ -1,6 +1,6 @@
 """Behavioral parity scenarios for dataset embeddings (#1769), their evidence (#1844), their
 outliers (#1776), their representativeness (#1775), their diverse subsets (#1777), similarity
-search (#1771) and near-duplicate evidence (#1774).
+search (#1771), near-duplicate evidence (#1774) and split leakage (#1778).
 
 Embedding whole images, embedding the regions of confirmed assets, listing what an asset
 carries, and searching by an embedded asset or region, with the same stand-in for the SigLIP 2
@@ -22,6 +22,7 @@ from tests.fixtures.embeddings import MODEL, FakeEmbedder, session_of
 from tests.surfaces._scenario import ALL, NO_CLI, NO_REST, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, ok, plain, refused
 from tests.surfaces._world import TAG, World
+from tests.surfaces.families._read import SPLIT_TAG, publish_split, release_id
 from tests.surfaces.families.sources import ref
 
 from visionset import wire
@@ -36,6 +37,7 @@ from visionset.kernel.domain import (
     RegionExtraction,
     RepresentativenessParameters,
     SimilarityQuery,
+    SplitLeakageQuery,
     SubsetParameters,
 )
 from visionset.kernel.services import (
@@ -65,6 +67,7 @@ def serve_embedder(monkeypatch: pytest.MonkeyPatch, *, missing_weights: bool = F
         monkeypatch.setattr(f"{module}.embedding_session", session)
     monkeypatch.setattr("visionset.cli.datasets.workspace_embedder", lambda ws: fake)
     monkeypatch.setattr("visionset.cli.embed.workspace_embedder", lambda ws: fake)
+    monkeypatch.setattr("visionset.cli.releases.workspace_embedder", lambda ws: fake)
     monkeypatch.setattr("visionset.cli.embed.SiglipEmbedder", lambda read, **options: fake)
 
 
@@ -96,6 +99,12 @@ def with_everything_embedded(world: World) -> None:
             for index, asset_id in enumerate(world.assets):
                 (label,) = uow.annotations.list(asset_id)
                 world.named[f"label-{index}"] = label.id
+
+
+def with_a_split_embedded(world: World) -> None:
+    """``v2`` published with a train/val/test recipe, then every asset and region embedded."""
+    publish_split(world)
+    with_everything_embedded(world)
 
 
 def with_embedded_assets(world: World) -> None:
@@ -257,6 +266,20 @@ def _near(surface: Any, value: dict[str, Any]) -> Outcome:
         identity=len(value["identity"]),
         groups=canonical(groups),
         bridges=canonical([pair(one) for one in value["bridges"]]),
+    )
+
+
+def _leaked(surface: Any, value: dict[str, Any]) -> Outcome:
+    """Asset ids differ per workspace and break ties, so findings compare as a set."""
+    findings = sorted(
+        (surface._scrub(one) for one in value["findings"]),
+        key=lambda one: json.dumps(one, sort_keys=True),
+    )
+    return ok(
+        **surface._scrub({k: v for k, v in value.items() if k not in {"identity", "findings"}}),
+        identity=None if value["identity"] is None else len(value["identity"]),
+        findings=findings,
+        listed=len(findings),
     )
 
 
@@ -493,6 +516,35 @@ class SdkVerbs:
             return _projection(self, plain(wire.embedding_projection_report(report)))
 
         return self._try(act)
+
+    def release_split_leakage(
+        self: Any,
+        tag: str = SPLIT_TAG,
+        threshold: float = 0.5,
+        candidates: int = 10,
+        project: str = "known",
+        limit: int = 50,
+        evidence: list[str] | None = None,
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            scope = {"kind": "release", "id": str(release_id(self.world, tag))}
+            try:
+                query = SplitLeakageQuery.model_validate(
+                    {
+                        "scope": scope,
+                        "threshold": threshold,
+                        "candidates": candidates,
+                        "limit": limit,
+                        **({} if evidence is None else {"evidence": evidence}),
+                    }
+                )
+            except ValidationError:
+                return refused("VALIDATION_ERROR", None)
+            project_id = uuid4() if project == "unknown" else self.world.project_id
+            report = QualityService(ws).assess_split_leakage(project_id, query, MODEL)
+            return _leaked(self, plain(wire.split_leakage(report)))
+
+        return _validation(self._try(act))
 
 
 class RestVerbs:
@@ -753,6 +805,28 @@ class CliVerbs:
         )
         return self._fold(code, body, lambda value: _projection(self, value))
 
+    def release_split_leakage(
+        self: Any,
+        tag: str = SPLIT_TAG,
+        threshold: float = 0.5,
+        candidates: int = 10,
+        project: str = "known",
+        limit: int = 50,
+        evidence: list[str] | None = None,
+    ) -> Outcome:
+        named_project = "no-such-project" if project == "unknown" else PROJECT
+        code, body = self._run(
+            "release",
+            "split-leakage",
+            tag,
+            "--project",
+            named_project,
+            *("--threshold", str(threshold), "--candidates", str(candidates)),
+            *("--limit", str(limit)),
+            *(f"--evidence={one}" for one in evidence or []),
+        )
+        return _validation(self._fold(code, body, lambda value: _leaked(self, value)))
+
 
 class McpVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -902,6 +976,28 @@ class McpVerbs:
             project=PROJECT,
             kind=kind,
             **{name: value for name, value in given.items() if value is not None},
+        )
+
+    def release_split_leakage(
+        self: Any,
+        tag: str = SPLIT_TAG,
+        threshold: float = 0.5,
+        candidates: int = 10,
+        project: str = "known",
+        limit: int = 50,
+        evidence: list[str] | None = None,
+    ) -> Outcome:
+        return _validation(
+            self._fold(
+                "find_split_leakage",
+                lambda value: _leaked(self, value),
+                project="no-such-project" if project == "unknown" else PROJECT,
+                tag=tag,
+                threshold=threshold,
+                candidates=candidates,
+                limit=limit,
+                **({} if evidence is None else {"evidence": evidence}),
+            )
         )
 
 
@@ -1489,5 +1585,85 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"limit": 2},
         NO_REST,
         refusal="INVALID_PROJECTION_PARAMETERS",
+    ),
+    Scenario(
+        "release-split-leakage",
+        "released",
+        "release_split_leakage",
+        {},
+        NO_REST,
+        prepare=with_a_split_embedded,
+        expected={"near_duplicate_status": "computed", "assets": 3, "vectors": 3},
+    ),
+    Scenario(
+        "release-split-leakage-cut-to-one",
+        "released",
+        "release_split_leakage",
+        {"limit": 1},
+        NO_REST,
+        prepare=with_a_split_embedded,
+        expected={"listed": 1, "findings_total": 3, "truncated": True},
+    ),
+    Scenario(
+        "release-split-leakage-of-near-duplicates-only",
+        "released",
+        "release_split_leakage",
+        {"evidence": ["near_duplicate"]},
+        NO_REST,
+        prepare=with_a_split_embedded,
+        expected={"evidence": ["near_duplicate"], "listed": 3, "near_duplicate_total": 3},
+    ),
+    Scenario(
+        "release-split-leakage-at-a-strict-threshold",
+        "released",
+        "release_split_leakage",
+        {"threshold": 1.0, "candidates": 1},
+        NO_REST,
+        prepare=with_a_split_embedded,
+        expected={"findings": [], "near_duplicate_total": 0, "threshold": 1.0},
+    ),
+    Scenario(
+        "release-split-leakage-before-any-vector",
+        "released",
+        "release_split_leakage",
+        {},
+        NO_REST,
+        prepare=publish_split,
+        expected={"near_duplicate_status": "no_vectors", "vectors": 0, "unembedded": 3},
+    ),
+    Scenario(
+        "release-split-leakage-without-a-recipe",
+        "released",
+        "release_split_leakage",
+        {"tag": TAG},
+        NO_REST,
+        prepare=with_everything_embedded,
+        refusal="NO_SPLIT_RECIPE",
+    ),
+    Scenario(
+        "release-split-leakage-unknown-tag",
+        "released",
+        "release_split_leakage",
+        {"tag": "nope"},
+        NO_REST,
+        refusal="RELEASE_NOT_FOUND",
+    ),
+    Scenario(
+        "release-split-leakage-unknown-project",
+        "released",
+        "release_split_leakage",
+        {"project": "unknown"},
+        NO_REST,
+        prepare=publish_split,
+        refusal="PROJECT_NOT_FOUND",
+    ),
+    Scenario(
+        "release-split-leakage-unknown-project-with-a-loose-threshold",
+        "released",
+        "release_split_leakage",
+        {"project": "unknown", "threshold": 0.2},
+        NO_REST,
+        prepare=publish_split,
+        refusal="VALIDATION_ERROR",
     ),
 )

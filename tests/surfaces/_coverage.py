@@ -105,6 +105,11 @@ LIMITS: Final[dict[str, Limit]] = {
         "No missing-annotation suggestions over REST or in the browser.",
         "the browser has no consumer for it, and a route would grow the published API for none",
     ),
+    "split-leakage-not-rest": Limit(
+        "surfaces.md",
+        "No split-leakage report over REST or in the browser.",
+        "the browser has no consumer for it, and a route would grow the published API for none",
+    ),
     "split-preview-not-rest": Limit(
         "surfaces.md",
         "No split preview over REST or in the browser.",
@@ -611,6 +616,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("preview_split"),
         _v("release_split_preview_read"),
         rest=_no("split-preview-not-rest"),
+    ),
+    "release_split_leakage": Operation(
+        _o("release split-leakage"),
+        _o("find_split_leakage"),
+        _v("release_split_leakage"),
+        rest=_no("split-leakage-not-rest"),
     ),
     "get_release_quality": Operation(
         _o("release quality"), _o("get_quality_report"), _v("quality_release")

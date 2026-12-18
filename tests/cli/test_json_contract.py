@@ -159,6 +159,7 @@ from visionset.kernel.domain import (
     NearDuplicateGroup,
     NearDuplicatePair,
     NearDuplicateReport,
+    NearDuplicateStatus,
     NearDuplicateSubject,
     ObservedFrame,
     ObservedLabel,
@@ -198,6 +199,11 @@ from visionset.kernel.domain import (
     SelectionRef,
     SimilarityResult,
     SplitAssignment,
+    SplitLeakageEvidence,
+    SplitLeakageFinding,
+    SplitLeakageReport,
+    SplitLeakageSequence,
+    SplitLeakageSubject,
     StaleEmbedding,
     StaleReason,
     SubsetClass,
@@ -370,6 +376,49 @@ NEAR_DUPLICATES = NearDuplicateReport(
 )
 NEAR_DUPLICATE_IMAGES = NEAR_DUPLICATES.model_copy(
     update={"extraction": None, "subject_kind": EmbeddingSubjectKind.ASSET, "truncated": False}
+)
+
+_LEAK_LEFT = SplitLeakageSubject(asset_id=ASSET.id, fold="train", content_hash="c" * 64)
+_LEAK_RIGHT = SplitLeakageSubject(asset_id=uuid4(), fold="test", content_hash="d" * 64)
+#: A finding on a sequence with a group label and a score, and one with neither, so every
+#: nested leaf, nullable or not, carries a value.
+SPLIT_LEAKAGE = SplitLeakageReport(
+    scope=AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=uuid4()),
+    assets=4,
+    threshold=0.95,
+    candidates=10,
+    evidence=(SplitLeakageEvidence.SHARED_SEQUENCE, SplitLeakageEvidence.NEAR_DUPLICATE),
+    near_duplicate_status=NearDuplicateStatus.COMPUTED,
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    identity="e" * 64,
+    vectors=3,
+    unembedded=1,
+    saturated=0,
+    findings=(
+        SplitLeakageFinding(
+            split_pair=("train", "test"),
+            left=_LEAK_LEFT,
+            right=_LEAK_RIGHT,
+            evidence=(SplitLeakageEvidence.SHARED_SEQUENCE, SplitLeakageEvidence.NEAR_DUPLICATE),
+            similarity=0.97,
+            sequence=SplitLeakageSequence(source_id=uuid4(), left_position=3, right_position=4),
+            group_label="scene",
+        ),
+        SplitLeakageFinding(
+            split_pair=("train", "test"),
+            left=_LEAK_LEFT,
+            right=_LEAK_RIGHT,
+            evidence=(SplitLeakageEvidence.EXACT_IDENTITY,),
+            similarity=None,
+            sequence=None,
+            group_label=None,
+        ),
+    ),
+    findings_total=3,
+    exact_identity_total=1,
+    shared_sequence_total=1,
+    near_duplicate_total=1,
+    truncated=True,
 )
 
 #: One stale region on a tracked occurrence and one provenance row, so every nested leaf,
@@ -1582,6 +1631,19 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("export_replay", wire.export_replay(EXPORT_REPLAY)),
     ("missing_annotation_report", wire.missing_annotation_report(MISSING_ANNOTATION_REPORT)),
     ("embedding_projection_report", wire.embedding_projection_report(EMBEDDING_PROJECTION)),
+    ("split_leakage", wire.split_leakage(SPLIT_LEAKAGE)),
+    (
+        "split_leakage_without_a_model",
+        wire.split_leakage(
+            SPLIT_LEAKAGE.model_copy(
+                update={
+                    "near_duplicate_status": NearDuplicateStatus.MODEL_ABSENT,
+                    "model": None,
+                    "identity": None,
+                }
+            )
+        ),
+    ),
 ]
 
 
@@ -1723,6 +1785,8 @@ SHAPES: dict[str, Any] = {
     "restore_summary": shapes.RestoreSummary,
     "export_replay": shapes.ExportReplay,
     "missing_annotation_report": shapes.MissingAnnotationReport,
+    "split_leakage": shapes.SplitLeakage,
+    "split_leakage_without_a_model": shapes.SplitLeakage,
     "analytics_metric_info": wire_analytics.AnalyticsMetricInfo,
     "analytics_metric_page": wire_analytics.AnalyticsMetricPage,
     "analytics_result": wire_analytics.AnalyticsResult,

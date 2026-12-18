@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-135 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+136 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -74,6 +74,7 @@ error envelope, and the three gate words.
 | `search_similar` | `project`, `asset_id`?, `annotation_id`?, `occurrence_id`?, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `exclude_self`?, `limit`?, `cursor`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Find the dataset images, or regions, nearest one asset or region already embedded. |
 | `find_near_duplicates` | `project`, `kind`?, `tag`?, `threshold`?, `candidates`?, `limit`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | List identical images, and groups of near-identical images or regions, to review. |
 | `get_embedding_projection` | `project`, `kind`?, `limit`?, `k`?, `seed`?, `min_per_class`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Project stored vectors to two dimensions under the curated model, reproducibly. |
+| `find_split_leakage` | `project`, `tag`, `threshold`?, `candidates`?, `limit`?, `evidence`? | List pairs of a release's assets in different folds that may be one sample, to review. |
 | `list_asset_annotations` | `job_id`, `asset_id` | List the annotations already written on one asset of a job. |
 | `add_annotations` | `job_id`, `annotations` | Write new annotations into a job. All succeed together or none are written. |
 | `update_annotations` | `job_id`, `annotations` | Replace existing annotations wholesale. All succeed together or none are written. |

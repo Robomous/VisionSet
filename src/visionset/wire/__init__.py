@@ -198,6 +198,9 @@ from visionset.kernel.domain import (
     SourceOverlap,
     SplitAssignment,
     SplitFoldReport,
+    SplitLeakageFinding,
+    SplitLeakageReport,
+    SplitLeakageSubject,
     SplitPreview,
     SplitRecipe,
     SplitReport,
@@ -3152,4 +3155,55 @@ def _near_pair(value: NearDuplicatePair) -> shapes.NearDuplicatePairRow:
         "left": _near_subject(value.left),
         "right": _near_subject(value.right),
         "score": value.score,
+    }
+
+
+def split_leakage(value: SplitLeakageReport) -> shapes.SplitLeakage:
+    """Pairs of a release's assets in different folds that may be one sample, with evidence."""
+    return {
+        "version": value.version,
+        "scope": {"kind": value.scope.kind.value, "id": str(value.scope.id)},
+        "assets": value.assets,
+        "threshold": value.threshold,
+        "candidates": value.candidates,
+        "evidence": [one.value for one in value.evidence],
+        "near_duplicate_status": value.near_duplicate_status.value,
+        "model": None if value.model is None else embedding_model(value.model),
+        "identity": value.identity,
+        "vectors": value.vectors,
+        "unembedded": value.unembedded,
+        "saturated": value.saturated,
+        "findings": [_leakage_finding(one) for one in value.findings],
+        "findings_total": value.findings_total,
+        "exact_identity_total": value.exact_identity_total,
+        "shared_sequence_total": value.shared_sequence_total,
+        "near_duplicate_total": value.near_duplicate_total,
+        "truncated": value.truncated,
+    }
+
+
+def _leakage_finding(value: SplitLeakageFinding) -> shapes.SplitLeakageFindingRow:
+    sequence = value.sequence
+    return {
+        "split_pair": list(value.split_pair),
+        "left": _leakage_subject(value.left),
+        "right": _leakage_subject(value.right),
+        "evidence": [one.value for one in value.evidence],
+        "similarity": value.similarity,
+        "sequence": None
+        if sequence is None
+        else {
+            "source_id": str(sequence.source_id),
+            "left_position": sequence.left_position,
+            "right_position": sequence.right_position,
+        },
+        "group_label": value.group_label,
+    }
+
+
+def _leakage_subject(value: SplitLeakageSubject) -> shapes.SplitLeakageSubjectRow:
+    return {
+        "asset_id": str(value.asset_id),
+        "fold": value.fold,
+        "content_hash": value.content_hash,
     }
