@@ -27,6 +27,10 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     Batch,
     BatchState,
+    CurationItem,
+    CurationItemStatus,
+    CurationView,
+    CurationViewRevision,
     Dataset,
     DatasetChange,
     DatasetMember,
@@ -168,6 +172,65 @@ class ExampleBankRepository(Protocol):
         entry_key: str,
     ) -> bool:
         """Delete one entry by its key; ``False`` when it was not there."""
+        ...
+
+
+class CurationViewRepository(Protocol):
+    """A project's saved curation views, their revisions and their items.
+
+    Addressed by project and name. A revision and its items are added together and never
+    changed afterwards, except an item's review status. Everything cascades from the project,
+    and a view's revisions and items from the view.
+    """
+
+    def views(self, project_id: UUID) -> list[CurationView]:
+        """Every view of the project, oldest first, each with its revision count."""
+        ...
+
+    def view(self, project_id: UUID, name: str) -> CurationView | None: ...
+
+    def add_view(self, view: CurationView) -> CurationView: ...
+
+    def delete_view(self, view_id: UUID) -> bool:
+        """Delete the view, its revisions and its items; ``False`` when it was not there."""
+        ...
+
+    def revision(self, view_id: UUID, number: int | None = None) -> CurationViewRevision | None:
+        """The revision of that number, or the newest when ``number`` is ``None``."""
+        ...
+
+    def add_revision(
+        self, revision: CurationViewRevision, items: Sequence[CurationItem], *, at: datetime
+    ) -> CurationViewRevision:
+        """Store a revision with its items, and mark the view updated ``at``."""
+        ...
+
+    def items(
+        self,
+        revision_id: UUID,
+        *,
+        status: CurationItemStatus | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[CurationItem]:
+        """The revision's items in position order, optionally of one status."""
+        ...
+
+    def counts(self, revision_id: UUID) -> dict[CurationItemStatus, int]:
+        """How many of the revision's items hold each status, every status listed."""
+        ...
+
+    def statuses(self, view_id: UUID) -> dict[str, tuple[CurationItemStatus, datetime | None]]:
+        """Each item key's most recently set status across the view's revisions.
+
+        ``pending`` set by a person counts; an item nobody set (no ``status_at``) does not.
+        """
+        ...
+
+    def set_status(
+        self, revision_id: UUID, key: str, status: CurationItemStatus, at: datetime
+    ) -> CurationItem | None:
+        """Record an item's review status; ``None`` when the revision holds no such key."""
         ...
 
 
@@ -320,6 +383,11 @@ class UnitOfWork(Protocol):
         holds a handful of recipes, and a query by name on the port would be the
         query language the port does not have.
         """
+        ...
+
+    @property
+    def curation_views(self) -> CurationViewRepository:
+        """The project's saved curation views. Cascades from the project."""
         ...
 
     @property

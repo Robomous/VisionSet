@@ -1209,3 +1209,79 @@ class TrackObservationRow(Base):
     annotation_id: Mapped[UUID] = mapped_column(
         SaUuid, ForeignKey("annotation.id", ondelete="CASCADE"), unique=True, nullable=False
     )
+
+
+class CurationViewRow(Base):
+    """A named curation view of one project; its content is its revisions.
+
+    The unique constraint is the name rule, refusing the loser of a create race the
+    service's pre-check let through. ``ON DELETE CASCADE`` from the project: a view is
+    meaningless without it.
+    """
+
+    __tablename__ = "curation_view"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_curation_view_project_name"),)
+
+    id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("project.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class CurationViewRevisionRow(Base):
+    """One immutable revision of a view: its spec, mode and the evidence it was computed at.
+
+    The spec is one JSON value read whole, as a recipe's is. Scopes and releases are named
+    inside it by id only, never by a foreign key, so nothing here holds a release.
+    """
+
+    __tablename__ = "curation_view_revision"
+    __table_args__ = (
+        UniqueConstraint("view_id", "number", name="uq_curation_view_revision_number"),
+    )
+
+    id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    view_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("curation_view.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    mode: Mapped[str] = mapped_column(String, nullable=False)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    spec_digest: Mapped[str] = mapped_column(String, nullable=False)
+    evidence: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
+    result_digest: Mapped[str | None] = mapped_column(String, nullable=True)
+    items: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class CurationViewItemRow(Base):
+    """One item of a revision's result, and the review status the view records for it.
+
+    The ids are not foreign keys: a frozen result keeps naming an asset, label or occurrence
+    deleted since, which is what reading it as stale reports. Only the status columns are
+    ever written after the insert.
+    """
+
+    __tablename__ = "curation_view_item"
+    __table_args__ = (
+        UniqueConstraint("revision_id", "item_key", name="uq_curation_view_item_key"),
+    )
+
+    revision_id: Mapped[UUID] = mapped_column(
+        SaUuid,
+        ForeignKey("curation_view_revision.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_key: Mapped[str] = mapped_column(String, nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(SaUuid, nullable=False)
+    occurrence_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    annotation_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    related_asset_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    item_group: Mapped[str | None] = mapped_column(String, nullable=True)
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    status_at: Mapped[str | None] = mapped_column(String, nullable=True)

@@ -8,6 +8,7 @@ partial index. A difference fails unless ``_ACCOUNTED`` names it with its reason
 from __future__ import annotations
 
 import hashlib
+import shutil
 import sqlite3
 from pathlib import Path
 from typing import Final, cast
@@ -22,7 +23,7 @@ from tests.fixtures.released_workspaces import ReleasedWorkspace, released_works
 
 from visionset.kernel.adapters._legacy_tables import LEGACY
 from visionset.kernel.adapters.migrations import MIGRATIONS
-from visionset.kernel.adapters.revision_runner import packaged_chain, upgrade
+from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_chain, upgrade
 from visionset.kernel.adapters.revisions import FORMATS
 
 #: Every way a managed file may differ from a legacy one at L, and why.
@@ -97,12 +98,22 @@ def _differences(legacy: _Catalog, managed: _Catalog) -> dict[str, tuple[object,
     }
 
 
+def _baseline_chain(root: Path) -> RevisionChain:
+    """The packaged baseline revision alone, so a later revision never reads as baseline drift."""
+    baseline, format_version = FORMATS[0]
+    directory = root / "baseline-chain"
+    directory.mkdir(exist_ok=True)
+    (source,) = Path(str(packaged_chain().directory)).glob(f"{baseline}_*.py")
+    shutil.copy(source, directory / source.name)
+    return RevisionChain(directory, {baseline: format_version})
+
+
 def _managed(path: Path) -> Path:
     engine = create_engine(f"sqlite:///{path}")
     try:
         with engine.connect() as connection:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
-            upgrade(connection, packaged_chain())
+            upgrade(connection, _baseline_chain(path.parent))
             connection.commit()
     finally:
         engine.dispose()
@@ -207,7 +218,7 @@ def test_a_second_upgrade_of_the_baseline_writes_nothing(tmp_path: Path) -> None
             connection.exec_driver_sql("BEGIN IMMEDIATE")
             driver = cast(sqlite3.Connection, connection.connection.dbapi_connection)
             changes = driver.total_changes
-            assert upgrade(connection, packaged_chain()) == FORMATS[-1][0]
+            assert upgrade(connection, _baseline_chain(tmp_path)) == FORMATS[0][0]
             assert driver.total_changes == changes
             connection.commit()
     finally:

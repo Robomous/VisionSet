@@ -56,6 +56,12 @@ from visionset.kernel.domain import (
     Calibration,
     ConnectionSetupState,
     ConnectionType,
+    CurationItem,
+    CurationItemStatus,
+    CurationView,
+    CurationViewMode,
+    CurationViewRevision,
+    CurationViewSpec,
     Dataset,
     DatasetChange,
     DatasetMember,
@@ -1123,3 +1129,85 @@ INFERENCE_CONNECTIONS: EntityMapping[InferenceConnection] = EntityMapping(
     to_row=_connection_to_row,
     to_domain=_connection_to_domain,
 )
+
+
+def curation_view_to_row(entity: CurationView) -> t.CurationViewRow:
+    return t.CurationViewRow(
+        id=entity.id,
+        project_id=entity.project_id,
+        name=entity.name,
+        created_at=entity.created_at.isoformat(),
+        updated_at=entity.updated_at.isoformat(),
+    )
+
+
+def curation_view_to_domain(row: Any, revisions: int) -> CurationView:
+    return CurationView(
+        id=row.id,
+        project_id=row.project_id,
+        name=row.name,
+        created_at=datetime.fromisoformat(row.created_at),
+        updated_at=datetime.fromisoformat(row.updated_at),
+        revisions=revisions,
+    )
+
+
+def curation_revision_to_row(entity: CurationViewRevision) -> t.CurationViewRevisionRow:
+    return t.CurationViewRevisionRow(
+        id=entity.id,
+        view_id=entity.view_id,
+        number=entity.number,
+        mode=entity.mode.value,
+        spec=entity.spec.model_dump(mode="json"),
+        spec_digest=entity.spec_digest,
+        evidence=None if entity.evidence is None else dict(entity.evidence),
+        result_digest=entity.result_digest,
+        items=entity.items,
+        created_at=entity.created_at.isoformat(),
+    )
+
+
+def curation_revision_to_domain(row: Any) -> CurationViewRevision:
+    return CurationViewRevision(
+        id=row.id,
+        view_id=row.view_id,
+        number=row.number,
+        mode=CurationViewMode(row.mode),
+        spec=CurationViewSpec.model_validate(row.spec),
+        spec_digest=row.spec_digest,
+        evidence=row.evidence,
+        result_digest=row.result_digest,
+        items=row.items,
+        created_at=datetime.fromisoformat(row.created_at),
+    )
+
+
+def curation_item_to_row(revision_id: UUID, entity: CurationItem) -> t.CurationViewItemRow:
+    return t.CurationViewItemRow(
+        revision_id=revision_id,
+        position=entity.position,
+        item_key=entity.key,
+        asset_id=entity.asset_id,
+        occurrence_id=entity.occurrence_id,
+        annotation_id=entity.annotation_id,
+        related_asset_id=entity.related_asset_id,
+        item_group=entity.group,
+        score=entity.score,
+        status=entity.status.value,
+        status_at=None if entity.status_at is None else entity.status_at.isoformat(),
+    )
+
+
+def curation_item_to_domain(row: Any) -> CurationItem:
+    return CurationItem(
+        position=row.position,
+        key=row.item_key,
+        asset_id=row.asset_id,
+        occurrence_id=row.occurrence_id,
+        annotation_id=row.annotation_id,
+        related_asset_id=row.related_asset_id,
+        group=row.item_group,
+        score=row.score,
+        status=CurationItemStatus(row.status),
+        status_at=None if row.status_at is None else datetime.fromisoformat(row.status_at),
+    )

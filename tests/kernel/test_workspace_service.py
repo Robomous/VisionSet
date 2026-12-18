@@ -1,9 +1,11 @@
 import shutil
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
 from sqlalchemy import text
+from tests.fixtures.legacy_workspace import drop_post_baseline_tables
 
 from visionset.kernel import (
     ConstraintViolated,
@@ -242,6 +244,7 @@ def test_open_migrates_a_workspace_written_by_an_older_build(tmp_path: Path) -> 
     _init(tmp_path).close()
     root = tmp_path / "ws"
     _sql(root, "drop table alembic_version")
+    drop_post_baseline_tables(partial(_sql, root))
     _sql(root, "update _visionset_meta set format_version = 1")
 
     workspace = WorkspaceService.open(root)

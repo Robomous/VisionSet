@@ -6,4 +6,4 @@ baseline maps to the format after the frozen legacy chain's last.
 
 from typing import Final
 
-FORMATS: Final[tuple[tuple[str, int], ...]] = (("ac4271da53b3", 41),)
+FORMATS: Final[tuple[tuple[str, int], ...]] = (("ac4271da53b3", 41), ("508f68ab664a", 42))

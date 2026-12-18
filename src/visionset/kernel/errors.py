@@ -2446,6 +2446,38 @@ class PreprocessingRecipeNameTaken(VisionSetError):
     """
 
 
+class CurationViewNotFound(VisionSetError):
+    """The project has no curation view under that name, or the view no such revision.
+
+    Names are unique per project and compared exactly, so this is also the answer to a
+    view of another project.
+    """
+
+
+class CurationViewNameTaken(VisionSetError):
+    """Another curation view of this project already carries that name."""
+
+
+class CurationViewSpecInvalid(VisionSetError):
+    """A curation view's spec cannot be stored or run as written.
+
+    An unknown or missing parameter, a value out of its range, a scope its kind does not
+    read, a model its kind needs and was not named, an analytics answer that is not
+    available over its scope, or a result over the item bound.
+    """
+
+
+class CurationViewFrozen(VisionSetError):
+    """The view's newest revision is frozen, so it is not rerun.
+
+    Freeze again to capture a new selection, or revise the view to make it a query.
+    """
+
+
+class CurationItemNotFound(VisionSetError):
+    """The view's revision holds no item under that key."""
+
+
 class VideoImportNotFound(VisionSetError):
     """No video-import session with that id lives in this workspace.
 

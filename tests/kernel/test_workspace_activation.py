@@ -757,8 +757,8 @@ def test_a_new_workspace_holds_both_markers_and_the_schema_a_bridged_one_gets(
     bridged = _released(tmp_path, FIXTURES["v0.2.0"])
     WorkspaceService.open(bridged).close()
 
-    assert _markers(created) == ([(BASELINE,)], [(1, HEAD_FORMAT)])
-    assert _markers(bridged / "visionset.db") == ([(BASELINE,)], [(1, HEAD_FORMAT)])
+    assert _markers(created) == ([(HEAD,)], [(1, HEAD_FORMAT)])
+    assert _markers(bridged / "visionset.db") == ([(HEAD,)], [(1, HEAD_FORMAT)])
 
     def catalog(db: Path) -> Any:
         connection = sqlite3.connect(db)

@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 import pytest
 from tests.cli._flow import published_release
 from tests.cli._flow import workspace as initialized
+from tests.fixtures.legacy_workspace import drop_post_baseline_tables
 from typer.testing import CliRunner
 
 from visionset.cli.main import app
@@ -418,6 +419,7 @@ def _roll_back_to(root: Path, version: int) -> None:
     connection = sqlite3.connect(root / "visionset.db")
     with connection:
         connection.execute("DROP TABLE alembic_version")
+        drop_post_baseline_tables(connection.execute)
         connection.execute("DROP TABLE track_observation")
         connection.execute("DROP TABLE track")
         connection.execute(f"UPDATE {META_TABLE} SET format_version = ?", (version,))
@@ -478,6 +480,7 @@ def test_a_backup_from_before_inference_records_restores_with_its_labels_unknown
     connection = sqlite3.connect(workspace_copy / "visionset.db")
     with connection:
         connection.execute("DROP TABLE alembic_version")
+        drop_post_baseline_tables(connection.execute)
         connection.execute("ALTER TABLE annotation DROP COLUMN derivation")
         connection.execute("ALTER TABLE annotation DROP COLUMN inference_id")
         connection.execute("DROP TABLE inference_provenance")
