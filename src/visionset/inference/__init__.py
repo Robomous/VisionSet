@@ -103,6 +103,8 @@ from visionset.inference.masks import (
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.owl_provider import OwlDetector, OwlProvider
 from visionset.inference.pipeline import propose_pipeline
+from visionset.inference.pipeline_proposals import propose_with_pipeline, require_one_composition
+from visionset.inference.pipeline_specs import ValidatedPipeline, validate_pipeline
 from visionset.inference.pose_pipeline import propose_pose_pipeline, require_one_second_stage
 from visionset.inference.prelabel import (
     DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
@@ -401,6 +403,10 @@ __all__ = [
     "TrackingPlan",
     "propose_pipeline",
     "propose_pose_pipeline",
+    "propose_with_pipeline",
+    "require_one_composition",
+    "validate_pipeline",
+    "ValidatedPipeline",
     "propagate_sequence",
     "SequenceLabeling",
     "ready_connection",

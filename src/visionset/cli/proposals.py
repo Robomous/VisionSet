@@ -1,4 +1,4 @@
-# usage: from visionset.cli.proposals import inference_plan, inference_propose, inference_accept
+# usage: from visionset.cli.proposals import inference_plan, inference_propose, pipeline_app
 """``visionset inference plan|propose|accept`` — what a model would label, before it does.
 
 ``plan`` reads the plan a batch pre-label run would ask under. ``propose`` asks a
@@ -41,18 +41,32 @@ from visionset.inference import (
     propose,
     propose_pipeline,
     propose_pose_pipeline,
+    propose_with_pipeline,
+    require_one_composition,
     require_one_second_stage,
+    validate_pipeline,
 )
 from visionset.kernel.domain import (
     AcceptIntent,
+    ComponentRole,
     GeometryType,
     LabelPolicy,
+    PipelineSpec,
     Proposal,
     ProposalOrigin,
 )
 from visionset.kernel.services import InferenceConnectionService, ProposalService
 
 _COLUMNS = ("ID", "CLASS", "LABEL", "CONFIDENCE", "SHAPE")
+
+pipeline_app = typer.Typer(
+    help="Check a pipeline specification before proposing through it.", no_args_is_help=True
+)
+
+PipelineFileArgument = Annotated[
+    str,
+    typer.Argument(help="A pipeline specification, a JSON file, or - for stdin."),
+]
 
 
 def inference_plan(
@@ -123,6 +137,14 @@ def inference_propose(
             "keypoints classes and this a pose model taking box prompts. Not with --segmenter.",
         ),
     ] = None,
+    pipeline: Annotated[
+        str | None,
+        typer.Option(
+            "--pipeline",
+            help="A pipeline specification, a JSON file or - for stdin, whose stages say "
+            "what runs; CONNECTION must be its first stage's. Not with --segmenter or --pose.",
+        ),
+    ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -131,11 +153,28 @@ def inference_propose(
     Geometry is in the asset's native pixels. Save `--json` output to a file and
     pass it to `inference accept` to store some or all of it.
     """
+    loaded = None if pipeline is None else _pipeline_document(pipeline)
     with opened_workspace(workspace) as service:
         connections = InferenceConnectionService(service)
         connection_id = connections.resolve(connection).id
+        require_one_composition(loaded, segmenter, pose)
         require_one_second_stage(segmenter, pose)
-        if pose is not None:
+        if loaded is not None:
+            spec = PipelineSpec.read(loaded)
+            proposed = propose_with_pipeline(
+                service,
+                job_id=job,
+                asset_id=asset,
+                pipeline=spec,
+                connection_id=connection_id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometry),
+                class_geometries=_class_geometries(class_geometry),
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
+        elif pose is not None:
             proposed = propose_pose_pipeline(
                 service,
                 job_id=job,
@@ -193,11 +232,13 @@ def inference_propose(
             for one in proposed.proposals
         ],
     )
+    stages = proposed.origin.components
+    author = stages[-1].component.role if stages else None
     unsegmented = (
         f"; {proposed.instances_unsegmented} detection(s) not outlined"
-        if segmenter is not None
+        if author is ComponentRole.SEGMENTER
         else f"; {proposed.instances_unsegmented} detection(s) given no pose"
-        if pose is not None
+        if author is ComponentRole.POSE_ESTIMATOR
         else ""
     )
     note(
@@ -259,6 +300,44 @@ def inference_accept(
         f"Stored {len(accepted.written)} annotation(s); {accepted.already_accepted} already stored."
     )
     typer.echo(str(len(accepted.written)))
+
+
+@pipeline_app.command("validate")
+def inference_pipeline_validate(
+    source: PipelineFileArgument,
+    prompt: PromptOption = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Check a pipeline specification against this workspace's connections. Runs no model.
+
+    The graph, then each stage's connection, pinned revision and declared offers.
+    Prints the pipeline's content-derived id.
+    """
+    loaded = _pipeline_document(source)
+    with opened_workspace(workspace) as service:
+        validated = validate_pipeline(
+            service, PipelineSpec.read(loaded), prompt=named_prompt(prompt)
+        )
+    if json_out:
+        document(wire.pipeline_validation(validated))
+        return
+    table(
+        ("STAGE", "ROLE", "CONNECTION", "MODEL", "REVISION"),
+        [
+            (stage.id, stage.role.value, one.name, one.model_id, one.model_revision)
+            for stage, one in zip(validated.spec.stages, validated.connections, strict=True)
+        ],
+    )
+    typer.echo(validated.pipeline_id)
+
+
+def _pipeline_document(source: str) -> Any:
+    try:
+        text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+        return json.loads(text)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(f"{source} is not readable JSON: {exc}") from exc
 
 
 def _read(source: str) -> tuple[ProposalOrigin, list[Proposal]]:

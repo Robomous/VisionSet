@@ -2183,6 +2183,36 @@ class PipelineConnectionReused(VisionSetError):
     """
 
 
+class InvalidPipeline(VisionSetError):
+    """A pipeline specification is not a well-formed chain of typed stages.
+
+    It does not parse, a stage reads from a stage that is not there or from
+    itself, the stages do not form one chain from the image in the order they are
+    listed, a role appears twice, a stage reads a port of the wrong type, or a
+    stage parameter is not a replayable value. Nothing was looked up or run; the
+    remedy is to correct the specification.
+    """
+
+
+class PipelineStageUnsupported(VisionSetError):
+    """A well-formed pipeline names a composition or a stage parameter this build does not run.
+
+    A pipeline is a detector followed by one segmenter or one pose estimator, and
+    each stage takes only the parameters its runner reads. Nothing was looked up
+    or run; the remedy is to ask the one model alone, or to drop the parameter.
+    """
+
+
+class PipelineRevisionMismatch(VisionSetError):
+    """A pipeline stage pins a model revision its connection no longer runs.
+
+    The pin is the revision the specification was written against, and the
+    connection now runs another, so running it would record a model the pipeline
+    did not name. Nothing was run; the remedy is to update the pin, or point the
+    connection back at the pinned revision.
+    """
+
+
 class SegmenterAnswerMisaligned(VisionSetError):
     """A segmenter answered a box prompt without exactly one segment per box.
 

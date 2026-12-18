@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces._surfaces import Outcome, Surface, ok, plain
 from tests.surfaces._world import PRE_LABELED, World
+from tests.surfaces.families.pipelines import pipeline_document
 
 from visionset import wire
 from visionset.inference import (
@@ -314,6 +315,18 @@ def _intent(value: str) -> AcceptIntent:
     return AcceptIntent(value)
 
 
+def _connection_of(world: World, connection: str) -> str:
+    """A fresh id for ``unknown``, a connection the world named, else the world's first."""
+    if connection == "unknown":
+        return str(uuid4())
+    return str(world.named.get(connection, world.named["connection"]))
+
+
+def _second_role(second: str) -> str:
+    """The option naming a world's second connection: ``segmenter`` by that name, else ``pose``."""
+    return "segmenter" if second == "segmenter" else "pose"
+
+
 def _proposal_set(surface: Surface, body: dict[str, Any]) -> Outcome:
     return ok(**surface._scrub(plain(body)))
 
@@ -406,18 +419,17 @@ class RestVerbs:
         task: str | None = None,
         minimum_confidence: float | None = None,
         second: str | None = None,
+        pipeline: str | None = None,
     ) -> Outcome:
-        body: dict[str, Any] = {
-            "connection_id": str(
-                uuid4() if connection == "unknown" else self.world.named["connection"]
-            )
-        }
+        body: dict[str, Any] = {"connection_id": _connection_of(self.world, connection)}
         if task is not None:
             body["task"] = task
         if minimum_confidence is not None:
             body["minimum_confidence"] = minimum_confidence
         if second is not None:
-            body["pose_connection_id"] = str(self.world.named[second])
+            body[f"{_second_role(second)}_connection_id"] = str(self.world.named[second])
+        if pipeline is not None:
+            body["pipeline"] = pipeline_document(self.world, pipeline)
         response = self.client.post(
             f"/jobs/{self.world.job_id}/assets/{_asset_of(self.world, asset)}/proposals",
             json=body,
@@ -485,8 +497,12 @@ class CliVerbs:
         task: str | None = None,
         minimum_confidence: float | None = None,
         second: str | None = None,
+        pipeline: str | None = None,
     ) -> Outcome:
-        named = str(uuid4()) if connection == "unknown" else str(self.world.named["connection"])
+        named = _connection_of(self.world, connection)
+        if pipeline is not None:
+            path = self.scratch / "pipeline.json"
+            path.write_text(json.dumps(pipeline_document(self.world, pipeline)), encoding="utf-8")
         flags = [
             *(["--task", task] if task is not None else []),
             *(
@@ -494,7 +510,12 @@ class CliVerbs:
                 if minimum_confidence is not None
                 else []
             ),
-            *(["--pose", str(self.world.named[second])] if second is not None else []),
+            *(
+                [f"--{_second_role(second)}", str(self.world.named[second])]
+                if second is not None
+                else []
+            ),
+            *(["--pipeline", str(self.scratch / "pipeline.json")] if pipeline is not None else []),
         ]
         code, body = self._run(
             "inference",
@@ -567,8 +588,9 @@ class McpVerbs:
         task: str | None = None,
         minimum_confidence: float | None = None,
         second: str | None = None,
+        pipeline: str | None = None,
     ) -> Outcome:
-        named = str(uuid4()) if connection == "unknown" else str(self.world.named["connection"])
+        named = _connection_of(self.world, connection)
         arguments: dict[str, Any] = {
             "job_id": str(self.world.job_id),
             "asset_id": str(_asset_of(self.world, asset)),
@@ -579,7 +601,9 @@ class McpVerbs:
         if minimum_confidence is not None:
             arguments["minimum_confidence"] = minimum_confidence
         if second is not None:
-            arguments["pose"] = str(self.world.named[second])
+            arguments[_second_role(second)] = str(self.world.named[second])
+        if pipeline is not None:
+            arguments["pipeline"] = pipeline_document(self.world, pipeline)
         return self._fold(
             "propose_annotations", lambda found: _proposal_set(self, found), **arguments
         )

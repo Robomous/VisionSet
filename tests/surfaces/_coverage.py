@@ -471,6 +471,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _v("proposal_propose"),
         sdk=_OUTSIDE,
     ),
+    "validate_inference_pipeline": Operation(
+        _o("inference pipeline validate"),
+        _o("validate_pipeline"),
+        _v("pipeline_validate"),
+        sdk=_OUTSIDE,
+    ),
     "accept_proposals": Operation(
         _o("inference accept"), _o("accept_proposals"), _v("proposal_accept")
     ),

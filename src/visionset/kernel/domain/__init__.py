@@ -681,6 +681,16 @@ from visionset.kernel.domain.partition import (
     SingleJob,
     partition_assets,
 )
+from visionset.kernel.domain.pipeline_spec import (
+    IMAGE_INPUT,
+    ROLE_PORTS,
+    RUNNABLE_PIPELINES,
+    STAGE_PARAMETERS,
+    PipelineSpec,
+    PipelineStage,
+    StagePort,
+    require_runnable_pipeline,
+)
 from visionset.kernel.domain.point_sample import (
     DEFAULT_POINT_BUDGET,
     MAX_POINT_BUDGET,
@@ -2400,6 +2410,14 @@ __all__ = [
     "Proposal",
     "OriginComponent",
     "ProposalOrigin",
+    "IMAGE_INPUT",
+    "ROLE_PORTS",
+    "RUNNABLE_PIPELINES",
+    "STAGE_PARAMETERS",
+    "PipelineSpec",
+    "PipelineStage",
+    "StagePort",
+    "require_runnable_pipeline",
     "ProposalStatus",
     "ProposalVerdict",
     "proposal_status",

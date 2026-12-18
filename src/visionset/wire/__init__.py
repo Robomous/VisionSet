@@ -73,6 +73,7 @@ from visionset.inference import (
     ConnectionReading,
     PreLabelPlan,
     ProposalSet,
+    ValidatedPipeline,
     curated_cache_of,
     legacy_capability,
     offers_for,
@@ -1199,6 +1200,25 @@ def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
         "regions_out_of_bounds": value.regions_out_of_bounds,
         "regions_already_tagged": value.regions_already_tagged,
         "instances_unsegmented": value.instances_unsegmented,
+    }
+
+
+def pipeline_validation(value: ValidatedPipeline) -> shapes.PipelineValidation:
+    """A pipeline every check passed: its content-derived id, and what each stage runs."""
+    return {
+        "pipeline_id": value.pipeline_id,
+        "prompt": value.composite.prompt.value,
+        "produces": sorted(shape.value for shape in value.composite.produces),
+        "stages": [
+            {
+                "id": stage.id,
+                "role": stage.role.value,
+                "connection_id": str(connection.id),
+                "model_id": connection.model_id,
+                "model_revision": connection.model_revision,
+            }
+            for stage, connection in zip(value.spec.stages, value.connections, strict=True)
+        ],
     }
 
 

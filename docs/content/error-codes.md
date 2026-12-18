@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-210 codes, alphabetical.
+213 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -122,6 +122,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_NAME` | 422 | A name was blank once surrounding whitespace was removed, too long, held a control character, or — for a release tag — was not a slug. |  |  |
 | `INVALID_OUTLIER_PARAMETERS` | 422 | An embedding-outlier parameter is out of range or not finite. |  |  |
 | `INVALID_PARTITION` | 422 | The proposed segments are not an exact partition of the batch. |  |  |
+| `INVALID_PIPELINE` | 422 | A pipeline specification is not a well-formed chain of typed stages. |  |  |
 | `INVALID_PROJECTION_PARAMETERS` | 422 | A projection parameter is out of range, needs a ``limit`` it was not given, contradicts the kind (a class minimum needs region vectors), or asks for class minimums above the ``limit``. |  |  |
 | `INVALID_REPRESENTATIVENESS_PARAMETERS` | 422 | An embedding-representativeness parameter is out of range, not finite, or contradicts the kind (grouping by class needs region vectors). |  |  |
 | `INVALID_REVIEW_QUEUE_PARAMETERS` | 422 | A review-queue parameter or weight is out of range or not finite, or every weight is 0. |  |  |
@@ -151,6 +152,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `OBSERVATION_NOT_FOUND` | 404 | The track observes no annotation at that occurrence. |  |  |
 | `OCCURRENCE_ALREADY_OBSERVED` | 409 | The track already observes that occurrence. |  |  |
 | `PIPELINE_CONNECTION_REUSED` | 422 | One connection was named as both the detector and the segmenter of a pipeline. |  |  |
+| `PIPELINE_REVISION_MISMATCH` | 409 | A pipeline stage pins a model revision its connection no longer runs. |  |  |
+| `PIPELINE_STAGE_UNSUPPORTED` | 422 | A well-formed pipeline names a composition or a stage parameter this build does not run. |  |  |
 | `POSE_ANSWER_MISALIGNED` | 500 | A pose estimator answered without exactly one pose per box, or one pose without exactly one point per joint. |  |  |
 | `PREPROCESSING_DRIVER_NOT_FOUND` | 500 | No installed driver applies steps of that kind. |  |  |
 | `PREPROCESSING_RECIPE_NAME_TAKEN` | 409 | Another recipe of this project already carries that name. |  |  |

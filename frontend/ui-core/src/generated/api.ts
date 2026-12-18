@@ -1763,6 +1763,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/inference/pipelines/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Inference Pipeline
+         * @description Check a pipeline specification against this workspace's connections. Runs no model.
+         *
+         *     The graph first, then each stage's connection, pinned revision and offers, as a
+         *     proposal checks them. `pipeline_id` is the SHA-256 of the canonical specification.
+         */
+        post: operations["validate_inference_pipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/inference/providers": {
         parameters: {
             query?: never;
@@ -2225,6 +2248,9 @@ export interface paths {
          *     clipped; the least confident past the cap, and any pose with no usable answer,
          *     count in `instances_unsegmented`. A schema with no such class is refused before
          *     either model runs.
+         *
+         *     With `pipeline`, its stages say what runs, as `POST /inference/pipelines/validate`
+         *     checks them; the two pairs above are its built-in forms and propose the same.
          */
         post: operations["propose_annotations"];
         delete?: never;
@@ -6999,6 +7025,12 @@ export interface components {
             start_seconds: number;
         };
         /**
+         * ComponentRole
+         * @description What one model of a composite pipeline contributed to a label.
+         * @enum {string}
+         */
+        ComponentRole: "detector" | "segmenter" | "pose_estimator";
+        /**
          * ConnectionAction
          * @description What can be asked of an inference connection. Order is display order.
          * @enum {string}
@@ -9637,6 +9669,48 @@ export interface components {
          */
         ParameterKind: "float" | "int" | "bool";
         /**
+         * PipelineStageOut
+         * @description One stage, and what its connection runs now.
+         */
+        PipelineStageOut: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Id */
+            id: string;
+            /** Model Id */
+            model_id: string;
+            /** Model Revision */
+            model_revision: string;
+            role: components["schemas"]["ComponentRole"];
+        };
+        /**
+         * PipelineValidateRequest
+         * @description A pipeline specification to check, and the prompt kind its detector would be asked with.
+         */
+        PipelineValidateRequest: {
+            /** Pipeline */
+            pipeline: unknown;
+            /** Prompt */
+            prompt?: string | null;
+        };
+        /**
+         * PipelineValidationOut
+         * @description A pipeline every check passed. Its id is the SHA-256 of the canonical specification.
+         */
+        PipelineValidationOut: {
+            /** Pipeline Id */
+            pipeline_id: string;
+            /** Produces */
+            produces: components["schemas"]["GeometryType"][];
+            /** Prompt */
+            prompt: string;
+            /** Stages */
+            stages: components["schemas"]["PipelineStageOut"][];
+        };
+        /**
          * PointCloudBoundsOut
          * @description The box a scan's points span, in its source's declared frame and unit.
          */
@@ -10847,6 +10921,8 @@ export interface components {
             label_policy?: components["schemas"]["LabelPolicy"] | null;
             /** Minimum Confidence */
             minimum_confidence?: number | null;
+            /** Pipeline */
+            pipeline?: unknown;
             /** Pose Connection Id */
             pose_connection_id?: string | null;
             /** Prompt */
@@ -17499,6 +17575,84 @@ export interface operations {
             };
             /** @description Missing or invalid bearer token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    validate_inference_pipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PipelineValidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineValidationOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -74,7 +74,7 @@ installed VisionSet server; the plugin holds no model logic.
    asks the model about one asset and writes nothing. It returns `origin` and `proposals`, each
    with a `label_class`, the model's own `label`, a `confidence` and a geometry in the asset's
    native pixels. `class_geometries` narrows named classes to some of their shapes. Compare each
-   to the image and show the person what you would keep. Three more parameters change what is
+   to the image and show the person what you would keep. Four more parameters change what is
    asked; send them only when the person wants it. `segmenter` names a second connection that
    outlines each box `connection` finds, so `connection` is a text-prompted detector and the
    segmenter takes box prompts. `pose` names a second connection that estimates the joints of
@@ -84,7 +84,9 @@ installed VisionSet server; the plugin holds no model logic.
    `UNSUPPORTED_TASK`, and the same connection twice with `PIPELINE_CONNECTION_REUSED`.
    `label_policy` applies only to a run or proposal that classifies: `multi_label`, the default,
    proposes every class at or above the floor, `single_label` at most the top-scoring one, and
-   is refused with `UNSUPPORTED_TASK` unless the run only classifies.
+   is refused with `UNSUPPORTED_TASK` unless the run only classifies. `pipeline` is a written-out
+   specification of those stages, `{"stages": [...]}`, used instead of `segmenter` or `pose`;
+   a specification the connections cannot run is refused before any model loads.
 6. `accept_proposals(job_id, origin, proposals)` stores the selected proposals, all or none, and
    only unchanged ones with the `origin` it came with. Left at the default `intent` they enter
    an untouched asset as `pre_labeled`, and `job_started` says whether storing them started the job. `PROPOSAL_MISMATCH` means one was edited, and
