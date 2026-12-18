@@ -69,13 +69,13 @@ from visionset.kernel.domain import (
     RegionNow,
     RepresentativenessGrouping,
     RepresentativenessParameters,
+    ReviewEvidence,
+    ReviewQueue,
+    ReviewQueueParameters,
     SplitFold,
     SplitLeakageEvidence,
     SplitLeakageQuery,
     SplitLeakageReport,
-    ReviewEvidence,
-    ReviewQueue,
-    ReviewQueueParameters,
     StoredEmbedding,
     SubsetParameters,
     SuspectAnnotationReport,
@@ -122,6 +122,7 @@ from visionset.kernel.domain.near_duplicates import (
 )
 from visionset.kernel.domain.prediction_comparison import GeometryMetric, measurable
 from visionset.kernel.domain.quality import assemble, capped
+from visionset.kernel.domain.review_queue import PlacedCandidate, build_review_queue
 from visionset.kernel.domain.split_leakage import (
     FOLD_ORDER,
     AssetPair,
@@ -130,7 +131,6 @@ from visionset.kernel.domain.split_leakage import (
     sequences_of,
     structural_pairs,
 )
-from visionset.kernel.domain.review_queue import PlacedCandidate, build_review_queue
 from visionset.kernel.domain.suspect_annotations import (
     SuspectFinding,
     assemble_suspects,
