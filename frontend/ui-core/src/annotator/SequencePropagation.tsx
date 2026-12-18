@@ -9,6 +9,9 @@ import { Button, cn } from "@robomous/ui-core";
 import { Waypoints } from "lucide-react";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
 
+import { parseGeometry } from "@visionset/annotator";
+import type { PreviewShape } from "@visionset/annotator/react";
+
 import { useConnections, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
 import { PropagationPanel } from "./PropagationPanel";
@@ -37,11 +40,13 @@ import {
   propagationAcceptanceWords,
   propagationLaunched,
   propagationModels,
+  propagationPreviews,
   propagationRefusal,
   runInFlight,
   seedCandidates,
   seedList,
   statusesOf,
+  type PropagationPreview,
   type PropagationProposal,
   type PropagationSession,
   type SelectedSeed,
@@ -84,6 +89,30 @@ export function usePropagationAnswer(jobId: string, sourceId: string, session: P
 }
 
 export type PropagationAnswer = ReturnType<typeof usePropagationAnswer>;
+
+/** The propagated proposals ticked or pointed at in the Tracks panel, as shapes over this frame. */
+export function usePropagationPreviewShapes(jobId: string, assetId: string, session: PropagationSession): readonly PreviewShape[] {
+  const answer = usePropagationAnswer(jobId, session.launch?.sourceId ?? "", session);
+  const { set, statuses } = answer;
+  const { selected, previewed } = session;
+  return useMemo(
+    () => previewShapes(propagationPreviews({ set, statuses, selected, previewed, assetId })),
+    [set, statuses, selected, previewed, assetId],
+  );
+}
+
+/** A shape this build cannot read is left undrawn rather than failing the frame — `readAnswer`'s reason. */
+function previewShapes(previews: readonly PropagationPreview[]): readonly PreviewShape[] {
+  const shapes: PreviewShape[] = [];
+  for (const { proposal, labelClass, focused } of previews) {
+    try {
+      shapes.push({ id: proposal.id, labelClass, geometry: parseGeometry(proposal.geometry), confidence: proposal.confidence, focused });
+    } catch {
+      continue;
+    }
+  }
+  return shapes;
+}
 
 export interface SequencePropagationProps {
   readonly jobId: string;

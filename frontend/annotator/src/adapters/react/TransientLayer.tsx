@@ -83,6 +83,8 @@ export interface TransientLayerProps {
   readonly suggestions?: readonly PaintedSuggestion[];
   /** An automatic proposal review's visible candidates. */
   readonly proposals?: readonly PaintedProposal[];
+  /** Shapes the host previews without a review session: drawn as candidates, never pressed. */
+  readonly previews?: readonly PaintedProposal[];
   /**
    * Every click of the suggest session so far, drawn whatever the answer is
    * doing — including while one is in flight and after a refusal.
@@ -127,6 +129,7 @@ export function TransientLayer({
   asset,
   suggestions = NO_SUGGESTIONS,
   proposals = NO_PROPOSALS,
+  previews = NO_PROPOSALS,
   promptPoints,
   highlightedVertex = null,
 }: TransientLayerProps): JSX.Element {
@@ -186,6 +189,14 @@ export function TransientLayer({
         <g data-testid="proposal-candidates">
           {proposals.map((one) => (
             <ProposalCandidate key={one.id} proposal={one} zoom={zoom} />
+          ))}
+        </g>
+      )}
+
+      {previews.length > 0 && (
+        <g data-testid="proposal-previews" pointerEvents="none">
+          {previews.map((one) => (
+            <ProposalCandidate key={one.id} proposal={one} zoom={zoom} testId="proposal-preview" />
           ))}
         </g>
       )}
@@ -297,12 +308,20 @@ function suggestionOutline(suggestion: PaintedSuggestion, zoom: number, hatchId:
  * drawn solid-edged and filled stronger, and the focused one carries a white
  * halo, so the three states read apart without colour.
  */
-function ProposalCandidate({ proposal, zoom }: { readonly proposal: PaintedProposal; readonly zoom: number }): JSX.Element {
+function ProposalCandidate({
+  proposal,
+  zoom,
+  testId = "proposal-candidate",
+}: {
+  readonly proposal: PaintedProposal;
+  readonly zoom: number;
+  readonly testId?: string;
+}): JSX.Element {
   const { outline, selected, focused } = proposal;
   const look = candidateLook(proposal, zoom);
   return (
     <g
-      data-testid="proposal-candidate"
+      data-testid={testId}
       data-proposal-id={proposal.id}
       data-geometry={proposal.geometryType}
       data-selected={selected ? "true" : "false"}

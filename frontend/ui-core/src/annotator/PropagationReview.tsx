@@ -9,7 +9,7 @@
 
 import { Alert, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, cn } from "@robomous/ui-core";
 import { ChevronRight, TriangleAlert, Undo2, X } from "lucide-react";
-import { useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
 
 import { DescriptionRow } from "../patterns/DataDisplay";
 import { formatScore } from "./reviewQueue";
@@ -30,6 +30,7 @@ import {
   pendingInFrames,
   pendingPerPicture,
   previewLines,
+  previewedProposal,
   previewSummary,
   propagationDiscarded,
   proposalSource,
@@ -44,6 +45,7 @@ import {
   toggledProposal,
   undoneRejection,
   undoWords,
+  unpreviewedProposal,
   type AcceptancePreview,
   type PropagationProposal,
   type PropagationProposalSet,
@@ -100,6 +102,8 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const low = lowForRun(set.proposals);
   const [said, setSaid] = useState("");
   const rejectButton = useRef<HTMLButtonElement>(null);
+  // A row the reviewer pointed at is no longer pointed at once the list is gone.
+  useEffect(() => () => onSession((now) => previewedProposal(now, null)), [onSession]);
   // Every review action replaces the last notice and outcome, so neither outlives the state it described.
   const act: Dispatch<SetStateAction<PropagationSession>> = (update) => {
     setSaid("");
@@ -166,6 +170,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
                 onReject={() => act((now) => rejectedProposal(now, proposal.id))}
                 onRestore={() => act((now) => restoredProposal(now, proposal.id))}
                 onOpen={props.openOccurrence === null ? null : () => props.openOccurrence?.(proposal.occurrence_id)}
+                onPreview={(on) => onSession((now) => (on ? previewedProposal(now, proposal.id) : unpreviewedProposal(now, proposal.id)))}
               />
             ))}
           </ul>
@@ -454,6 +459,7 @@ function ProposalRow({
   onReject,
   onRestore,
   onOpen,
+  onPreview,
 }: {
   readonly proposal: PropagationProposal;
   readonly status: ProposalStatus;
@@ -470,13 +476,27 @@ function ProposalRow({
   readonly onReject: () => void;
   readonly onRestore: () => void;
   readonly onOpen: (() => void) | null;
+  /** The row is pointed at or focused, or no longer. */
+  readonly onPreview: (on: boolean) => void;
 }): JSX.Element {
   const id = `propagation-proposal-${proposal.id}`;
   const words = proposalWords(proposal, name, seedName);
   const pending = status === "pending";
   const described = [`${id}-source`, `${id}-score-words`, low ? `${id}-low` : null, stale === null ? null : `${id}-stale`].filter((one) => one !== null).join(" ");
   return (
-    <li data-testid={id} data-status={status} className={cn("flex items-start gap-1.5 rounded-md px-1.5 py-1", selected && pending && "bg-muted")}>
+    <li
+      data-testid={id}
+      data-status={status}
+      className={cn("flex items-start gap-1.5 rounded-md px-1.5 py-1", selected && pending && "bg-muted")}
+      onPointerEnter={() => onPreview(true)}
+      onPointerLeave={(event) => {
+        if (!event.currentTarget.contains(document.activeElement)) onPreview(false);
+      }}
+      onFocus={() => onPreview(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onPreview(false);
+      }}
+    >
       <Checkbox
         id={`${id}-select`}
         checked={selected && pending}

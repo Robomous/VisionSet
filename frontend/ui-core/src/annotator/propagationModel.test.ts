@@ -18,6 +18,7 @@ import {
   pendingPerPicture,
   positionsWords,
   previewLines,
+  propagationPreviews,
   propagationAcceptanceWords,
   rejectedSelection,
   selectedToo,
@@ -287,6 +288,29 @@ const SET = {
   discarded: 0,
   frames_run: 4,
 } satisfies PropagationProposalSet;
+
+describe("what is drawn over the frame on screen", () => {
+  const polygon = { ...proposal("p5p", 5, 2), geometry: { type: "polygon" as const, points: [[0, 0], [1, 0], [1, 1]] as [number, number][] } };
+  const set = { ...SET, proposals: [...SET.proposals, polygon] } satisfies PropagationProposalSet;
+  const pending = new Map(set.proposals.map((one) => [one.id, "pending" as const]));
+  const drawn = (input: Partial<Parameters<typeof propagationPreviews>[0]>) =>
+    propagationPreviews({ set, statuses: pending, selected: new Set(), previewed: null, assetId: "a1", ...input }).map(
+      (one) => `${one.proposal.id}${one.focused ? "*" : ""}`,
+    );
+
+  it("draws the ticked and the pointed-at pending boxes of this picture only", () => {
+    expect(drawn({})).toEqual([]);
+    expect(drawn({ selected: new Set(["p4", "p5"]) })).toEqual(["p5"]);
+    expect(drawn({ selected: new Set(["p5"]), previewed: "p5b" })).toEqual(["p5", "p5b*"]);
+    expect(drawn({ previewed: "p5p", selected: new Set(["p5p"]) })).toEqual([]);
+    expect(propagationPreviews({ set: null, statuses: pending, selected: new Set(["p5"]), previewed: null, assetId: "a5" })).toEqual([]);
+  });
+
+  it("lets go of a proposal once it is not pending", () => {
+    const statuses = new Map([...pending, ["p5", "accepted" as const], ["p5b", "rejected" as const]]);
+    expect(drawn({ statuses, selected: new Set(["p5", "p5b"]), previewed: "p5" })).toEqual([]);
+  });
+});
 
 describe("a score low for its run", () => {
   const scored = (scores: readonly number[]): { id: string; confidence: number }[] => scores.map((confidence, index) => ({ id: `s${index}`, confidence }));

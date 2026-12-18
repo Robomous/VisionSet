@@ -10,7 +10,7 @@ import {
 } from "../../core/interaction/proposalReview";
 import { encodeMask } from "../../core/mask/rle";
 import type { LabelClass, StoredGeometry } from "../../core/types";
-import { paintProposals } from "./paint";
+import { paintPreviews, paintProposals } from "./paint";
 
 const CLASSES: readonly LabelClass[] = [
   { name: "person", geometries: ["keypoints"], color: "#ff0000", attributes: [], keypoints: { names: ["a", "b", "c"], skeleton: [[0, 1], [1, 2]] } },
@@ -94,5 +94,19 @@ describe("paintProposals", () => {
     expect(painted.map((one) => one.id)).toEqual(["bbox", "obb", "polygon"]);
     expect(painted.find((one) => one.id === "obb")).toMatchObject({ selected: true, focused: true });
     expect(painted.find((one) => one.id === "bbox")).toMatchObject({ selected: false, focused: false, label: "road 90%" });
+  });
+});
+
+describe("paintPreviews", () => {
+  const previews = GEOMETRIES.map(([id, geometry]) => ({ id, labelClass: "road", geometry, confidence: 0.9, focused: id === "mask" }));
+
+  it("draws a box and a mask as unselected candidates, the pointed-at one in focus, and nothing else", () => {
+    const painted = paintPreviews(previews, CLASSES);
+    expect(painted.map((one) => [one.id, one.outline.kind, one.selected, one.focused])).toEqual([
+      ["bbox", "area", false, false],
+      ["mask", "area", false, true],
+    ]);
+    expect(painted[1]!.outline.points.length).toBeGreaterThan(2);
+    expect(painted[0]!.color).toBe("#00ff00");
   });
 });

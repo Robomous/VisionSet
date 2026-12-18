@@ -110,6 +110,7 @@ export {
   paintAnnotation,
   paintDocument,
   paintHighlightedVertex,
+  paintPreviews,
   paintSuggestions,
   pendingPolygon,
   polylineRuns,
@@ -118,6 +119,7 @@ export {
   type PaintedAnnotation,
   type PaintedSuggestion,
   type PaintedVertex,
+  type PreviewShape,
   type PendingPolygon,
   type PolylineRun,
 } from "./paint";

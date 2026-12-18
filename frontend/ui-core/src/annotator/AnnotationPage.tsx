@@ -240,6 +240,7 @@ import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import { historyHold, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
 import { AcceptHistoryNotice, AcceptHoldBanner, acceptHostAction, useAcceptHistoryKeys } from "./acceptHistoryWiring";
 import { HistoryIsland } from "./historyIsland";
+import { usePropagationPreviewShapes } from "./SequencePropagation";
 import { adjacentTrack, frameNameIn, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
@@ -1393,6 +1394,7 @@ function Workspace({
     onRecorded: (recorded) => setSavedRecords((known) => new Map([...known, ...recorded])),
     onClaimed: claimed,
   });
+  const propagationPreviewShapes = usePropagationPreviewShapes(jobId, asset.id, trackRun.propagation);
   const maskKeys = masks?.bindings;
   const poseKeys = poses?.bindings;
   const reviewKeys = proposalReview.bindings;
@@ -3732,6 +3734,7 @@ function Workspace({
                   focusedSuggestion={reviewing ? focusIndex : null}
                   proposals={proposalReview.state}
                   onToggleProposal={proposalReview.toggle}
+                  previews={propagationPreviewShapes}
                   // Autosave waits for a gesture to end — see `busy`.
                   onGestureChange={setGesturing}
                   // The halo and the busy cursor. Keyed to `diverting` for the same

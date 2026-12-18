@@ -395,6 +395,8 @@ export interface PropagationSession {
   readonly rejected: ReadonlySet<string>;
   /** The proposals the last *Reject selected* rejected, so it can be undone at once. */
   readonly lastRejected: ReadonlySet<string>;
+  /** The proposal row the reviewer points at or has focused, drawn on its frame. */
+  readonly previewed: string | null;
   readonly outcome: PropagationOutcome | null;
   /** A repropagation asked for after a correction, until it settles. */
   readonly refresh: PropagationRefreshLaunch | null;
@@ -416,6 +418,7 @@ export const IDLE_PROPAGATION: PropagationSession = {
   selected: NONE,
   rejected: NONE,
   lastRejected: NONE,
+  previewed: null,
   outcome: null,
   refresh: null,
   runs: [],
@@ -432,6 +435,7 @@ export function propagationLaunched(session: PropagationSession, launch: Propaga
     selected: NONE,
     rejected: NONE,
     lastRejected: NONE,
+    previewed: null,
     outcome: null,
     refresh: null,
     runs: [...session.runs, { id: launch.runId, sourceId: launch.sourceId }],
@@ -440,7 +444,7 @@ export function propagationLaunched(session: PropagationSession, launch: Propaga
 
 /** Forget the run. Nothing was written, so nothing is undone; an accept already stored keeps its undo. */
 export function propagationDiscarded(session: PropagationSession): PropagationSession {
-  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, outcome: null, refresh: null };
+  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, previewed: null, outcome: null, refresh: null };
 }
 
 export function toggledSeed(session: PropagationSession, seed: SeedCandidate): PropagationSession {
@@ -533,6 +537,43 @@ export function undoneRejection(
   for (const id of ids) rejected.delete(id);
   const back = ids.filter((id) => statuses.get(id) === "rejected");
   return selectedToo({ ...session, rejected, lastRejected: NONE }, proposals, statuses, back);
+}
+
+export const previewedProposal = (session: PropagationSession, id: string | null): PropagationSession =>
+  session.previewed === id ? session : { ...session, previewed: id };
+
+/** Let go of `id`'s preview, leaving another row's alone. */
+export const unpreviewedProposal = (session: PropagationSession, id: string): PropagationSession =>
+  session.previewed === id ? { ...session, previewed: null } : session;
+
+/** A pending proposal drawn over its frame while the reviewer weighs it. */
+export interface PropagationPreview {
+  readonly proposal: PropagationProposal;
+  readonly labelClass: string;
+  /** The row pointed at or focused, rather than only ticked. */
+  readonly focused: boolean;
+}
+
+/**
+ * The proposals to draw over the frame on screen: the pending ones ticked or
+ * pointed at, on this picture, and only a box or a mask. Accepting, rejecting
+ * or discarding takes a proposal off the list, because none of those is pending
+ * and selected any more.
+ */
+export function propagationPreviews(input: {
+  readonly set: PropagationProposalSet | null;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly selected: ReadonlySet<string>;
+  readonly previewed: string | null;
+  readonly assetId: string;
+}): readonly PropagationPreview[] {
+  const { set, selected, previewed } = input;
+  if (set === null) return [];
+  return set.proposals
+    .filter((one) => one.asset_id === input.assetId && input.statuses.get(one.id) === "pending")
+    .filter((one) => SEED_GEOMETRIES.has(one.geometry.type))
+    .filter((one) => selected.has(one.id) || previewed === one.id)
+    .map((proposal) => ({ proposal, labelClass: set.origin.label_class, focused: previewed === proposal.id }));
 }
 
 /** Why the chosen proposals cannot be sent together, or null. */

@@ -5,7 +5,7 @@
  * wrapper, because every claim here is about what is sent and what is said.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useCallback, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
-import { ACCEPT_DROPPED, REFRESHING } from "./SequencePropagation";
+import { ACCEPT_DROPPED, REFRESHING, usePropagationPreviewShapes } from "./SequencePropagation";
 import { frameEdited, REFRESH_HISTORY_PENDING, REFRESH_OVERTAKEN, REFRESH_PROPOSE_AGAIN, REFRESH_STALE, type HistoryScope } from "./propagationCorrection";
 import { PROPAGATION_PROSE, propagationDiscarded, propagationLaunched, seedKey, type SeedCandidate } from "./propagationModel";
 import { IDLE_PROPAGATION, ONE_PER_KEYFRAME, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
@@ -393,6 +393,12 @@ function WithHistory({
   );
 }
 
+/** What the canvas would draw over picture `a3`, as `id` and `*` for the row pointed at. */
+function PreviewProbe({ session }: { readonly session: PropagationSession }): JSX.Element {
+  const shapes = usePropagationPreviewShapes(JOB, "a3", session);
+  return <output data-testid="harness-previews">{shapes.map((one) => `${one.id}${one.focused ? "*" : ""}:${one.geometry.type}`).join(",")}</output>;
+}
+
 function Harness({
   initial = IDLE_TRACK_RUN,
   propagationWithheld = null,
@@ -413,15 +419,17 @@ function Harness({
   const [session, setSession] = useState<TrackRunSession>(initial);
   const [visit, setVisit] = useState(0);
   const [onSelection, setOnSelection] = useState(selecting);
+  const [shown, setShown] = useState(true);
   const tools = (
     <>
     <button type="button" data-testid="harness-step" onClick={() => setOnSelection(false)} />
+    <button type="button" data-testid="harness-close" onClick={() => setShown(false)} />
     <button
       type="button"
       data-testid="harness-reject-p3"
       onClick={() => setSession((now) => ({ ...now, propagation: rejectedProposal(now.propagation, "p3") }))}
     />
-    <TrackSequenceTools
+    {shown && <TrackSequenceTools
       jobId={JOB}
       batchId="batch"
       schemaVersion={1}
@@ -438,7 +446,8 @@ function Harness({
       saveThen={saveThen}
       selectedSeed={onSelection ? SELECTED_ON_5 : null}
       propagationWithheld={propagationWithheld}
-    />
+    />}
+    <PreviewProbe session={session.propagation} />
     </>
   );
   return history ? (
@@ -725,6 +734,60 @@ describe("reviewing what a propagation proposed", () => {
     expect(screen.getByRole("button", { name: "Frame 4 · source 3" }).getAttribute("title")).toBe("Open frame 4 · source 3");
     expect(screen.getByLabelText("Source frames from")).toBeTruthy();
     expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals on 3 frames");
+  });
+
+  it("draws a pending proposal over its own frame while its row is ticked or pointed at, and lets go on reject, accept and discard", async () => {
+    await reviewing();
+    const drawn = (): string => screen.getByTestId("harness-previews").textContent ?? "";
+    const row = screen.getByTestId("propagation-proposal-p3");
+    expect(drawn()).toBe("");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    expect(drawn()).toBe("");
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p4"));
+    expect(drawn()).toBe("");
+    await userEvent.hover(row);
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.unhover(row);
+    expect(drawn()).toBe("");
+    const focus = (id: string): void => act(() => (screen.getByTestId(`propagation-proposal-${id}-select`) as HTMLElement).focus());
+    const elsewhere = (): void => act(() => screen.getByTestId("propagation-select-pending").focus());
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.unhover(row);
+    expect(drawn()).toBe("p3*:bbox");
+    elsewhere();
+    expect(drawn()).toBe("p3:bbox");
+    focus("p3");
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-reject"));
+    elsewhere();
+    expect(drawn()).toBe("");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-restore"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    elsewhere();
+    await waitFor(() => expect(drawn()).toBe("p3:bbox"));
+    world.accepted = new Set(["p2", "p3"]);
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await screen.findByTestId("propagation-done");
+    await waitFor(() => expect(drawn()).toBe(""));
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    expect(drawn()).toBe("");
+  });
+
+  it("lets go of a pointed-at row when the panel closes under the pointer", async () => {
+    await reviewing();
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    await userEvent.click(screen.getByTestId("harness-close"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("");
+  });
+
+  it("lets go of a pointed-at row when the run is discarded", async () => {
+    await reviewing();
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    await userEvent.click(screen.getByTestId("propagation-discard"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("");
   });
 
   it("forgets the run on Discard all without sending anything", async () => {
