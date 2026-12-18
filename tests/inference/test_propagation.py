@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator, Sequence
+from io import BytesIO
 from pathlib import Path
 from types import TracebackType
 from uuid import UUID, uuid4
@@ -1196,3 +1197,95 @@ def test_a_pre_labeled_frame_cannot_seed_a_refresh(world: World) -> None:
     with pytest.raises(AssetNotJudged):
         refresh(world, proposed, [seed, unjudged])
     assert world.pool.built == 0 and [a.id for a in world.stored(4)] == [guess.id]
+
+
+def changed_picture(world: World, position: int) -> None:
+    with world.workspace.unit_of_work() as uow:
+        asset = uow.assets.get(world.at(position).asset_id)
+        assert asset is not None
+        other = world.workspace.blob_store.put(BytesIO(b"another picture"))
+        uow.assets.update(asset.model_copy(update={"content_hash": other}))
+
+
+def dropped_occurrence(world: World, position: int) -> None:
+    with world.workspace.unit_of_work() as uow:
+        uow.frame_occurrences.delete(world.at(position).id)
+
+
+def repinned(world: World) -> None:
+    SchemaService(world.workspace).create_version(
+        world.project.id,
+        [
+            LabelClass(name="car", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="van", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="blob", geometries=(GeometryType.POLYGON,)),
+            LabelClass(name="bus", geometries=(GeometryType.BBOX,)),
+        ],
+    )
+    world.batches.repin(world.jobs.batch(world.job.id).id)
+
+
+def test_a_frame_whose_picture_changed_is_refused_all_or_none(long: World) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=7)
+    old = {p.position: p for p in proposed.proposals}
+    changed_picture(long, 4)
+    before = long.everything()
+
+    with pytest.raises(ProposalStale, match="content changed"):
+        long.service.accept(long.job.id, proposed.origin, [old[2], old[4]])
+    assert long.everything() == before
+    assert reasons_at(long, proposed.origin, [old[2], old[4]]) == {2: (), 4: ("frame_changed",)}
+    long.service.accept(long.job.id, proposed.origin, [old[2]])
+
+
+def test_a_frame_that_now_decodes_to_another_asset_is_refused(long: World) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=7)
+    old = {p.position: p for p in proposed.proposals}
+    with long.workspace.unit_of_work() as uow:
+        uow.frame_occurrences.update(
+            long.at(4).model_copy(update={"asset_id": long.at(0).asset_id})
+        )
+    before = long.everything()
+
+    with pytest.raises(ProposalStale, match="content changed"):
+        long.service.accept(long.job.id, proposed.origin, [old[2], old[4]])
+    assert long.everything() == before
+    assert reasons_at(long, proposed.origin, [old[4]]) == {4: ("frame_changed",)}
+
+
+def test_a_repinned_batch_makes_the_run_stale_and_refuses_its_refresh(long: World) -> None:
+    seed = long.seed(1)
+    proposed = long.propose([seed], FORWARD, end=7)
+    repinned(long)
+    long.pool.built = 0
+
+    assert set(reasons_at(long, proposed.origin, proposed.proposals).values()) == {
+        ("schema_changed",)
+    }
+    with pytest.raises(ProposalStale, match="schema version"):
+        refresh(long, proposed, [seed])
+    assert long.pool.built == 0
+
+
+def test_a_range_that_lost_an_end_reads_range_changed(long: World) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=7)
+    dropped_occurrence(long, 7)
+
+    found = reasons_at(long, proposed.origin, proposed.proposals)
+
+    assert found == {
+        **{p: ("range_changed",) for p in range(2, 7)},
+        7: ("range_changed", "frame_changed"),
+    }
+
+
+def test_a_refresh_whose_range_lost_an_old_seed_is_refused(long: World) -> None:
+    early, late = long.seed(1), long.seed(4)
+    proposed = long.propose([early, late], FORWARD, end=7)
+    dropped_occurrence(long, 4)
+    long.pool.built = 0
+    before = long.everything()
+
+    with pytest.raises(ProposalStale, match="every seed"):
+        refresh(long, proposed, [early])
+    assert long.pool.built == 0 and long.everything() == before

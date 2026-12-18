@@ -170,6 +170,7 @@ def test_a_cancelled_refresh_keeps_what_it_answered(rig: Rig) -> None:
         ("unknown-annotation", 404, "ANNOTATION_NOT_FOUND"),
         ("connection-gone", 404, "INFERENCE_CONNECTION_NOT_FOUND"),
         ("another-job", 404, "ASSET_NOT_IN_JOB"),
+        ("origin-of-another-job", 422, "PROPOSAL_MISMATCH"),
     ],
 )
 def test_an_invalid_refresh_is_refused_before_anything_queues(
@@ -188,8 +189,11 @@ def test_an_invalid_refresh_is_refused_before_anything_queues(
         seeds = [{**seeds[0], "annotation_id": str(uuid4())}]
     elif case == "connection-gone":
         assert rig.client.delete(f"/inference/connections/{rig.connection_id}").status_code == 204
+    elif case == "another-job":
+        path = f"/jobs/{rig.world.jobs[0]}/sequence-proposals/refresh"
     else:
         path = f"/jobs/{rig.world.jobs[0]}/sequence-proposals/refresh"
+        seeds = [{"occurrence_id": rig.world.occurrences[2], "annotation_id": rig.world.spare[2]}]
 
     answered = rig.client.post(
         path,
