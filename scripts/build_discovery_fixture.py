@@ -105,7 +105,7 @@ def _scene(
     )
     references = []
     for index, box in enumerate(boxes):
-        hidden = ambiguous_last and index % 2 == 1
+        hidden = ambiguous_last and index % 4 == 1
         if hidden:
             state = Verification.AMBIGUOUS
         elif partition is Partition.ADAPTIVE and index % 5 == 4:
@@ -129,7 +129,7 @@ def _image(
         },
         sort_keys=True,
     )
-    unverified = any(one.verification is Verification.UNVERIFIED for one in references)
+    complete = partition is Partition.HELD_OUT or index % 3 != 2
     return FixtureImage(
         name=name,
         group=name,
@@ -139,7 +139,7 @@ def _image(
         height=HEIGHT,
         partition=partition,
         scenarios=(scenario,),
-        complete=not unverified,
+        complete=complete,
         references=tuple(references),
         ignored=tuple(ignored),
         negatives=tuple(negatives),

@@ -561,12 +561,15 @@ reads it.
 - **Isolation:** `DiscoveryFixture.assert_isolated()` raises `BenchmarkLeakage` when a held-out and
   an adaptive image share a group, a source or the bytes of an image, the same check the
   [sequence benchmark](performance.md#benchmarking-sequence-auto-labeling) applies to its split.
-- **Matching:** `judge(rule, image, class, box, geometry)` is stated once per fixture: class-aware
-  or not, an overlap threshold under the geometry's own metric (box, mask or polygon IoU), and a
-  region cover for ignored and negative regions. A prediction is `ambiguous`, outside every
-  denominator, when its best reference is itself ambiguous, when two references overlap it within
-  `tie_margin`, or when its overlap is within `threshold_band` below the threshold. Otherwise it is
-  a `match`, `ignored`, `negative` or `unmatched`.
+- **Matching:** the rule is stated once per fixture and passed to `judge(rule, image, class, box,
+  geometry)`: class-aware or not, an overlap threshold, and a region cover for ignored and negative
+  regions. A mask or polygon reference is measured under its own metric against a prediction of
+  the same geometry, and by box IoU against its extent otherwise. A prediction is `ambiguous`,
+  outside every denominator, when its best reference is itself ambiguous, when a runner-up
+  reference overlaps it within `threshold_band` of the threshold and within `tie_margin` of the
+  best, or when its overlap is within `threshold_band` below the threshold. Otherwise it is a
+  `match`, `ignored`, `negative` or `unmatched`. A prediction overlapping an ambiguous reference
+  below that band is judged like any other, so it can be `unmatched`.
 
 ## Review queues
 

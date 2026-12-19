@@ -25,6 +25,7 @@ from visionset.kernel.domain.discovery_fixtures import (
 from visionset.kernel.domain.raster_mask import mask_from_rows
 from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.domain.sequence_benchmark import BenchmarkLeakage
+from visionset.kernel.domain.tracking import box_iou
 
 HASH = "{:064x}".format
 
@@ -86,11 +87,31 @@ def test_generated_fixture_is_deterministic_isolated_and_covers_every_scenario()
     assert held_out.unverified == 0 and held_out.ambiguous > 0
     assert held_out.references == held_out.verified + held_out.ambiguous
     assert first.denominators[Partition.ADAPTIVE].unverified > 0
-    sizes = [r.bbox.width for one in first.images for r in one.references]
-    assert min(sizes) < 20 and max(sizes) > 40
     assert len(DiscoveryFixture.model_validate_json(first.model_dump_json()).images) == len(
         first.images
     )
+
+
+def test_each_generated_scenario_has_the_content_its_tag_promises() -> None:
+    for one in build_fixture().images:
+        (tag,) = one.scenarios
+        boxes = [r.bbox for r in one.references]
+        if tag is Scenario.DENSE:
+            assert len(boxes) >= 10
+        elif tag is Scenario.SPARSE:
+            assert 1 <= len(boxes) <= 2
+        elif tag is Scenario.SMALL:
+            assert all(max(b.width, b.height) < 20 for b in boxes)
+        else:
+            overlapping = [
+                r
+                for r in one.references
+                if any(o is not r and box_iou(r.bbox, o.bbox) > 0 for o in one.references)
+            ]
+            assert len(overlapping) == len(boxes)
+            assert any(r.verification is Verification.VERIFIED for r in overlapping[1::2])
+            if one.partition is Partition.HELD_OUT:
+                assert any(r.verification is Verification.AMBIGUOUS for r in overlapping)
 
 
 def test_a_denominator_that_is_not_the_reference_count_is_refused() -> None:
@@ -153,7 +174,8 @@ def test_provenance_is_reproducible_or_cited() -> None:
 
 
 @pytest.mark.parametrize(
-    ("shared", "what"), [("group", "name"), ("source_id", "source"), ("content_hash", "frame")]
+    ("shared", "what"),
+    [("group", "group"), ("source_id", "source"), ("content_hash", "content hash")],
 )
 def test_a_held_out_image_sharing_anything_with_an_adaptive_one_leaks(
     shared: str, what: str
@@ -163,6 +185,22 @@ def test_a_held_out_image_sharing_anything_with_an_adaptive_one_leaks(
     with pytest.raises(BenchmarkLeakage, match=f"share a {what}"):
         fixture(adaptive, held).assert_isolated()
     fixture(adaptive, image(2)).assert_isolated()
+
+
+def test_groups_leak_regardless_of_case() -> None:
+    with pytest.raises(BenchmarkLeakage, match="group"):
+        fixture(
+            image(1, Partition.ADAPTIVE, group="Scene"), image(2, group="scene")
+        ).assert_isolated()
+
+
+def test_sharing_within_one_side_is_not_leakage() -> None:
+    fixture(
+        image(1, Partition.ADAPTIVE, group="a", source_id=UUID(int=50)),
+        image(2, Partition.ADAPTIVE, group="b", source_id=UUID(int=50)),
+        image(3, group="h", source_id=UUID(int=60)),
+        image(4, group="h", source_id=UUID(int=61)),
+    ).assert_isolated()
 
 
 def test_a_fixture_without_a_held_out_image_cannot_be_isolated() -> None:
@@ -218,7 +256,7 @@ def test_ignored_and_negative_regions_hold_unmatched_predictions_only() -> None:
     assert judge(RULE, scene, "car", box(0, 0)).outcome is Outcome.MATCH
 
 
-def test_masks_and_polygons_are_matched_under_their_own_metric() -> None:
+def test_masks_are_matched_by_mask_iou_and_by_extent_for_a_box_prediction() -> None:
     rows = [[1 if 10 <= x < 40 and 10 <= y < 40 else 0 for x in range(64)] for y in range(64)]
     solid = mask_from_rows(rows)
     scene = image(
@@ -236,4 +274,5 @@ def test_masks_and_polygons_are_matched_under_their_own_metric() -> None:
         ),
     )
     assert judge(RULE, scene, "car", box(10, 10, 30, 30), solid).outcome is Outcome.MATCH
-    assert judge(RULE, scene, "car", box(10, 10, 30, 30)).outcome is Outcome.UNMATCHED
+    assert judge(RULE, scene, "car", box(10, 10, 30, 30)).outcome is Outcome.MATCH
+    assert judge(RULE, scene, "car", box(10, 10, 30, 12)).outcome is Outcome.UNMATCHED

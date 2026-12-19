@@ -5,8 +5,8 @@ A fixture is a manifest of values: where it came from, its licence, how each ima
 partitioned, and every reference object with whether anyone independently verified it. It
 holds no media and runs no model. Two partitions exist: ``adaptive`` images may feed example
 banks and calibration, ``held_out`` images are only ever scored, so
-:meth:`DiscoveryFixture.assert_isolated` refuses any name, source or content hash that
-reaches both sides, reusing the sequence benchmark's disjointness check.
+:meth:`DiscoveryFixture.assert_isolated` refuses any group, source or content hash that
+reaches both sides and raises the sequence benchmark's ``BenchmarkLeakage``.
 
 The declared denominators must equal what the references say, a held-out image must be
 complete (every object in it is a reference) and may carry no unverified reference.
@@ -29,7 +29,7 @@ from visionset.kernel.domain.geometry import BboxGeometry, Geometry
 from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.domain.prediction_comparison import GeometryMetric, overlap
 from visionset.kernel.domain.schema import GeometryType
-from visionset.kernel.domain.sequence_benchmark import BenchmarkSequence, BenchmarkSplit
+from visionset.kernel.domain.sequence_benchmark import BenchmarkLeakage
 
 DISCOVERY_FIXTURE_VERSION: Final = 1
 """Bumped when a field is removed, renamed or changes meaning."""
@@ -254,31 +254,40 @@ class DiscoveryFixture(BaseModel):
     def images_in(self, partition: Partition) -> tuple[FixtureImage, ...]:
         return tuple(one for one in self.images if one.partition is partition)
 
-    def split(self) -> BenchmarkSplit:
-        """The partitions as a benchmark split, one sequence per group and source."""
-
-        def sequences(partition: Partition) -> tuple[BenchmarkSequence, ...]:
-            grouped: dict[tuple[str, UUID], list[str]] = {}
-            for one in self.images_in(partition):
-                grouped.setdefault((one.group, one.source_id), []).append(one.content_hash)
-            return tuple(
-                BenchmarkSequence(name=name, source_id=source, content_hashes=tuple(hashes))
-                for (name, source), hashes in grouped.items()
-            )
-
-        held_out = sequences(Partition.HELD_OUT)
-        if not held_out:
-            raise FixtureInvalid("a fixture needs at least one held-out image")
-        return BenchmarkSplit(train=sequences(Partition.ADAPTIVE), evaluation=held_out)
-
     def assert_isolated(self) -> None:
         """Refuse held-out images that share a group, a source or bytes with an adaptive one.
 
+        Images on one side may share a group, a source or bytes; only the two sides are compared,
+        and groups compare case-insensitively.
+
         Raises:
-            BenchmarkLeakage: naming the two groups and what they share.
+            BenchmarkLeakage: naming the two images and what they share.
             FixtureInvalid: the fixture has no held-out image.
         """
-        self.split().assert_disjoint()
+        held_out = self.images_in(Partition.HELD_OUT)
+        if not held_out:
+            raise FixtureInvalid("a fixture needs at least one held-out image")
+        adaptive = self.images_in(Partition.ADAPTIVE)
+        keys: dict[tuple[str, object], FixtureImage] = {}
+        for one in adaptive:
+            for key in _keys(one):
+                keys.setdefault(key, one)
+        for one in held_out:
+            for key in _keys(one):
+                other = keys.get(key)
+                if other is not None:
+                    raise BenchmarkLeakage(
+                        f"held-out image {one.name!r} and adaptive image {other.name!r} share a "
+                        f"{key[0]} ({key[1]}); an image belongs to one side of the split"
+                    )
+
+
+def _keys(one: FixtureImage) -> list[tuple[str, object]]:
+    return [
+        ("group", one.group.casefold()),
+        ("source", one.source_id),
+        ("content hash", one.content_hash),
+    ]
 
 
 def _dump(counts: dict[Partition, PartitionCount]) -> str:
@@ -321,7 +330,8 @@ def judge(
 ) -> Judgement:
     """Decide what one prediction on ``image`` is under ``rule``.
 
-    A reference only competes when its geometry is measurable against the prediction's. The
+    A mask or polygon reference is measured under its own metric against a prediction of the same
+    geometry, and by box IoU against its extent otherwise. The
     best overlap at or above the threshold is a ``match``, unless that reference is itself
     ambiguous or a second reference is within ``tie_margin`` of it (and within the band), in
     which case the answer is ``ambiguous``. An overlap within ``threshold_band`` below the
@@ -334,6 +344,8 @@ def judge(
         if rule.class_aware and reference.label_class != label_class:
             continue
         value = overlap(_METRIC_OF[reference.kind], reference.shape(), shape)
+        if value is None:
+            value = overlap(GeometryMetric.BOX_IOU, reference.bbox, bbox)
         if value is not None and value > 0.0:
             scored.append((value, reference))
     scored.sort(key=lambda pair: (-pair[0], pair[1].id))
