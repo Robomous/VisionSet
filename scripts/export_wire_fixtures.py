@@ -32,6 +32,10 @@ tidiness would churn three paths for nothing.
 `wire_pose.json` carries simulated pose labels and proposals for the browser
 suites; `build_pose_fixture` says how to seed a real server with them.
 
+`wire_sequences.json` carries the REST exchanges of the sequence parity scenarios
+that the editor's propagation hooks replay; `tests/surfaces/_editor_fixture.py`
+says how they are recorded.
+
 Usage: uv run python scripts/export_wire_fixtures.py
 """
 
@@ -562,11 +566,21 @@ def build_pose_fixture() -> dict[str, Any]:
     }
 
 
+def build_sequence_exchanges() -> dict[str, Any]:
+    # Imported here: it builds workspaces and the REST app, which the other builders never need.
+    from tests.surfaces._editor_fixture import build
+
+    return build()
+
+
+SEQUENCES_PATH = "tests/fixtures/wire_sequences.json"
+
 OUTPUTS: dict[str, Callable[[], Any]] = {
     OUTPUT_PATH: build_fixture,
     CAPABILITIES_PATH: build_capabilities,
     RLE_PATH: build_rle_vectors,
     POSE_PATH: build_pose_fixture,
+    SEQUENCES_PATH: build_sequence_exchanges,
 }
 
 
