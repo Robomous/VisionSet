@@ -75,9 +75,10 @@ def resolve_scope(
     Raises:
         ProjectNotFound: no such project in this workspace.
         AssetNotFound: an asset scope names an asset of no such project.
-        FrameOccurrenceNotFound: an occurrence that does not exist, or is not the scoped asset's.
+        FrameOccurrenceNotFound: an occurrence that does not exist, or is not the scoped asset's
+            or the selection batch's.
         BatchNotFound: no such batch in this project.
-        AssetNotInBatch: a selection names an asset or occurrence its batch does not hold.
+        AssetNotInBatch: a selection names an asset its batch does not hold.
         ReleaseNotFound: no such release of this project's dataset.
         DiscoveryScopeNotReady: a draft batch, or an asset scope in a project with no schema.
         EmptyDiscoveryScope: a selection, or a batch, that names no unit.
@@ -177,11 +178,9 @@ def _batch(
             raise AssetNotInBatch(f"batch {batch.name!r} does not hold asset {stray[0]}")
         for occurrence_id in scope.occurrence_ids:
             occurrence = uow.frame_occurrences.get(occurrence_id)
-            if occurrence is None:
-                raise FrameOccurrenceNotFound(f"no frame occurrence {occurrence_id}")
-            if occurrence.asset_id not in members:
-                raise AssetNotInBatch(
-                    f"batch {batch.name!r} does not hold the asset of occurrence {occurrence_id}"
+            if occurrence is None or occurrence.asset_id not in members:
+                raise FrameOccurrenceNotFound(
+                    f"batch {batch.name!r} holds no such frame occurrence"
                 )
             occurrences[occurrence_id] = occurrence.asset_id
         whole = frozenset(scope.asset_ids)

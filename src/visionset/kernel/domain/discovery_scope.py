@@ -37,13 +37,9 @@ MAX_DISCOVERY_UNITS: Final = 10_000
 
 
 class DiscoveryScopeKind(StrEnum):
-    #: One asset of a project, wholly or at the occurrences named.
     ASSET = "asset"
-    #: Every member of a batch.
     BATCH = "batch"
-    #: Assets and frame occurrences inside one batch.
     SELECTION = "selection"
-    #: The members of a published release, as frozen.
     RELEASE = "release"
 
 
@@ -173,6 +169,7 @@ class ScopedAsset:
 
     asset_id: UUID
     review: AssetReview
+    frame: tuple[int, int] | None
     #: ``(annotation id, annotation revision, provenance, confidence)`` per label.
     labels: tuple[tuple[str, str, str, float | None], ...]
 
@@ -202,7 +199,12 @@ def discovery_scope_revision(
             "schema_version": schema_version,
             "frozen_as": frozen_as,
             "assets": sorted(
-                [str(one.asset_id), one.review.value, sorted(list(label) for label in one.labels)]
+                [
+                    str(one.asset_id),
+                    one.review.value,
+                    None if one.frame is None else list(one.frame),
+                    sorted(list(label) for label in one.labels),
+                ]
                 for one in assets
             ),
             "occurrences": sorted([str(key), str(value)] for key, value in occurrences.items()),

@@ -583,16 +583,16 @@ class QualityService:
         An open batch is ``editable``; a completed batch, a release or a lone asset is
         ``diagnostic``. A release is judged on its frozen labels, every member it did not
         consent to as unreviewed counting as judged. ``scope_revision`` changes when a label,
-        a review, the batch state or the pin changes; ``expected_revision`` and
+        a review, a frame size, the batch state or the pin changes; ``expected_revision`` and
         ``expected_schema_version`` refuse a run against a scope that moved since it was read.
 
         Raises:
             ProjectNotFound: no such project in this workspace.
             AssetNotFound: an asset scope names no asset of the project.
             FrameOccurrenceNotFound: a named occurrence does not exist, or is not the scoped
-                asset's.
+                asset's or the selection batch's.
             BatchNotFound: no such batch in the project.
-            AssetNotInBatch: a selection names an asset or occurrence outside its batch.
+            AssetNotInBatch: a selection names an asset outside its batch.
             ReleaseNotFound: no such release of the project's dataset.
             DiscoveryScopeNotReady: a draft batch, or an asset in a project with no schema.
             EmptyDiscoveryScope: a selection naming nothing.
@@ -636,6 +636,7 @@ class QualityService:
                 ScopedAsset(
                     asset_id=asset_id,
                     review=reviews[asset_id],
+                    frame=resolved.frames.get(asset_id),
                     labels=tuple(
                         (str(one.id), annotation_revision(one), one.provenance, one.confidence)
                         for one in stored[asset_id]

@@ -540,8 +540,8 @@ per-person authorization, so another project's or workspace's batch, asset or re
 
 | Code | When |
 | --- | --- |
-| `ASSET_NOT_IN_BATCH` | a selection names an asset, or an occurrence of an asset, its batch does not hold |
-| `FRAME_OCCURRENCE_NOT_FOUND` | a named occurrence does not exist, or is not the scoped asset's |
+| `ASSET_NOT_IN_BATCH` | a selection names an asset its batch does not hold |
+| `FRAME_OCCURRENCE_NOT_FOUND` | a named occurrence does not exist, is not the scoped asset's, or is not in the selection's batch. These read the same, and the message echoes no id, so a caller cannot tell an unknown occurrence from one of another project |
 | `DISCOVERY_SCOPE_NOT_READY` | a draft batch, or an asset scope in a project with no schema |
 | `EMPTY_DISCOVERY_SCOPE` | a selection that names nothing. Evidence that names nothing is not refused: it gives an empty report |
 | `LABEL_CLASS_NOT_IN_SCHEMA` | an in-scope prediction names a class the scope's schema does not declare, such as a class published after a batch completed |
@@ -553,8 +553,9 @@ per-person authorization, so another project's or workspace's batch, asset or re
 of the scope's assets, whose `subject_id` is the asset, batch or release id.
 
 - `scope_revision` is a SHA-256 digest of what was read: the scope, the mode, the batch state, the
-  schema version, a release's manifest hash, the units, and for each asset how far a person
-  judged it and each label's id,
+  schema version, a release's manifest hash, the units and the occurrences named with the asset
+  each belongs to, and for each asset its frame size, how far a person judged it and each
+  label's id,
   [revision](annotations.md#keyframes-a-judged-annotation-at-an-occurrence), provenance and
   confidence. It carries no time.
 - `evidence_revision` is a SHA-256 digest of the supplied evidence, in any order, and the

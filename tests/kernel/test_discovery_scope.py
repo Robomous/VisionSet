@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -28,6 +28,7 @@ from visionset.kernel.domain import (
     Annotation,
     AssetProgress,
     BatchState,
+    DatasetMember,
     DiscoveryMode,
     DiscoveryScope,
     DiscoveryScopeKind,
@@ -221,15 +222,56 @@ def test_out_of_project_and_out_of_workspace_scopes_read_as_not_found(
         scoped.discover(DiscoveryScope.release(uuid4()))
 
 
+def test_a_release_of_another_project_reads_as_not_found(scoped: Scoped) -> None:
+    other = ProjectService(scoped.workspace).create("other")
+    SchemaService(scoped.workspace).create_version(other.id, [CAR, VAN])
+    (frame,) = clip_in(scoped, other.id)
+    other_dataset = ProjectService(scoped.workspace).get_dataset(other.id)
+    with scoped.workspace.unit_of_work() as uow:
+        uow.dataset_members.add(DatasetMember(dataset_id=other_dataset.id, asset_id=frame.asset_id))
+    release = ReleaseService(scoped.workspace).publish(other_dataset.id, "v1")
+    with pytest.raises(ReleaseNotFound):
+        scoped.discover(DiscoveryScope.release(release.id))
+    assert scoped.discover(DiscoveryScope.release(release.id), project_id=other.id).project_id == (
+        other.id
+    )
+
+
+def clip_in(scoped: Scoped, project_id: UUID) -> list[FrameOccurrence]:
+    home = scoped.project
+    scoped.project = ProjectService(scoped.workspace).get(project_id)
+    try:
+        return scoped.clip([9])[1]
+    finally:
+        scoped.project = home
+
+
 def test_a_selection_outside_its_batch_is_refused(scoped: Scoped) -> None:
     scoped.open()
     _, (stray,) = scoped.clip([9])
     with pytest.raises(AssetNotInBatch):
         scoped.discover(DiscoveryScope.selection(scoped.batch_id, [stray.asset_id]))
-    with pytest.raises(AssetNotInBatch):
+    with pytest.raises(FrameOccurrenceNotFound):
         scoped.discover(DiscoveryScope.selection(scoped.batch_id, occurrence_ids=[stray.id]))
     with pytest.raises(FrameOccurrenceNotFound):
         scoped.discover(DiscoveryScope.selection(scoped.batch_id, occurrence_ids=[uuid4()]))
+
+
+def test_a_foreign_occurrence_and_an_unknown_one_are_indistinguishable(scoped: Scoped) -> None:
+    scoped.open()
+    other = ProjectService(scoped.workspace).create("other")
+    SchemaService(scoped.workspace).create_version(other.id, [CAR, VAN])
+    (foreign,) = clip_in(scoped, other.id)
+
+    refused = []
+    for occurrence_id in (foreign.id, uuid4()):
+        with pytest.raises(FrameOccurrenceNotFound) as caught:
+            scoped.discover(
+                DiscoveryScope.selection(scoped.batch_id, occurrence_ids=[occurrence_id])
+            )
+        assert str(occurrence_id) not in str(caught.value)
+        refused.append((ERROR_CODES[type(caught.value)], str(caught.value)))
+    assert refused[0] == refused[1]
 
 
 def test_evidence_outside_a_selection_is_counted_and_not_weighed(scoped: Scoped) -> None:
@@ -334,6 +376,9 @@ def test_a_rejected_suggestion_passed_back_as_a_negative_reranks(scoped: Scoped)
 
 def test_scoped_discovery_writes_nothing(scoped: Scoped) -> None:
     job_id = scoped.open()
+    scoped.batches.finish(scoped.batch_id)
+    DatasetService(scoped.workspace).promote(scoped.batch_id)
+    release = ReleaseService(scoped.workspace).publish(scoped.dataset_id, "v1")
 
     def state() -> object:
         with scoped.workspace.unit_of_work() as uow:
@@ -342,8 +387,12 @@ def test_scoped_discovery_writes_nothing(scoped: Scoped) -> None:
                     list(uow.annotations.list(one.asset_id))
                     for one in (scoped.labeled, scoped.empty)
                 ],
+                [uow.assets.get(one.asset_id) for one in (scoped.labeled, scoped.empty)],
                 uow.annotation_jobs.get(job_id),
                 uow.batches.get(scoped.batch_id),
+                uow.datasets.list(),
+                uow.dataset_members.list(scoped.dataset_id),
+                uow.releases.list(),
             )
 
     before = state()
@@ -351,6 +400,61 @@ def test_scoped_discovery_writes_nothing(scoped: Scoped) -> None:
         DiscoveryScope.batch(scoped.batch_id),
         DiscoveryScope.selection(scoped.batch_id, [scoped.labeled.asset_id]),
         DiscoveryScope.asset(scoped.empty.asset_id),
+        DiscoveryScope.release(release.id),
     ):
         scoped.discover(scope, scoped.missed())
     assert state() == before
+    assert ReleaseService(scoped.workspace).verify(release.id).ok
+
+
+def _delete_label(scoped: Scoped, job_id: UUID) -> None:
+    with scoped.workspace.unit_of_work() as uow:
+        (label,) = uow.annotations.list(scoped.labeled.asset_id)
+    AnnotationService(scoped.workspace).delete(job_id, [label.id])
+
+
+def _change_review(scoped: Scoped, job_id: UUID) -> None:
+    scoped.jobs.mark(job_id, scoped.empty.asset_id, AssetProgress.SKIPPED)
+
+
+def _repin(scoped: Scoped, job_id: UUID) -> None:
+    SchemaService(scoped.workspace).create_version(scoped.project.id, [CAR, VAN, BUS])
+    scoped.batches.repin(scoped.batch_id)
+
+
+def _change_membership(scoped: Scoped, job_id: UUID) -> None:
+    _, (extra,) = scoped.clip([9])
+    with scoped.workspace.unit_of_work() as uow:
+        uow.add_batch_assets(scoped.batch_id, [extra.asset_id])
+
+
+def _resize(scoped: Scoped, job_id: UUID) -> None:
+    with scoped.workspace.unit_of_work() as uow:
+        asset = uow.assets.get(scoped.labeled.asset_id)
+        assert asset is not None
+        uow.assets.update(asset.model_copy(update={"width": 640, "height": 480}))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [_delete_label, _change_review, _repin, _change_membership, _resize],
+)
+def test_the_scope_revision_moves_with_what_a_run_read(
+    scoped: Scoped, change: Callable[[Scoped, UUID], None]
+) -> None:
+    job_id = scoped.open()
+    scope = DiscoveryScope.batch(scoped.batch_id)
+    before = scoped.discover(scope)
+    change(scoped, job_id)
+    after = scoped.discover(scope)
+    assert after.scope_revision != before.scope_revision
+    with pytest.raises(DiscoveryScopeStale):
+        scoped.discover(scope, expected_revision=before.scope_revision)
+
+
+def test_an_asset_scope_in_a_project_with_no_schema_is_not_ready(scoped: Scoped) -> None:
+    bare = ProjectService(scoped.workspace).create("bare")
+    (frame,) = clip_in(scoped, bare.id)
+    with pytest.raises(DiscoveryScopeNotReady) as caught:
+        scoped.discover(DiscoveryScope.asset(frame.asset_id), project_id=bare.id)
+    assert ERROR_CODES[type(caught.value)] == "DISCOVERY_SCOPE_NOT_READY"
