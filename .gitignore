@@ -111,3 +111,10 @@ graphify-out/
 # how a real untracked file gets missed.
 .playwright-mcp/
 *-demo.png
+
+# Agent private/local files
+.agents/skills/private-*/
+.claude/skills/private-*/
+AGENTS.local.md
+CLAUDE.local.md
+.claude/settings.local.json
