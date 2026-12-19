@@ -159,11 +159,12 @@ ClassMinimumConfidenceOption = Annotated[
         help="A floor of its own for one schema class, replacing --minimum-confidence for "
         "that class only; repeat for several. FLOOR is in [0, 1] and is a cut on an "
         "uncalibrated model score, not a probability: a score equal to it is kept. Nothing "
-        "is accepted by it; what clears it stays pre_labeled for review. A class the schema "
-        "lacks, or the run does not write, is refused before any model loads.",
+        "is accepted by it: a run leaves what clears it pre_labeled for review, and a "
+        "proposal is stored only by inference accept. A class the schema lacks, or the run "
+        "does not write, is refused before any model loads.",
     ),
 ]
-"""Per-class floors for a pre-label run. Shared by every launch."""
+"""Per-class floors. Shared by every launch and ``inference propose``."""
 
 
 def class_floors_of(values: list[str] | None) -> dict[str, float] | None:

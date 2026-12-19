@@ -451,6 +451,10 @@ def propose_annotations(
 
     With `pipeline`, its stages say what runs, as `POST /inference/pipelines/validate`
     checks them; the two pairs above are its built-in forms and propose the same.
+
+    `class_minimum_confidence` replaces the run's floor (a pipeline's detector's)
+    for the classes named; `origin` records both. A value outside [0, 1], a class
+    the schema lacks or one the plan does not write is refused before any model loads.
     """
     geometries = None if body.geometries is None else frozenset(body.geometries)
     class_geometries = (
@@ -476,6 +480,7 @@ def propose_annotations(
                 geometries=geometries,
                 class_geometries=class_geometries,
                 minimum_confidence=body.minimum_confidence,
+                class_minimum_confidence=body.class_minimum_confidence,
                 label_policy=label_policy,
             )
         )
@@ -492,6 +497,7 @@ def propose_annotations(
                 geometries=geometries,
                 class_geometries=class_geometries,
                 minimum_confidence=body.minimum_confidence,
+                class_minimum_confidence=body.class_minimum_confidence,
                 label_policy=label_policy,
             )
         )
@@ -508,6 +514,7 @@ def propose_annotations(
                 geometries=geometries,
                 class_geometries=class_geometries,
                 minimum_confidence=body.minimum_confidence,
+                class_minimum_confidence=body.class_minimum_confidence,
                 label_policy=label_policy,
             )
         )
@@ -521,6 +528,7 @@ def propose_annotations(
         geometries=geometries,
         class_geometries=class_geometries,
         minimum_confidence=body.minimum_confidence,
+        class_minimum_confidence=body.class_minimum_confidence,
         label_policy=label_policy,
     )
     return ProposalSetOut.of(proposed)

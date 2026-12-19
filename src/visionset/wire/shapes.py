@@ -727,6 +727,8 @@ class ProposalOrigin(TypedDict):
     task: str | None
     runtime: str | None
     components: list[OriginComponent]
+    minimum_confidence: float | None
+    class_minimum_confidence: dict[str, float] | None
 
 
 @closed

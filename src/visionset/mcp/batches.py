@@ -467,9 +467,10 @@ ClassMinimumConfidenceChoice = Annotated[
             'A floor of its own per class, e.g. {"car": 0.6}, replacing `minimum_confidence` '
             "for that class only; a class not named keeps the run's floor. Each is in "
             "[0, 1] and is a cut on an uncalibrated model score, not a probability: a score "
-            "equal to it is kept. Nothing is accepted by it: what clears a floor stays "
-            "`pre_labeled` for review, and each label's `inference.minimum_confidence` "
-            "records the floor it cleared. A class the schema lacks or the run does not "
+            "equal to it is kept. Nothing is accepted by it: a pre-label run leaves what "
+            "clears it `pre_labeled` for review, a proposal is stored only when accepted, "
+            "and each label's `inference.minimum_confidence` records the floor it cleared. "
+            "A class the schema lacks or the run does not "
             "write is refused (LABEL_CLASS_NOT_IN_SCHEMA, INVALID_CONFIDENCE_FLOOR) before "
             "any model loads."
         )

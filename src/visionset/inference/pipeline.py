@@ -25,10 +25,14 @@ from visionset.inference.masks import shapes_from
 from visionset.inference.pipeline_specs import validate_pipeline
 from visionset.inference.prelabel import (
     RegionDrop,
+    checked_class_floors,
     class_by_answer,
+    floor_for,
+    lowest_floor,
     mapped_class,
     minimum_confidence_for,
     plan_for,
+    require_class_floors,
     require_detectable_schema,
 )
 from visionset.inference.proposals import ProposalSet
@@ -94,6 +98,7 @@ def propose_pipeline(
     minimum_confidence: float | None = None,
     segmenter_minimum_confidence: float = 0.0,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
     pool: ProviderPool | None = None,
 ) -> ProposalSet:
     """What a detector finds on one asset of a job, outlined by a segmenter, written nowhere.
@@ -101,8 +106,11 @@ def propose_pipeline(
     One proposal per detection the segmenter outlined, in the detector's order,
     each separately acceptable. ``minimum_confidence`` is the detector's floor
     (the pre-label default when ``None``); ``segmenter_minimum_confidence`` is the
-    segmenter's own. A detection the segmenter could not outline is counted in
-    ``instances_unsegmented``; none found means the segmenter is never asked.
+    segmenter's own. ``class_minimum_confidence`` replaces the detector's floor for
+    the classes named, as :func:`~visionset.inference.propose`'s does; the
+    segmenter's floor is never per class. A detection the segmenter could not
+    outline is counted in ``instances_unsegmented``; none found means the
+    segmenter is never asked.
 
     At most :data:`MAX_SEGMENTED_DETECTIONS` detections are sent: the most
     confident, ties keeping the detector's order. The rest are counted in
@@ -143,6 +151,9 @@ def propose_pipeline(
         SchemaHasNoDetectableClass: no class of the pinned schema takes an outline.
         UnsupportedMedia: the asset is a point cloud, which has no pixels to read.
         SegmenterAnswerMisaligned: the segmenter did not answer one segment per box.
+        InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
+            or names a class the plan does not write.
+        LabelClassNotInSchema: a per-class floor names a class the schema lacks.
     """
     if detector_connection_id == segmenter_connection_id:
         raise PipelineConnectionReused(
@@ -162,6 +173,7 @@ def propose_pipeline(
         minimum_confidence=minimum_confidence,
         segmenter_minimum_confidence=segmenter_minimum_confidence,
         label_policy=label_policy,
+        class_minimum_confidence=class_minimum_confidence,
         pool=pool,
     )
 
@@ -180,6 +192,7 @@ def run_segmentation_pipeline(
     segmenter_minimum_confidence: float,
     label_policy: LabelPolicy,
     pool: ProviderPool | None,
+    class_minimum_confidence: Mapping[str, float] | None = None,
 ) -> ProposalSet:
     """:func:`propose_pipeline` for a detector-and-segmenter ``spec``, validated here first.
 
@@ -189,6 +202,7 @@ def run_segmentation_pipeline(
         PipelineRevisionMismatch: a stage's connection no longer runs its pin.
         Every other error :func:`propose_pipeline` raises, in the same order.
     """
+    class_floors = checked_class_floors(class_minimum_confidence)
     resolved = pool or resident()
     validated = validate_pipeline(
         workspace,
@@ -208,6 +222,7 @@ def run_segmentation_pipeline(
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
     schema = require_detectable_schema(workspace, batch, produces, composite.tasks)
     plan = plan_for(schema, composite, class_geometries)
+    require_class_floors(schema, plan, class_floors)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))
 
@@ -235,7 +250,7 @@ def run_segmentation_pipeline(
                 PredictionRequest(
                     targets=(target,),
                     prompt=TextPrompt(phrases=plan.asked),
-                    minimum_confidence=floor,
+                    minimum_confidence=lowest_floor(floor, class_floors),
                     task=Task.DETECT,
                     geometries=frozenset({GeometryType.BBOX}),
                     label_policy=label_policy,
@@ -250,7 +265,7 @@ def run_segmentation_pipeline(
     kept: list[tuple[str, float, str, BboxGeometry]] = []
     discarded = out_of_bounds = 0
     for region in () if found is None else found.regions:
-        if region.confidence < floor:
+        if region.confidence < floor_for(classes.get(region.label.casefold()), floor, class_floors):
             continue
         label_class = mapped_class(region, classes=classes, admits=boxes_only)
         if isinstance(label_class, RegionDrop) or not isinstance(region.geometry, BboxGeometry):
@@ -307,6 +322,7 @@ def run_segmentation_pipeline(
         prompt=ModelCapability.BOX_SUGGEST,
         task=Task.SEGMENT,
         runtime=segmenter.recorded_runtime,
+        class_minimum_confidence=class_floors,
         components=(
             pipeline_stage(
                 detector,

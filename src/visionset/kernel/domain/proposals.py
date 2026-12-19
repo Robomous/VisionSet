@@ -7,9 +7,10 @@ part-way, writes nothing by construction.
 
 **The proposal carries its own proof.** Each id is derived from what the
 proposal says and from :class:`ProposalOrigin` — the job, the asset's content,
-the pinned schema version and the exact model revision it was made against. An
-acceptance sends the proposals back with their origin, the id is derived again,
-and a proposal that was edited or made against another state does not match.
+the pinned schema version, the exact model revision and the score floors it was
+made against. An acceptance sends the proposals back with their origin, the id is
+derived again, and a proposal that was edited or made against another state does
+not match.
 What the origin names is then compared with what is stored *now*, which is what
 refuses a stale proposal. The digest is not a signature: any client can already
 write a model-provenance label through the ordinary write, so it proves
@@ -24,12 +25,16 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, Final
+from typing import Annotated, Any, Final
 from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from visionset.kernel.domain.annotation import InferenceProvenance, OriginComponent
+from visionset.kernel.domain.annotation import (
+    ComponentRole,
+    InferenceProvenance,
+    OriginComponent,
+)
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
 from visionset.kernel.domain.offers import ModelCapability
@@ -75,6 +80,32 @@ class ProposalOrigin(BaseModel):
     #: The stages of a composite pipeline in run order; empty for one model. The
     #: last is the one named by ``connection_id`` and ``model_id`` above.
     components: tuple[OriginComponent, ...] = ()
+    #: The run-wide score floor one model's answer was cut at: a cut on an
+    #: uncalibrated score, never a probability. ``None`` for a pipeline, whose
+    #: detector stage's ``minimum_confidence`` parameter records it, and in an
+    #: origin made before floors were recorded.
+    minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    #: Floors replacing the run-wide one for the classes named; ``None`` when the
+    #: request set none.
+    class_minimum_confidence: dict[str, Annotated[float, Field(ge=0.0, le=1.0)]] | None = None
+
+    @property
+    def run_floor(self) -> float | None:
+        """The run-wide floor, wherever the origin records it; ``None`` when it does not."""
+        if self.minimum_confidence is not None:
+            return self.minimum_confidence
+        for stage in self.components:
+            if stage.component.role is ComponentRole.DETECTOR:
+                value = stage.component.parameters.get("minimum_confidence")
+                if isinstance(value, int | float) and not isinstance(value, bool):
+                    return float(value)
+        return None
+
+    def floor_of(self, label_class: str) -> float | None:
+        """The floor a proposal of ``label_class`` cleared, or ``None`` when none was recorded."""
+        if self.class_minimum_confidence and label_class in self.class_minimum_confidence:
+            return self.class_minimum_confidence[label_class]
+        return self.run_floor
 
     @classmethod
     def read(cls, raw: Mapping[str, Any]) -> ProposalOrigin:
@@ -133,8 +164,12 @@ def proposal_id(
 ) -> UUID:
     """The id a proposal with this content, made against this origin, has."""
     origin_content = origin.model_dump(mode="json")
+    # Fields an older origin lacks stay out of the digest when unset, so its ids still derive.
     if not origin.components:
         del origin_content["components"]
+    for floors in ("minimum_confidence", "class_minimum_confidence"):
+        if origin_content[floors] is None:
+            del origin_content[floors]
     canonical = json.dumps(
         {
             "origin": origin_content,

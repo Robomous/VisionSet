@@ -168,6 +168,18 @@ def checked_class_floors(floors: Mapping[str, float] | None) -> dict[str, float]
     return {name: float(value) for name, value in floors.items()}
 
 
+def floor_for(label_class: str | None, floor: float, floors: Mapping[str, float] | None) -> float:
+    """The floor a region of ``label_class`` must clear: its class's own, else the run's."""
+    if label_class is None or not floors:
+        return floor
+    return floors.get(label_class, floor)
+
+
+def lowest_floor(floor: float, floors: Mapping[str, float] | None) -> float:
+    """The floor a model is asked at: the lowest in play, so no class floor is starved."""
+    return min([floor, *(floors or {}).values()])
+
+
 def require_class_floors(
     schema: AnnotationSchema, plan: PreLabelPlan, floors: Mapping[str, float] | None
 ) -> None:
@@ -1354,7 +1366,7 @@ def execute_pre_label(
     offers = prepared.offers
     floor = prepared.minimum_confidence
     class_floors = parameters.class_minimum_confidence or {}
-    request_floor = min([floor, *class_floors.values()])
+    request_floor = lowest_floor(floor, class_floors)
     plan = target.plan
     schema = target.schema
     task = parameters.task
@@ -1389,7 +1401,7 @@ def execute_pre_label(
     runtime = connection.recorded_runtime
 
     def floor_of(label_class: str | None) -> float:
-        return floor if label_class is None else class_floors.get(label_class, floor)
+        return floor_for(label_class, floor, class_floors)
 
     def admitted(annotations: list[Annotation]) -> list[Annotation]:
         return [

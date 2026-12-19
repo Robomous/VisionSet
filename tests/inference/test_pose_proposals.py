@@ -19,7 +19,7 @@ from tests.fixtures.pose import (
 from tests.inference.test_prelabel import Fixture
 from tests.inference.test_proposals import OfferedPool
 
-from visionset.inference import propose
+from visionset.inference import DEFAULT_MINIMUM_CONFIDENCE, propose
 from visionset.inference.prelabel import pre_label
 from visionset.inference.proposals import ProposalSet
 from visionset.kernel import KeypointCountMismatch
@@ -54,6 +54,7 @@ HOW = InferenceProvenance(
     task=Task.POSE,
     prompt=ModelCapability.CLASS_LIST,
     runtime="http",
+    minimum_confidence=DEFAULT_MINIMUM_CONFIDENCE,
 )
 
 

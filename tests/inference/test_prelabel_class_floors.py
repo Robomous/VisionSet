@@ -1,4 +1,4 @@
-"""Per-class confidence floors on a pre-label run (#1757)."""
+"""Per-class confidence floors on a pre-label run and on proposals (#1757)."""
 
 from __future__ import annotations
 
@@ -18,28 +18,45 @@ from tests.inference.test_prelabel import (
 )
 
 from visionset.inference import (
+    DEFAULT_MINIMUM_CONFIDENCE,
     PreLabelParameters,
+    ProposalSet,
     pre_label,
     pre_label_recorded,
     prepare_job_launch,
+    propose,
 )
-from visionset.kernel import InvalidConfidenceFloor, LabelClassNotInSchema, PreLabelRunConflict
+from visionset.kernel import (
+    InvalidConfidenceFloor,
+    LabelClassNotInSchema,
+    PreLabelRunConflict,
+    ProposalMismatch,
+)
 from visionset.kernel.adapters._mappers import inference_provenance_id
 from visionset.kernel.domain import (
     PRE_LABEL_CLASS_CONFIDENCE_KEY,
     PRE_LABEL_JOB_TYPE,
+    AcceptIntent,
     AssetPrediction,
+    AssetProgress,
     BackgroundJob,
+    BboxGeometry,
     GeometryType,
     InferenceConnection,
     InferenceProvenance,
     LabelClass,
     LabelPolicy,
+    ModelCapability,
     PredictedRegion,
     PredictionRequest,
+    ProposalOrigin,
+    Task,
     pre_label_job_payload,
     pre_label_run_differences,
+    proposal_id,
 )
+from visionset.kernel.services import ProposalService
+from visionset.wire import proposal_set
 
 CAR = LabelClass(name="car", geometries=(GeometryType.BBOX,))
 BUS = LabelClass(name="bus", geometries=(GeometryType.BBOX,))
@@ -57,8 +74,10 @@ class RecordingPool(FakeProviderPool):
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)  # type: ignore[arg-type]
         self.asked: list[PredictionRequest] = []
+        self.built = 0
 
     def get(self, connection: object, *, workspace_root: Path) -> object:
+        self.built += 1
         return RecordingProvider(self)
 
 
@@ -323,3 +342,184 @@ def test_a_provenance_record_without_a_floor_keeps_its_stored_identity() -> None
     assert inference_provenance_id(base) != inference_provenance_id(
         base.model_copy(update={"minimum_confidence": 0.5})
     )
+
+
+# --- proposals -----------------------------------------------------------------
+
+
+def _proposed(fixture: Fixture, **options: object) -> ProposalSet:
+    return propose(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        asset_id=fixture.assets[0],
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,  # type: ignore[arg-type]
+        **options,  # type: ignore[arg-type]
+    )
+
+
+def _floors_accepted(fixture: Fixture, proposed: ProposalSet) -> dict[str, float | None]:
+    ProposalService(fixture.workspace).accept(fixture.job_id, proposed.origin, proposed.proposals)
+    return {
+        one.label_class: None if one.inference is None else one.inference.minimum_confidence
+        for one in fixture.annotations_on(fixture.assets[0])
+    }
+
+
+@pytest.mark.parametrize(
+    ("score", "floor", "kept"),
+    [(0.6, 0.6, True), (0.6, 0.6000000001, False), (0.0, 0.0, True), (1.0, 1.0, True)],
+)
+def test_a_proposal_scoring_its_class_floor_is_proposed_and_one_below_it_is_not(
+    tmp_path: Path, score: float, floor: float, kept: bool
+) -> None:
+    fixture = _fixture(tmp_path, (_region("car", score),))
+    try:
+        proposed = _proposed(
+            fixture, minimum_confidence=0.0, class_minimum_confidence={"car": floor}
+        )
+        assert [one.label_class for one in proposed.proposals] == (["car"] if kept else [])
+    finally:
+        fixture.close()
+
+
+def test_a_proposal_class_floor_replaces_the_run_floor_and_rides_in_the_origin(
+    detected: Fixture,
+) -> None:
+    floors = {"car": 0.3, "bus": 0.8}
+    proposed = _proposed(detected, minimum_confidence=0.5, class_minimum_confidence=floors)
+
+    assert {one.label_class for one in proposed.proposals} == {"car", "tram"}
+    assert {one.minimum_confidence for one in detected.pool.asked} == {0.3}  # type: ignore[attr-defined]
+    assert (proposed.origin.minimum_confidence, proposed.origin.class_minimum_confidence) == (
+        0.5,
+        floors,
+    )
+    assert detected.annotations_on(detected.assets[0]) == []
+    assert detected.job().progress[detected.assets[0]] is AssetProgress.UNANNOTATED
+    assert _floors_accepted(detected, proposed) == {"car": 0.3, "tram": 0.5}
+
+
+def test_an_uncalibrated_score_is_cut_as_given_and_never_named_a_probability(
+    detected: Fixture,
+) -> None:
+    proposed = _proposed(detected, class_minimum_confidence={"bus": 0.65})
+
+    assert {one.label_class: one.confidence for one in proposed.proposals} == {
+        "car": 0.4,
+        "bus": 0.7,
+        "tram": 0.6,
+    }
+    assert proposed.origin.minimum_confidence == DEFAULT_MINIMUM_CONFIDENCE
+    served = str(proposal_set(proposed)).casefold()
+    assert "probab" not in served
+    assert "calibrat" not in served
+    assert _floors_accepted(detected, proposed) == {
+        "bus": 0.65,
+        "car": DEFAULT_MINIMUM_CONFIDENCE,
+        "tram": DEFAULT_MINIMUM_CONFIDENCE,
+    }
+    assert {
+        one.label_class: one.confidence for one in detected.annotations_on(detected.assets[0])
+    } == {"car": 0.4, "bus": 0.7, "tram": 0.6}
+    assert detected.job().progress[detected.assets[0]] is AssetProgress.PRE_LABELED
+
+
+@pytest.mark.parametrize(
+    ("floors", "error"),
+    [
+        ({"plane": 0.5}, LabelClassNotInSchema),
+        ({"sign": 0.5}, InvalidConfidenceFloor),
+        ({"car": 1.01}, InvalidConfidenceFloor),
+        ({"car": math.nan}, InvalidConfidenceFloor),
+    ],
+)
+def test_a_proposal_floor_that_cannot_mean_what_it_says_is_refused_before_any_model_loads(
+    detected: Fixture, floors: dict[str, float], error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        _proposed(detected, class_minimum_confidence=floors)
+    assert detected.pool.built == 0  # type: ignore[attr-defined]
+    assert detected.pool.asked == []  # type: ignore[attr-defined]
+
+
+def test_an_origin_without_floors_derives_the_ids_it_always_has() -> None:
+    origin = ProposalOrigin(
+        job_id=UUID(int=10),
+        asset_id=UUID(int=11),
+        content_hash="a" * 64,
+        schema_version=2,
+        connection_id=UUID(int=1),
+        model_id="acme/detector",
+        model_revision="abc123",
+        model_ref="acme/detector@abc123",
+        prompt=ModelCapability.TEXT_DETECT,
+        task=Task.DETECT,
+        runtime="http",
+    )
+    made = {
+        "label_class": "car",
+        "confidence": 0.8,
+        "geometry": BboxGeometry(x=1, y=2, width=3, height=4),
+        "task": Task.DETECT,
+    }
+
+    assert str(proposal_id(origin, **made)) == "3709a6d4-7009-567e-94b6-1a9e72f83748"  # type: ignore[arg-type]
+    assert proposal_id(origin, **made) != proposal_id(  # type: ignore[arg-type]
+        origin.model_copy(update={"minimum_confidence": 0.0}), **made
+    )
+    assert proposal_id(origin, **made) != proposal_id(  # type: ignore[arg-type]
+        origin.model_copy(update={"class_minimum_confidence": {"car": 0.8}}), **made
+    )
+
+
+def _reissued(proposed: ProposalSet, origin: ProposalOrigin) -> ProposalSet:
+    return ProposalSet(
+        origin=origin,
+        plan=proposed.plan,
+        proposals=tuple(
+            one.model_copy(
+                update={
+                    "id": proposal_id(
+                        origin,
+                        label_class=one.label_class,
+                        confidence=one.confidence,
+                        geometry=one.geometry,
+                        task=one.task,
+                    )
+                }
+            )
+            for one in proposed.proposals
+        ),
+    )
+
+
+def test_an_origin_minted_before_floors_were_recorded_is_still_accepted(
+    detected: Fixture,
+) -> None:
+    proposed = _proposed(detected)
+    older = _reissued(
+        proposed,
+        proposed.origin.model_copy(
+            update={"minimum_confidence": None, "class_minimum_confidence": None}
+        ),
+    )
+
+    assert _floors_accepted(detected, older) == {"bus": None, "car": None, "tram": None}
+
+
+def test_a_proposal_whose_origin_floor_was_changed_is_refused(detected: Fixture) -> None:
+    proposed = _proposed(detected, class_minimum_confidence={"car": 0.3})
+    service = ProposalService(detected.workspace)
+    lowered = proposed.origin.model_copy(update={"class_minimum_confidence": {"car": 0.1}})
+    with pytest.raises(ProposalMismatch):
+        service.accept(detected.job_id, lowered, proposed.proposals)
+
+    raised = _reissued(
+        proposed, proposed.origin.model_copy(update={"class_minimum_confidence": {"car": 0.5}})
+    )
+    with pytest.raises(ProposalMismatch, match="below the floor"):
+        service.accept(
+            detected.job_id, raised.origin, raised.proposals, intent=AcceptIntent.REVIEWED
+        )
+    assert detected.annotations_on(detected.assets[0]) == []

@@ -163,10 +163,12 @@
     "instances_unsegmented": 0,
     "origin": {
       "asset_id": "e2c4bb82-b000-5ec5-ad24-0f8bbe164089",
+      "class_minimum_confidence": null,
       "components": [],
       "connection_id": "3eb342f9-3a8a-5ffb-af65-b18430fb57b5",
       "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "job_id": "fdb58140-6035-55f3-8f16-9ec55159ed66",
+      "minimum_confidence": null,
       "model_id": "simulated/pose-fixture",
       "model_ref": "simulated/pose-fixture@0",
       "model_revision": "0",

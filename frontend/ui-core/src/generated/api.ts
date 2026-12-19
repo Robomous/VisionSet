@@ -2257,6 +2257,10 @@ export interface paths {
          *
          *     With `pipeline`, its stages say what runs, as `POST /inference/pipelines/validate`
          *     checks them; the two pairs above are its built-in forms and propose the same.
+         *
+         *     `class_minimum_confidence` replaces the run's floor (a pipeline's detector's)
+         *     for the classes named; `origin` records both. A value outside [0, 1], a class
+         *     the schema lacks or one the plan does not write is refused before any model loads.
          */
         post: operations["propose_annotations"];
         delete?: never;
@@ -10874,6 +10878,10 @@ export interface components {
              * Format: uuid
              */
             asset_id: string;
+            /** Class Minimum Confidence */
+            class_minimum_confidence?: {
+                [key: string]: number;
+            } | null;
             /** Components */
             components?: components["schemas"]["OriginComponentBody"][];
             /**
@@ -10888,6 +10896,8 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
             /** Model Id */
             model_id: string;
             /** Model Ref */
@@ -10934,6 +10944,10 @@ export interface components {
             /** Class Geometries */
             class_geometries?: {
                 [key: string]: components["schemas"]["GeometryType"][];
+            } | null;
+            /** Class Minimum Confidence */
+            class_minimum_confidence?: {
+                [key: string]: number;
             } | null;
             /**
              * Connection Id

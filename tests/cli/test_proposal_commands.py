@@ -22,7 +22,12 @@ from tests.cli._flow import (
 from tests.inference._scripted_pose import install_pose_pool, person_class, reordered_person
 
 from visionset.cli import proposals
-from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, STUB_TEXT_REVISION
+from visionset.inference import (
+    DEFAULT_MINIMUM_CONFIDENCE,
+    STUB_MODEL_ID,
+    STUB_MULTI_REVISION,
+    STUB_TEXT_REVISION,
+)
 from visionset.kernel.domain import LabelPolicy
 from visionset.kernel.services import WORKSPACE_ENV_VAR, AnnotationService, WorkspaceService
 
@@ -78,7 +83,7 @@ def test_propose_writes_nothing_and_accept_stores_it_once(root: Path, tmp_path: 
         "task": "detect",
         "prompt": "class_list",
         "runtime": None,
-        "minimum_confidence": None,
+        "minimum_confidence": DEFAULT_MINIMUM_CONFIDENCE,
         "components": [],
     }
     assert again == {"written": [], "already_accepted": 1}
