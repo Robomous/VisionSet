@@ -1,0 +1,69 @@
+# Trigger the documentation site build on AWS Amplify Hosting once a day.
+#
+# Amplify's own build-on-push is switched off for the branch, because most pull requests
+# touch `docs/` and each merge would otherwise pay for a build. This workflow asks for one
+# build per day, and only when `docs/` or `amplify.yml` changed in that window. The build
+# itself is still `amplify.yml`; CI's `docs site` job has already proven it on every pull
+# request.
+#
+# The Amplify incoming webhook URL is the whole credential, so it lives in the repository
+# secret `AMPLIFY_WEBHOOK_URL` and is never printed. Without the secret the job exits
+# green with a notice, so a fork or a fresh clone never fails.
+#
+# Dispatch-only and scheduled, it never reports on a pull request and must never be added
+# to `main`'s required-checks ruleset.
+name: Docs deploy
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even when docs/ did not change"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AMPLIFY_WEBHOOK_URL: ${{ secrets.AMPLIFY_WEBHOOK_URL }}
+      FORCE: ${{ inputs.force }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Decide whether the docs changed
+        id: changed
+        run: |
+          if [ "$FORCE" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(git log --since='25 hours ago' --format=%H -- docs amplify.yml | head -n 1)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No docs change in the last 25 hours; no build requested."
+          fi
+
+      - name: Request the Amplify build
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          if [ -z "$AMPLIFY_WEBHOOK_URL" ]; then
+            echo "::notice::AMPLIFY_WEBHOOK_URL is not set; no build requested."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 \
+            --request POST --header "Content-Type: application/json" \
+            --data '{}' "$AMPLIFY_WEBHOOK_URL" > /dev/null
+          echo "Build requested."
