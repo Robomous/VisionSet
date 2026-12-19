@@ -59,7 +59,8 @@ site:
 
 Static output, built by AWS Amplify Hosting from `../amplify.yml` as a monorepo app whose root is
 this directory. There is no SSR and no adapter; `pnpm build` writes files and any static host
-serves them.
+serves them. Builds are requested once a day by `.github/workflows/docs-deploy.yml` (only when
+`docs/` changed), through an Amplify incoming webhook held in the `AMPLIFY_WEBHOOK_URL` secret.
 
 `astro.config.mjs` deliberately sets no `site` option — this repository does not own the domain
 yet, and a wrong canonical URL is worse than none. Setting it is what turns on canonical links
