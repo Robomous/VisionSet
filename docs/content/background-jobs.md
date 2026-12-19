@@ -288,9 +288,11 @@ flowchart TD
   `BackgroundJobFailed`; the failed row is the record.
 - **A killed worker under a live server** fails its job through the pool's own error and
   announces it, but it is not re-queued, even for an idempotent handler: only the start-up sweep
-  re-queues. The `ProcessPoolExecutor` cannot be used after one of its workers died, so every job
-  claimed afterwards fails with "the worker pool would not accept the job" until the server is
-  restarted; launch those again after the restart.
+  re-queues. A `ProcessPoolExecutor` cannot be used after one of its workers died, so any other
+  job running in it fails the same way, and the dispatcher then replaces the pool: jobs still
+  queued or launched afterwards run on the fresh one without a restart. A job claimed while the
+  old pool was going down gets one submit to the fresh pool before it fails with "the worker
+  pool would not accept the job".
 - **A tracking run** (with `VISIONSET_MLFLOW_ENABLED=true`) can read `RUNNING` on the tracking
   server after either crash, unless a surviving worker or the server's sweep closes it.
   The job row stays authoritative; [runs left open](tracking.md#runs-left-open) says which are
