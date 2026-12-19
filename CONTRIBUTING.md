@@ -482,8 +482,10 @@ re-bases it to about 5% over the then-current compressed size, rounded up to a K
 because it genuinely needs a large addition, that is a decision for review, not a bump.
 
 Every wheel job writes the size, ceiling, headroom and the largest directories to its job summary
-(`scripts/wheel_size_report.py`), and annotates a warning when the headroom falls under 1%. The
-report never fails the build.
+(`scripts/wheel_size_report.py`), and annotates a warning when the headroom falls under 1%. On a
+pull request it also shows the growth against the wheel the latest push to `main` uploaded, in
+total and for the directories that moved most, so a reviewer sees who grew the wheel. The report
+never fails the build, and omits the comparison when `main` has no wheel to compare with.
 
 Measured at 0.2.0 (counted part, about 3.08 MB compressed): Python source is 1.83 MB, the compiled
 UI under `_static/` outside `ort/` is 1.17 MB (JavaScript 0.83 MB, fonts 0.29 MB, CSS 0.04 MB), and
