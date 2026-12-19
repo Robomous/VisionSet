@@ -859,3 +859,19 @@ SEQUENCE_SDK_ONLY: Final[dict[str, str]] = {
     "SequenceLabeling.refresh": "recomputing after a keyframe correction is SDK-only; the"
     " support tiers say so",
 }
+
+EDITOR_SOURCES: Final = (
+    "frontend/ui-core/src/annotator/propagationQueries.ts",
+    "frontend/ui-core/src/annotator/trackProposalQueries.ts",
+)
+"""The editor modules whose hooks send sequence requests; each is read as text."""
+
+EDITOR_SEQUENCE: Final[dict[str, Stance]] = {
+    "propose_sequence_job": Offered("useProposeSequence"),
+    "get_sequence_run": Offered("useSequenceRun"),
+    "review_sequence_proposals": Offered("useSequenceReview"),
+    "accept_sequence_proposals": Offered("useAcceptSequenceProposals"),
+    "cancel_sequence_run": Offered("useCancelBackgroundJob"),
+}
+"""The browser editor's column of each sequence row: the hook that sends the row's REST request,
+replayed against `tests/fixtures/wire_sequences.json`, or a limit or a reason."""

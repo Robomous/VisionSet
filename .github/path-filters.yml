@@ -67,6 +67,9 @@ python:
   - "frontend/media/src/ranges.test.ts"
   - "frontend/app/vite.config.ts"
   - "docker/compose.yaml"
+  # Read by `tests/surfaces/_coverage_check.py` for the hooks that send sequence requests.
+  - "frontend/ui-core/src/annotator/propagationQueries.ts"
+  - "frontend/ui-core/src/annotator/trackProposalQueries.ts"
   # The exceptions file and licence allow-list read by `scripts/security_exceptions.py`
   # and `scripts/licence_audit.py`, which `tests/scripts` holds to their contract.
   - "security/**"
