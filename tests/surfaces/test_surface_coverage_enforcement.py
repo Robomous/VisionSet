@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from tests.surfaces import _coverage_check as check
@@ -444,6 +445,25 @@ def test_a_new_editor_hook_sending_a_sequence_route_must_be_named(live: check.Li
         "editor hook 'useRepropagate' sends POST /jobs/{job_id}/sequence-proposals, which no"
         " sequence row names it for"
     ]
+
+
+def test_the_editor_scan_reads_calls_and_const_hooks_and_ignores_comments(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "hooks.ts"
+    source.write_text(
+        "export const useArrow = () => client.PUT(`/c`);\n"
+        "export function useFn() {\n"
+        '  // client.POST("/a")\n'
+        '  /* client.GET("/b") */\n'
+        '  return client.GET("/d");\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    assert check.live_editor((str(source),)) == {
+        ("useArrow", "PUT", "/c"),
+        ("useFn", "GET", "/d"),
+    }
 
 
 def test_a_recorded_path_resolves_to_its_most_literal_route() -> None:

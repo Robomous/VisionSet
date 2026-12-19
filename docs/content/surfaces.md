@@ -341,7 +341,8 @@ The contract and the evidence behind each tier:
   the CLI and MCP (cancel not on MCP) and compares the answers.
   `frontend/ui-core/src/annotator/propagationWire.test.tsx` drives the editor's propagation hooks
   against the REST exchanges those scenarios record, `tests/fixtures/wire_sequences.json`: the
-  same requests, every answer accepted, and each refusal under the same code.
+  requests the scenario's arguments produce, every answer accepted, and each refusal under the
+  same code.
   `tests/examples/test_curation_reports_read_only.py` calls the quality, image-signal,
   suspect-annotation and split reports and the analytics on all four surfaces and checks that
   no database row or stored file changed. `tests/docs/test_executable_examples.py` runs the
@@ -439,8 +440,8 @@ sequence row or is declared SDK-only with a reason. The browser editor is a fift
 rows, `_coverage.EDITOR_SEQUENCE`: each names the hook that sends the row's REST route, which the
 editor test replays against exchanges the application recorded (`tests/fixtures/wire_sequences.json`,
 held current by `tests/server/test_wire_fixtures.py`), or names a limit or a reason. The editor
-cannot offer an operation REST does not, and a hook that sends a sequence route no row names
-fails.
+cannot offer an operation REST does not, and a hook in the two modules the gate reads
+(`_coverage.EDITOR_SOURCES`) that sends a sequence route no row names fails.
 
 ## Destructive operations
 

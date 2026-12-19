@@ -178,14 +178,15 @@ def live_rest_routes(paths: Mapping[str, Any]) -> frozenset[tuple[str, str, str]
     )
 
 
-_HOOK = re.compile(r"^export function (\w+)", re.MULTILINE)
-_CALL = re.compile(r"client\.(GET|POST|PUT|PATCH|DELETE)\(\s*\"([^\"]+)\"")
+_HOOK = re.compile(r"^export (?:function|const) (\w+)", re.MULTILINE)
+_CALL = re.compile(r"client\.(GET|POST|PUT|PATCH|DELETE)\(\s*[\"'`]([^\"'`]+)[\"'`]")
+_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 
 
 def live_editor(sources: tuple[str, ...] = EDITOR_SOURCES) -> frozenset[tuple[str, str, str]]:
     found: set[tuple[str, str, str]] = set()
     for source in sources:
-        text = (REPO_ROOT / source).read_text(encoding="utf-8")
+        text = _COMMENT.sub("", (REPO_ROOT / source).read_text(encoding="utf-8"))
         hooks = list(_HOOK.finditer(text))
         for hook, after in zip(hooks, [*hooks[1:], None], strict=True):
             body = text[hook.end() : after.start() if after else len(text)]
