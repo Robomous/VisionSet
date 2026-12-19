@@ -259,7 +259,7 @@ flowchart TD
     Claim --> Export["an export builds under .tmp-, swaps its directory in<br/>and renames the zip into place last"]
 
     Live["a worker dies while the server runs"] --> Broken["its job fails on its own row<br/>BackgroundJobFailed, no new row"]
-    Broken --> Pool["the pool is now broken: every later claim fails at once<br/>until the server is restarted"]
+    Broken --> Pool["the runner replaces the broken pool,<br/>so later claims run without a restart"]
 ```
 
 - **A stale pre-label row.** A run killed mid-flight leaves its row `running`, its `worker`
@@ -288,9 +288,11 @@ flowchart TD
   `BackgroundJobFailed`; the failed row is the record.
 - **A killed worker under a live server** fails its job through the pool's own error and
   announces it, but it is not re-queued, even for an idempotent handler: only the start-up sweep
-  re-queues. The `ProcessPoolExecutor` cannot be used after one of its workers died, so every job
-  claimed afterwards fails with "the worker pool would not accept the job" until the server is
-  restarted; launch those again after the restart.
+  re-queues. A `ProcessPoolExecutor` cannot be used after one of its workers died, so any other
+  job running in it fails the same way, and the dispatcher then replaces the pool: jobs still
+  queued or launched afterwards run on the fresh one without a restart. A job claimed while the
+  old pool was going down gets one submit to the fresh pool before it fails with "the worker
+  pool would not accept the job".
 - **A tracking run** (with `VISIONSET_MLFLOW_ENABLED=true`) can read `RUNNING` on the tracking
   server after either crash, unless a surviving worker or the server's sweep closes it.
   The job row stays authoritative; [runs left open](tracking.md#runs-left-open) says which are
@@ -430,7 +432,7 @@ answered them.
 - **One server per workspace, documented and not enforced.** No lease or lock stops a second
   server, whose start-up sweep fails the first one's running jobs. See
   [workspaces.md](workspaces.md#one-server-per-workspace).
-- **A killed worker breaks the pool until a restart.** See [After a crash](#after-a-crash).
+- **A killed worker fails every job on its pool.** The runner replaces the pool, so later jobs run. See [After a crash](#after-a-crash).
 - **Events are process-local.** The API dispatcher publishes its own success and failure events.
 - **No artifact retention policy.** What a job leaves in `<workspace>/exports/`
   stays there until somebody deletes it - no TTL, no size cap, no sweeper of published

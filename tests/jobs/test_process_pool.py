@@ -1,6 +1,6 @@
-"""The one test that uses a real `spawn` pool. Everything else drives a double.
+"""The tests that use a real `spawn` pool. Everything else drives a double.
 
-**Why exactly one.** `spawn` starts a fresh interpreter that imports the world;
+**Why so few.** `spawn` starts a fresh interpreter that imports the world;
 paying that per assertion would make this the slowest module in the suite for no
 extra coverage, because what the other tests are about — claiming, settling,
 announcing — is the same code either way. What only a real pool can prove is the
@@ -21,18 +21,23 @@ add fixtures and prove nothing more about the boundary.
 `FileNotFoundError: '<stdin>'` — reported as `BrokenProcessPool`, which reads
 like a bug in the pool. pytest's `__main__` is a real module, so it is fine here;
 a *script* that spawns needs an `if __name__ == "__main__":` guard.
+
+**Why a worker dies here.** Only a real pool goes permanently broken when a child
+exits abruptly, so only a real pool can show the runner replacing it.
 """
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 
-from visionset.jobs import JobRunner
+from visionset.jobs import HandlerRef, JobRunner, register
 from visionset.jobs.export import JOB_TYPE, payload_for
 from visionset.jobs.runner import DISPATCHER_WORKER
 from visionset.kernel.adapters.process_owner import owner_tag
@@ -47,6 +52,20 @@ from visionset.kernel.services import WorkspaceService
 #: it runs a line of ours, and CI runners are shared. A deadlock still fails
 #: rather than hangs.
 SETTLE_TIMEOUT_S = 120.0
+
+
+def dies(workspace_root: Path, payload: dict[str, Any], reporter: Any) -> dict[str, Any]:
+    os._exit(1)
+
+
+def succeeds(workspace_root: Path, payload: dict[str, Any], reporter: Any) -> dict[str, Any]:
+    return {"ok": True}
+
+
+DIES = "test.pool_dies"
+SUCCEEDS = "test.pool_succeeds"
+register(HandlerRef(type=DIES, func=f"{__name__}:dies"))
+register(HandlerRef(type=SUCCEEDS, func=f"{__name__}:succeeds"))
 
 
 @pytest.fixture()
@@ -104,3 +123,34 @@ def test_a_job_crosses_into_a_spawned_worker_and_reports_back(
     assert stored.started_at is not None
 
     assert [one.job_id for one in announced] == [job.id]
+
+
+def _settled(workspace: WorkspaceService, job_id: UUID) -> Any:
+    deadline = time.monotonic() + SETTLE_TIMEOUT_S
+    while time.monotonic() < deadline:
+        stored = workspace.job_queue.get(job_id)
+        assert stored is not None
+        if stored.settled:
+            return stored
+        time.sleep(0.05)
+    raise AssertionError(f"job {job_id} never settled")
+
+
+def test_a_job_launched_after_a_worker_died_still_runs(workspace: WorkspaceService) -> None:
+    runner = JobRunner(workspace.job_queue, workspace.root, workers=1, poll_interval_s=0.1)
+    runner.start()
+    try:
+        died = workspace.job_queue.enqueue(BackgroundJobSpec(type=DIES))
+        runner.wake()
+        died_row = _settled(workspace, died.id)
+
+        after = workspace.job_queue.enqueue(BackgroundJobSpec(type=SUCCEEDS))
+        runner.wake()
+        after_row = _settled(workspace, after.id)
+    finally:
+        runner.stop(timeout=SETTLE_TIMEOUT_S)
+
+    assert died_row.state is BackgroundJobState.FAILED
+    assert "terminated abruptly" in (died_row.error or "")
+    assert after_row.state is BackgroundJobState.SUCCEEDED, after_row.error
+    assert after_row.result == {"ok": True}

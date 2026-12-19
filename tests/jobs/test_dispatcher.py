@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from concurrent.futures import Executor, Future
+from concurrent.futures import BrokenExecutor, Executor, Future
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -243,6 +244,97 @@ def test_draining_takes_everything_queued(workspace: WorkspaceService, runner: J
 
 def test_draining_an_empty_queue_takes_nothing_and_returns(runner: JobRunner) -> None:
     assert runner.drain() == 0
+
+
+class RefusingExecutor(Executor):
+    def __init__(self, refusal: Exception) -> None:
+        self.refusal = refusal
+
+    def submit(self, fn: Any, /, *args: Any, **kwargs: Any) -> Future[Any]:  # type: ignore[override]
+        raise self.refusal
+
+
+def test_a_broken_pool_is_replaced_once_and_the_queue_runs_on_the_fresh_one(
+    workspace: WorkspaceService,
+) -> None:
+    built: list[Executor] = []
+
+    def factory(_: int) -> Executor:
+        built.append(
+            RefusingExecutor(BrokenExecutor("a worker died")) if not built else InlineExecutor()
+        )
+        return built[-1]
+
+    jobs = [queued(workspace, echo=str(n)) for n in range(2)]
+    runner = JobRunner(workspace.job_queue, workspace.root, workers=1, executor_factory=factory)
+
+    assert runner.drain() == 2
+
+    assert len(built) == 2
+    assert runner._replace_broken_pool(built[0]) is built[1]
+    assert len(built) == 2
+    for job in jobs:
+        stored = workspace.job_queue.get(job.id)
+        assert stored is not None
+        assert stored.state is BackgroundJobState.SUCCEEDED, stored.error
+
+
+class DyingExecutor(Executor):
+    def submit(self, fn: Any, /, *args: Any, **kwargs: Any) -> Future[Any]:  # type: ignore[override]
+        future: Future[Any] = Future()
+        future.set_exception(BrokenProcessPool("a worker died"))
+        return future
+
+
+def test_a_job_whose_worker_died_fails_and_its_pool_is_replaced(
+    workspace: WorkspaceService,
+) -> None:
+    built: list[Executor] = []
+
+    def factory(_: int) -> Executor:
+        built.append(DyingExecutor() if not built else InlineExecutor())
+        return built[-1]
+
+    job = queued(workspace)
+    runner = JobRunner(workspace.job_queue, workspace.root, workers=1, executor_factory=factory)
+
+    runner.drain()
+
+    stored = workspace.job_queue.get(job.id)
+    assert stored is not None
+    assert stored.state is BackgroundJobState.FAILED
+    assert len(built) == 2
+    assert runner._executor is built[1]
+
+
+@pytest.mark.parametrize(
+    ("refusal", "builds"),
+    [
+        (BrokenExecutor("a worker died"), 2),
+        (RuntimeError("cannot schedule new futures after shutdown"), 1),
+    ],
+    ids=["the-fresh-pool-is-broken-too", "the-pool-was-shut-down"],
+)
+def test_a_pool_that_still_refuses_fails_the_job(
+    workspace: WorkspaceService, refusal: Exception, builds: int
+) -> None:
+    built: list[Executor] = []
+
+    def factory(_: int) -> Executor:
+        built.append(RefusingExecutor(refusal))
+        return built[-1]
+
+    job = queued(workspace)
+    runner = JobRunner(workspace.job_queue, workspace.root, workers=1, executor_factory=factory)
+
+    runner.drain()
+
+    assert len(built) == builds
+    stored = workspace.job_queue.get(job.id)
+    assert stored is not None
+    assert stored.state is BackgroundJobState.FAILED
+    assert "the worker pool would not accept the job" in (stored.error or "")
+    assert CALLS == []
 
 
 # --- what it announces -------------------------------------------------------

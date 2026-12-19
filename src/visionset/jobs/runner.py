@@ -141,6 +141,8 @@ class JobRunner:
         self._worker = owner_tag(DISPATCHER_WORKER)
 
         self._executor: Executor | None = None
+        #: Guards every swap of ``_executor``. Never held across a ``shutdown``.
+        self._pool_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._stopping = threading.Event()
         #: Set by :meth:`wake` and by a finishing job, so the loop reacts at once
@@ -174,7 +176,8 @@ class JobRunner:
             for orphan in orphans:
                 reconcile(self._tracking, {TAG_JOB_ID: str(orphan.id)}, RECONCILED_SERVER_RESTART)
         self._stopping.clear()
-        self._executor = self._executor_factory(self._workers)
+        with self._pool_lock:
+            self._executor = self._executor_factory(self._workers)
         self._thread = threading.Thread(target=self._loop, name="visionset-dispatcher", daemon=True)
         self._thread.start()
 
@@ -203,7 +206,8 @@ class JobRunner:
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout=timeout)
-        executor, self._executor = self._executor, None
+        with self._pool_lock:
+            executor, self._executor = self._executor, None
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
 
@@ -255,8 +259,9 @@ class JobRunner:
         its own beyond whatever the factory builds. A runner that has been started
         may still be drained, and the two simply compete for slots.
         """
-        if self._executor is None:
-            self._executor = self._executor_factory(self._workers)
+        with self._pool_lock:
+            if self._executor is None:
+                self._executor = self._executor_factory(self._workers)
         taken = 0
         while True:
             self._slots.acquire()
@@ -311,8 +316,9 @@ class JobRunner:
             self._slots.release()
             return
         tracking = self._attempt_tracking(job, ref.type)
-        try:
-            future = executor.submit(
+
+        def submit(pool: Executor) -> Future[WorkerResult]:
+            return pool.submit(
                 execute,
                 ref,
                 self._root,
@@ -322,13 +328,54 @@ class JobRunner:
                 tracking,
                 job.worker,
             )
+
+        try:
+            try:
+                future = submit(executor)
+            except BrokenExecutor:
+                # A worker died since the pool last ran anything. This job never
+                # reached it, so it gets one try on a fresh pool before it fails.
+                fresh = self._replace_broken_pool(executor)
+                if fresh is None:
+                    raise
+                executor = fresh
+                future = submit(executor)
         except (BrokenExecutor, RuntimeError) as exc:
             # RuntimeError is what an already-shut-down executor raises.
             self._settle_failure(job, f"the worker pool would not accept the job: {exc}")
             self._slots.release()
             return
         execution_id = None if tracking is None else tracking.execution_id
-        future.add_done_callback(lambda done: self._settle(job, done, execution_id))
+        future.add_done_callback(lambda done: self._settle(job, done, execution_id, executor))
+
+    def _replace_broken_pool(self, broken: Executor) -> Executor | None:
+        """Swap in a fresh pool if ``broken`` is still the current one; return the current pool.
+
+        Identity, not state, decides: every future of a dead pool fails at once, and
+        only the first of their callbacks may rebuild. Nothing is rebuilt once
+        :meth:`stop` has begun. Returns ``None`` when there is no pool to submit to.
+        """
+        with self._pool_lock:
+            if self._executor is not broken or self._stopping.is_set():
+                return self._executor
+            try:
+                self._executor = self._executor_factory(self._workers)
+            except Exception:  # noqa: BLE001 — the job fails as it would have without a rebuild
+                _logger.exception("could not rebuild the worker pool")
+                return None
+            fresh = self._executor
+        _logger.warning("a worker died; replaced the worker pool")
+        if fresh is broken:
+            return fresh
+        # Off this thread: a done-callback of a broken ProcessPoolExecutor runs while
+        # its manager thread holds the pool's non-reentrant shutdown lock.
+        threading.Thread(
+            target=broken.shutdown,
+            kwargs={"wait": False, "cancel_futures": True},
+            name="visionset-pool-retire",
+            daemon=True,
+        ).start()
+        return fresh
 
     def _attempt_tracking(self, job: BackgroundJob, job_type: str) -> AttemptTracking | None:
         if self._tracking is None:
@@ -348,7 +395,11 @@ class JobRunner:
     # --- settling ----------------------------------------------------------
 
     def _settle(
-        self, job: BackgroundJob, future: Future[WorkerResult], execution_id: UUID | None = None
+        self,
+        job: BackgroundJob,
+        future: Future[WorkerResult],
+        execution_id: UUID | None = None,
+        executor: Executor | None = None,
     ) -> None:
         """Turn a resolved future into a terminal row, then free the slot.
 
@@ -358,7 +409,7 @@ class JobRunner:
         with it. Hence the outer guard and the ``finally``.
         """
         try:
-            self._record(job, future, execution_id)
+            self._record(job, future, execution_id, executor)
         except Exception:  # noqa: BLE001 — see the docstring
             _logger.exception("could not settle job %s", job.id)
         finally:
@@ -366,20 +417,30 @@ class JobRunner:
             self._nudge.set()
 
     def _record(
-        self, job: BackgroundJob, future: Future[WorkerResult], execution_id: UUID | None = None
+        self,
+        job: BackgroundJob,
+        future: Future[WorkerResult],
+        execution_id: UUID | None = None,
+        executor: Executor | None = None,
     ) -> None:
         try:
             outcome = future.result()
         except Exception as exc:  # noqa: BLE001 — every failure is the job's
             # ``BrokenProcessPool`` lands here too, which is the whole crash story
             # for a worker killed mid-flight: the future raises, and the job is
-            # failed on its own row rather than left claiming to run.
+            # failed on its own row rather than left claiming to run. The pool it
+            # ran on is replaced, so the jobs after it still have somewhere to run.
             self._settle_failure(job, str(exc) or exc.__class__.__name__, self._code_for(exc))
-            if isinstance(exc, BrokenExecutor) and execution_id is not None:
-                # The worker died before it could close its own run.
-                reconcile(
-                    self._tracking, {TAG_EXECUTION_ID: str(execution_id)}, RECONCILED_WORKER_LOST
-                )
+            if isinstance(exc, BrokenExecutor):
+                if execution_id is not None:
+                    # The worker died before it could close its own run.
+                    reconcile(
+                        self._tracking,
+                        {TAG_EXECUTION_ID: str(execution_id)},
+                        RECONCILED_WORKER_LOST,
+                    )
+                if executor is not None:
+                    self._replace_broken_pool(executor)
             return
 
         state = BackgroundJobState.CANCELLED if outcome.cancelled else BackgroundJobState.SUCCEEDED
