@@ -1529,6 +1529,34 @@ written: the answer is values, and a suggestion becomes a label only through `Pr
   occurrence, annotation and asset content hash with its similarity and the best negative
   similarity. Each suggestion's `Proposal` carries the score as `confidence`.
 
+### Refining suggestions from corrections
+
+`SuggestionRefinementService.refine` applies a person's explicit review decisions to a class bank
+and reports what they did to the suggestions of the assets you name. It is kernel and SDK only,
+like the bank and the suggestion it builds on.
+
+- **Four decisions, nothing inferred.** `confirmed` is a positive a person confirmed, `negatives`
+  an explicit negative, and `withdrawn_positives` and `withdrawn_negatives` take either back. A
+  rejected suggestion is not a negative: dismissing a proposal changes nothing, and a region
+  becomes a negative only when the caller names it as one. A model's output never becomes
+  evidence, because the bank only takes confirmed frames, and no annotation is written, edited or
+  deleted.
+- **One transaction.** The decisions are applied together, withdrawals first, by
+  `ExampleBankService.revise`, which is refused whole if any decision is not eligible, a limit
+  would be passed, or the bank is no longer the snapshot the caller holds (`EXAMPLE_BANK_STALE`).
+  Each confirmed positive is embedded first under the bank's model and region rule, reusing a
+  stored vector.
+- **Before and after.** The candidates are scored under the snapshot and again under the revised
+  bank. Per asset the result lists each region that was `gained`, `lost` or `rescored`, with the
+  scores; unchanged regions are omitted. Both scorings are deterministic, so the same bank,
+  decisions and candidates give the same refinement.
+- **A correction moves the other assets.** An entry on the asset being scored is held out of its
+  own scoring, so a correction changes the suggestions of the assets you pass, not of the asset it
+  was made on.
+- **Limits.** At most `MAXIMUM_REFINEMENT_CANDIDATES` (500) candidates over all assets, each asset
+  also held to the suggestion limit (`SUGGESTION_CANDIDATES_EXCEEDED`). If the second scoring is
+  refused, the decisions stay applied; read the bank again.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.

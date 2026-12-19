@@ -163,114 +163,135 @@ class ExampleBankService:
         with self._workspace.unit_of_work() as uow:
             uow.hold_writes()
             self._require_project(uow, project_id)
-            schema = _schema(uow, project_id, schema_version)
-            declared = _require_declared(schema, label_class)
-            held = _held(uow, project_id, schema_version, label_class)
-            held_keys = {(one.example.polarity, one.example.key) for one in held}
-
-            banked = {one.example.annotation_id for one in held}
-            new_positives: list[PositiveExampleRef] = []
-            for ref in positives:
-                if ref.annotation_id not in banked:
-                    banked.add(ref.annotation_id)
-                    new_positives.append(ref)
-            new_negatives: dict[tuple[UUID, str], NegativeExample] = {}
-            for negative in negatives:
-                key = (
-                    negative.occurrence_id,
-                    negative_revision(label_class, schema_version, negative.geometry),
-                )
-                if (ExamplePolarity.NEGATIVE, key) not in held_keys:
-                    new_negatives[key] = negative
-
-            occurrences = {
-                one: self._occurrence(uow, project_id, one)
-                for one in {
-                    *(ref.occurrence_id for ref in new_positives),
-                    *(key[0] for key in new_negatives),
-                }
-            }
-            confirmed = _confirmed(uow, [one.asset_id for one in occurrences.values()])
-            assets: dict[UUID, Asset] = {}
-
-            entries: list[ExampleBankEntry] = []
-            for ref in new_positives:
-                occurrence = occurrences[ref.occurrence_id]
-                annotation = self._annotations.require_annotation(uow, ref.annotation_id)
-                if annotation.asset_id != occurrence.asset_id:
-                    raise AnnotationNotAtOccurrence(
-                        f"annotation {annotation.id} is on asset {annotation.asset_id}, "
-                        f"not on occurrence {occurrence.id}'s asset {occurrence.asset_id}"
-                    )
-                observation = uow.observation_of(annotation.id)
-                if observation is not None and observation.occurrence_id != occurrence.id:
-                    raise AnnotationNotAtOccurrence(
-                        f"annotation {annotation.id} is observed at occurrence "
-                        f"{observation.occurrence_id}, not {occurrence.id}"
-                    )
-                if annotation.label_class != label_class:
-                    raise ExampleNotEligible(
-                        f"annotation {annotation.id} is {annotation.label_class!r}, "
-                        f"not {label_class!r}"
-                    )
-                if annotation.schema_version != schema_version:
-                    raise ExampleNotEligible(
-                        f"annotation {annotation.id} was judged against schema version "
-                        f"{annotation.schema_version}, not {schema_version}"
-                    )
-                _require_confirmed(occurrence, confirmed)
-                asset = _asset(uow, assets, occurrence.asset_id)
-                entries.append(
-                    ExampleBankEntry(
-                        example=_positive(occurrence, annotation),
-                        asset_content_hash=asset.content_hash,
-                        embedding=_embedding(uow, asset, annotation, embedding_model, extraction),
-                    )
-                )
-            for negative in new_negatives.values():
-                occurrence = occurrences[negative.occurrence_id]
-                geometry = negative.geometry
-                _require_confirmed(occurrence, confirmed)
-                _require_negative_geometry(uow, declared, occurrence, geometry)
-                if _contradicted(uow, occurrence, label_class, geometry):
-                    raise NegativeExampleContradicted(
-                        f"asset {occurrence.asset_id} carries a {label_class!r} label "
-                        + (
-                            "with this geometry"
-                            if geometry is not None
-                            else "so the whole frame is not background"
-                        )
-                        + "; delete or edit the label, or state another region"
-                    )
-                asset = _asset(uow, assets, occurrence.asset_id)
-                entries.append(
-                    ExampleBankEntry(
-                        example=_negative(occurrence, label_class, schema_version, geometry),
-                        asset_content_hash=asset.content_hash,
-                    )
-                )
-
-            for polarity, limit, word in (
-                (ExamplePolarity.POSITIVE, MAX_BANK_POSITIVES, "positive"),
-                (ExamplePolarity.NEGATIVE, MAX_BANK_NEGATIVES, "negative"),
-            ):
-                count = sum(1 for one in held if one.example.polarity is polarity) + sum(
-                    1 for one in entries if one.example.polarity is polarity
-                )
-                if count > limit:
-                    raise ClassExampleBankFull(
-                        f"the bank of {label_class!r} in schema version {schema_version} would "
-                        f"hold {count} {word} examples; it holds at most {limit}. Remove one "
-                        f"first, nothing is evicted"
-                    )
-            for entry in entries:
-                uow.example_banks.add(project_id, entry)
+            self._add(
+                uow,
+                project_id,
+                schema_version,
+                label_class,
+                positives,
+                negatives,
+                embedding_model,
+                extraction,
+            )
             return _bank(
                 project_id,
                 schema_version,
                 label_class,
                 _held(uow, project_id, schema_version, label_class),
             )
+
+    def _add(
+        self,
+        uow: UnitOfWork,
+        project_id: UUID,
+        schema_version: int,
+        label_class: str,
+        positives: Sequence[PositiveExampleRef],
+        negatives: Sequence[NegativeExample],
+        embedding_model: EmbeddingModel | None,
+        extraction: RegionExtraction,
+    ) -> None:
+        schema = _schema(uow, project_id, schema_version)
+        declared = _require_declared(schema, label_class)
+        held = _held(uow, project_id, schema_version, label_class)
+        held_keys = {(one.example.polarity, one.example.key) for one in held}
+
+        banked = {one.example.annotation_id for one in held}
+        new_positives: list[PositiveExampleRef] = []
+        for ref in positives:
+            if ref.annotation_id not in banked:
+                banked.add(ref.annotation_id)
+                new_positives.append(ref)
+        new_negatives: dict[tuple[UUID, str], NegativeExample] = {}
+        for negative in negatives:
+            key = (
+                negative.occurrence_id,
+                negative_revision(label_class, schema_version, negative.geometry),
+            )
+            if (ExamplePolarity.NEGATIVE, key) not in held_keys:
+                new_negatives[key] = negative
+
+        occurrences = {
+            one: self._occurrence(uow, project_id, one)
+            for one in {
+                *(ref.occurrence_id for ref in new_positives),
+                *(key[0] for key in new_negatives),
+            }
+        }
+        confirmed = _confirmed(uow, [one.asset_id for one in occurrences.values()])
+        assets: dict[UUID, Asset] = {}
+
+        entries: list[ExampleBankEntry] = []
+        for ref in new_positives:
+            occurrence = occurrences[ref.occurrence_id]
+            annotation = self._annotations.require_annotation(uow, ref.annotation_id)
+            if annotation.asset_id != occurrence.asset_id:
+                raise AnnotationNotAtOccurrence(
+                    f"annotation {annotation.id} is on asset {annotation.asset_id}, "
+                    f"not on occurrence {occurrence.id}'s asset {occurrence.asset_id}"
+                )
+            observation = uow.observation_of(annotation.id)
+            if observation is not None and observation.occurrence_id != occurrence.id:
+                raise AnnotationNotAtOccurrence(
+                    f"annotation {annotation.id} is observed at occurrence "
+                    f"{observation.occurrence_id}, not {occurrence.id}"
+                )
+            if annotation.label_class != label_class:
+                raise ExampleNotEligible(
+                    f"annotation {annotation.id} is {annotation.label_class!r}, not {label_class!r}"
+                )
+            if annotation.schema_version != schema_version:
+                raise ExampleNotEligible(
+                    f"annotation {annotation.id} was judged against schema version "
+                    f"{annotation.schema_version}, not {schema_version}"
+                )
+            _require_confirmed(occurrence, confirmed)
+            asset = _asset(uow, assets, occurrence.asset_id)
+            entries.append(
+                ExampleBankEntry(
+                    example=_positive(occurrence, annotation),
+                    asset_content_hash=asset.content_hash,
+                    embedding=_embedding(uow, asset, annotation, embedding_model, extraction),
+                )
+            )
+        for negative in new_negatives.values():
+            occurrence = occurrences[negative.occurrence_id]
+            geometry = negative.geometry
+            _require_confirmed(occurrence, confirmed)
+            _require_negative_geometry(uow, declared, occurrence, geometry)
+            if _contradicted(uow, occurrence, label_class, geometry):
+                raise NegativeExampleContradicted(
+                    f"asset {occurrence.asset_id} carries a {label_class!r} label "
+                    + (
+                        "with this geometry"
+                        if geometry is not None
+                        else "so the whole frame is not background"
+                    )
+                    + "; delete or edit the label, or state another region"
+                )
+            asset = _asset(uow, assets, occurrence.asset_id)
+            entries.append(
+                ExampleBankEntry(
+                    example=_negative(occurrence, label_class, schema_version, geometry),
+                    asset_content_hash=asset.content_hash,
+                )
+            )
+
+        for polarity, limit, word in (
+            (ExamplePolarity.POSITIVE, MAX_BANK_POSITIVES, "positive"),
+            (ExamplePolarity.NEGATIVE, MAX_BANK_NEGATIVES, "negative"),
+        ):
+            count = sum(1 for one in held if one.example.polarity is polarity) + sum(
+                1 for one in entries if one.example.polarity is polarity
+            )
+            if count > limit:
+                raise ClassExampleBankFull(
+                    f"the bank of {label_class!r} in schema version {schema_version} would "
+                    f"hold {count} {word} examples; it holds at most {limit}. Remove one "
+                    f"first, nothing is evicted"
+                )
+        for entry in entries:
+            uow.example_banks.add(project_id, entry)
 
     def remove(
         self,
@@ -292,24 +313,70 @@ class ExampleBankService:
         with self._workspace.unit_of_work() as uow:
             uow.hold_writes()
             self._require_project(uow, project_id)
-            for ref in positives:
-                uow.example_banks.remove(
-                    project_id,
-                    schema_version,
-                    label_class,
-                    ExamplePolarity.POSITIVE,
-                    ref.occurrence_id,
-                    str(ref.annotation_id),
+            _remove(uow, project_id, schema_version, label_class, positives, negatives)
+            return _bank(
+                project_id,
+                schema_version,
+                label_class,
+                _held(uow, project_id, schema_version, label_class),
+            )
+
+    def revise(
+        self,
+        project_id: UUID,
+        schema_version: int,
+        label_class: str,
+        *,
+        expected_revision: str,
+        withdraw_positives: Sequence[PositiveExampleRef] = (),
+        withdraw_negatives: Sequence[NegativeExample] = (),
+        add_positives: Sequence[PositiveExampleRef] = (),
+        add_negatives: Sequence[NegativeExample] = (),
+        embedding_model: EmbeddingModel | None = None,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> ExampleBank:
+        """Withdraw and add examples in one transaction, if the bank is still ``expected_revision``.
+
+        The withdrawals are applied first, so a withdrawal can make room for an addition;
+        :meth:`add` and :meth:`remove` rules otherwise hold. Nothing is applied if any
+        part is refused, and a revision that moved is refused before anything is read.
+
+        Raises:
+            ExampleBankStale: the bank is no longer ``expected_revision``.
+            ProjectNotFound, SchemaNotFound, LabelClassNotInSchema, FrameOccurrenceNotFound,
+            AnnotationNotFound, AnnotationNotAtOccurrence, ExampleNotEligible,
+            DisallowedGeometry, InvalidAnnotation, AnnotationGeometryOutOfBounds,
+            CalibrationMissing, CalibrationResolutionMismatch, NegativeExampleContradicted,
+            ClassExampleBankFull, AssetNotFound: as :meth:`add`.
+        """
+        with self._workspace.unit_of_work() as uow:
+            uow.hold_writes()
+            self._require_bank(uow, project_id, schema_version, label_class)
+            current = _bank(
+                project_id,
+                schema_version,
+                label_class,
+                _held(uow, project_id, schema_version, label_class),
+            )
+            if current.revision != expected_revision:
+                raise ExampleBankStale(
+                    f"the bank of {label_class!r} changed since it was read "
+                    f"({expected_revision[:12]} is now {current.revision[:12]}); "
+                    "take a new snapshot"
                 )
-            for negative in negatives:
-                uow.example_banks.remove(
-                    project_id,
-                    schema_version,
-                    label_class,
-                    ExamplePolarity.NEGATIVE,
-                    negative.occurrence_id,
-                    negative_revision(label_class, schema_version, negative.geometry),
-                )
+            _remove(
+                uow, project_id, schema_version, label_class, withdraw_positives, withdraw_negatives
+            )
+            self._add(
+                uow,
+                project_id,
+                schema_version,
+                label_class,
+                add_positives,
+                add_negatives,
+                embedding_model,
+                extraction,
+            )
             return _bank(
                 project_id,
                 schema_version,
@@ -553,3 +620,31 @@ def _embedding(
         revision=stored.revision,
         preprocessing_hash=stored.preprocessing_hash,
     )
+
+
+def _remove(
+    uow: UnitOfWork,
+    project_id: UUID,
+    schema_version: int,
+    label_class: str,
+    positives: Sequence[PositiveExampleRef],
+    negatives: Sequence[NegativeExample],
+) -> None:
+    for ref in positives:
+        uow.example_banks.remove(
+            project_id,
+            schema_version,
+            label_class,
+            ExamplePolarity.POSITIVE,
+            ref.occurrence_id,
+            str(ref.annotation_id),
+        )
+    for negative in negatives:
+        uow.example_banks.remove(
+            project_id,
+            schema_version,
+            label_class,
+            ExamplePolarity.NEGATIVE,
+            negative.occurrence_id,
+            negative_revision(label_class, schema_version, negative.geometry),
+        )
