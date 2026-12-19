@@ -687,7 +687,8 @@ cuts above it are made afterwards.
 
 A pre-labeled annotation records the floor it cleared in `inference.minimum_confidence`: its
 class's floor if one was set, the run-wide floor otherwise. `null` means not recorded: a label
-written before the field existed, or by something other than a pre-label run. Without a map a run
+written before the field existed, or by something other than a pre-label run or an accepted
+proposal. Without a map a run
 writes the same labels as before; its provenance now also records the run-wide floor. Two runs differing
 only in per-class floors are different requests: one is refused `PRE_LABEL_RUN_CONFLICT` while
 the other is live, and two identical ones join. The run row's payload carries the map.
@@ -704,6 +705,22 @@ How an out-of-range value is refused depends on the door. Over REST a per-class 
 `INVALID_CONFIDENCE_FLOOR`. MCP rejects a per-class floor outside [0, 1]
 at its argument schema, before the call, so no `INVALID_CONFIDENCE_FLOOR` envelope is returned.
 A declared class the run does not write is `INVALID_CONFIDENCE_FLOOR` at every door.
+
+**Proposals take the same floors.** A [proposal](#proposing-before-writing) request (`POST
+/jobs/{job_id}/assets/{asset_id}/proposals`, `inference propose --class-minimum-confidence
+CLASS=FLOOR`, `propose_annotations`) takes `class_minimum_confidence` with the same meaning,
+boundary, checks and refusals, for one model and for a pipeline. On a pipeline the floors cut the
+detector's boxes, replacing the detector's floor wherever it was set (the request's
+`minimum_confidence` or the detector stage's parameter); a segmenter's floor is never per class.
+The proposal's `origin` records what it was cut at: `class_minimum_confidence`, and
+`minimum_confidence` for one model (`null` for a pipeline, whose detector stage records it). Both
+are part of every proposal's id, so an origin sent back with another floor is
+`PROPOSAL_MISMATCH`; an origin made before floors were recorded carries neither and is still
+accepted, its labels recording no floor. Clearing a floor accepts nothing: a proposal is stored
+only by an explicit acceptance, and the label then records its class's floor, else the run-wide
+one, in `inference.minimum_confidence`. A request without floors still asks and keeps what it
+did, but a single model's origin now carries its run-wide floor, so its proposal ids differ from
+those an earlier version derived; a pipeline's are unchanged.
 
 ### Proposing before writing
 

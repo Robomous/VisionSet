@@ -170,7 +170,7 @@ visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
 visionset inference plan BATCH_ID CONNECTION [--geometry SHAPE]... [--task TASK] [--prompt KIND]
-visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--task TASK] [--prompt KIND] [--label-policy POLICY] [--segmenter NAME_OR_ID | --pose NAME_OR_ID | --pipeline FILE|-]
+visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--task TASK] [--prompt KIND] [--label-policy POLICY] [--segmenter NAME_OR_ID | --pose NAME_OR_ID | --pipeline FILE|-]
 visionset inference pipeline validate FILE|- [--prompt KIND]   # runs no model; prints the pipeline id
 visionset inference accept FILE|- [--only PROPOSAL_ID]... [--reviewed]
 visionset settings                                       # no --workspace: version, tracking, executor
@@ -734,7 +734,7 @@ the reason - a class the prompt omits labels nothing, and afterwards there is on
 explain. `--label-policy` (`multi_label`, the default, or `single_label`) and the floor a run that only
 classifies applies when `--minimum-confidence` is left out are in
 [batches](batches.md#pre-labeling). `--class-minimum-confidence CLASS=FLOOR` (repeatable, on all
-three `pre-label` commands) gives one schema class a floor of its own; a floor is a cut on an
+three `pre-label` commands and `inference propose`) gives one schema class a floor of its own; a floor is a cut on an
 uncalibrated score, not a probability, and accepts nothing
 ([by class](batches.md#confidence-floors-by-class)). `--replace-model-labels` widens the run to frames a previous run labeled and nobody has
 touched since, superseding those labels - except on an asset another batch, open or completed, holds
