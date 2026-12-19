@@ -1092,6 +1092,30 @@ class AnalyticsSelectionStale(VisionSetError):
     """
 
 
+class DiscoveryScopeNotReady(VisionSetError):
+    """A missing-object discovery named a scope with no schema pin to judge against yet.
+
+    A draft batch is pinned only at approval, and a project with no schema version has no
+    classes at all. Approve the batch, or publish a schema, and the identical request is
+    answered.
+    """
+
+
+class EmptyDiscoveryScope(VisionSetError):
+    """A missing-object discovery selection names no asset and no frame occurrence.
+
+    Refused rather than answered with an empty report, which would read as "nothing is
+    missing". Evidence that names nothing is not this refusal: it gives an empty report.
+    """
+
+
+class DiscoveryScopeStale(VisionSetError):
+    """A missing-object discovery expected a scope revision or schema pin that has moved.
+
+    Discover again and use the revision and pin the new report carries.
+    """
+
+
 class AnnotationNotAtOccurrence(VisionSetError):
     """The annotation sits on an asset other than the one the occurrence decoded to."""
 

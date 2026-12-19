@@ -151,6 +151,12 @@
     "DisallowedGeometry": [
       "InvalidAnnotation"
     ],
+    "DiscoveryScopeNotReady": [
+      "VisionSetError"
+    ],
+    "DiscoveryScopeStale": [
+      "VisionSetError"
+    ],
     "DuplicateClassificationTag": [
       "InvalidAnnotation"
     ],
@@ -161,6 +167,9 @@
       "VisionSetError"
     ],
     "EmptyBatch": [
+      "VisionSetError"
+    ],
+    "EmptyDiscoveryScope": [
       "VisionSetError"
     ],
     "EmptyRelease": [
@@ -732,10 +741,13 @@
     "DepthWouldReplaceSupplied": "DEPTH_WOULD_REPLACE_SUPPLIED",
     "DestructiveSchemaChange": "DESTRUCTIVE_SCHEMA_CHANGE",
     "DisallowedGeometry": "DISALLOWED_GEOMETRY",
+    "DiscoveryScopeNotReady": "DISCOVERY_SCOPE_NOT_READY",
+    "DiscoveryScopeStale": "DISCOVERY_SCOPE_STALE",
     "DuplicateClassificationTag": "DUPLICATE_CLASSIFICATION_TAG",
     "EmbeddingInvalid": "EMBEDDING_INVALID",
     "EmbeddingNotFound": "EMBEDDING_NOT_FOUND",
     "EmptyBatch": "EMPTY_BATCH",
+    "EmptyDiscoveryScope": "EMPTY_DISCOVERY_SCOPE",
     "EmptyRelease": "EMPTY_RELEASE",
     "EntityAlreadyExists": "ENTITY_ALREADY_EXISTS",
     "EntityNotFound": "ENTITY_NOT_FOUND",
@@ -1377,6 +1389,7 @@
         "assess_missing_annotations": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "MissingEvidence | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "evidence"}, {"annotation": "MissingThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}], "returns": "MissingAnnotationReport"},
         "assess_near_duplicates": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "NearDuplicateQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "NearDuplicateReport"},
         "assess_release": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exporter"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}], "returns": "QualityReport"},
+        "assess_scoped_missing_annotations": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "DiscoveryScope", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}, {"annotation": "MissingEvidence | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "evidence"}, {"annotation": "MissingThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "expected_revision"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "expected_schema_version"}], "returns": "ScopedMissingReport"},
         "assess_split_leakage": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SplitLeakageQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}, {"annotation": "EmbeddingModel | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "SplitLeakageReport"},
         "assess_suspect_annotations": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "SuspectPredictions | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "predictions"}, {"annotation": "SuspicionThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}], "returns": "SuspectAnnotationReport"},
         "measure_images": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Iterable[tuple[str, str]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "images"}, {"annotation": "ImageSignalThresholds", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "limits"}], "returns": "tuple[int, list[Finding]]"},

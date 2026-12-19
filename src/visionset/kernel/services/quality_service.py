@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from array import array
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import islice
 from typing import Final
@@ -35,6 +35,7 @@ from visionset.kernel.domain import (
     AssetNow,
     AssetReview,
     ClassCount,
+    DiscoveryScope,
     EmbeddingEvidence,
     EmbeddingModel,
     EmbeddingOutlierReport,
@@ -72,6 +73,8 @@ from visionset.kernel.domain import (
     ReviewEvidence,
     ReviewQueue,
     ReviewQueueParameters,
+    ScopedAsset,
+    ScopedMissingReport,
     SplitFold,
     SplitLeakageEvidence,
     SplitLeakageQuery,
@@ -86,6 +89,8 @@ from visionset.kernel.domain import (
     annotation_revision,
     assess_embedding_evidence,
     asset_embedding_key,
+    discovery_evidence_revision,
+    discovery_scope_revision,
 )
 from visionset.kernel.domain.embedding_outliers import (
     OUTLIER_MAX_VECTORS,
@@ -143,8 +148,10 @@ from visionset.kernel.errors import (
     CalibrationMissing,
     CalibrationResolutionMismatch,
     DatasetNotFound,
+    DiscoveryScopeStale,
     EmbeddingInvalid,
     InvalidRepresentativenessParameters,
+    LabelClassNotInSchema,
     MediaError,
     NoSplitRecipe,
     ReleaseHasDeletedLabels,
@@ -153,6 +160,11 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import Exporter, ImageSignalMeter, UnitOfWork
+from visionset.kernel.services._discovery_scope import (
+    FrozenRelease,
+    resolve_scope,
+    scope_units,
+)
 from visionset.kernel.services._scope_evidence import (
     NO_SPLITS,
     Evidence,
@@ -551,43 +563,119 @@ class QualityService:
             for one in members
             if one.width is not None and one.height is not None
         }
+        return _missing_report(str(dataset.id), given, units, stored, reviews, frames, limits)
 
-        def regions(of: Sequence[MissingRegion]) -> dict[UUID, list[MissingRegion]]:
-            found: dict[UUID, list[MissingRegion]] = {}
-            for one in of:
-                found.setdefault(units[one.unit_id], []).append(one)
-            return found
+    def assess_scoped_missing_annotations(
+        self,
+        project_id: UUID,
+        scope: DiscoveryScope,
+        evidence: MissingEvidence | None = None,
+        thresholds: MissingThresholds | None = None,
+        *,
+        expected_revision: str | None = None,
+        expected_schema_version: int | None = None,
+    ) -> ScopedMissingReport:
+        """Suggest missing objects within one asset, batch, selection or release of a project.
 
-        negatives, ignored = regions(given.negatives), regions(given.ignored)
-        grouped: dict[tuple[str, UUID], list[SuspectPrediction]] = {}
-        for one in given.predictions:
-            grouped.setdefault((one.model, one.unit_id), []).append(one)
-        outcomes: list[UnitSuggestions] = []
-        for (model, unit_id), batch in sorted(grouped.items()):
-            asset_id = units[unit_id]
-            outcomes.append(
-                unit_suggestions(
-                    model=model,
-                    unit_id=unit_id,
+        Read-only and stateless, like :meth:`assess_missing_annotations`, whose rule it applies
+        to the scope's units: nothing is written and nothing about the run is kept. Evidence
+        naming a unit outside the scope is not weighed and is counted in ``outside_scope``.
+        An open batch is ``editable``; a completed batch, a release or a lone asset is
+        ``diagnostic``. A release is judged on its frozen labels, every member it did not
+        consent to as unreviewed counting as judged. ``scope_revision`` changes when a label,
+        a review, the batch state or the pin changes; ``expected_revision`` and
+        ``expected_schema_version`` refuse a run against a scope that moved since it was read.
+
+        Raises:
+            ProjectNotFound: no such project in this workspace.
+            AssetNotFound: an asset scope names no asset of the project.
+            FrameOccurrenceNotFound: a named occurrence does not exist, or is not the scoped
+                asset's.
+            BatchNotFound: no such batch in the project.
+            AssetNotInBatch: a selection names an asset or occurrence outside its batch.
+            ReleaseNotFound: no such release of the project's dataset.
+            DiscoveryScopeNotReady: a draft batch, or an asset in a project with no schema.
+            EmptyDiscoveryScope: a selection naming nothing.
+            DiscoveryScopeStale: ``expected_schema_version`` or ``expected_revision`` is not
+                the scope's now.
+            LabelClassNotInSchema: an in-scope prediction names a class the pin lacks.
+            WorkspaceCorrupt: a release's manifest is gone or unreadable.
+        """
+        limits = thresholds or MissingThresholds()
+        given = evidence or MissingEvidence()
+        frozen = None
+        if scope.release_id is not None:
+            release = self._releases.get(scope.release_id)
+            frozen = FrozenRelease(
+                release=release,
+                manifest=self._releases.manifest(release.id),
+                project_id=self._datasets.get(release.dataset_id).project_id,
+            )
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            resolved = resolve_scope(self._workspace, uow, project_id, scope, frozen)
+            units = scope_units(uow, resolved, given.unit_ids())
+            if resolved.frozen is None:
+                stored, reviews = _asset_reviews(uow, resolved.asset_ids)
+            else:
+                stored, reviews = resolved.frozen
+        if expected_schema_version is not None and expected_schema_version != (
+            resolved.schema_version
+        ):
+            raise DiscoveryScopeStale(
+                f"the scope pins schema version {resolved.schema_version}, "
+                f"not {expected_schema_version}"
+            )
+        revision = discovery_scope_revision(
+            scope=scope,
+            mode=resolved.mode,
+            batch_state=resolved.batch_state,
+            schema_version=resolved.schema_version,
+            frozen_as=resolved.frozen_as,
+            assets=[
+                ScopedAsset(
                     asset_id=asset_id,
                     review=reviews[asset_id],
-                    frame=frames.get(asset_id),
-                    labels=stored[asset_id],
-                    predictions=sorted(batch, key=lambda one: one.id),
-                    negatives=negatives.get(asset_id, []),
-                    ignored=ignored.get(asset_id, []),
-                    thresholds=limits,
+                    labels=tuple(
+                        (str(one.id), annotation_revision(one), one.provenance, one.confidence)
+                        for one in stored[asset_id]
+                    ),
                 )
+                for asset_id in resolved.asset_ids
+            ],
+            occurrences=resolved.occurrences,
+        )
+        if expected_revision is not None and expected_revision != revision:
+            raise DiscoveryScopeStale("the scope changed since that revision was read")
+        inside = MissingEvidence(
+            predictions=tuple(one for one in given.predictions if one.unit_id in units),
+            negatives=tuple(one for one in given.negatives if one.unit_id in units),
+            ignored=tuple(one for one in given.ignored if one.unit_id in units),
+        )
+        stray = sorted({one.label_class for one in inside.predictions} - resolved.classes)
+        if stray:
+            raise LabelClassNotInSchema(
+                f"schema version {resolved.schema_version} declares no class {stray[0]!r}"
             )
-        return assemble_missing(
-            subject_id=str(dataset.id),
-            reviews=list(reviews.values()),
-            models=[one.model for one in given.predictions],
-            predictions=len(given.predictions),
-            negatives=len(given.negatives),
-            ignored_regions=len(given.ignored),
-            thresholds=limits,
-            units=outcomes,
+        weighed = len(inside.predictions) + len(inside.negatives) + len(inside.ignored)
+        supplied = len(given.predictions) + len(given.negatives) + len(given.ignored)
+        return ScopedMissingReport(
+            scope=scope,
+            mode=resolved.mode,
+            project_id=project_id,
+            schema_version=resolved.schema_version,
+            scope_revision=revision,
+            evidence_revision=discovery_evidence_revision(given, limits),
+            outside_scope=supplied - weighed,
+            report=_missing_report(
+                resolved.subject_id,
+                inside,
+                units,
+                {asset_id: stored[asset_id] for asset_id in resolved.asset_ids},
+                {asset_id: reviews[asset_id] for asset_id in resolved.asset_ids},
+                resolved.frames,
+                limits,
+            ),
         )
 
     def rank_review_queue(
@@ -1789,6 +1877,56 @@ def _prediction_units(
             )
         units[unit_id] = occurrence.asset_id
     return units
+
+
+def _missing_report(
+    subject_id: str,
+    given: MissingEvidence,
+    units: Mapping[UUID, UUID],
+    stored: Mapping[UUID, list[Annotation]],
+    reviews: Mapping[UUID, AssetReview],
+    frames: Mapping[UUID, tuple[int, int]],
+    limits: MissingThresholds,
+) -> MissingAnnotationReport:
+    """The missing-annotation report of ``given`` over assets already read and judged."""
+
+    def regions(of: Sequence[MissingRegion]) -> dict[UUID, list[MissingRegion]]:
+        found: dict[UUID, list[MissingRegion]] = {}
+        for one in of:
+            found.setdefault(units[one.unit_id], []).append(one)
+        return found
+
+    negatives, ignored = regions(given.negatives), regions(given.ignored)
+    grouped: dict[tuple[str, UUID], list[SuspectPrediction]] = {}
+    for one in given.predictions:
+        grouped.setdefault((one.model, one.unit_id), []).append(one)
+    outcomes: list[UnitSuggestions] = []
+    for (model, unit_id), batch in sorted(grouped.items()):
+        asset_id = units[unit_id]
+        outcomes.append(
+            unit_suggestions(
+                model=model,
+                unit_id=unit_id,
+                asset_id=asset_id,
+                review=reviews[asset_id],
+                frame=frames.get(asset_id),
+                labels=stored[asset_id],
+                predictions=sorted(batch, key=lambda one: one.id),
+                negatives=negatives.get(asset_id, []),
+                ignored=ignored.get(asset_id, []),
+                thresholds=limits,
+            )
+        )
+    return assemble_missing(
+        subject_id=subject_id,
+        reviews=list(reviews.values()),
+        models=[one.model for one in given.predictions],
+        predictions=len(given.predictions),
+        negatives=len(given.negatives),
+        ignored_regions=len(given.ignored),
+        thresholds=limits,
+        units=outcomes,
+    )
 
 
 def _sequences(uow: UnitOfWork, units: dict[UUID, UUID]) -> dict[UUID, UUID | None]:

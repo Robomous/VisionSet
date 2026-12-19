@@ -96,6 +96,10 @@ _SUGGESTION_REFINEMENT_NO_ADAPTER_YET = (
     "no REST, CLI or MCP surface carries class examples or suggestions yet (#1749, #1750)"
 )
 
+_SCOPED_DISCOVERY_NO_ADAPTER_YET = (
+    "no REST, CLI or MCP surface discovers missing objects within a scope yet (#1900, #1901)"
+)
+
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "AnalyticsService": _service(
         {
@@ -320,6 +324,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "assess_missing_annotations": "dataset_missing_annotations",
             "rank_review_queue": "dataset_review_queue",
         },
+        only={"assess_scoped_missing_annotations": _SCOPED_DISCOVERY_NO_ADAPTER_YET},
         lookup="measure_images",
     ),
     "ReleaseService": _service(
