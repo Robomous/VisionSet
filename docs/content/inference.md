@@ -1566,8 +1566,7 @@ POST /jobs/{job_id}/assets/{asset_id}/proposals
 ```
 
 On the command line it is `inference propose JOB ASSET DETECTOR --segmenter SEGMENTER`, and over
-MCP `propose_annotations` with `segmenter`. Without the second connection a proposal asks one
-model, exactly as before. A connection's `offers` say which role it can play, so a client offers
+MCP `propose_annotations` with `segmenter`. A connection's `offers` say which role it can play, so a client offers
 only the pairs that can run.
 
 **One proposal per detection, in the detector's order.** The pinned schema is the detector's
@@ -1586,17 +1585,18 @@ into one proposal, as a single model's are, and are not counted.
 
 **Two numbers, never one.** `confidence` is the detector's score: the claim that the thing is of
 that class, and what an accepted label carries. `mask_confidence` is the segmenter's own score
-for the outline, shown beside it and never combined with it.
+for the outline, shown beside it, never combined with it.
 
 **Both stages are recorded.** The proposal's `origin` names the segmenter, whose outline is the
 label, and its `components` list the detector then the segmenter, each with its connection,
-model, revision, prompt kind, driver and floor. Accepting stores them on each label as
+model, revision, prompt kind, driver and floor; `origin.class_minimum_confidence` holds any
+[per-class floors](batches.md#confidence-floors-by-class), which replace the detector's, as on a
+pose pipeline. Accepting stores the stages on each label as
 [a composite record](annotations.md#provenance-is-the-models-own-rule-not-the-services). Each proposal is accepted on its own, through the same
 acceptance as any other, and a change to *either* connection's model, revision or driver, or the
 removal of either, makes the outstanding proposals `PROPOSAL_STALE`. The editor keeps the stages with each
 accepted label, so a label an undo brings back is written again with both, checked against the
-connections the same way; see
-[a pipeline's label claims every stage](annotations.md#provenance-is-the-models-own-rule-not-the-services).
+connections the same way.
 
 **What is refused, before either model loads.** The same connection named twice is
 `PIPELINE_CONNECTION_REUSED`. A detector without a text-prompted box offer, or a segmenter
