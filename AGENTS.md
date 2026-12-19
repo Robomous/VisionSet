@@ -4,6 +4,8 @@ Tool-agnostic instructions for coding agents (Claude Code, Cursor, Codex, …). 
 map and a contract, not a manual: it says what VisionSet is, where decisions are written down,
 and what must not be broken. How to do ordinary engineering work is your judgment.
 
+If `AGENTS.local.md` exists, read it as well; its instructions take precedence for local work.
+
 ## What VisionSet is
 
 An open-source, **local-first, SDK-first** tool for creating, curating and versioning
