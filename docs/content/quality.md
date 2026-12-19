@@ -401,6 +401,7 @@ quality.assess_missing_annotations(
 | Surface | Call |
 | --- | --- |
 | SDK | `QualityService.assess_missing_annotations(dataset_id, evidence=None, thresholds=None)` |
+| SDK, within a scope | `QualityService.assess_scoped_missing_annotations(project_id, scope, evidence=None, thresholds=None, *, expected_revision=None, expected_schema_version=None)`: see [discovery within a scope](#discovery-within-a-scope) |
 | REST | none: an [intended limit](surfaces.md#intended-limits) |
 | CLI | `visionset dataset missing-annotations -p PROJECT [--predictions FILE] [--min-confidence X] [--class-confidence CLASS=X ...] [--json]` |
 | MCP | `get_missing_annotations(project, predictions?, negatives?, ignored?, min_confidence?, class_confidence?, ...)` |
@@ -488,6 +489,85 @@ without one) and `reason`. Every `missing` suggestion ranks before every `review
 then by score, highest first, then by unit id, prediction id and model, so equal state and inputs
 give equal bytes in any input order. At most 20 are listed; the counts are exact and `truncated`
 says when the list was cut. The report carries no time.
+
+### Discovery within a scope
+
+`assess_scoped_missing_annotations` applies the same rule to one part of a project instead of the
+whole trunk, so a person can ask on demand about the image or batch in front of them. It is
+read-only and stateless like the dataset report: nothing is written, no state is added to a batch,
+job or asset, and nothing about a run is stored. It is on the SDK only; the editor, bounded runs
+over selections and batches, and the other surfaces are tracked by
+[#1900](https://github.com/Robomous/VisionSet/issues/1900),
+[#1901](https://github.com/Robomous/VisionSet/issues/1901) and
+[#1902](https://github.com/Robomous/VisionSet/issues/1902).
+
+```python
+scope = DiscoveryScope.selection(batch.id, asset_ids=[asset.id])
+report = quality.assess_scoped_missing_annotations(project.id, scope, evidence)
+again = quality.assess_scoped_missing_annotations(
+    project.id, scope, evidence, expected_revision=report.scope_revision
+)
+```
+
+| Scope | Names | Units | Mode | Schema a class is checked against |
+| --- | --- | --- | --- | --- |
+| `DiscoveryScope.asset(asset_id, occurrence_ids=())` | one asset of the project | the asset at every occurrence, or only the occurrences named | `diagnostic` | the project's active schema |
+| `DiscoveryScope.batch(batch_id)` | a batch of the project | every member | by batch state, below | the batch's pin |
+| `DiscoveryScope.selection(batch_id, asset_ids=(), occurrence_ids=())` | assets and frame occurrences inside one batch | the assets at every occurrence, and the occurrences named | by batch state, below | the batch's pin |
+| `DiscoveryScope.release(release_id)` | a release of the project's dataset | every member, with its frozen labels | `diagnostic` | the release's schema version and classes |
+
+| Batch state | Mode | What it means |
+| --- | --- | --- |
+| `draft` | refused: `DISCOVERY_SCOPE_NOT_READY` | no schema is pinned before approval |
+| `approved`, `in_annotation` | `editable` | the batch is open: a person labels what is found in the batch itself, through the ordinary annotation writes |
+| `completed` | `diagnostic` | settled work is forward-only: what is found is corrected through a [correction batch](batches.md#corrections-open-on-the-labels-that-are-already-there) |
+
+Discovery itself never writes in either mode, and the mode grants nothing: every write still goes
+through the batch, job and asset-progress gates. A lone asset is `diagnostic` because it names no
+batch to act in; to look for omissions in an open batch, use a selection. A release is judged on
+the labels it froze, not on today's: a member with labels is `labeled`, an empty one
+`reviewed_empty`, and a member the publish consented to as unreviewed is `unreviewed`. The release
+and its manifest are only read.
+
+Evidence is the same as the dataset report's. A prediction, negative or ignored region naming a
+unit outside the scope is not weighed: it is counted in `outside_scope`, so one predictions file
+can be passed to several scoped runs.
+
+**Refusals.** A scope outside the project reads as missing, never as forbidden: there is no
+per-person authorization, so another project's or workspace's batch, asset or release is
+`BATCH_NOT_FOUND`, `ASSET_NOT_FOUND` or `RELEASE_NOT_FOUND`, and an unknown project is
+`PROJECT_NOT_FOUND`.
+
+| Code | When |
+| --- | --- |
+| `ASSET_NOT_IN_BATCH` | a selection names an asset, or an occurrence of an asset, its batch does not hold |
+| `FRAME_OCCURRENCE_NOT_FOUND` | a named occurrence does not exist, or is not the scoped asset's |
+| `DISCOVERY_SCOPE_NOT_READY` | a draft batch, or an asset scope in a project with no schema |
+| `EMPTY_DISCOVERY_SCOPE` | a selection that names nothing. Evidence that names nothing is not refused: it gives an empty report |
+| `LABEL_CLASS_NOT_IN_SCHEMA` | an in-scope prediction names a class the scope's schema does not declare, such as a class published after a batch completed |
+| `DISCOVERY_SCOPE_STALE` | `expected_schema_version` is not the scope's pin, or `expected_revision` is not its `scope_revision` now |
+
+**The report** is a `ScopedMissingReport`: the `scope` as given (ids sorted and distinct), `mode`,
+`project_id`, the `schema_version` checked against, `scope_revision`, `evidence_revision`,
+`outside_scope`, and `report`, the [missing-annotation report](#what-a-missing-annotation-report-carries)
+of the scope's assets, whose `subject_id` is the asset, batch or release id.
+
+- `scope_revision` is a SHA-256 digest of what was read: the scope, the mode, the batch state, the
+  schema version, a release's manifest hash, the units, and for each asset how far a person
+  judged it and each label's id,
+  [revision](annotations.md#keyframes-a-judged-annotation-at-an-occurrence), provenance and
+  confidence. It carries no time.
+- `evidence_revision` is a SHA-256 digest of the supplied evidence, in any order, and the
+  thresholds.
+
+**Repeat runs.** Equal revisions give an equal report, byte for byte, in any input order. A
+suggestion a person accepted becomes a label, which matches the prediction on the next run, so it
+is gone and `scope_revision` has changed. A suggestion a person rejected comes back unless the
+rejection is passed as a negative, which makes it a `reviewed_negative` suggestion; the
+`evidence_revision` changes and the `scope_revision` does not. Any change to a label, a review,
+the batch state or the pin changes `scope_revision`, and a caller that passes the revision it read
+as `expected_revision` is refused with `DISCOVERY_SCOPE_STALE` instead of acting on a stale
+answer. Nothing remembers what an earlier run showed.
 
 ### Measured on held-out omissions
 

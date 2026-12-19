@@ -97,7 +97,7 @@ _SUGGESTION_REFINEMENT_NO_ADAPTER_YET = (
 )
 
 _SCOPED_DISCOVERY_NO_ADAPTER_YET = (
-    "no REST, CLI or MCP surface discovers missing objects within a scope yet (#1900, #1901)"
+    "no REST, CLI or MCP surface discovers missing objects within a scope yet (#1901, #1902)"
 )
 
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
