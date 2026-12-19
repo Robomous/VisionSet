@@ -2229,12 +2229,7 @@ class PreLabelRequest(BaseModel):
     #: scores are raw image-text similarities rather than probabilities. The run
     #: row records the floor applied.
     minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
-    #: A floor of its own per schema class, replacing `minimum_confidence` for that
-    #: class only; a class not named keeps the run's floor. Each is a cut on an
-    #: uncalibrated model score in [0, 1], not a probability, and a score equal to it
-    #: is kept. Nothing is accepted by it. A value outside [0, 1] is 422
-    #: `INVALID_CONFIDENCE_FLOOR`, as is a class the run does not write; a class the
-    #: schema lacks is 422 `LABEL_CLASS_NOT_IN_SCHEMA`; both before any model loads.
+    #: Per class, a floor replacing `minimum_confidence`: an uncalibrated score cut.
     class_minimum_confidence: dict[str, StrictFloat] | None = None
     #: Also rewrite the model labels on frames that are still `pre_labeled` —
     #: labels a model wrote and nobody has edited, confirmed or skipped. Those
@@ -3079,8 +3074,7 @@ class InferenceProvenanceOut(BaseModel):
     prompt: str | None
     #: The inference driver that ran the model, e.g. `sam`, `grounding-dino` or `http`.
     runtime: str | None
-    #: The score floor the label cleared when a pre-label run wrote it: a cut on an
-    #: uncalibrated model score, not a probability. Null when not recorded.
+    #: The floor the label cleared, an uncalibrated score cut; null if not recorded.
     minimum_confidence: float | None = None
     #: The stages of a composite pipeline in the order they ran, the last
     #: having produced the label. Empty for a single model.
@@ -3191,6 +3185,8 @@ class ProposalRequest(BaseModel):
     #: Regions scored below this are not proposed. Absent or `null`: the
     #: pre-label default, `PreLabelRequest.minimum_confidence`.
     minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    #: `PreLabelRequest.class_minimum_confidence`; a pipeline's detector takes it.
+    class_minimum_confidence: dict[str, StrictFloat] | None = None
     #: `PreLabelRequest.label_policy`.
     label_policy: LabelPolicy | None = None
 
@@ -3216,6 +3212,9 @@ class ProposalOriginBody(BaseModel):
     runtime: str | None
     #: The stages of a composite pipeline in run order; empty for one model.
     components: list[OriginComponentBody] = Field(default_factory=list)
+    #: One model's run-wide floor; null for a pipeline (its detector stage records it).
+    minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    class_minimum_confidence: dict[str, float] | None = None
 
     @classmethod
     def of(cls, origin: ProposalOrigin) -> Self:
@@ -3238,6 +3237,8 @@ class ProposalOriginBody(BaseModel):
                 )
                 for one in origin.components
             ],
+            minimum_confidence=origin.minimum_confidence,
+            class_minimum_confidence=origin.class_minimum_confidence,
         )
 
     def to_domain(self) -> ProposalOrigin:
@@ -3260,6 +3261,8 @@ class ProposalOriginBody(BaseModel):
                 )
                 for one in self.components
             ),
+            minimum_confidence=self.minimum_confidence,
+            class_minimum_confidence=self.class_minimum_confidence,
         )
 
 

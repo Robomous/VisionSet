@@ -25,12 +25,14 @@ from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import (
     BatchArgument,
+    ClassMinimumConfidenceOption,
     GeometryOption,
     LabelPolicyOption,
     MinimumConfidenceOption,
     PromptOption,
     TaskOption,
     announce_plan,
+    class_floors_of,
 )
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
@@ -118,6 +120,7 @@ def inference_propose(
         ),
     ] = None,
     minimum_confidence: MinimumConfidenceOption = None,
+    class_minimum_confidence: ClassMinimumConfidenceOption = None,
     label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
     segmenter: Annotated[
         str | None,
@@ -154,6 +157,7 @@ def inference_propose(
     pass it to `inference accept` to store some or all of it.
     """
     loaded = None if pipeline is None else _pipeline_document(pipeline)
+    class_floors = class_floors_of(class_minimum_confidence)
     with opened_workspace(workspace) as service:
         connections = InferenceConnectionService(service)
         connection_id = connections.resolve(connection).id
@@ -172,6 +176,7 @@ def inference_propose(
                 geometries=geometry_selection(geometry),
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_floors,
                 label_policy=label_policy,
             )
         elif pose is not None:
@@ -186,6 +191,7 @@ def inference_propose(
                 geometries=geometry_selection(geometry),
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_floors,
                 label_policy=label_policy,
             )
         elif segmenter is not None:
@@ -200,6 +206,7 @@ def inference_propose(
                 geometries=geometry_selection(geometry),
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_floors,
                 label_policy=label_policy,
             )
         else:
@@ -213,6 +220,7 @@ def inference_propose(
                 geometries=geometry_selection(geometry),
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_floors,
                 label_policy=label_policy,
             )
     if json_out:

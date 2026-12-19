@@ -95,6 +95,7 @@ CLOSED_SET_BOX = InferenceProvenance(
     task=Task.DETECT,
     prompt=ModelCapability.CLASS_LIST,
     runtime="http",
+    minimum_confidence=DEFAULT_MINIMUM_CONFIDENCE,
 )
 """How a box accepted from ``CLOSED_SET`` over the fixture's http connection was made."""
 

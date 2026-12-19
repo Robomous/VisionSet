@@ -405,6 +405,8 @@ class ProposalOriginInput(BaseModel):
     task: str | None = None
     runtime: str | None = None
     components: list[OriginComponentInput] = Field(default_factory=list)
+    minimum_confidence: float | None = None
+    class_minimum_confidence: dict[str, float] | None = None
 
     def to_domain(self) -> ProposalOrigin:
         return ProposalOrigin.read(self.model_dump())
@@ -459,6 +461,7 @@ def propose_annotations(
         ),
     ] = None,
     minimum_confidence: MinimumConfidenceChoice = None,
+    class_minimum_confidence: ClassMinimumConfidenceChoice = None,
     label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
     segmenter: Annotated[
         str | None,
@@ -544,6 +547,7 @@ def propose_annotations(
                 geometries=geometry_selection(geometries),
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_minimum_confidence,
                 label_policy=label_policy,
             )
         elif pose is not None:
@@ -558,6 +562,7 @@ def propose_annotations(
                 geometries=geometry_selection(geometries),
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_minimum_confidence,
                 label_policy=label_policy,
             )
         elif segmenter is not None:
@@ -572,6 +577,7 @@ def propose_annotations(
                 geometries=geometry_selection(geometries),
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_minimum_confidence,
                 label_policy=label_policy,
             )
         else:
@@ -585,6 +591,7 @@ def propose_annotations(
                 geometries=geometry_selection(geometries),
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_minimum_confidence,
                 label_policy=label_policy,
             )
     return wire.proposal_set(proposed)

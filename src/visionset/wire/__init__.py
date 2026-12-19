@@ -1177,6 +1177,10 @@ def proposal_origin(value: ProposalOrigin) -> shapes.ProposalOrigin:
             }
             for one in value.components
         ],
+        "minimum_confidence": value.minimum_confidence,
+        "class_minimum_confidence": (
+            None if value.class_minimum_confidence is None else dict(value.class_minimum_confidence)
+        ),
     }
 
 
