@@ -259,7 +259,7 @@ flowchart TD
     Claim --> Export["an export builds under .tmp-, swaps its directory in<br/>and renames the zip into place last"]
 
     Live["a worker dies while the server runs"] --> Broken["its job fails on its own row<br/>BackgroundJobFailed, no new row"]
-    Broken --> Pool["the pool is now broken: every later claim fails at once<br/>until the server is restarted"]
+    Broken --> Pool["the runner replaces the broken pool,<br/>so later claims run without a restart"]
 ```
 
 - **A stale pre-label row.** A run killed mid-flight leaves its row `running`, its `worker`
@@ -432,7 +432,7 @@ answered them.
 - **One server per workspace, documented and not enforced.** No lease or lock stops a second
   server, whose start-up sweep fails the first one's running jobs. See
   [workspaces.md](workspaces.md#one-server-per-workspace).
-- **A killed worker breaks the pool until a restart.** See [After a crash](#after-a-crash).
+- **A killed worker fails every job on its pool.** The runner replaces the pool, so later jobs run. See [After a crash](#after-a-crash).
 - **Events are process-local.** The API dispatcher publishes its own success and failure events.
 - **No artifact retention policy.** What a job leaves in `<workspace>/exports/`
   stays there until somebody deletes it - no TTL, no size cap, no sweeper of published
