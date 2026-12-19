@@ -1196,6 +1196,14 @@ from visionset.kernel.domain.suggestion import (
     SuggestParameter,
     suggest_parameters,
 )
+from visionset.kernel.domain.suggestion_refinement import (
+    MAXIMUM_REFINEMENT_CANDIDATES,
+    RefinedAsset,
+    RefinementRequest,
+    SuggestionChange,
+    SuggestionChangeKind,
+    SuggestionRefinement,
+)
 from visionset.kernel.domain.summary import (
     ActivityEntry,
     ActivityKind,
@@ -1928,6 +1936,12 @@ __all__ = [
     "ExampleSuggestions",
     "SuggestionCounts",
     "SuggestionEvidence",
+    "MAXIMUM_REFINEMENT_CANDIDATES",
+    "RefinedAsset",
+    "RefinementRequest",
+    "SuggestionChange",
+    "SuggestionChangeKind",
+    "SuggestionRefinement",
     "AnnotationExample",
     "ExampleChange",
     "ExampleChangeKind",

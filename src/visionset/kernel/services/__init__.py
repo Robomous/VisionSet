@@ -43,6 +43,7 @@ from visionset.kernel.services.release_service import (
 from visionset.kernel.services.schema_draft_service import SchemaDraftService
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.source_service import SourceService
+from visionset.kernel.services.suggestion_refinement_service import SuggestionRefinementService
 from visionset.kernel.services.summary_service import SummaryService
 from visionset.kernel.services.token_service import TokenService
 from visionset.kernel.services.track_service import (
@@ -78,6 +79,7 @@ __all__ = [
     "EmbeddingService",
     "ExampleBankService",
     "ExampleSuggestionService",
+    "SuggestionRefinementService",
     "ImportService",
     "InferenceConnectionService",
     "IngestService",

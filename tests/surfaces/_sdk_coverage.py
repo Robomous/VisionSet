@@ -92,6 +92,10 @@ _EXAMPLE_SUGGESTION_NO_ADAPTER_YET = (
     "no REST, CLI or MCP surface suggests objects from class examples yet (#1749)"
 )
 
+_SUGGESTION_REFINEMENT_NO_ADAPTER_YET = (
+    "no REST, CLI or MCP surface carries class examples or suggestions yet (#1749, #1750)"
+)
+
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "AnalyticsService": _service(
         {
@@ -211,10 +215,11 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "ExampleBankService": _service(
         only={
             name: _EXAMPLE_BANK_NO_ADAPTER_YET
-            for name in ("add", "bank", "check", "remove", "snapshot")
+            for name in ("add", "bank", "check", "remove", "revise", "snapshot")
         }
     ),
     "ExampleSuggestionService": _service(only={"suggest": _EXAMPLE_SUGGESTION_NO_ADAPTER_YET}),
+    "SuggestionRefinementService": _service(only={"refine": _SUGGESTION_REFINEMENT_NO_ADAPTER_YET}),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),
     "InferenceConnectionService": _service(
         {
