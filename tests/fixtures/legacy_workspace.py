@@ -21,9 +21,10 @@ POST_BASELINE_TABLES = ("curation_view_item", "curation_view_revision", "curatio
 
 
 def drop_post_baseline_tables(execute: Callable[[str], object]) -> None:
-    """Remove from a fresh file what no build before the base revision wrote."""
+    """Remove from a fresh file what no build before the base revision wrote: tables and columns."""
     for table in POST_BASELINE_TABLES:
         execute(f"DROP TABLE {table}")
+    execute("ALTER TABLE inference_provenance DROP COLUMN minimum_confidence")
 
 
 def legacy_at_l(path: Path) -> Path:

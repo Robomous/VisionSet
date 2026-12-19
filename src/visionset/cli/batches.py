@@ -151,6 +151,48 @@ MinimumConfidenceOption = Annotated[
 ]
 """The floor a run or a proposal applies. Shared by every launch and ``inference propose``."""
 
+ClassMinimumConfidenceOption = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--class-minimum-confidence",
+        metavar="CLASS=FLOOR",
+        help="A floor of its own for one schema class, replacing --minimum-confidence for "
+        "that class only; repeat for several. FLOOR is in [0, 1] and is a cut on an "
+        "uncalibrated model score, not a probability: a score equal to it is kept. Nothing "
+        "is accepted by it: a run leaves what clears it pre_labeled for review, and a "
+        "proposal is stored only by inference accept. A class the schema lacks, or the run "
+        "does not write, is refused before any model loads.",
+    ),
+]
+"""Per-class floors. Shared by every launch and ``inference propose``."""
+
+
+def class_floors_of(values: list[str] | None) -> dict[str, float] | None:
+    """``CLASS=FLOOR`` options as the map a run takes; unset, ``None``."""
+    if not values:
+        return None
+    floors: dict[str, float] = {}
+    for value in values:
+        name, separator, raw = value.rpartition("=")
+        if not separator or not name:
+            raise typer.BadParameter(
+                f"{value!r} is not CLASS=FLOOR", param_hint="--class-minimum-confidence"
+            )
+        try:
+            floor = float(raw)
+        except ValueError:
+            raise typer.BadParameter(
+                f"the floor for {name!r} is {raw!r}, not a number",
+                param_hint="--class-minimum-confidence",
+            ) from None
+        if name in floors:
+            raise typer.BadParameter(
+                f"class {name!r} is given two floors", param_hint="--class-minimum-confidence"
+            )
+        floors[name] = floor
+    return floors
+
+
 LabelPolicyOption = Annotated[
     LabelPolicy,
     typer.Option(
@@ -859,6 +901,7 @@ def batch_pre_label(
     batch: BatchArgument,
     connection: ConnectionArgument,
     minimum_confidence: MinimumConfidenceOption = None,
+    class_minimum_confidence: ClassMinimumConfidenceOption = None,
     label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
     replace_model_labels: Annotated[
         bool,
@@ -886,6 +929,7 @@ def batch_pre_label(
             PreLabelParameters(
                 connection_id=InferenceConnectionService(service).resolve(connection).id,
                 minimum_confidence=minimum_confidence,
+                class_minimum_confidence=class_floors_of(class_minimum_confidence),
                 replace_model_labels=replace_model_labels,
                 geometries=geometry_selection(geometry),
                 task=named_task(task),

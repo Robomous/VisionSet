@@ -44,7 +44,7 @@ from typing import Annotated, Any, NotRequired
 from uuid import UUID
 
 from mcp.server.mcpserver import Context
-from pydantic import ConfigDict, Field, StrictBool, with_config
+from pydantic import ConfigDict, Field, StrictBool, StrictFloat, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
@@ -460,6 +460,23 @@ MinimumConfidenceChoice = Annotated[
     ),
 ]
 
+ClassMinimumConfidenceChoice = Annotated[
+    dict[str, Annotated[StrictFloat, Field(ge=0.0, le=1.0)]] | None,
+    Field(
+        description=(
+            'A floor of its own per class, e.g. {"car": 0.6}, replacing `minimum_confidence` '
+            "for that class only; a class not named keeps the run's floor. Each is in "
+            "[0, 1] and is a cut on an uncalibrated model score, not a probability: a score "
+            "equal to it is kept. Nothing is accepted by it: a pre-label run leaves what "
+            "clears it `pre_labeled` for review, a proposal is stored only when accepted, "
+            "and each label's `inference.minimum_confidence` records the floor it cleared. "
+            "A class the schema lacks or the run does not "
+            "write is refused (LABEL_CLASS_NOT_IN_SCHEMA, INVALID_CONFIDENCE_FLOOR) before "
+            "any model loads."
+        )
+    ),
+]
+
 LabelPolicyChoice = Annotated[
     LabelPolicy,
     Field(
@@ -573,6 +590,7 @@ def _pre_label_parameters(
     task: str | None,
     prompt: str | None,
     label_policy: LabelPolicy,
+    class_minimum_confidence: dict[str, float] | None,
 ) -> PreLabelParameters:
     return PreLabelParameters(
         connection_id=connection_id,
@@ -582,6 +600,7 @@ def _pre_label_parameters(
         task=named_task(task),
         prompt=named_prompt(prompt),
         label_policy=label_policy,
+        class_minimum_confidence=class_minimum_confidence,
     )
 
 
@@ -589,6 +608,7 @@ def pre_label_batch(
     batch_id: BatchRef,
     connection: ConnectionRef,
     minimum_confidence: MinimumConfidenceChoice = None,
+    class_minimum_confidence: ClassMinimumConfidenceChoice = None,
     replace_model_labels: Annotated[
         StrictBool,
         Field(
@@ -647,6 +667,7 @@ def pre_label_batch(
                 task,
                 prompt,
                 label_policy,
+                class_minimum_confidence,
             ),
         )
         counted = PreLabelProgress(report, len(launch.targets))
@@ -675,6 +696,7 @@ def pre_label_project(
     project: ProjectRef,
     connection: ConnectionRef,
     minimum_confidence: MinimumConfidenceChoice = None,
+    class_minimum_confidence: ClassMinimumConfidenceChoice = None,
     batch_ids: Annotated[
         list[str] | None,
         Field(
@@ -728,6 +750,7 @@ def pre_label_project(
                 task,
                 prompt,
                 label_policy,
+                class_minimum_confidence,
             ),
             batch_ids=(
                 None

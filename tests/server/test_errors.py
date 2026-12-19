@@ -242,6 +242,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "VideoDecodeFailed": (422, "VIDEO_DECODE_FAILED"),
     "UnsupportedPrompt": (422, "UNSUPPORTED_PROMPT"),
     "GeometryNotProduced": (422, "GEOMETRY_NOT_PRODUCED"),
+    "InvalidConfidenceFloor": (422, "INVALID_CONFIDENCE_FLOOR"),
     "UnsupportedTask": (422, "UNSUPPORTED_TASK"),
     "ProposalMismatch": (422, "PROPOSAL_MISMATCH"),
     "TrackingModeUnsupported": (422, "TRACKING_MODE_UNSUPPORTED"),

@@ -9,7 +9,7 @@ import pytest
 from tests.inference.test_prelabel import Fixture
 from tests.inference.test_proposals import OfferedPool
 
-from visionset.inference import propose
+from visionset.inference import DEFAULT_MINIMUM_CONFIDENCE, propose
 from visionset.kernel.domain import (
     AcceptIntent,
     GeometryType,
@@ -93,6 +93,7 @@ def test_one_accepted_mask_keeps_its_pixels_and_how_it_was_made_through_a_human_
         task=Task.SEGMENT,
         prompt=ModelCapability.CLASS_LIST,
         runtime="http",
+        minimum_confidence=DEFAULT_MINIMUM_CONFIDENCE,
     )
     assert [one.id for one in accepted.written] == [stored.id] == [by_class["road"].id]
     assert (stored.label_class, stored.geometry, stored.provenance) == ("road", RING, "model")

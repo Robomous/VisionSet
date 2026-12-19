@@ -17,6 +17,7 @@ from tests.inference.test_prelabel import (
 )
 
 from visionset.inference import (
+    DEFAULT_MINIMUM_CONFIDENCE,
     STUB_MODEL_ID,
     STUB_MULTI_REVISION,
     ResolvedOffers,
@@ -94,6 +95,7 @@ CLOSED_SET_BOX = InferenceProvenance(
     task=Task.DETECT,
     prompt=ModelCapability.CLASS_LIST,
     runtime="http",
+    minimum_confidence=DEFAULT_MINIMUM_CONFIDENCE,
 )
 """How a box accepted from ``CLOSED_SET`` over the fixture's http connection was made."""
 
@@ -720,6 +722,7 @@ def test_a_run_records_which_task_made_each_shape_and_how_it_was_asked(tmp_path:
             task=task,
             prompt=ModelCapability.TEXT_DETECT,
             runtime="http",
+            minimum_confidence=DEFAULT_MINIMUM_CONFIDENCE,
         )
 
     assert made == {

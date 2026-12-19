@@ -73,6 +73,7 @@ from visionset.inference.prelabel import (
     outcome_result,
     plan_for,
     prepare_connection,
+    require_class_floors,
     require_detectable_schema,
     resolve_offers,
     select_pre_labelable,
@@ -159,6 +160,7 @@ class PreLabelLaunch:
             task=asked.task,
             prompt=asked.prompt,
             label_policy=asked.label_policy,
+            class_minimum_confidence=asked.class_minimum_confidence,
         )
 
     def resolved(self, payload: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
@@ -345,7 +347,9 @@ def prepare_job_launch(
         PreLabelRunConflict: the job has a live run asked differently.
     """
     prepared = prepare_connection(workspace, parameters, pool=pool)
-    target = target_for(workspace, prepared, job_id)
+    target = target_for(
+        workspace, prepared, job_id, class_minimum_confidence=parameters.class_minimum_confidence
+    )
     return _checked(workspace, PreLabelLaunch(parameters, prepared, (target.batch,), (target,)))
 
 
@@ -418,6 +422,7 @@ def _launch_over(
             workspace, batch, prepared.offers.produces, prepared.offers.tasks
         )
         plan = plan_for(schema, prepared.offers)
+        require_class_floors(schema, plan, parameters.class_minimum_confidence)
         targets.extend(
             PreLabelTarget(batch, job, index, schema, plan)
             for index, job in enumerate(open_jobs_of(workspace, batch.id))
@@ -994,6 +999,7 @@ def pre_label_recorded(
     task: Task | None = None,
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
     on_plan: Callable[[PreLabelPlan], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -1016,6 +1022,7 @@ def pre_label_recorded(
             task=task,
             prompt=prompt,
             label_policy=label_policy,
+            class_minimum_confidence=class_minimum_confidence,
         ),
         pool=pool,
     )
@@ -1045,6 +1052,7 @@ def pre_label_selection(
     task: Task | None = None,
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
     on_batch: Callable[[Batch], None] | None = None,
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None = None,
     on_progress: Callable[[Batch, int, int], None] | None = None,
@@ -1066,6 +1074,7 @@ def pre_label_selection(
             task=task,
             prompt=prompt,
             label_policy=label_policy,
+            class_minimum_confidence=class_minimum_confidence,
         ),
         pool=pool,
     )

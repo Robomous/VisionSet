@@ -54,14 +54,16 @@ def propose_with_pipeline(
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
     minimum_confidence: float | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
     pool: ProviderPool | None = None,
 ) -> ProposalSet:
     """What ``pipeline`` proposes for one asset of a job, written nowhere.
 
     The stages' ``minimum_confidence`` parameters are the detector's floor and the
     segmenter's; ``minimum_confidence`` here is the detector's when its stage sets
-    none. ``connection_id``, when given, must be the detector's: the connection a
-    single-model request would name. Everything else is
+    none. ``class_minimum_confidence`` replaces the detector's floor, wherever it was
+    set, for the classes named. ``connection_id``, when given, must be the detector's:
+    the connection a single-model request would name. Everything else is
     :func:`~visionset.inference.propose_pipeline`'s or
     :func:`~visionset.inference.propose_pose_pipeline`'s, which are this function
     over :meth:`~visionset.kernel.domain.PipelineSpec.detector_and_segmenter` and
@@ -107,6 +109,7 @@ def propose_with_pipeline(
             segmenter_minimum_confidence=float(second.parameters.get("minimum_confidence", 0.0)),
             label_policy=label_policy,
             pool=pool,
+            class_minimum_confidence=class_minimum_confidence,
         )
     return run_pose_pipeline(
         workspace,
@@ -120,4 +123,5 @@ def propose_with_pipeline(
         minimum_confidence=detector_floor,
         label_policy=label_policy,
         pool=pool,
+        class_minimum_confidence=class_minimum_confidence,
     )

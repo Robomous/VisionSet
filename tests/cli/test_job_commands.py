@@ -315,6 +315,149 @@ def test_job_pre_label_refuses_a_live_run_asked_differently(
     assert json.loads(result.stdout)["error"]["code"] == "PRE_LABEL_RUN_CONFLICT"
 
 
+@pytest.mark.parametrize(
+    ("option", "message"),
+    [
+        ("sign", "is not CLASS=FLOOR"),
+        ("=0.5", "is not CLASS=FLOOR"),
+        ("sign=high", "not a number"),
+    ],
+)
+def test_a_malformed_class_floor_is_a_usage_error_before_anything_runs(
+    root: Path, tmp_path: Path, predicting: _FakePredictor, option: str, message: str
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+
+    result = run(
+        root, "job", "pre-label", job, _connection(root), "--class-minimum-confidence", option
+    )
+
+    assert result.exit_code == 2
+    assert message in usage_error(result)
+    assert predicting.minimum_confidences == []
+
+
+def test_a_class_given_two_floors_is_a_usage_error(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+
+    result = run(
+        root,
+        "job",
+        "pre-label",
+        job,
+        _connection(root),
+        "--class-minimum-confidence",
+        "sign=0.1",
+        "--class-minimum-confidence",
+        "sign=0.2",
+    )
+
+    assert result.exit_code == 2
+    assert "two floors" in usage_error(result)
+
+
+def test_job_pre_label_applies_a_class_floor_and_asks_the_model_at_the_lowest(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+    connection = _connection(root)
+
+    kept = payload(
+        root,
+        "job",
+        "pre-label",
+        job,
+        connection,
+        "--minimum-confidence",
+        "0.95",
+        "--class-minimum-confidence",
+        "sign=0.9",
+    )
+
+    assert kept["annotations_written"] == 6
+    assert set(predicting.minimum_confidences) == {0.9}
+
+
+def test_job_pre_label_class_floor_above_the_score_writes_nothing(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+
+    dropped = payload(
+        root,
+        "job",
+        "pre-label",
+        job,
+        _connection(root),
+        "--minimum-confidence",
+        "0.1",
+        "--class-minimum-confidence",
+        "sign=0.91",
+    )
+
+    assert dropped["annotations_written"] == 0
+
+
+def test_job_pre_label_refuses_an_unknown_class_before_the_model_is_asked(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+
+    result = run(
+        root,
+        "job",
+        "pre-label",
+        job,
+        _connection(root),
+        "--class-minimum-confidence",
+        "plane=0.5",
+        "--json",
+    )
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "LABEL_CLASS_NOT_IN_SCHEMA"
+    assert predicting.minimum_confidences == []
+
+
+def test_batch_and_project_pre_label_take_the_class_floor_too(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    name, batch = started_batch(root, tmp_path)
+    connection = _connection(root)
+
+    refused = run(
+        root,
+        "batch",
+        "pre-label",
+        batch,
+        connection,
+        "--class-minimum-confidence",
+        "plane=0.5",
+        "--json",
+    )
+    assert json.loads(refused.stdout)["error"]["code"] == "LABEL_CLASS_NOT_IN_SCHEMA"
+
+    refused = run(
+        root,
+        "project",
+        "pre-label",
+        name,
+        connection,
+        "--class-minimum-confidence",
+        "plane=0.5",
+        "--json",
+    )
+    assert json.loads(refused.stdout)["error"]["code"] == "LABEL_CLASS_NOT_IN_SCHEMA"
+    assert predicting.minimum_confidences == []
+
+
 def test_job_pre_label_refuses_a_completed_job(
     root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:

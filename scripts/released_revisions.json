@@ -7,6 +7,10 @@
     "508f68ab664a": {
       "file": "508f68ab664a_curation_views.py",
       "sha256": "472423b3a673c70539792d229535a894f0eabb4ba15dbda3ee03c50854195f6d"
+    },
+    "5e1b7c0d9a42": {
+      "file": "5e1b7c0d9a42_add_inference_minimum_confidence.py",
+      "sha256": "45cc7bf80909bf2e978d79157a6c2a18a9cc17f1cc5e15492000e27bcb8596eb"
     }
   }
 }

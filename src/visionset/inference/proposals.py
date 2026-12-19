@@ -20,13 +20,17 @@ from visionset.inference.prelabel import (
     OutputSelection,
     PreLabelPlan,
     RegionDrop,
+    checked_class_floors,
     class_by_answer,
+    floor_for,
     held_to_policy,
     keypoint_slots,
+    lowest_floor,
     mapped_class,
     minimum_confidence_for,
     plan_for,
     prompt_for,
+    require_class_floors,
     require_detectable_schema,
     resolve_offers,
     tag_already_carried,
@@ -94,6 +98,7 @@ def propose(
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
     minimum_confidence: float | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
     pool: ProviderPool | None = None,
 ) -> ProposalSet:
     """What the connection's model proposes for one asset of a job, written nowhere.
@@ -102,7 +107,11 @@ def propose(
     connection and its offers, then the job, the asset, the schema and
     ``class_geometries``. The plan is the one a pre-label run would use. ``class_geometries``
     narrows named classes to some of their shapes; the rest keep every shape the
-    run writes. ``minimum_confidence`` and ``label_policy`` are :func:`pre_label`'s.
+    run writes. ``minimum_confidence``, ``class_minimum_confidence`` and
+    ``label_policy`` are :func:`pre_label`'s: the model is asked at the lowest floor
+    in play, each region is cut at its class's floor after mapping, a score equal
+    to a floor is kept, and both floors are recorded in the origin. A floor is a
+    cut on an uncalibrated score; clearing one accepts nothing.
 
     A whole-image tag is never proposed where accepting it would make a second
     tag of its class on the asset, whoever wrote the first. Under
@@ -133,7 +142,11 @@ def propose(
         WorkspaceCorrupt: the batch is open but pinned no schema version.
         SchemaHasNoDetectableClass: no class of the pinned schema can be asked.
         UnsupportedMedia: the asset is a point cloud, which has no pixels to read.
+        InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
+            or names a class the plan does not write.
+        LabelClassNotInSchema: a per-class floor names a class the schema lacks.
     """
+    class_floors = checked_class_floors(class_minimum_confidence)
     connection = InferenceConnectionService(workspace).get(connection_id)
     resolved = pool or resident()
     offers = resolve_offers(
@@ -147,6 +160,7 @@ def propose(
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
     schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     plan = plan_for(schema, offers, class_geometries)
+    require_class_floors(schema, plan, class_floors)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))
 
@@ -163,10 +177,10 @@ def propose(
             ),
         ),
         prompt=prompt_for(plan.prompt, plan.asked),
-        minimum_confidence=floor,
+        minimum_confidence=lowest_floor(floor, class_floors),
         task=task,
         geometries=geometries,
-        label_policy=label_policy,
+        label_policy=LabelPolicy.MULTI_LABEL if class_floors else label_policy,
     )
     answer = next(iter(runner.predict(request)), None)
     origin = ProposalOrigin(
@@ -183,6 +197,8 @@ def propose(
         prompt=plan.prompt,
         task=task,
         runtime=connection.recorded_runtime,
+        minimum_confidence=floor,
+        class_minimum_confidence=class_floors,
     )
     if answer is None:
         return ProposalSet(origin=origin, proposals=(), plan=plan)
@@ -197,9 +213,12 @@ def propose(
     }
     proposals: dict[UUID, Proposal] = {}
     discarded = out_of_bounds = already_tagged = 0
-    for region in held_to_policy(answer.regions, label_policy):
-        if region.confidence < floor:
-            continue
+    cleared = [
+        region
+        for region in answer.regions
+        if region.confidence >= floor_for(classes.get(region.label.casefold()), floor, class_floors)
+    ]
+    for region in held_to_policy(cleared, label_policy):
         label_class = mapped_class(region, classes=classes, admits=admits, slots=slots)
         if isinstance(label_class, RegionDrop):
             discarded += 1

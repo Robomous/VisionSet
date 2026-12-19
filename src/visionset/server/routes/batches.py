@@ -339,6 +339,7 @@ def _parameters_of(
     return pre_label_parameters(
         body.connection_id,
         minimum_confidence=body.minimum_confidence,
+        class_minimum_confidence=body.class_minimum_confidence,
         replace_model_labels=replace_model_labels,
         geometries=body.geometries,
         task=body.task,
@@ -511,10 +512,16 @@ def pre_label_batch(
     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`, as is a
     `label_policy` of `single_label` for a run that does not only classify;
     a `geometries` naming a shape the model does not
-    produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
-    is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
-    selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; an open job
-    with a live run asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
+    produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation` is 409
+    `BATCH_NOT_IN_ANNOTATION`; a pinned schema with
+    no class the selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`;
+    an open job with a live run asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
+
+    A `class_minimum_confidence` value outside [0, 1] is 422 `INVALID_CONFIDENCE_FLOOR` before
+    any of those is checked. A class named in it is checked per job once the batch is known to be
+    `in_annotation` and its schema has a detectable class: one the pinned schema lacks is 422
+    `LABEL_CLASS_NOT_IN_SCHEMA`, and a declared class the run does not write is 422
+    `INVALID_CONFIDENCE_FLOOR`.
 
     These failures are about this installation rather than about the request, and answer 500
     carrying the message that says which: a machine without the optional local runtime is
@@ -582,14 +589,17 @@ def pre_label_project_batches(
     than words is 422 `UNSUPPORTED_PROMPT`, a `task` it has no offer for is 422
     `UNSUPPORTED_TASK`, as is a `label_policy` of `single_label` for a run that
     does not only classify, and a `geometries` naming a shape
-    the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the
+    the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`; a `class_minimum_confidence` value
+    outside [0, 1] is 422 `INVALID_CONFIDENCE_FLOOR` before any of these. Then the
     selection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch
     outside this project is 404 `BATCH_NOT_FOUND`; a named batch not
     `in_annotation`, a project with no open batch at all, or an empty
     `batch_ids`, is 409 `BATCH_NOT_IN_ANNOTATION`; any selected batch whose
     pinned schema has no class the selected shapes can be written as is 409
     `SCHEMA_HAS_NO_DETECTABLE_CLASS`, and the message names the batch so the
-    caller can leave it out by name and ask again; a selected job with a live run asked
+    caller can leave it out by name and ask again; a class named in `class_minimum_confidence` is
+    then checked against each selected job's pinned schema, as for one batch, and one batch lacking
+    it refuses the whole launch; a selected job with a live run asked
     differently is 409 `PRE_LABEL_RUN_CONFLICT`, while an equivalent live run is joined.
 
     **One refusal can come after rows were written**: a differently asked run

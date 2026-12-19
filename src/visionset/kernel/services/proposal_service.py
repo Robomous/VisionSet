@@ -68,8 +68,10 @@ class ProposalService:
         writes nothing.
 
         Each label records how it was made — the origin's model and revision,
-        prompt kind and runtime, and the proposal's task — and the proposal it
-        was accepted from, in the same write.
+        prompt kind and runtime, the proposal's task, and the score floor it
+        cleared (its class's floor, else the run's) — and the proposal it was
+        accepted from, in the same write. Clearing a floor accepts nothing: only
+        this call stores a proposal.
 
         ``intent`` says who stands behind it. ``reviewed`` writes through
         ``add`` and the asset lands ``annotated``, beside whatever is already on
@@ -79,7 +81,8 @@ class ProposalService:
 
         Raises:
             ProposalMismatch: no proposal was selected, ``origin`` names another
-                job, or a proposal is not, unchanged, one proposed against it.
+                job, or a proposal is not, unchanged, one proposed against it, or
+                scores below the floor its origin records for its class.
             JobNotFound: no such job in this workspace.
             WorkspaceCorrupt: the job's task group is gone, or the open batch
                 has no pinned schema version.
@@ -139,6 +142,13 @@ def _require_recognised(job_id: UUID, origin: ProposalOrigin, proposals: list[Pr
             raise ProposalMismatch(
                 f"proposal {proposal.id} is not one that was proposed against this origin; "
                 "accept proposals unchanged and edit the labels afterwards, or propose again"
+            )
+        floor = origin.floor_of(proposal.label_class)
+        if floor is not None and proposal.confidence < floor:
+            raise ProposalMismatch(
+                f"proposal {proposal.id} scores {proposal.confidence}, below the floor of "
+                f"{floor} its origin records for class {proposal.label_class!r}, so it was "
+                "not proposed against this origin; propose again"
             )
 
 
@@ -215,6 +225,7 @@ def _annotation(origin: ProposalOrigin, proposal: Proposal) -> Annotation:
             task=proposal.task,
             prompt=origin.prompt,
             runtime=origin.runtime,
+            minimum_confidence=origin.floor_of(proposal.label_class),
             components=tuple(stage.component for stage in origin.components),
         ),
     )

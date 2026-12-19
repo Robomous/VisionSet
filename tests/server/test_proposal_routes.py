@@ -21,6 +21,7 @@ from tests.server._jobs import InlineDispatcher
 
 from visionset.inference import (
     DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
+    DEFAULT_MINIMUM_CONFIDENCE,
     STUB_MODEL_ID,
     STUB_MULTI_REVISION,
     STUB_TEXT_REVISION,
@@ -38,6 +39,7 @@ INFERENCE = {
     "task": "detect",
     "prompt": "class_list",
     "runtime": None,
+    "minimum_confidence": DEFAULT_MINIMUM_CONFIDENCE,
     "components": [],
 }
 
