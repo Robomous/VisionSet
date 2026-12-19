@@ -930,6 +930,10 @@ jobs:
       # also the 3.14 leg of `wheel across Python` (see `wheel-python-3-14`).
       UV_PYTHON: "3.14"
     needs: [changes, wheel-build]
+    # `actions: read` only to list and download main's wheel artifact for the growth report.
+    permissions:
+      contents: read
+      actions: read
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
@@ -958,10 +962,30 @@ jobs:
         working-directory: dist
         run: sha256sum --check --strict SHA256SUMS
 
+      # The wheel the latest successful push to `main` uploaded, for the growth report. It
+      # never fails the job: with no such artifact (expired, or `main` skipped the build) the
+      # report simply omits the comparison.
+      - name: Fetch the wheel built from main
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for id in $(gh run list --workflow ci.yml --branch main --event push --status success --limit 10 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$id" --name visionset-dist --dir baseline 2>/dev/null; then exit 0; fi
+          done
+          echo "no wheel from main to compare with"
+
       # Reports, never fails: the ceiling itself is `tests/packaging`'s to enforce.
       - name: Report the wheel size against its ceiling
         continue-on-error: true
-        run: python3 scripts/wheel_size_report.py dist/*.whl
+        run: |
+          baseline=(baseline/*.whl)
+          if [ -e "${baseline[0]}" ]; then
+            python3 scripts/wheel_size_report.py dist/*.whl --baseline "${baseline[0]}"
+          else
+            python3 scripts/wheel_size_report.py dist/*.whl
+          fi
 
       # The dev environment and the clean venvs `tests/packaging` builds leave the
       # inference runtime out: they prove the wheel installs and serves, and the

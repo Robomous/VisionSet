@@ -86,3 +86,35 @@ def test_report_warns_under_one_percent_and_never_fails(tmp_path, capsys, monkey
     monkeypatch.setattr(report, "CEILING_SOURCE", source)
     assert report.main(["x", str(over)]) == 0
     assert "Wheel size" in summary.read_text(encoding="utf-8")
+
+
+def test_growth_against_a_baseline_names_the_directory_that_moved(tmp_path):
+    source = make_source(tmp_path / "s.py", 64 * 1024)
+    baseline = make_wheel(
+        tmp_path / "main.whl",
+        {"visionset/kernel/a.py": b"x" * 3000, "visionset/cli/b.py": b"x" * 1000},
+    )
+    wheel = make_wheel(
+        tmp_path / "pr.whl",
+        {
+            "visionset/kernel/a.py": b"x" * 3000,
+            "visionset/cli/b.py": b"x" * 1000,
+            "visionset/analytics/c.py": b"x" * 2500,
+        },
+    )
+    text, _ = report.render(wheel, source, baseline=baseline)
+    assert "**+2,500 bytes**" in text
+    assert "| `visionset/analytics` | +2,500 |" in text
+    assert "visionset/kernel` | " not in text.split("Largest changes")[1]
+
+
+def test_main_accepts_a_baseline_option(tmp_path, monkeypatch):
+    source = make_source(tmp_path / "s.py", 64 * 1024)
+    wheel = make_wheel(tmp_path / "pr.whl", {"visionset/kernel/a.py": b"x" * 2000})
+    baseline = make_wheel(tmp_path / "main.whl", {"visionset/kernel/a.py": b"x" * 1000})
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(report, "CEILING_SOURCE", source)
+    assert report.main(["x", str(wheel), "--baseline", str(baseline)]) == 0
+    assert "+1,000 bytes" in summary.read_text(encoding="utf-8")
+    assert report.main(["x", str(wheel), "--baseline"]) == 2
