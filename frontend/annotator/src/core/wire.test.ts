@@ -878,10 +878,24 @@ describe("a composite inference record", () => {
       task: null,
       prompt: null,
       runtime: null,
+      minimum_confidence: 0.25,
       components: [stage("detector", "acme/dino"), stage("segmenter", "acme/sam")],
     };
     const parsed = parseAnnotation(withInference(record));
     expect(parsed.inference).toEqual(record);
+  });
+
+  it("refuses a floor that is not a number", () => {
+    const record = {
+      model_id: "acme/sam",
+      model_revision: "r1",
+      task: null,
+      prompt: null,
+      runtime: null,
+      minimum_confidence: "0.25",
+      components: [],
+    };
+    expect(() => parseAnnotation(withInference(record))).toThrow(/minimum_confidence/);
   });
 
   it("refuses a stage with a key the contract does not declare", () => {
@@ -891,6 +905,7 @@ describe("a composite inference record", () => {
       task: null,
       prompt: null,
       runtime: null,
+      minimum_confidence: 0.25,
       components: [{ ...stage("detector", "acme/dino"), phrase: "a car" }],
     };
     expect(() => parseAnnotation(withInference(record))).toThrow(WireFormatError);

@@ -521,6 +521,15 @@ name would be invented. What the prompt *said* - the phrases, the points - is ne
 ([persistence](persistence.md#migrations-and-format_version)); it is not part of a
 [release manifest](releases.md), so no published release's hash or verification changes.
 
+**A pre-label run and a proposal acceptance record the floor a label cleared.**
+`minimum_confidence` is the score floor in force for the label's class when the model was asked:
+the class's own floor if the request set one, else the run-wide one (a pipeline's detector's). It
+is a cut on the model's uncalibrated score, not a probability, and clearing it accepted nothing:
+a pre-label is still `pre_labeled`, and a proposal was stored only because it was accepted. `null`
+is not recorded, as for every earlier label, a label accepted from an origin made before floors
+were recorded, and every label a tracking run wrote
+([by class](batches.md#confidence-floors-by-class)).
+
 **A composite label records every stage.** When a pipeline made the label - a detector's box
 prompting a segmenter, say - the record carries `components`: the stages in the order they ran,
 each with its `role` (`detector` or `segmenter`), model id and revision, task, prompt kind,

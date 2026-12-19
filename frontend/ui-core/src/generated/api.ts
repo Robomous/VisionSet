@@ -611,10 +611,16 @@ export interface paths {
          *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`, as is a
          *     `label_policy` of `single_label` for a run that does not only classify;
          *     a `geometries` naming a shape the model does not
-         *     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
-         *     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
-         *     selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; an open job
-         *     with a live run asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
+         *     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation` is 409
+         *     `BATCH_NOT_IN_ANNOTATION`; a pinned schema with
+         *     no class the selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`;
+         *     an open job with a live run asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
+         *
+         *     A `class_minimum_confidence` value outside [0, 1] is 422 `INVALID_CONFIDENCE_FLOOR` before
+         *     any of those is checked. A class named in it is checked per job once the batch is known to be
+         *     `in_annotation` and its schema has a detectable class: one the pinned schema lacks is 422
+         *     `LABEL_CLASS_NOT_IN_SCHEMA`, and a declared class the run does not write is 422
+         *     `INVALID_CONFIDENCE_FLOOR`.
          *
          *     These failures are about this installation rather than about the request, and answer 500
          *     carrying the message that says which: a machine without the optional local runtime is
@@ -2251,6 +2257,10 @@ export interface paths {
          *
          *     With `pipeline`, its stages say what runs, as `POST /inference/pipelines/validate`
          *     checks them; the two pairs above are its built-in forms and propose the same.
+         *
+         *     `class_minimum_confidence` replaces the run's floor (a pipeline's detector's)
+         *     for the classes named; `origin` records both. A value outside [0, 1], a class
+         *     the schema lacks or one the plan does not write is refused before any model loads.
          */
         post: operations["propose_annotations"];
         delete?: never;
@@ -2480,12 +2490,17 @@ export interface paths {
          *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`,
          *     as is a `label_policy` of `single_label` for a run that does not only classify;
          *     a `geometries` naming a shape the model does not
-         *     produce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404
+         *     produce is 422 `GEOMETRY_NOT_PRODUCED`. A `class_minimum_confidence` value outside [0, 1] is
+         *     422 `INVALID_CONFIDENCE_FLOOR` before any of those is checked, the connection included.
+         *     An unknown job is 404
          *     `JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409
          *     `BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,
          *     and there is no remedy on this route — settled work is corrected through a
          *     new batch rather than reopened. A pinned schema with no class the selected
-         *     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; a live run asked
+         *     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; then a
+         *     class named in `class_minimum_confidence` is checked: one the pinned schema lacks is 422
+         *     `LABEL_CLASS_NOT_IN_SCHEMA`, and a declared class the run does not write is 422
+         *     `INVALID_CONFIDENCE_FLOOR`; a live run asked
          *     differently is 409 `PRE_LABEL_RUN_CONFLICT`.
          *
          *     These failures are about this installation rather than about the request, and answer 500
@@ -2502,7 +2517,7 @@ export interface paths {
          *     there is no state here a caller can change, so the remedy is the one the message names.
          *
          *     **Asking twice joins the run already in flight rather than starting a second
-         *     one.** An equivalent request — the same connection, floor, shapes, task,
+         *     one.** An equivalent request — the same connection, floor, per-class floors, shapes, task,
          *     prompt, label policy and `replace_model_labels` — arriving while this job has
          *     a pre-labeling run queued or running is answered with that run's id, so a
          *     double-click and a second tab watch one run instead of paying for the same
@@ -3578,14 +3593,17 @@ export interface paths {
          *     than words is 422 `UNSUPPORTED_PROMPT`, a `task` it has no offer for is 422
          *     `UNSUPPORTED_TASK`, as is a `label_policy` of `single_label` for a run that
          *     does not only classify, and a `geometries` naming a shape
-         *     the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the
+         *     the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`; a `class_minimum_confidence` value
+         *     outside [0, 1] is 422 `INVALID_CONFIDENCE_FLOOR` before any of these. Then the
          *     selection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch
          *     outside this project is 404 `BATCH_NOT_FOUND`; a named batch not
          *     `in_annotation`, a project with no open batch at all, or an empty
          *     `batch_ids`, is 409 `BATCH_NOT_IN_ANNOTATION`; any selected batch whose
          *     pinned schema has no class the selected shapes can be written as is 409
          *     `SCHEMA_HAS_NO_DETECTABLE_CLASS`, and the message names the batch so the
-         *     caller can leave it out by name and ask again; a selected job with a live run asked
+         *     caller can leave it out by name and ask again; a class named in `class_minimum_confidence` is
+         *     then checked against each selected job's pinned schema, as for one batch, and one batch lacking
+         *     it refuses the whole launch; a selected job with a live run asked
          *     differently is 409 `PRE_LABEL_RUN_CONFLICT`, while an equivalent live run is joined.
          *
          *     **One refusal can come after rows were written**: a differently asked run
@@ -8851,6 +8869,8 @@ export interface components {
         InferenceProvenanceOut: {
             /** Components */
             components?: components["schemas"]["InferenceComponentBody"][];
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
             /** Model Id */
             model_id: string;
             /** Model Revision */
@@ -10087,6 +10107,10 @@ export interface components {
          *     may replace its own earlier labels.
          */
         PreLabelRequest: {
+            /** Class Minimum Confidence */
+            class_minimum_confidence?: {
+                [key: string]: number;
+            } | null;
             /**
              * Connection Id
              * Format: uuid
@@ -10579,6 +10603,10 @@ export interface components {
         ProjectPreLabelRequest: {
             /** Batch Ids */
             batch_ids?: string[] | null;
+            /** Class Minimum Confidence */
+            class_minimum_confidence?: {
+                [key: string]: number;
+            } | null;
             /**
              * Connection Id
              * Format: uuid
@@ -10850,6 +10878,10 @@ export interface components {
              * Format: uuid
              */
             asset_id: string;
+            /** Class Minimum Confidence */
+            class_minimum_confidence?: {
+                [key: string]: number;
+            } | null;
             /** Components */
             components?: components["schemas"]["OriginComponentBody"][];
             /**
@@ -10864,6 +10896,8 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
             /** Model Id */
             model_id: string;
             /** Model Ref */
@@ -10910,6 +10944,10 @@ export interface components {
             /** Class Geometries */
             class_geometries?: {
                 [key: string]: components["schemas"]["GeometryType"][];
+            } | null;
+            /** Class Minimum Confidence */
+            class_minimum_confidence?: {
+                [key: string]: number;
             } | null;
             /**
              * Connection Id

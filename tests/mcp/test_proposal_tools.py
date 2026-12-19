@@ -9,7 +9,12 @@ import pytest
 from tests.inference._scripted_pose import install_pose_pool, person_class, reordered_person
 from tests.mcp._flow import call, error, open_batch, payload
 
-from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, STUB_TEXT_REVISION
+from visionset.inference import (
+    DEFAULT_MINIMUM_CONFIDENCE,
+    STUB_MODEL_ID,
+    STUB_MULTI_REVISION,
+    STUB_TEXT_REVISION,
+)
 
 CLASSES: list[dict[str, Any]] = [
     {"name": "car", "geometries": ["bbox"]},
@@ -70,6 +75,7 @@ def test_a_proposal_is_written_nowhere_until_it_is_accepted_and_accepted_once(
         "task": "detect",
         "prompt": "class_list",
         "runtime": None,
+        "minimum_confidence": DEFAULT_MINIMUM_CONFIDENCE,
         "components": [],
     }
     assert first["job_started"] is True

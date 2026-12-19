@@ -26,7 +26,9 @@ from visionset.inference import (
 )
 from visionset.kernel import (
     InferenceConnectionNotFound,
+    InvalidConfidenceFloor,
     InvalidPipeline,
+    LabelClassNotInSchema,
     PipelineConnectionReused,
     PipelineRevisionMismatch,
     PipelineStageUnsupported,
@@ -46,6 +48,7 @@ from visionset.kernel.domain import (
     Task,
     proposal_id,
 )
+from visionset.kernel.services import ProposalService
 
 
 @pytest.fixture
@@ -414,6 +417,72 @@ def test_a_request_floor_disagreeing_with_the_detector_stage_is_refused(
 
     _refused(world, pipeline, InvalidPipeline, minimum_confidence=0.5)
     assert through(world, pipeline, minimum_confidence=0.7) == world.propose(minimum_confidence=0.7)
+
+
+@pytest.mark.parametrize(
+    ("floors", "error"),
+    [
+        ({"plane": 0.5}, LabelClassNotInSchema),
+        ({"post": 0.5}, InvalidConfidenceFloor),
+        ({"car": -0.1}, InvalidConfidenceFloor),
+    ],
+)
+def test_a_class_floor_that_cannot_mean_what_it_says_is_refused_before_any_runner(
+    world: SegmentWorld, floors: dict[str, float], error: type[Exception]
+) -> None:
+    _refused(world, stages(world), error, class_minimum_confidence=floors)
+
+
+# --- per-class floors ----------------------------------------------------------------
+
+
+def test_a_class_floor_cuts_the_detectors_boxes_and_the_origin_records_it(
+    world: SegmentWorld,
+) -> None:
+    pipeline = _rewired(world, parameters={"minimum_confidence": 0.5})
+    floors = {"car": 0.8000001, "lane": 0.6}
+
+    proposed = through(world, pipeline, class_minimum_confidence=floors)
+
+    assert [one.label_class for one in proposed.proposals] == ["lane"]
+    assert [one.minimum_confidence for one in world.pool.detector_asked] == [0.5]
+    assert proposed.origin.class_minimum_confidence == floors
+    assert proposed.origin.minimum_confidence is None
+    assert proposed.origin.run_floor == 0.5
+    assert proposed == world.propose(minimum_confidence=0.5, class_minimum_confidence=floors)
+
+
+def test_an_accepted_pipeline_label_records_its_class_floor_else_the_detectors(
+    world: SegmentWorld,
+) -> None:
+    proposed = through(
+        world, stages(world), minimum_confidence=0.5, class_minimum_confidence={"car": 0.7}
+    )
+    ProposalService(world.fixture.workspace).accept(
+        world.fixture.job_id, proposed.origin, proposed.proposals
+    )
+
+    stored = world.fixture.annotations_on(world.fixture.assets[0])
+    assert {
+        one.label_class: None if one.inference is None else one.inference.minimum_confidence
+        for one in stored
+    } == {"car": 0.7, "lane": 0.5}
+
+
+def test_a_pose_pipeline_takes_class_floors_on_its_detector(pose_world: PoseWorld) -> None:
+    proposed = pose_world.propose(minimum_confidence=0.5, class_minimum_confidence={"person": 0.9})
+
+    assert [one.confidence for one in proposed.proposals] == [0.9]
+    assert proposed.origin.class_minimum_confidence == {"person": 0.9}
+    assert proposed.origin.floor_of("person") == 0.9
+
+
+def test_a_pose_floor_for_a_class_the_run_does_not_write_is_refused_before_any_runner(
+    pose_world: PoseWorld,
+) -> None:
+    with pytest.raises(InvalidConfidenceFloor, match="'post'"):
+        pose_world.propose(class_minimum_confidence={"post": 0.5})
+    assert pose_world.pool.built == 0
 
 
 def test_validation_alone_builds_nothing_and_refuses_the_same(world: SegmentWorld) -> None:

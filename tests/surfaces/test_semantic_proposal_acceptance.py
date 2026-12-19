@@ -23,7 +23,12 @@ from tests.mcp._flow import call
 from tests.server._api import served_app
 from tests.surfaces._world import World, build
 
-from visionset.inference import STUB_MODEL_ID, STUB_MULTI_FAMILY, STUB_MULTI_REVISION
+from visionset.inference import (
+    DEFAULT_MINIMUM_CONFIDENCE,
+    STUB_MODEL_ID,
+    STUB_MULTI_FAMILY,
+    STUB_MULTI_REVISION,
+)
 from visionset.inference import proposals as proposals_module
 from visionset.inference.providers import resident
 from visionset.kernel.domain import (
@@ -296,6 +301,7 @@ def test_a_chosen_subset_is_stored_with_the_proposals_identity_and_model_provena
         "task": "semantic",
         "prompt": "class_list",
         "runtime": "http",
+        "minimum_confidence": DEFAULT_MINIMUM_CONFIDENCE,
         "components": [],
     }
     assert isinstance(person.geometry, MaskGeometry)

@@ -57,11 +57,15 @@ from visionset.inference.prelabel import (
     PreLabelExclusionReason,
     PreLabelPlan,
     RegionDrop,
+    checked_class_floors,
     class_by_answer,
+    floor_for,
+    lowest_floor,
     mapped_class,
     minimum_confidence_for,
     plan_for,
     prompt_for,
+    require_class_floors,
     require_detectable_schema,
 )
 from visionset.inference.proposals import ProposalSet
@@ -197,6 +201,7 @@ def propose_pose_pipeline(
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
     minimum_confidence: float | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    class_minimum_confidence: Mapping[str, float] | None = None,
     pool: ProviderPool | None = None,
 ) -> ProposalSet:
     """Who a detector finds on one asset of a job, with each one's joints, written nowhere.
@@ -204,7 +209,9 @@ def propose_pose_pipeline(
     One proposal per detection the estimator answered, in the detector's order.
     ``prompt`` is the kind the detector is asked with (``text_detect``,
     ``class_list`` or ``unprompted``; the first it answers when ``None``) and
-    ``minimum_confidence`` its floor (the pre-label default when ``None``).
+    ``minimum_confidence`` its floor (the pre-label default when ``None``), which
+    ``class_minimum_confidence`` replaces for the classes named, as
+    :func:`~visionset.inference.propose`'s does.
     ``class_geometries`` and ``label_policy`` are :func:`propose`'s; keypoints are
     the only shape written, so the first can only name classes to keep in it.
 
@@ -250,6 +257,9 @@ def propose_pose_pipeline(
             a picture whose EXIF orientation turns or mirrors it.
         PoseAnswerMisaligned: the estimator did not answer one pose per box, or one
             point per joint.
+        InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
+            or names a class the plan does not write.
+        LabelClassNotInSchema: a per-class floor names a class the schema lacks.
     """
     if detector_connection_id == pose_connection_id:
         raise PipelineConnectionReused(
@@ -267,6 +277,7 @@ def propose_pose_pipeline(
         class_geometries=class_geometries,
         minimum_confidence=minimum_confidence,
         label_policy=label_policy,
+        class_minimum_confidence=class_minimum_confidence,
         pool=pool,
     )
 
@@ -284,6 +295,7 @@ def run_pose_pipeline(
     minimum_confidence: float | None,
     label_policy: LabelPolicy,
     pool: ProviderPool | None,
+    class_minimum_confidence: Mapping[str, float] | None = None,
 ) -> ProposalSet:
     """:func:`propose_pose_pipeline` for a detector-and-pose ``spec``, validated here first.
 
@@ -293,6 +305,7 @@ def run_pose_pipeline(
         PipelineRevisionMismatch: a stage's connection no longer runs its pin.
         Every other error :func:`propose_pose_pipeline` raises, in the same order.
     """
+    class_floors = checked_class_floors(class_minimum_confidence)
     resolved = pool or resident()
     validated = validate_pipeline(
         workspace,
@@ -311,6 +324,7 @@ def run_pose_pipeline(
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
     schema = require_detectable_schema(workspace, batch, KEYPOINTS_ONLY, composite.tasks)
     schema_plan = plan_for(schema, composite, class_geometries)
+    require_class_floors(schema, schema_plan, class_floors)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))
     with ingest.open_content(asset) as handle:
@@ -333,6 +347,7 @@ def run_pose_pipeline(
         )
     joints = tuple(estimator.joints)
     plan = pose_plan(schema, schema_plan, joints)
+    require_class_floors(schema, plan, class_floors)
 
     target = PredictionTarget(
         asset_id=asset.id, content=content, media_type=media_type_of(asset.format)
@@ -343,7 +358,7 @@ def run_pose_pipeline(
                 PredictionRequest(
                     targets=(target,),
                     prompt=prompt_for(plan.prompt, plan.asked),
-                    minimum_confidence=floor,
+                    minimum_confidence=lowest_floor(floor, class_floors),
                     task=Task.DETECT,
                     geometries=frozenset({GeometryType.BBOX}),
                 )
@@ -357,7 +372,7 @@ def run_pose_pipeline(
     kept: list[tuple[str, float, str, BboxGeometry]] = []
     discarded = out_of_bounds = 0
     for region in () if found is None else found.regions:
-        if region.confidence < floor:
+        if region.confidence < floor_for(classes.get(region.label.casefold()), floor, class_floors):
             continue
         label_class = mapped_class(region, classes=classes, admits=boxes_only)
         if isinstance(label_class, RegionDrop) or not isinstance(region.geometry, BboxGeometry):
@@ -417,6 +432,7 @@ def run_pose_pipeline(
         prompt=ModelCapability.BOX_SUGGEST,
         task=Task.POSE,
         runtime=estimator_connection.recorded_runtime,
+        class_minimum_confidence=class_floors,
         components=(
             pipeline_stage(
                 detector,

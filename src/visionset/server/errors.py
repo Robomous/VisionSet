@@ -140,6 +140,7 @@ from visionset.kernel import (
     InvalidAnnotation,
     InvalidAttributeValue,
     InvalidClassSelection,
+    InvalidConfidenceFloor,
     InvalidExportTarget,
     InvalidImageSignalThresholds,
     InvalidMissingThresholds,
@@ -674,6 +675,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # shape at all. 422 beside UNSUPPORTED_PROMPT for its reason: the request is
     # what is wrong, and the remedy is a different selection or none.
     GeometryNotProduced: _Http(422),
+    InvalidConfidenceFloor: _Http(422),
     # A task this model has no offer for. 422 beside UNSUPPORTED_PROMPT, one axis
     # over: the request is what is wrong, and the remedy is another task or model.
     UnsupportedTask: _Http(422),

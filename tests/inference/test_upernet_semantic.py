@@ -30,7 +30,7 @@ from visionset.formats.segmentation_png import (
     SegmentationPngExporter,
     SegmentationPngImporter,
 )
-from visionset.inference import evidence, manifests, pre_label, propose
+from visionset.inference import DEFAULT_MINIMUM_CONFIDENCE, evidence, manifests, pre_label, propose
 from visionset.inference import upernet_provider as upernet
 from visionset.inference.families import declared_family
 from visionset.inference.prelabel import OutputSelection, resolve_offers
@@ -693,6 +693,7 @@ def test_semantic_masks_are_proposed_corrected_released_and_exported_as_a_class_
             task=Task.SEMANTIC,
             prompt=ModelCapability.CLASS_LIST,
             runtime="http",
+            minimum_confidence=DEFAULT_MINIMUM_CONFIDENCE,
         )
     assert {name: lit(one.geometry) for name, one in stored.items()} == {
         "Floor": FLOOR_PIXELS,

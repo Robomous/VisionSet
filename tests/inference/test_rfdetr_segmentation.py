@@ -25,7 +25,7 @@ from tests.fixtures.media import write_exif_rotated_image
 from tests.kernel.test_annotation_conformance import Fixture
 
 from visionset.formats.coco import CocoExporter
-from visionset.inference import evidence, manifests, propose
+from visionset.inference import DEFAULT_MINIMUM_CONFIDENCE, evidence, manifests, propose
 from visionset.inference.families import declared_family
 from visionset.inference.prelabel import OutputSelection, resolve_offers
 from visionset.inference.rfdetr_provider import (
@@ -722,6 +722,7 @@ def test_a_proposed_mask_is_accepted_released_and_exported_pixel_for_pixel(
             task=Task.SEGMENT,
             prompt=ModelCapability.CLASS_LIST,
             runtime="http",
+            minimum_confidence=DEFAULT_MINIMUM_CONFIDENCE,
         )
     assert lit(stored["cat"].geometry) == CAT_PIXELS
     assert lit(stored["dog"].geometry) == DOG_PIXELS

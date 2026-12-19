@@ -131,6 +131,7 @@ const INFERENCE_KEY_SET: Record<keyof InferenceProvenance, true> = {
   task: true,
   prompt: true,
   runtime: true,
+  minimum_confidence: true,
   components: true,
 };
 
@@ -306,6 +307,10 @@ function requireString(value: unknown, what: string): string {
     throw new WireFormatError(`${what} must be a string`);
   }
   return value;
+}
+
+function requireNullableNumber(value: unknown, what: string): number | null {
+  return value === null ? null : requireNumber(value, what);
 }
 
 function requireNullableString(value: unknown, what: string): string | null {
@@ -584,7 +589,12 @@ function parseInference(value: unknown): InferenceProvenance | null {
   if (!isRecord(value)) {
     throw new WireFormatError("annotation.inference must be an object or null");
   }
-  requireExactKeys(value, INFERENCE_KEYS, "annotation.inference");
+  requireExactKeys(
+    value,
+    INFERENCE_KEYS.filter((key) => key !== "minimum_confidence"),
+    "annotation.inference",
+    ["minimum_confidence"],
+  );
   return {
     model_id: requireString(value["model_id"], "annotation.inference.model_id"),
     model_revision: requireString(
@@ -594,6 +604,14 @@ function parseInference(value: unknown): InferenceProvenance | null {
     task: requireNullableString(value["task"], "annotation.inference.task"),
     prompt: requireNullableString(value["prompt"], "annotation.inference.prompt"),
     runtime: requireNullableString(value["runtime"], "annotation.inference.runtime"),
+    ...("minimum_confidence" in value
+      ? {
+          minimum_confidence: requireNullableNumber(
+            value["minimum_confidence"],
+            "annotation.inference.minimum_confidence",
+          ),
+        }
+      : {}),
     components: requireArray(
       value["components"],
       "annotation.inference.components",

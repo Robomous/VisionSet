@@ -682,6 +682,8 @@ class InferenceProvenanceRow(Base):
     runtime: Mapped[str | None] = mapped_column(String, nullable=True)
     #: The ordered stages of a composite pipeline as JSON; NULL for a single model.
     components: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    #: The floor the label cleared; NULL when not recorded. Declared last: added by ``ALTER``.
+    minimum_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 #: One classification tag per (asset, class), and no rule for the other two

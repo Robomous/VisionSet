@@ -291,6 +291,9 @@
     "InvalidClassSelection": [
       "VisionSetError"
     ],
+    "InvalidConfidenceFloor": [
+      "VisionSetError"
+    ],
     "InvalidExportTarget": [
       "VisionSetError"
     ],
@@ -775,6 +778,7 @@
     "InvalidAnnotation": "INVALID_ANNOTATION",
     "InvalidAttributeValue": "INVALID_ATTRIBUTE_VALUE",
     "InvalidClassSelection": "INVALID_CLASS_SELECTION",
+    "InvalidConfidenceFloor": "INVALID_CONFIDENCE_FLOOR",
     "InvalidExportTarget": "INVALID_EXPORT_TARGET",
     "InvalidImageSignalThresholds": "INVALID_IMAGE_SIGNAL_THRESHOLDS",
     "InvalidMissingThresholds": "INVALID_MISSING_THRESHOLDS",

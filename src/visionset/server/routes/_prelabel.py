@@ -10,7 +10,7 @@ Underscored because it carries no router: ``routes/__init__`` lists the modules
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from visionset.inference import (
@@ -40,6 +40,7 @@ def pre_label_parameters(
     task: str | None = None,
     prompt: str | None = None,
     label_policy: LabelPolicy | None = None,
+    class_minimum_confidence: Mapping[str, float] | None = None,
 ) -> PreLabelParameters:
     return PreLabelParameters(
         connection_id=connection_id,
@@ -49,6 +50,7 @@ def pre_label_parameters(
         task=named_task(task),
         prompt=named_prompt(prompt),
         label_policy=label_policy or LabelPolicy.MULTI_LABEL,
+        class_minimum_confidence=class_minimum_confidence,
     )
 
 
