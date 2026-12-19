@@ -167,7 +167,10 @@ def test_siglip_tags_flow_from_proposal_to_every_classification_export(
         world.job.id, top.origin, top.proposals, intent=AcceptIntent.REVIEWED
     )
     (single_tag,) = world.tags_on(single)
-    assert (single_tag.model_ref, single_tag.inference) == (MODEL_REF, SIGLIP_TAG)
+    assert (single_tag.model_ref, single_tag.inference) == (
+        MODEL_REF,
+        SIGLIP_TAG.model_copy(update={"minimum_confidence": 0.0}),
+    )
     competing = world.propose(single, minimum_confidence=0.0, label_policy=LabelPolicy.SINGLE_LABEL)
     assert (competing.proposals, competing.regions_already_tagged) == ((), 1)
 
