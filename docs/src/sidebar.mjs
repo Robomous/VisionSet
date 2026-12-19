@@ -94,6 +94,7 @@ export const sidebar = [
           { slug: "architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content" },
           { slug: "architecture/decisions/a-class-example-bank-holds-references-never-copies" },
           { slug: "architecture/decisions/examples-re-rank-and-gate-a-detectors-candidates" },
+          { slug: "architecture/decisions/few-shot-adaptation-stays-frozen-and-opt-in" },
           { slug: "architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings" },
           { slug: "architecture/decisions/a-near-duplicate-group-is-an-anchored-clique" },
           { slug: "architecture/decisions/a-saved-view-records-its-evidence-and-never-recomputes" },
