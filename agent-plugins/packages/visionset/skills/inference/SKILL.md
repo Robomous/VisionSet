@@ -157,7 +157,11 @@ what `list_providers` offers for this machine. Only when the person names the mo
   not proposed, and a scan has no pixels.
 - `confidence` is the model's score for a label, between zero and one, and says nothing about
   the picture; `minimum_confidence` is the floor a run or a proposal must clear, tuned for
-  text-prompt models. `visibility` is a different thing: a per-point `0` unlabeled, `1`
+  text-prompt models. `class_minimum_confidence` on `propose_annotations`, `pre_label_job`,
+  `pre_label_batch` and `pre_label_project` is a class-name-to-floor object that replaces
+  `minimum_confidence` for those classes only; a class the schema lacks or the plan does not
+  write is refused before any model loads, and the floor is a cut on an uncalibrated score,
+  never a probability. `visibility` is a different thing: a per-point `0` unlabeled, `1`
   occluded or `2` visible on a polyline or keypoints. Omit it when unknown, never send `null`,
   and never read a high confidence as visible or a low one as occluded.
 - Tracks and occurrences exist only for sequence sources. A detector proposes tracks over a range

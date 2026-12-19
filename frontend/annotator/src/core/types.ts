@@ -350,6 +350,8 @@ export interface InferenceProvenance {
   readonly task: string | null;
   readonly prompt: string | null;
   readonly runtime: string | null;
+  /** The confidence floor the run applied; `null` when none was recorded. */
+  readonly minimum_confidence?: number | null;
   /** The stages of a composite pipeline in run order; empty for a single model. */
   readonly components?: InferenceComponent[];
 }
