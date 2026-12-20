@@ -161,6 +161,17 @@ from visionset.kernel.domain.calibration import (
     require_calibration,
     require_scan_frame,
 )
+from visionset.kernel.domain.candidate_fusion import (
+    DEFAULT_FUSION_IOU_THRESHOLD,
+    FusedCandidate,
+    FusionCandidate,
+    FusionDecision,
+    FusionDisposition,
+    FusionMode,
+    FusionOutcome,
+    FusionPolicy,
+    fuse_candidates,
+)
 from visionset.kernel.domain.capabilities import (
     ASSET_MOVES,
     ASSET_WITHHOLDINGS,
@@ -1357,6 +1368,15 @@ from visionset.kernel.domain.video_import import (
 from visionset.kernel.domain.workspace import Workspace
 
 __all__ = [
+    "DEFAULT_FUSION_IOU_THRESHOLD",
+    "FusionDisposition",
+    "FusedCandidate",
+    "FusionCandidate",
+    "FusionDecision",
+    "FusionMode",
+    "FusionOutcome",
+    "FusionPolicy",
+    "fuse_candidates",
     "CURATION_VIEW_DEFAULT_LIMIT",
     "CURATION_VIEW_MAX_ITEMS",
     "CURATION_VIEW_MAX_LIMIT",
