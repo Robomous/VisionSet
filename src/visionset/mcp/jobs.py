@@ -44,6 +44,7 @@ from visionset.inference import (
     propose_with_pipeline,
     require_one_composition,
     require_one_second_stage,
+    require_phrases_alone,
     run_launch,
 )
 from visionset.inference import validate_pipeline as checked_pipeline
@@ -498,6 +499,16 @@ def propose_annotations(
     minimum_confidence: MinimumConfidenceChoice = None,
     class_minimum_confidence: ClassMinimumConfidenceChoice = None,
     label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
+    phrases: Annotated[
+        dict[str, str] | None,
+        Field(
+            description=(
+                'Open-vocabulary phrase to the schema class it asks for, e.g. {"automobile": '
+                '"car"}; classes with no phrase are asked under their own name. Only for one '
+                "text_detect model, not with `segmenter`, `pose` or `pipeline`."
+            )
+        ),
+    ] = None,
     segmenter: Annotated[
         str | None,
         Field(
@@ -570,6 +581,9 @@ def propose_annotations(
         resolved = connections.resolve(connection)
         require_one_composition(pipeline, segmenter, pose)
         require_one_second_stage(segmenter, pose)
+        require_phrases_alone(
+            phrases, composed=pipeline is not None or segmenter is not None or pose is not None
+        )
         if pipeline is not None:
             proposed = propose_with_pipeline(
                 workspace,
@@ -628,6 +642,7 @@ def propose_annotations(
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_minimum_confidence,
                 label_policy=label_policy,
+                phrases=phrases,
             )
     return wire.proposal_set(proposed)
 

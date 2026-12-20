@@ -289,7 +289,7 @@ export const checkIntegrityCheckOut: Check<Schemas["IntegrityCheckOut"]> =
   /*#__PURE__*/ object({ "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "files_read": [true, isInteger], "files_total": [true, either([isInteger, isNull] as const)], "job_id": [true, isString], "state": [true, checkBackgroundJobState] } as const);
 
 export const checkModelCapability: Check<Schemas["ModelCapability"]> =
-  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect", "class_list", "unprompted", "box_suggest", "text_recognize"] as const);
+  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect", "class_list", "unprompted", "box_suggest", "text_recognize", "visual_prompt"] as const);
 
 export const checkModelOrigin: Check<Schemas["ModelOrigin"]> =
   /*#__PURE__*/ oneOf(["huggingface", "custom", "robomous"] as const);

@@ -330,3 +330,35 @@ def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs
 
     assert error(refused)["code"] == "KEYPOINT_SKELETON_MISMATCH"
     assert (pool.detector_asked, pool.estimator_asked) == ([], [])
+
+
+def test_a_phrase_asks_for_a_class_and_one_the_schema_lacks_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(
+        monkeypatch, tmp_path, classes=[{"name": "car", "geometries": ["bbox"]}]
+    )
+    _stand_in("words", STUB_TEXT_REVISION)
+    asset_id = _first_asset(batch_id)
+
+    proposed = payload(
+        call(
+            "propose_annotations",
+            job_id=job_id,
+            asset_id=asset_id,
+            connection="words",
+            phrases={"automobile": "car"},
+        )
+    )
+    refused = call(
+        "propose_annotations",
+        job_id=job_id,
+        asset_id=asset_id,
+        connection="words",
+        phrases={"bike": "bicycle"},
+    )
+
+    assert [(one["label_class"], one["label"]) for one in proposed["proposals"]] == [
+        ("car", "automobile")
+    ]
+    assert error(refused)["code"] == "LABEL_CLASS_NOT_IN_SCHEMA"

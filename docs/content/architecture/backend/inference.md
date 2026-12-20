@@ -513,7 +513,7 @@ restore coordinates differently. Image-guided queries are not offered.
 ### `point_suggest` - lightweight alternatives
 
 Evaluated in #1501, measured against `sam2.1-hiera-tiny` and SlimSAM on one CPU and one GPU
-([the numbers](../../inference.md#lightweight-promptable-alternatives-evaluated)). None is curated.
+([the numbers](model-admission.md#lightweight-promptable-alternatives-evaluated)). None is curated.
 
 | Candidate | Publisher | Weights licence | Loads through | Outcome |
 | --- | --- | --- | --- | --- |

@@ -762,6 +762,11 @@ rule to a frame tagged since it began, and to a second tag of one class in one a
 what it drops in `regions_discarded`. A frame a replacing run finds tagged since it began is
 skipped, keeping the model's labels it would have replaced.
 
+A `text_detect` proposal can ask a class under words of your own: `phrases` (`--phrase
+PHRASE=CLASS`) maps each phrase to a class of the pinned schema, a class with none is asked
+under its own name, and each proposal's `label` is the phrase it was found under. See
+[phrases](visual-prompts.md#phrases-mapped-onto-classes).
+
 A proposal can also ask two models in turn: a detector's boxes outlined by a segmenter, one polygon
 per detection, with both stages recorded. See
 [outlining what a detector finds](inference.md#outlining-what-a-detector-finds).

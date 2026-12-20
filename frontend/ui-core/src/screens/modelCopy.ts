@@ -68,6 +68,7 @@ const CAPABILITY_COPY: Record<KnownMembers["ModelCapability"], CapabilityCopy> =
   unprompted: { prose: "Answers without a prompt", option: "No prompt" },
   box_suggest: { prose: "Outlines what is in a box", option: "Box prompts" },
   text_recognize: { prose: "Reads the text in an image", option: "Text recognition" },
+  visual_prompt: { prose: "Finds more of what examples show", option: "Example prompts" },
 };
 
 function knownCapability(capability: string): CapabilityCopy | undefined {
@@ -108,6 +109,7 @@ const PROMPT_PHRASE: Record<KnownMembers["ModelCapability"], string> = {
   unprompted: "with no prompt",
   box_suggest: "from a box",
   text_recognize: "with no prompt",
+  visual_prompt: "from examples",
 };
 
 /** What a model was asked with, as a recorded fact rather than an offer. */
@@ -118,6 +120,7 @@ const PROMPT_LABELS: Record<KnownMembers["ModelCapability"], string> = {
   unprompted: "No prompt",
   box_suggest: "Box prompt",
   text_recognize: "Text recognition",
+  visual_prompt: "Example prompt",
 };
 
 /** A prompt kind as a person names it; a kind a newer server records reads as itself. */

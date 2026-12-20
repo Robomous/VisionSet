@@ -33,6 +33,7 @@ from visionset.inference.stub_provider import (
     STUB_FAMILY,
     STUB_MULTI_FAMILY,
     STUB_TEXT_FAMILY,
+    STUB_VISUAL_FAMILY,
 )
 from visionset.inference.tipsv2_provider import TIPSV2_FAMILIES
 from visionset.inference.transformers_provider import DINO_FAMILIES
@@ -54,7 +55,7 @@ _HTTP_TEXT_FAMILIES = frozenset(
 MULTI_TASK_FAMILIES = frozenset({STUB_MULTI_FAMILY})
 SEGMENTER_FAMILIES = (
     frozenset(SAM_FAMILIES)
-    | (frozenset(STUB_FAMILIES) - MULTI_TASK_FAMILIES - {STUB_TEXT_FAMILY})
+    | (frozenset(STUB_FAMILIES) - MULTI_TASK_FAMILIES - {STUB_TEXT_FAMILY, STUB_VISUAL_FAMILY})
     | _HTTP_POINT_FAMILIES
 )
 DETECTOR_FAMILIES = (
@@ -71,6 +72,8 @@ CLOSED_SET_FAMILIES = (
 CLASSIFIER_FAMILIES = frozenset(SIGLIP_FAMILIES)
 POSE_FAMILIES = frozenset(RTMPOSE_FAMILIES)
 DEPTH_FAMILIES = frozenset(TIPSV2_FAMILIES)
+VISUAL_FAMILIES = frozenset({STUB_VISUAL_FAMILY})
+"""The families asked with reviewed example regions; no shipped model is admitted yet."""
 SUPPORTED_FAMILIES = families_served(INSTALLED)
 """The installed drivers' declarations, read back from what is installed.
 
@@ -202,6 +205,18 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
         )
         & DEPTH_FAMILIES
     )
+    assert (
+        not (
+            SEGMENTER_FAMILIES
+            | DETECTOR_FAMILIES
+            | MULTI_TASK_FAMILIES
+            | CLOSED_SET_FAMILIES
+            | CLASSIFIER_FAMILIES
+            | POSE_FAMILIES
+            | DEPTH_FAMILIES
+        )
+        & VISUAL_FAMILIES
+    )
     assert SUPPORTED_FAMILIES == (
         SEGMENTER_FAMILIES
         | DETECTOR_FAMILIES
@@ -210,6 +225,7 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
         | CLASSIFIER_FAMILIES
         | POSE_FAMILIES
         | DEPTH_FAMILIES
+        | VISUAL_FAMILIES
     )
 
 
@@ -414,6 +430,12 @@ def test_a_build_without_the_runtime_cannot_look_and_says_so(
 
 
 # --- what a family lets a connection be asked for -----------------------------
+
+
+@pytest.mark.parametrize("family", sorted(VISUAL_FAMILIES))
+def test_a_visual_family_is_asked_with_example_regions_only(family: str) -> None:
+    assert capabilities_of(family) == [ModelCapability.VISUAL_PROMPT]
+    assert produces_of(family, prompt=ModelCapability.VISUAL_PROMPT) == {GeometryType.BBOX}
 
 
 @pytest.mark.parametrize("family", sorted(SEGMENTER_FAMILIES))

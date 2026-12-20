@@ -169,7 +169,7 @@ from visionset.inference.propagation import (
     propose_propagation,
     refresh_propagation,
 )
-from visionset.inference.proposals import ProposalSet, propose
+from visionset.inference.proposals import ProposalSet, propose, require_phrases_alone
 from visionset.inference.providers import (
     ProviderPool,
     not_set_up_message,
@@ -213,6 +213,8 @@ from visionset.inference.stub_provider import (
     STUB_MULTI_REVISION,
     STUB_TEXT_FAMILY,
     STUB_TEXT_REVISION,
+    STUB_VISUAL_FAMILY,
+    STUB_VISUAL_REVISION,
     StubProvider,
     StubSegmenter,
 )
@@ -225,6 +227,7 @@ from visionset.inference.transformers_provider import (
     LocalTransformersProvider,
 )
 from visionset.inference.upernet_provider import UperNetProvider, UperNetSegmenter
+from visionset.inference.visual_proposals import VisualProposalSet, propose_from_examples
 from visionset.inference.weights import (
     DEFAULT_SIZE_CAPACITY,
     CachedSnapshotSetUp,
@@ -376,6 +379,11 @@ __all__ = [
     "STUB_MULTI_REVISION",
     "STUB_TEXT_FAMILY",
     "STUB_TEXT_REVISION",
+    "STUB_VISUAL_FAMILY",
+    "STUB_VISUAL_REVISION",
+    "VisualProposalSet",
+    "propose_from_examples",
+    "require_phrases_alone",
     "STUB_MODEL_ID",
     "StubSegmenter",
     "Suggestion",

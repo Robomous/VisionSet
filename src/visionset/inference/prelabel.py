@@ -816,9 +816,14 @@ def resolve_offers(
         *SCHEMA_PROMPTS,
         RECOGNITION_PROMPT,
     ):
+        hint = (
+            "a visual prompt is asked with a class's reviewed examples, one image at a time"
+            if selection.prompt is ModelCapability.VISUAL_PROMPT
+            else "a point prompt is answered one click at a time by suggest"
+        )
         raise UnsupportedPrompt(
             f"a schema-prompted run asks with text_detect, class_list or unprompted, not "
-            f"{selection.prompt.value}; a point prompt is answered one click at a time by suggest"
+            f"{selection.prompt.value}; {hint}"
         )
     if task is not None:
         if task not in TASK_GEOMETRIES:

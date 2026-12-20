@@ -123,6 +123,7 @@ const PROMPT_HEADING: Record<KnownMembers["ModelCapability"], PromptHeading> = {
   unprompted: { label: "Answer — no prompt needed" },
   box_suggest: { task: "segment", label: "Segment — outline a box" },
   text_recognize: { task: "text_recognize", label: "Read — the text in the image" },
+  visual_prompt: { label: "Find more — from example regions" },
 };
 
 /**

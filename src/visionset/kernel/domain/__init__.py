@@ -705,6 +705,7 @@ from visionset.kernel.domain.partition import (
     SingleJob,
     partition_assets,
 )
+from visionset.kernel.domain.phrase_mapping import phrase_classes
 from visionset.kernel.domain.pipeline_spec import (
     IMAGE_INPUT,
     ROLE_PORTS,
@@ -743,6 +744,8 @@ from visionset.kernel.domain.pre_label_resume import (
     window_digest,
 )
 from visionset.kernel.domain.prediction import (
+    MAXIMUM_REGION_EXEMPLARS,
+    PROMPT_CAPABILITIES,
     AssetPrediction,
     AssetRecognition,
     BoxPrompt,
@@ -755,7 +758,10 @@ from visionset.kernel.domain.prediction import (
     PredictionTarget,
     Prompt,
     RecognizedText,
+    RegionExemplar,
+    RegionPrompt,
     TextPrompt,
+    offers_answering,
     require_boxes_on_asset,
     require_points_on_asset,
 )
@@ -2332,6 +2338,12 @@ __all__ = [
     "Partition",
     "PointPrompt",
     "BoxPrompt",
+    "RegionPrompt",
+    "RegionExemplar",
+    "MAXIMUM_REGION_EXEMPLARS",
+    "PROMPT_CAPABILITIES",
+    "offers_answering",
+    "phrase_classes",
     "LabelPolicy",
     "PolygonGeometry",
     "KeypointsGeometry",

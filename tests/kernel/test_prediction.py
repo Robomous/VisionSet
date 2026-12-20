@@ -9,16 +9,36 @@ draws the boundary the same way — would then send a coordinate this refuses.
 from __future__ import annotations
 
 import math
+from typing import get_args
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from visionset.kernel import PromptPointOutOfBounds
+from visionset.kernel import (
+    GeometryNotProduced,
+    LabelClassNotInSchema,
+    PromptPointOutOfBounds,
+    UnsupportedPrompt,
+)
 from visionset.kernel.domain import (
+    MAXIMUM_REGION_EXEMPLARS,
+    PROMPT_CAPABILITIES,
+    AnnotationSchema,
     BoxPrompt,
+    GeometryType,
+    LabelClass,
+    ModelCapability,
     PointPrompt,
+    PositiveExampleRef,
     PredictionRequest,
+    Prompt,
+    RegionExemplar,
+    RegionPrompt,
+    ServedCapability,
+    Task,
+    offers_answering,
+    phrase_classes,
     require_boxes_on_asset,
     require_points_on_asset,
 )
@@ -157,3 +177,122 @@ def test_a_box_prompt_is_one_member_of_the_prompt_union() -> None:
         }
     )
     assert request.prompt == BoxPrompt(boxes=((1.0, 2.0, 3.0, 4.0),))
+
+
+# --- region prompts ------------------------------------------------------------
+
+
+def _exemplar(box: tuple[float, float, float, float] = (1.0, 2.0, 3.0, 4.0)) -> RegionExemplar:
+    return RegionExemplar(
+        label="sign",
+        reference=PositiveExampleRef(occurrence_id=uuid4(), annotation_id=uuid4()),
+        content=b"x",
+        media_type="image/png",
+        box=box,
+    )
+
+
+def test_a_region_prompt_is_one_member_of_the_prompt_union() -> None:
+    exemplar = _exemplar()
+    request = PredictionRequest.model_validate(
+        {
+            "targets": [{"asset_id": str(uuid4()), "content": b"x", "media_type": "image/png"}],
+            "prompt": {"kind": "regions", "exemplars": [exemplar.model_dump()]},
+        }
+    )
+    assert request.prompt == RegionPrompt(exemplars=(exemplar,))
+
+
+@pytest.mark.parametrize("box", [(0.0, 0.0, 0.0, 5.0), (0.0, 0.0, 5.0, math.nan)])
+def test_an_exemplar_without_a_finite_positive_area_is_refused(
+    box: tuple[float, float, float, float],
+) -> None:
+    with pytest.raises(ValidationError):
+        _exemplar(box)
+
+
+@pytest.mark.parametrize("count", [0, MAXIMUM_REGION_EXEMPLARS + 1])
+def test_a_region_prompt_carries_one_to_the_most_exemplars(count: int) -> None:
+    with pytest.raises(ValidationError):
+        RegionPrompt(exemplars=tuple(_exemplar() for _ in range(count)))
+
+
+# --- which declared capability answers which prompt ---------------------------
+
+
+def test_every_prompt_kind_is_answered_by_some_capability() -> None:
+    kinds = {member.model_fields["kind"].default for member in get_args(get_args(Prompt)[0])}
+    assert set(PROMPT_CAPABILITIES) == kinds
+    assert set().union(*PROMPT_CAPABILITIES.values()) == set(ModelCapability)
+
+
+def _offer(prompt: ModelCapability) -> ServedCapability:
+    return ServedCapability(
+        task=Task.DETECT, prompt=prompt, produces=frozenset({GeometryType.BBOX})
+    )
+
+
+def test_a_prompt_kind_the_model_declares_finds_its_offers() -> None:
+    offers = (_offer(ModelCapability.TEXT_DETECT), _offer(ModelCapability.VISUAL_PROMPT))
+    assert offers_answering("regions", offers, connection_name="c") == (offers[1],)
+
+
+def test_a_prompt_kind_the_model_does_not_declare_is_refused_naming_what_it_takes() -> None:
+    with pytest.raises(UnsupportedPrompt, match="visual_prompt.*text_detect"):
+        offers_answering("regions", (_offer(ModelCapability.TEXT_DETECT),), connection_name="c")
+
+
+# --- phrases mapped onto classes ----------------------------------------------
+
+SCHEMA = AnnotationSchema(
+    project_id=uuid4(),
+    version=1,
+    classes=[
+        LabelClass(name="car", geometries=(GeometryType.BBOX,)),
+        LabelClass(name="person", geometries=(GeometryType.BBOX,)),
+        LabelClass(name="lane", geometries=(GeometryType.POLYGON,)),
+    ],
+)
+
+
+def test_a_phrase_asks_for_its_class_and_every_other_class_keeps_its_name() -> None:
+    assert phrase_classes({" automobile ": "car"}, SCHEMA, ("car", "person")) == {
+        "automobile": "car",
+        "person": "person",
+    }
+
+
+def test_several_phrases_may_ask_for_one_class() -> None:
+    mapped = phrase_classes({"sedan": "car", "truck": "car"}, SCHEMA, ("car", "person"))
+    assert mapped == {"sedan": "car", "truck": "car", "person": "person"}
+
+
+def test_two_spellings_of_one_phrase_for_one_class_are_sent_once() -> None:
+    mapped = phrase_classes({"Car": "car", "car": "car"}, SCHEMA, ("car", "person"))
+    assert mapped == {"Car": "car", "person": "person"}
+
+
+@pytest.mark.parametrize(
+    ("phrases", "refusal"),
+    [
+        ({"bicycle": "bike"}, LabelClassNotInSchema),
+        ({"road line": "lane"}, GeometryNotProduced),
+        ({"  ": "car"}, UnsupportedPrompt),
+        ({"": "giraffe"}, UnsupportedPrompt),
+        ({"Person": "car"}, UnsupportedPrompt),
+        ({"auto": "car", "AUTO": "person"}, UnsupportedPrompt),
+    ],
+    ids=[
+        "unknown class",
+        "class not asked",
+        "blank",
+        "blank before unknown class",
+        "reads as another class",
+        "one phrase two",
+    ],
+)
+def test_a_phrase_mapping_the_schema_cannot_hold_is_refused(
+    phrases: dict[str, str], refusal: type[Exception]
+) -> None:
+    with pytest.raises(refusal):
+        phrase_classes(phrases, SCHEMA, ("car", "person"))

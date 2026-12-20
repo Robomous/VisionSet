@@ -24,12 +24,14 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterator, Mapping
 from importlib.metadata import EntryPoint, entry_points
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Final
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 from tests.fixtures.endpoint import serving_endpoint
 from tests.fixtures.local_inference import require_local_inference
 from tests.fixtures.media import write_image
@@ -63,10 +65,13 @@ from visionset.kernel.domain import (
     ModelCapability,
     NoPrompt,
     PointPrompt,
+    PositiveExampleRef,
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
     Prompt,
+    RegionExemplar,
+    RegionPrompt,
     SegmentedMask,
     ServedCapability,
     ServedFamily,
@@ -127,6 +132,14 @@ DETECTS: Final = ServedFamily(
 subjects of the shape rules rather than exempt from them."""
 
 
+def _png(size: tuple[int, int]) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", size).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+_EXEMPLAR_IMAGE: Final = _png((40, 32))
+
 PROMPTS: Mapping[ModelCapability, Prompt] = {
     ModelCapability.POINT_SUGGEST: PointPrompt(positive=((30.0, 24.0),)),
     ModelCapability.TEXT_DETECT: TextPrompt(phrases=("cat",)),
@@ -134,6 +147,17 @@ PROMPTS: Mapping[ModelCapability, Prompt] = {
     ModelCapability.UNPROMPTED: NoPrompt(),
     ModelCapability.BOX_SUGGEST: BoxPrompt(boxes=((10.0, 8.0, 20.0, 16.0),)),
     ModelCapability.TEXT_RECOGNIZE: NoPrompt(),
+    ModelCapability.VISUAL_PROMPT: RegionPrompt(
+        exemplars=(
+            RegionExemplar(
+                label="cat",
+                reference=PositiveExampleRef(occurrence_id=uuid4(), annotation_id=uuid4()),
+                content=_EXEMPLAR_IMAGE,
+                media_type="image/png",
+                box=(4.0, 6.0, 20.0, 16.0),
+            ),
+        )
+    ),
 }
 """What each capability is asked with, and the whole of what this suite can ask."""
 
@@ -144,6 +168,7 @@ PORT_FOR: Mapping[ModelCapability, type] = {
     ModelCapability.UNPROMPTED: ModelProvider,
     ModelCapability.BOX_SUGGEST: PointSegmenter,
     ModelCapability.TEXT_RECOGNIZE: TextRecognizer,
+    ModelCapability.VISUAL_PROMPT: ModelProvider,
 }
 """Which runner port a declared capability implies, for every task but ``pose``.
 
@@ -169,6 +194,7 @@ SAYS_IT_TAKES: Mapping[ModelCapability, str] = {
     ModelCapability.UNPROMPTED: "from nothing",
     ModelCapability.BOX_SUGGEST: "box prompts",
     ModelCapability.TEXT_RECOGNIZE: "no prompt",
+    ModelCapability.VISUAL_PROMPT: "region prompts",
 }
 """The words a refusal must contain to have named what the runner *does* take.
 

@@ -20,6 +20,7 @@ from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
     STUB_MODEL_ID,
     STUB_MULTI_REVISION,
+    STUB_TEXT_REVISION,
     ResolvedOffers,
     planned,
     pre_label,
@@ -34,6 +35,7 @@ from visionset.kernel import (
     GeometryNotProduced,
     InvalidAnnotation,
     JobNotFound,
+    LabelClassNotInSchema,
     ProposalMismatch,
     ProposalStale,
     UnsupportedPrompt,
@@ -665,6 +667,130 @@ def test_the_multi_task_stand_in_answers_each_question_in_its_own_shape(tmp_path
         assert tags.regions_discarded == 1
     finally:
         fixture.close()
+
+
+@pytest.fixture
+def phrased(tmp_path: Path) -> Iterator[tuple[Fixture, UUID, UUID]]:
+    fixture = Fixture(
+        tmp_path,
+        "phrased",
+        classes=(
+            LabelClass(name="car", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="person", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="lane", geometries=(GeometryType.POLYGON,)),
+        ),
+        asset_size=(60, 48),
+    )
+    try:
+        stubs = []
+        for revision in (STUB_TEXT_REVISION, STUB_MULTI_REVISION):
+            stub = fixture.connections.create(
+                revision,
+                connection_type=ConnectionType.LOCAL,
+                model_id=STUB_MODEL_ID,
+                model_revision=revision,
+                device="cpu",
+                precision="fp32",
+            )
+            fetch_weights(fixture.workspace, stub.id)
+            stubs.append(stub.id)
+        _real_pixels(fixture)
+        yield fixture, stubs[0], stubs[1]
+    finally:
+        fixture.close()
+
+
+def test_a_phrase_asks_for_its_class_and_the_proposal_keeps_the_phrase(
+    phrased: tuple[Fixture, UUID, UUID],
+) -> None:
+    fixture, words, _ = phrased
+    proposed = propose(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        asset_id=fixture.assets[0],
+        connection_id=words,
+        phrases={"automobile": "car"},
+        pool=ProviderPool(),
+    )
+
+    assert sorted((one.label_class, one.label) for one in proposed.proposals) == [
+        ("car", "automobile"),
+        ("person", "person"),
+    ]
+    assert proposed.plan.asked == ("car", "person")
+
+
+@pytest.fixture
+def runners_built(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
+    """Every connection a provider pool builds a runner for, whichever pool is asked."""
+    built: list[UUID] = []
+    get = ProviderPool.get
+
+    def counting(self: ProviderPool, connection: InferenceConnection, **kwargs: object) -> object:
+        built.append(connection.id)
+        return get(self, connection, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ProviderPool, "get", counting)
+    return built
+
+
+@pytest.mark.parametrize(
+    ("phrases", "refusal"),
+    [
+        ({"bicycle": "bike"}, LabelClassNotInSchema),
+        ({"road line": "lane"}, GeometryNotProduced),
+        ({"Person": "car"}, UnsupportedPrompt),
+    ],
+    ids=["unknown class", "class not asked", "reads as another class"],
+)
+def test_a_phrase_the_pinned_schema_cannot_hold_is_refused(
+    phrased: tuple[Fixture, UUID, UUID],
+    phrases: dict[str, str],
+    refusal: type[Exception],
+    runners_built: list[UUID],
+) -> None:
+    fixture, words, _ = phrased
+    with pytest.raises(refusal):
+        propose(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            asset_id=fixture.assets[0],
+            connection_id=words,
+            phrases=phrases,
+            pool=ProviderPool(),
+        )
+    assert runners_built == []
+
+
+def test_phrases_are_refused_for_a_run_not_asked_with_words(
+    phrased: tuple[Fixture, UUID, UUID], runners_built: list[UUID]
+) -> None:
+    fixture, _, closed_set = phrased
+    with pytest.raises(UnsupportedPrompt, match="text_detect"):
+        propose(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            asset_id=fixture.assets[0],
+            connection_id=closed_set,
+            phrases={"automobile": "car"},
+            pool=ProviderPool(),
+        )
+    assert runners_built == []
+
+
+def test_visual_prompt_is_refused_as_a_schema_prompt_before_a_runner_is_built(
+    closed_set: Fixture,
+) -> None:
+    with pytest.raises(UnsupportedPrompt, match="visual_prompt"):
+        propose(
+            closed_set.workspace,
+            job_id=closed_set.job_id,
+            asset_id=closed_set.assets[0],
+            connection_id=closed_set.connection.id,
+            prompt=ModelCapability.VISUAL_PROMPT,
+            pool=closed_set.pool,
+        )
+    assert _pool(closed_set).built == 0
 
 
 def _real_pixels(fixture: Fixture) -> None:

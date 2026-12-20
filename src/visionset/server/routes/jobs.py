@@ -35,6 +35,7 @@ from visionset.inference import (
     ready_connection,
     require_one_composition,
     require_one_second_stage,
+    require_phrases_alone,
 )
 from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
 from visionset.jobs.track_proposal import payload_for as track_proposal_payload_for
@@ -477,6 +478,13 @@ def propose_annotations(
     `class_minimum_confidence` replaces the run's floor (a pipeline's detector's)
     for the classes named; `origin` records both. A value outside [0, 1], a class
     the schema lacks or one the plan does not write is refused before any model loads.
+
+    `phrases` maps an open-vocabulary phrase to the pinned schema class it asks for,
+    e.g. `{"automobile": "car"}`, for a single `text_detect` model; a class with no
+    phrase is asked under its own name, and each proposal's `label` is the phrase it
+    was found under. A phrase naming a class the schema lacks or the plan does not
+    ask, a blank phrase, one reading as two classes, or phrases beside another prompt
+    or a second stage are refused before any model loads.
     """
     geometries = None if body.geometries is None else frozenset(body.geometries)
     class_geometries = (
@@ -489,6 +497,12 @@ def propose_annotations(
         InferenceConnectionService(workspace).get(body.connection_id)
     require_one_composition(body.pipeline, body.segmenter_connection_id, body.pose_connection_id)
     require_one_second_stage(body.segmenter_connection_id, body.pose_connection_id)
+    require_phrases_alone(
+        body.phrases,
+        composed=body.pipeline is not None
+        or body.segmenter_connection_id is not None
+        or body.pose_connection_id is not None,
+    )
     if body.pipeline is not None:
         return ProposalSetOut.of(
             propose_with_pipeline(
@@ -552,6 +566,7 @@ def propose_annotations(
         minimum_confidence=body.minimum_confidence,
         class_minimum_confidence=body.class_minimum_confidence,
         label_policy=label_policy,
+        phrases=body.phrases,
     )
     return ProposalSetOut.of(proposed)
 

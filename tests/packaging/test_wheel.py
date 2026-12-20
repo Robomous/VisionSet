@@ -97,7 +97,10 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: representativeness, the Alembic baseline) and the frontend bundle. The bundle carries no
 #: source maps, no duplicate files and nothing outside the app; its 13 font files are 288997
 #: bytes, 217628 of them subsets beyond Latin. This is a re-base to 5% headroom: 175828 bytes.
-MAX_WHEEL_BYTES = 3440 * 1024
+#: Raised from 3440 to 3456 KiB for region prompts and phrase mapping (#1755): the wheel measured
+#: 3529127 bytes, 6567 bytes over the old ceiling, from the region prompt, the exemplar proposal
+#: flow, the phrase mapping, their wire shapes and the regenerated client.
+MAX_WHEEL_BYTES = 3456 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
