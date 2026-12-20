@@ -41,11 +41,13 @@ from visionset.kernel.domain import (
     PRE_LABEL_JOB_TYPE,
     PRE_LABEL_LABEL_POLICY_KEY,
     PRE_LABEL_PROMPT_KEY,
+    PRE_LABEL_RANGE_KEY,
     PRE_LABEL_REPLACE_KEY,
     PRE_LABEL_TASK_KEY,
     GeometryType,
     LabelPolicy,
     ModelCapability,
+    PreLabelRange,
     Task,
     pre_label_job_payload,
 )
@@ -59,7 +61,9 @@ can show a run it did not start. The kernel may not import this package, so the
 constant lives there and this names it.
 """
 
-HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=True))
+HANDLER = register(
+    HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=True, reports_stop=True)
+)
 
 
 def payload_for(
@@ -74,6 +78,7 @@ def payload_for(
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     class_minimum_confidence: Mapping[str, float] | None = None,
+    asset_range: PreLabelRange | None = None,
 ) -> dict[str, JsonValue]:
     """The payload this handler expects, built where the type is known."""
     return pre_label_job_payload(
@@ -87,6 +92,7 @@ def payload_for(
         prompt=prompt,
         label_policy=label_policy,
         class_minimum_confidence=class_minimum_confidence,
+        asset_range=asset_range,
     )
 
 
@@ -136,6 +142,12 @@ def run(
     and ``prompt``, when the launch named them, choose among the model's offers;
     absent, the run asks what it always asked. ``label_policy`` absent is
     ``multi_label``. ``class_minimum_confidence`` absent means no class has a floor of its own.
+    ``asset_range`` absent is the whole job.
+
+    **A resumed run is a run like any other.** Re-enqueued after a crash, it
+    collects what is still untouched, and is refused ``PreLabelInputsStale``
+    before its first forward pass when what it is made against is no longer
+    what the interrupted run recorded.
 
     **It writes only while its claim holds.** The dispatcher's reporter carries
     the claim as a fence, and every frame's write checks it first, so a row
@@ -163,7 +175,7 @@ def run(
     )
     named_task = payload.get(PRE_LABEL_TASK_KEY)
     named_prompt = payload.get(PRE_LABEL_PROMPT_KEY)
-    chosen: dict[str, Task | ModelCapability | LabelPolicy] = {}
+    chosen: dict[str, Task | ModelCapability | LabelPolicy | PreLabelRange] = {}
     if named_task is not None:
         chosen["task"] = Task(str(named_task))
     if named_prompt is not None:
@@ -176,6 +188,9 @@ def run(
         chosen["class_minimum_confidence"] = {  # type: ignore[assignment]
             str(name): float(str(value)) for name, value in named_floors.items()
         }
+    asset_range = PreLabelRange.read(payload.get(PRE_LABEL_RANGE_KEY))
+    if asset_range is not None:
+        chosen["asset_range"] = asset_range
     # Never a ``with``: the handle belongs to the worker and outlives this task.
     # See ``jobs/context.py``.
     workspace = workspace_for(workspace_root)

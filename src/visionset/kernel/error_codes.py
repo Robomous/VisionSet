@@ -158,6 +158,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.JobFinished: "JOB_FINISHED",
     errors.PreLabelRunConflict: "PRE_LABEL_RUN_CONFLICT",
     errors.PreLabelRunFailed: "PRE_LABEL_RUN_FAILED",
+    errors.PreLabelInputsStale: "PRE_LABEL_INPUTS_STALE",
+    errors.InvalidPreLabelRange: "INVALID_PRE_LABEL_RANGE",
     errors.PreLabelRunOwnerAlive: "PRE_LABEL_RUN_OWNER_ALIVE",
     errors.PreLabelRunStale: "PRE_LABEL_RUN_STALE",
     errors.PreLabelRunSuperseded: "PRE_LABEL_RUN_SUPERSEDED",

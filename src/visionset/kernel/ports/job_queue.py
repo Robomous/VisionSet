@@ -39,9 +39,11 @@ at ``enqueue``, instead of inside a worker whose traceback names neither the job
 nor its caller.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Protocol, runtime_checkable
 from uuid import UUID
+
+from pydantic import JsonValue
 
 from visionset.kernel.domain import (
     BackgroundJob,
@@ -150,6 +152,16 @@ class JobQueue(Protocol):
                 worker than ``worker``, or the outcome is not a state it can
                 reach. The state checks go through ``BACKGROUND_JOB_TRANSITIONS``
                 rather than being restated here.
+        """
+        ...
+
+    def record_result(self, job_id: UUID, result: Mapping[str, JsonValue], *, worker: str) -> bool:
+        """Write ``result`` on a ``running`` row while ``worker`` holds it; say whether it did.
+
+        What a run records before it has an answer, so a run that dies still
+        leaves it on its row: settling keeps it unless the outcome carries a
+        ``result`` of its own. A row settled or claimed by somebody else is left
+        alone.
         """
         ...
 

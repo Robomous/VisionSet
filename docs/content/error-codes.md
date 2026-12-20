@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-217 codes, alphabetical.
+219 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -127,6 +127,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_OUTLIER_PARAMETERS` | 422 | An embedding-outlier parameter is out of range or not finite. |  |  |
 | `INVALID_PARTITION` | 422 | The proposed segments are not an exact partition of the batch. |  |  |
 | `INVALID_PIPELINE` | 422 | A pipeline specification is not a well-formed chain of typed stages. |  |  |
+| `INVALID_PRE_LABEL_RANGE` | 422 | A pre-label range covers no position of the job, or too many. |  |  |
 | `INVALID_PROJECTION_PARAMETERS` | 422 | A projection parameter is out of range, needs a ``limit`` it was not given, contradicts the kind (a class minimum needs region vectors), or asks for class minimums above the ``limit``. |  |  |
 | `INVALID_REPRESENTATIVENESS_PARAMETERS` | 422 | An embedding-representativeness parameter is out of range, not finite, or contradicts the kind (grouping by class needs region vectors). |  |  |
 | `INVALID_REVIEW_QUEUE_PARAMETERS` | 422 | A review-queue parameter or weight is out of range or not finite, or every weight is 0. |  |  |
@@ -163,6 +164,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `PREPROCESSING_RECIPE_NAME_TAKEN` | 409 | Another recipe of this project already carries that name. |  |  |
 | `PREPROCESSING_RECIPE_NOT_FOUND` | 404 | The project has no pre-processing recipe under that name. |  |  |
 | `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` | 409 | A recipe step met an annotation geometry it cannot transform. |  |  |
+| `PRE_LABEL_INPUTS_STALE` | 409 | This job's interrupted pre-labeling run was made against other inputs than this one. |  |  |
 | `PRE_LABEL_RUN_CONFLICT` | 409 | A pre-labeling run of this job is already live, asked with different settings. |  |  |
 | `PRE_LABEL_RUN_FAILED` | 409 | The live pre-labeling run a request joined, owned by another caller, failed. |  |  |
 | `PRE_LABEL_RUN_OWNER_ALIVE` | 409 | The pre-labeling run's owner process is provably still running on this machine. | Its process is running on this machine: `cancel_pre_label` stops it. Ask the operator before anything else. |  |

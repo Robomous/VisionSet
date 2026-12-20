@@ -26,6 +26,7 @@ from visionset.kernel.domain import (
     InferenceConnection,
     LabelPolicy,
     ModelCapability,
+    PreLabelRange,
 )
 from visionset.kernel.errors import UnsupportedPrompt
 from visionset.server.dependencies import WorkspaceDep
@@ -41,6 +42,7 @@ def pre_label_parameters(
     prompt: str | None = None,
     label_policy: LabelPolicy | None = None,
     class_minimum_confidence: Mapping[str, float] | None = None,
+    asset_range: PreLabelRange | None = None,
 ) -> PreLabelParameters:
     return PreLabelParameters(
         connection_id=connection_id,
@@ -51,6 +53,7 @@ def pre_label_parameters(
         prompt=named_prompt(prompt),
         label_policy=label_policy or LabelPolicy.MULTI_LABEL,
         class_minimum_confidence=class_minimum_confidence,
+        asset_range=asset_range,
     )
 
 

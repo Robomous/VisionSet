@@ -42,6 +42,7 @@ from visionset.inference.prelabel_statistics import PreLabelStatistics, Statisti
 from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.domain import (
     OPEN_JOB_STATES,
+    PRE_LABEL_FINGERPRINT_KEY,
     PRE_LABELABLE_STATES,
     RASTER_TASKS,
     TASK_GEOMETRIES,
@@ -69,6 +70,8 @@ from visionset.kernel.domain import (
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
+    PreLabelFingerprint,
+    PreLabelRange,
     Prompt,
     RunFence,
     ServedCapability,
@@ -76,9 +79,11 @@ from visionset.kernel.domain import (
     Task,
     TextPrompt,
     TextSpec,
+    assets_in_range,
     compatible_offers,
     media_type_of,
     shapes_of,
+    window_digest,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.domain.vocabulary import OpenVocabulary
@@ -90,6 +95,7 @@ from visionset.kernel.errors import (
     GeometryNotProduced,
     InvalidConfidenceFloor,
     LabelClassNotInSchema,
+    PreLabelInputsStale,
     SchemaHasNoDetectableClass,
     UnsupportedPrompt,
     UnsupportedTask,
@@ -281,6 +287,9 @@ class PreLabelOutcome:
     #: outcome read from a row written before statistics were recorded, which is
     #: not the same as a run that wrote nothing (empty ``classes``).
     statistics: PreLabelStatistics | None = None
+    #: The inputs the run recorded before its first forward pass; ``None`` for
+    #: a row written before inputs were recorded.
+    fingerprint: PreLabelFingerprint | None = None
 
 
 def unsupported_prompt_message(connection_name: str) -> str:
@@ -1072,7 +1081,8 @@ class PreLabelParameters:
     :func:`prepare_connection`; everything else is carried as given.
     ``class_minimum_confidence`` maps a schema class name to the floor that
     replaces the run-wide one for that class alone; a class it omits keeps the
-    run-wide floor, and an empty map is ``None``.
+    run-wide floor, and an empty map is ``None``. ``asset_range`` narrows the run
+    to a window of the job's assets; ``None`` is the whole job.
     """
 
     connection_id: UUID
@@ -1083,6 +1093,7 @@ class PreLabelParameters:
     prompt: ModelCapability | None = None
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL
     class_minimum_confidence: Mapping[str, float] | None = None
+    asset_range: PreLabelRange | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -1197,6 +1208,109 @@ def target_for(
     return PreLabelTarget(batch, job, index, schema, plan)
 
 
+def fingerprint_of(
+    workspace: WorkspaceService,
+    prepared: PreparedConnection,
+    parameters: PreLabelParameters,
+    schema: AnnotationSchema,
+    job: AnnotationJob,
+) -> PreLabelFingerprint:
+    """What a run of ``job`` under ``parameters`` is made against, read now.
+
+    Raises:
+        InvalidPreLabelRange: the range starts past the job's last position.
+    """
+    window = assets_in_range(tuple(job.progress), parameters.asset_range)
+    with workspace.unit_of_work() as uow:
+        contents = []
+        for asset_id in window:
+            asset = uow.assets.get(asset_id)
+            contents.append((asset_id, "" if asset is None else asset.content_hash))
+    connection = prepared.connection
+    return PreLabelFingerprint(
+        schema_version=schema.version,
+        connection_id=connection.id,
+        model_id=connection.model_id,
+        model_revision=connection.model_revision,
+        minimum_confidence=prepared.minimum_confidence,
+        class_minimum_confidence=(
+            None
+            if parameters.class_minimum_confidence is None
+            else dict(sorted(parameters.class_minimum_confidence.items()))
+        ),
+        tasks=prepared.offers.tasks,
+        prompt=prepared.offers.prompt,
+        geometries=tuple(sorted(prepared.offers.produces)),
+        label_policy=parameters.label_policy,
+        replace_model_labels=parameters.replace_model_labels,
+        asset_range=parameters.asset_range,
+        assets=window_digest(contents),
+    )
+
+
+def require_fresh_inputs(
+    workspace: WorkspaceService,
+    job_id: UUID,
+    fingerprint: PreLabelFingerprint,
+    *,
+    replace_model_labels: bool,
+) -> None:
+    """Refuse a run that would resume this job's interrupted run under other inputs.
+
+    A replacing run is exempt: it supersedes the unreviewed labels the
+    interrupted run left, so nothing of two runs' answers is mixed, and what a
+    person judged stays untouched either way. The flag is part of the
+    fingerprint, so an interrupted replacing run is resumed only by another.
+
+    Raises:
+        PreLabelInputsStale: the job's latest run that recorded its inputs did
+            not succeed, and recorded others than ``fingerprint``.
+    """
+    if replace_model_labels:
+        return
+    interrupted = JobService(workspace).interrupted_pre_label_run(job_id)
+    if interrupted is None:
+        return
+    run_id, recorded = interrupted
+    differing = recorded.differences(fingerprint)
+    if not differing:
+        return
+    there, here = recorded.to_json(), fingerprint.to_json()
+    details = "; ".join(
+        "the assets in its range, or their content, changed"
+        if key == "assets"
+        else f"{key} {there[key]!r} there, {here[key]!r} here"
+        for key in differing
+    )
+    raise PreLabelInputsStale(
+        f"job {job_id}'s pre-label run {run_id} stopped part-way, and this run is not "
+        f"made against what it was ({details}); ask as that run was asked to resume it, "
+        "or ask with replace_model_labels to supersede its unreviewed labels"
+    )
+
+
+def require_resumable(
+    workspace: WorkspaceService,
+    prepared: PreparedConnection,
+    parameters: PreLabelParameters,
+    target: PreLabelTarget,
+) -> PreLabelFingerprint:
+    """``target``'s inputs, once a run of them may resume whatever its job left part-way.
+
+    Raises:
+        InvalidPreLabelRange: as :func:`fingerprint_of`.
+        PreLabelInputsStale: as :func:`require_fresh_inputs`.
+    """
+    fingerprint = fingerprint_of(workspace, prepared, parameters, target.schema, target.job)
+    require_fresh_inputs(
+        workspace,
+        target.job.id,
+        fingerprint,
+        replace_model_labels=parameters.replace_model_labels,
+    )
+    return fingerprint
+
+
 def pre_label(
     workspace: WorkspaceService,
     *,
@@ -1209,6 +1323,7 @@ def pre_label(
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     class_minimum_confidence: Mapping[str, float] | None = None,
+    asset_range: PreLabelRange | None = None,
     on_plan: Callable[[PreLabelPlan], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -1280,6 +1395,9 @@ def pre_label(
     every refusal has passed and before the first forward pass — what a surface
     needs to say which classes a run will and will not ask for.
 
+    ``asset_range`` narrows the run to that window of the job's assets, in the
+    job's order; inside it the entry rule is unchanged.
+
     ``fence`` is the queue row this run executes under, as for
     :func:`execute_pre_label`.
 
@@ -1304,6 +1422,8 @@ def pre_label(
         InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
             or names a class this run does not write.
         LabelClassNotInSchema: a per-class floor names a class the schema lacks.
+        InvalidPreLabelRange: ``asset_range`` starts past the job's last position.
+        PreLabelInputsStale: the job's last run stopped part-way under other inputs.
     """
     parameters = PreLabelParameters(
         connection_id=connection_id,
@@ -1314,6 +1434,7 @@ def pre_label(
         prompt=prompt,
         label_policy=label_policy,
         class_minimum_confidence=class_minimum_confidence,
+        asset_range=asset_range,
     )
     prepared = prepare_connection(workspace, parameters, pool=pool)
     target = target_for(
@@ -1354,12 +1475,15 @@ def execute_pre_label(
 
     ``fence`` is the row this run executes under. Every frame's write checks it
     first, so once the row is settled under the run — abandoned, say — the run
-    stops at its next write with nothing more written.
+    stops at its next write with nothing more written. Before the first forward
+    pass the run's inputs are recorded on that row, so a run that stops or dies
+    part-way leaves what it was made against for the run that resumes it.
 
     Raises:
         InferenceConnectionNotRunnable: nothing here runs that kind.
         UnsupportedPrompt: the built runner answers places, not words.
         JobNotFound, BatchNotInAnnotation, JobFinished: as :func:`target_for`.
+        InvalidPreLabelRange, PreLabelInputsStale: as :func:`require_resumable`.
         PreLabelRunSuperseded: ``fence``'s row was settled under this run.
     """
     connection = prepared.connection
@@ -1427,12 +1551,20 @@ def execute_pre_label(
             runtime=runtime,
         )
 
+    fingerprint = require_resumable(
+        workspace, prepared, parameters, replace(target, job=job, batch=batch)
+    )
+    if fence is not None:
+        workspace.job_queue.record_result(
+            fence.job_id, {PRE_LABEL_FINGERPRINT_KEY: fingerprint.to_json()}, worker=fence.worker
+        )
     targets, protected = _targets(
         workspace,
         job,
         batch_id=batch.id,
         project_id=batch.project_id,
         replace_model_labels=replace_model_labels,
+        within=frozenset(assets_in_range(tuple(job.progress), parameters.asset_range)),
     )
     total = len(targets)
     annotations_service = AnnotationService(workspace)
@@ -1597,6 +1729,7 @@ def execute_pre_label(
         annotations_replaced=replaced,
         assets_protected=protected,
         statistics=tally.result(),
+        fingerprint=fingerprint,
     )
 
 
@@ -1625,6 +1758,8 @@ def outcome_result(
     }
     if outcome.statistics is not None:
         result["statistics"] = outcome.statistics.to_json()
+    if outcome.fingerprint is not None:
+        result[PRE_LABEL_FINGERPRINT_KEY] = outcome.fingerprint.to_json()
     return result
 
 
@@ -1654,6 +1789,7 @@ def outcome_of(result: Mapping[str, JsonValue]) -> PreLabelOutcome | None:
         annotations_replaced=count("annotations_replaced"),
         assets_protected=count("assets_protected"),
         statistics=PreLabelStatistics.of(result.get("statistics")),
+        fingerprint=PreLabelFingerprint.read(result),
     )
 
 
@@ -1671,13 +1807,15 @@ def _targets(
     batch_id: UUID,
     project_id: UUID,
     replace_model_labels: bool,
+    within: frozenset[UUID],
 ) -> tuple[tuple[tuple[UUID, bool], ...], int]:
     """Every ``(asset, replacing)`` this run will reach, in a stable order, and
     how many frames it passes over as confirmed in another batch.
 
     Read off the job's own progress rather than off its batch's membership: a
     batch of any size is partitioned into several jobs, and only the one asked
-    about is this run's to write into.
+    about is this run's to write into. Only the assets ``within`` the run's
+    range are candidates.
 
     Progress alone does not prove untouched: ``annotated -> skipped ->
     unannotated`` is legal and deletes no labels, so an asset can read
@@ -1703,8 +1841,11 @@ def _targets(
     candidates = [
         (asset_id, progress is AssetProgress.PRE_LABELED)
         for asset_id, progress in job.progress.items()
-        if progress is AssetProgress.UNANNOTATED
-        or (replace_model_labels and progress is AssetProgress.PRE_LABELED)
+        if asset_id in within
+        and (
+            progress is AssetProgress.UNANNOTATED
+            or (replace_model_labels and progress is AssetProgress.PRE_LABELED)
+        )
     ]
     with workspace.unit_of_work() as uow:
         replacing_ids = [asset_id for asset_id, replacing in candidates if replacing]

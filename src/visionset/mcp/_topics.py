@@ -186,6 +186,17 @@ first failure. A failure stops the run and the later jobs read `skipped`; earlie
 keep their labels, so the report is not atomic. Fix the cause and call again, which
 resumes. `pre_label_job` has one job, so a failure there is an ordinary error.
 
+Resuming is calling again. Each run records what it is made against before its first
+forward pass: the pinned schema version, the connection's model and revision, the
+floors, the resolved task, prompt and shapes, the label policy, whether it replaces,
+the range and the content of the assets in it. A call that would resume a run
+that stopped part-way (cancelled, failed or its process gone) under anything else is
+refused with `PRE_LABEL_INPUTS_STALE`, so two runs' answers are never mixed in one job;
+call as that run was asked, or set `replace_model_labels` to supersede its unreviewed
+labels. `pre_label_job` alone takes `asset_range`, a window of `start` and `count` (at
+most 1000) over the job's assets in its stored membership order: positions belong to one job,
+so the batch and project tools take none.
+
 ## What a run wrote, by class
 
 Each item that has an outcome carries `statistics.classes`: per label class, how many

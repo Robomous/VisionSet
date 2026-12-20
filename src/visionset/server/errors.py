@@ -151,6 +151,7 @@ from visionset.kernel import (
     InvalidOutlierParameters,
     InvalidPartition,
     InvalidPipeline,
+    InvalidPreLabelRange,
     InvalidProjectionParameters,
     InvalidRepresentativenessParameters,
     InvalidReviewQueueParameters,
@@ -183,6 +184,7 @@ from visionset.kernel import (
     PipelineRevisionMismatch,
     PipelineStageUnsupported,
     PoseAnswerMisaligned,
+    PreLabelInputsStale,
     PreLabelRunConflict,
     PreLabelRunFailed,
     PreLabelRunOwnerAlive,
@@ -466,6 +468,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # Only a fan-out a surface turns into an error raises it; the joined run's
     # row names its own reason, and asking again starts a new run.
     PreLabelRunFailed: _Http(409),
+    # Resuming under other inputs than the interrupted run: about state, and the
+    # remedy is to ask as that run asked, or to replace its unreviewed labels.
+    PreLabelInputsStale: _Http(409),
     # Recovery scoped to a reading that no longer holds, a live owner, and a
     # run whose row was settled under it: each is about state, not the body.
     PreLabelRunStale: _Http(409),
@@ -705,6 +710,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     TrackingModeUnsupported: _Http(422),
     # A range whose ends are not held positions, or one too long. 422: the body is wrong.
     InvalidSequenceRange: _Http(422),
+    InvalidPreLabelRange: _Http(422),
     SequenceSessionUnsupported: _Http(422),
     InvalidSequenceRequest: _Http(422),
     SequenceLimitExceeded: _Http(422),

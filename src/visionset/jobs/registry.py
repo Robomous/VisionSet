@@ -75,7 +75,7 @@ class _Handler(Protocol):
 class HandlerRef(BaseModel):
     """One job type, and where the code that runs it lives.
 
-    Frozen and trivially picklable — three strings and a boolean — because this
+    Frozen and trivially picklable — strings and booleans — because this
     is what crosses into the worker. ``func`` is ``module:attribute``, the same
     spelling uvicorn takes for an application and ``visionset server`` already relies
     on, so there is one convention for "name some code without importing it".
@@ -90,6 +90,10 @@ class HandlerRef(BaseModel):
     #: the *handler*, and a caller free to claim otherwise would eventually claim
     #: wrongly.
     idempotent: bool = False
+    #: Whether the handler's result says, as ``stopped_early``, if a cancel
+    #: stopped it. Then a cancel it never acted on — one arriving after its last
+    #: item — settles the run ``succeeded``, since nothing was left undone.
+    reports_stop: bool = False
 
 
 #: Every job type this build can run, by name.

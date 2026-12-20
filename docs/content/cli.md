@@ -76,7 +76,7 @@ visionset job next JOB_ID [-n COUNT]
 visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
-visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
+visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY] [--range-start N --range-count M]
 visionset job cancel-pre-label JOB_ID
 visionset job abandon-pre-label JOB_ID --run RUN_ID --owner OWNER [--yes]
 

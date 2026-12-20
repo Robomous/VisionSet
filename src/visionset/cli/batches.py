@@ -748,6 +748,7 @@ def _item_wire(item: PreLabelJobReport) -> dict[str, Any]:
 def _outcome_wire(outcome: PreLabelOutcome) -> dict[str, Any]:
     body = asdict(outcome)
     body["statistics"] = outcome.statistics.to_json() if outcome.statistics else None
+    del body["fingerprint"]
     return body
 
 

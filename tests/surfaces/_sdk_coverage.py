@@ -277,7 +277,8 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "require_writable_job"
         ),
         lookup=(
-            "batch batch_of batch_progress latest_pre_label_run live_job pre_label_runs "
+            "batch batch_of batch_progress interrupted_pre_label_run latest_pre_label_run live_job "
+            "pre_label_runs "
             "with_progress"
         ),
         orchestration="hold_open_job starting_on_write",

@@ -59,11 +59,14 @@ from visionset.inference import (
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
     MARK_TRANSITIONS,
+    MAX_PRE_LABEL_RANGE,
     AssetProgress,
     BackgroundJobState,
     LabelPolicy,
+    PreLabelRange,
     PreLabelRun,
 )
+from visionset.kernel.errors import InvalidPreLabelRange
 from visionset.kernel.services import BatchService, InferenceConnectionService, JobService
 from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
 
@@ -485,6 +488,14 @@ def _confirmed(question: str) -> bool:
         return False
 
 
+def _range_of(start: int | None, count: int | None) -> PreLabelRange | None:
+    if start is None and count is None:
+        return None
+    if start is None or count is None:
+        raise InvalidPreLabelRange("--range-start and --range-count name a range together")
+    return PreLabelRange(start=start, count=count)
+
+
 @job_app.command("pre-label")
 def job_pre_label(
     job: JobArgument,
@@ -503,14 +514,32 @@ def job_pre_label(
     geometry: GeometryOption = None,
     task: TaskOption = None,
     prompt: PromptOption = None,
+    range_start: Annotated[
+        int | None,
+        typer.Option(
+            "--range-start",
+            help="First position of the job's assets to consider, from 0, in the job's stored "
+            "membership order. Given with --range-count.",
+        ),
+    ] = None,
+    range_count: Annotated[
+        int | None,
+        typer.Option(
+            "--range-count",
+            help=f"How many positions from --range-start to consider, 1 to {MAX_PRE_LABEL_RANGE}.",
+        ),
+    ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
     """Ask a model to label every untouched asset in one job of an open batch.
 
-    Blocks because a terminal has no dispatcher to claim an enqueued run.
+    Blocks because a terminal has no dispatcher to claim an enqueued run. Run it
+    again to resume a stopped run; one asked differently from a run that stopped
+    part-way is refused PRE_LABEL_INPUTS_STALE unless --replace-model-labels is given.
     """
     with opened_workspace(workspace) as service:
+        asset_range = _range_of(range_start, range_count)
         launch = prepare_job_launch(
             service,
             job,
@@ -523,6 +552,7 @@ def job_pre_label(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 label_policy=label_policy,
+                asset_range=asset_range,
             ),
         )
         with Progress() as progress:

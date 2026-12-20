@@ -29,7 +29,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from mcp.server.mcpserver import Context
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, with_config
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, with_config
 
 from visionset import wire
 from visionset.inference import (
@@ -49,12 +49,14 @@ from visionset.inference import (
 from visionset.inference import validate_pipeline as checked_pipeline
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
+    MAX_PRE_LABEL_RANGE,
     AcceptIntent,
     AssetProgress,
     Geometry,
     GeometryType,
     LabelPolicy,
     PipelineSpec,
+    PreLabelRange,
     Proposal,
     ProposalOrigin,
 )
@@ -88,6 +90,31 @@ JobRef = Annotated[str, Field(description="The annotation job, by id.")]
 
 
 closed = with_config(ConfigDict(extra="forbid"))
+
+
+class AssetRangeInput(BaseModel):
+    """A window over one job's assets, in the job's stored membership order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: StrictInt = Field(description="The first position it covers, from 0.")
+    count: StrictInt = Field(
+        description=f"How many positions it covers, 1 to {MAX_PRE_LABEL_RANGE}."
+    )
+
+
+AssetRangeChoice = Annotated[
+    AssetRangeInput | None,
+    Field(
+        description=(
+            "Only the job's assets at these positions are candidates, counted in the job's "
+            "stored membership order (not `list_batch_assets` order); the untouched ones "
+            "among them are labeled. "
+            "Absent: the whole job. A window starting past the job's last asset, or wider "
+            f"than {MAX_PRE_LABEL_RANGE}, is refused (INVALID_PRE_LABEL_RANGE)."
+        )
+    ),
+]
 
 
 @closed
@@ -179,6 +206,7 @@ def pre_label_job(
     task: TaskChoice = None,
     prompt: PromptChoice = None,
     label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
+    asset_range: AssetRangeChoice = None,
     ctx: Context[Any, Any] | None = None,
 ) -> JobPreLabelOutcome:
     """Ask a model to label every untouched asset in one job. This blocks until it is done.
@@ -192,8 +220,10 @@ def pre_label_job(
     nothing has touched are labeled, at `pre_labeled`. Cancelling the request, or
     `cancel_pre_label`, stops it between frames: `cancelled` with `stopped_early`
     true, or with no outcome fields if it was waiting on another call's run, which
-    goes on. Calling again resumes. `replace_model_labels` also rewrites unjudged
-    model labels and cannot be undone. Read `plan` when `assets_labeled` is low.
+    goes on. Calling again resumes; a call asked differently from a run that stopped
+    part-way (another floor, range, model revision, schema or selection) is refused
+    (`PRE_LABEL_INPUTS_STALE`) unless it sets `replace_model_labels`. `asset_range`
+    bounds the run to a window. Read `plan` when `assets_labeled` is low.
 
     Another call running this job the same way is waited for: `joined` true with its
     `run_id`, and a progress message names who holds it (a server's run is waited on
@@ -219,6 +249,11 @@ def pre_label_job(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 label_policy=label_policy,
+                asset_range=(
+                    None
+                    if asset_range is None
+                    else PreLabelRange(start=asset_range.start, count=asset_range.count)
+                ),
             ),
         )
         counted = PreLabelProgress(report, 1)

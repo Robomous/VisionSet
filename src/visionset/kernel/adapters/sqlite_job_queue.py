@@ -24,9 +24,11 @@ batches.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from uuid import UUID
+
+from pydantic import JsonValue
 
 from visionset.kernel.adapters._tables import PRE_LABEL_LIVE_UNIQUE
 from visionset.kernel.adapters.process_owner import DISPATCHER_KIND, is_owned, liveness, owner_kind
@@ -146,6 +148,10 @@ class SqliteJobQueue:
             else f"{job.state.value}, not {BackgroundJobState.RUNNING.value}"
         )
         raise InvalidTransition(f"{_subject(job_id)} is {holder}; its outcome was not written")
+
+    def record_result(self, job_id: UUID, result: Mapping[str, JsonValue], *, worker: str) -> bool:
+        with self._store.unit_of_work() as uow:
+            return uow.record_job_result(job_id, result, worker=worker)
 
     def request_cancel(self, job_id: UUID) -> BackgroundJob:
         """Settle a queued job; flag a running one; leave a settled one alone.

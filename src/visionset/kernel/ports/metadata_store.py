@@ -13,6 +13,8 @@ from datetime import datetime
 from typing import Final, Protocol, TypeVar, runtime_checkable
 from uuid import UUID
 
+from pydantic import JsonValue
+
 from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
@@ -474,8 +476,20 @@ class UnitOfWork(Protocol):
 
         One guarded ``UPDATE``: a row settled, or held by somebody else, in between
         is left as it is, so a superseded run can never overwrite the receipt
-        somebody else wrote. ``total`` ``None`` keeps the stored one. Answers
-        whether this call settled it.
+        somebody else wrote. ``total`` ``None`` keeps the stored one, and so
+        does an empty ``result``: what the run recorded while it ran outlives a
+        failure that produced no answer. Answers whether this call settled it.
+        """
+        ...
+
+    def record_job_result(
+        self, job_id: UUID, result: Mapping[str, JsonValue], *, worker: str
+    ) -> bool:
+        """Write ``result`` on a ``running`` row held by ``worker``, and nothing else.
+
+        For what a run records about itself before it has an answer — a
+        pre-label run's inputs, say — so that a run that dies still leaves it.
+        One guarded ``UPDATE``; answers whether the row took it.
         """
         ...
 

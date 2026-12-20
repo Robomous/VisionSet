@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Final, Generic, TypeVar, cast
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy import (
     ColumnElement,
     Connection,
@@ -892,13 +893,14 @@ class SqlUnitOfWork:
             "state": outcome.state,
             "error": outcome.error,
             "error_code": outcome.error_code,
-            "result": dict(outcome.result),
             "processed": outcome.processed,
             "failures": [failure.model_dump(mode="json") for failure in outcome.failures],
             "finished_at": now.isoformat(),
         }
         if outcome.total is not None:
             values["total"] = outcome.total
+        if outcome.result:
+            values["result"] = dict(outcome.result)
         statement = (
             update(t.JobRow)
             .where(t.JobRow.id == job_id)
@@ -908,6 +910,21 @@ class SqlUnitOfWork:
             statement = statement.where(t.JobRow.worker == worker)
         result = cast("CursorResult[Any]", self._session.execute(statement.values(**values)))
         return result.rowcount == 1
+
+    def record_job_result(
+        self, job_id: UUID, result: Mapping[str, JsonValue], *, worker: str
+    ) -> bool:
+        result_ = cast(
+            "CursorResult[Any]",
+            self._session.execute(
+                update(t.JobRow)
+                .where(t.JobRow.id == job_id)
+                .where(t.JobRow.state == BackgroundJobState.RUNNING)
+                .where(t.JobRow.worker == worker)
+                .values(result=dict(result))
+            ),
+        )
+        return result_.rowcount == 1
 
     def require_live_run(self, fence: RunFence) -> None:
         result = cast(

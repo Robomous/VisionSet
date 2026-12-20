@@ -467,3 +467,21 @@ def test_progress_on_a_settled_row_changes_nothing(workspace: WorkspaceService) 
 
     assert not took
     assert queue.get(job.id) == before
+
+
+def test_a_result_recorded_while_running_outlives_a_failure_but_not_an_answer(
+    queue: JobQueue,
+) -> None:
+    failing, answering = queue.enqueue(spec()), queue.enqueue(spec())
+    queue.claim("w", job_id=failing.id)
+    queue.claim("w", job_id=answering.id)
+
+    assert not queue.record_result(failing.id, {"seen": 1}, worker="somebody-else")
+    assert queue.record_result(failing.id, {"seen": 1}, worker="w")
+    assert queue.record_result(answering.id, {"seen": 1}, worker="w")
+    queue.finish(failing.id, failed("over"), worker="w")
+    queue.finish(answering.id, succeeded(answer=2), worker="w")
+
+    assert queue.get(failing.id).result == {"seen": 1}  # type: ignore[union-attr]
+    assert queue.get(answering.id).result == {"answer": 2}  # type: ignore[union-attr]
+    assert not queue.record_result(failing.id, {"seen": 3}, worker="w")

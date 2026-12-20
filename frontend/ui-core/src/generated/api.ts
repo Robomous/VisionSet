@@ -2503,6 +2503,22 @@ export interface paths {
          *     `INVALID_CONFIDENCE_FLOOR`; a live run asked
          *     differently is 409 `PRE_LABEL_RUN_CONFLICT`.
          *
+         *     **`asset_range` bounds the run to a window of the job's assets**, in the job's stored
+         *     membership order: positions `start` to `start + count - 1`, at most 1000 of them, and only
+         *     the untouched ones among them are collected. A window starting at a position the job does
+         *     not hold, or covering more than 1000, is 422 `INVALID_PRE_LABEL_RANGE`.
+         *
+         *     **Resuming is asking again.** A run stopped part-way — cancelled, failed, or its process
+         *     gone — leaves what it entered, and the next run collects only what is still untouched. Each
+         *     run records what it is made against on its row before its first forward pass: the pinned
+         *     schema version, the connection's model and revision, the floors, the resolved task, prompt
+         *     and shapes, the label policy, whether it replaces, the range, and the content of the assets
+         *     in the range. A request that would resume an interrupted run under
+         *     anything else is 409 `PRE_LABEL_INPUTS_STALE`, checked after the schema and before a live
+         *     run is joined, so two runs' answers are never mixed in one job. Asking as that run was
+         *     asked resumes it; asking with `replace_model_labels` supersedes its unreviewed labels and
+         *     is never refused for this. Nothing a person judged is touched either way.
+         *
          *     These failures are about this installation rather than about the request, and answer 500
          *     carrying the message that says which: a machine without the optional local runtime is
          *     `LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a
@@ -9073,6 +9089,36 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * JobPreLabelRequest
+         * @description A pre-label request for one job, which may narrow the run to a window of its assets.
+         */
+        JobPreLabelRequest: {
+            asset_range?: components["schemas"]["PreLabelRangeBody"] | null;
+            /** Class Minimum Confidence */
+            class_minimum_confidence?: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Geometries */
+            geometries?: components["schemas"]["GeometryType"][] | null;
+            label_policy?: components["schemas"]["LabelPolicy"] | null;
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
+            /** Prompt */
+            prompt?: string | null;
+            /**
+             * Replace Model Labels
+             * @default false
+             */
+            replace_model_labels: boolean;
+            /** Task */
+            task?: string | null;
+        };
         JsonValue: unknown;
         /**
          * KeyframeBody
@@ -10100,6 +10146,16 @@ export interface components {
             schema_version: number;
             /** Tasks */
             tasks: string[];
+        };
+        /**
+         * PreLabelRangeBody
+         * @description A window over one job's assets, in the job's stored membership order.
+         */
+        PreLabelRangeBody: {
+            /** Count */
+            count: number;
+            /** Start */
+            start: number;
         };
         /**
          * PreLabelRequest
@@ -18936,7 +18992,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PreLabelRequest"];
+                "application/json": components["schemas"]["JobPreLabelRequest"];
             };
         };
         responses: {
