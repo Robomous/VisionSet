@@ -55,6 +55,8 @@ class ModelCapability(OpenVocabulary):
     BOX_SUGGEST = "box_suggest"
     #: Read every piece of text on the image, each as a region and its transcription.
     TEXT_RECOGNIZE = "text_recognize"
+    #: Find more of what these reviewed example regions show.
+    VISUAL_PROMPT = "visual_prompt"
 
 
 OfferKey = tuple[Task, ModelCapability]

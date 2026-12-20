@@ -24,10 +24,11 @@ question, not the port's: throughput was measured *decreasing* with batch size o
 mixed-size images, so a caller on that profile sends one at a time, and one that
 later measures otherwise sends more without any port change.
 
-**Five ways to ask, and none is a model's API.** A prompt is words
+**Six ways to ask, and none is a model's API.** A prompt is words
 (:class:`TextPrompt`), a place on the image (:class:`PointPrompt`), regions of it
 (:class:`BoxPrompt`), names from the model's own closed class list
-(:class:`ClassListPrompt`), or nothing at all (:class:`NoPrompt`). That split
+(:class:`ClassListPrompt`), reviewed example regions of other images
+(:class:`RegionPrompt`), or nothing at all (:class:`NoPrompt`). That split
 is about how a person expresses what they want, not about how any particular
 architecture accepts it — the model-specific knobs (score thresholds per head,
 tokenizer settings) stay in the adapter, and the only tuning the port carries is
@@ -37,17 +38,19 @@ A provider that cannot serve a prompt kind refuses it; it does not guess.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from visionset.kernel.domain.example import PositiveExampleRef
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
-from visionset.kernel.domain.offers import TASK_GEOMETRIES
+from visionset.kernel.domain.offers import TASK_GEOMETRIES, ModelCapability, ServedCapability
 from visionset.kernel.domain.schema import GeometryType
-from visionset.kernel.errors import PromptPointOutOfBounds
+from visionset.kernel.errors import PromptPointOutOfBounds, UnsupportedPrompt
 
 
 class PredictionTarget(BaseModel):
@@ -164,13 +167,18 @@ class BoxPrompt(BaseModel):
     def _every_box_has_an_area(
         cls, boxes: tuple[tuple[float, float, float, float], ...]
     ) -> tuple[tuple[float, float, float, float], ...]:
-        for x, y, width, height in boxes:
-            if not (width > 0.0 and height > 0.0):
-                raise ValueError(
-                    f"the box at ({x:g}, {y:g}) is {width:g} by {height:g}; a box needs a "
-                    "positive width and height"
-                )
+        for box in boxes:
+            _require_area(box)
         return boxes
+
+
+def _require_area(box: tuple[float, float, float, float]) -> None:
+    x, y, width, height = box
+    if not (width > 0.0 and height > 0.0):
+        raise ValueError(
+            f"the box at ({x:g}, {y:g}) is {width:g} by {height:g}; a box needs a "
+            "positive width and height"
+        )
 
 
 def require_boxes_on_asset(prompt: BoxPrompt, *, width: int | None, height: int | None) -> None:
@@ -211,6 +219,51 @@ class ClassListPrompt(BaseModel):
     classes: tuple[str, ...] = Field(min_length=1)
 
 
+MAXIMUM_REGION_EXEMPLARS: Final = 16
+"""The most example regions one region prompt carries; each is an image in memory."""
+
+
+class RegionExemplar(BaseModel):
+    """One reviewed region of a class, shown to the model as what to look for.
+
+    ``content`` is the image the region was drawn on, carried as bytes for the
+    reason a target is, and ``box`` is ``(x, y, width, height)`` on it in its
+    native pixels. ``reference`` names the confirmed annotation at the occurrence
+    the region was taken from, so every answer traces back to a person's judgment.
+    A model answers a region it finds under the exemplar's ``label``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    label: str = Field(min_length=1)
+    reference: PositiveExampleRef
+    content: bytes
+    media_type: str
+    box: tuple[float, float, float, float]
+
+    @field_validator("box")
+    @classmethod
+    def _box_has_an_area(
+        cls, box: tuple[float, float, float, float]
+    ) -> tuple[float, float, float, float]:
+        _require_area(box)
+        return box
+
+
+class RegionPrompt(BaseModel):
+    """Find more of what these reviewed example regions show, on the targets.
+
+    A visual prompt: the examples come from other images than the ones asked
+    about, and several exemplars may share a label. Answers are proposals like
+    any other; nothing here is written.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["regions"] = "regions"
+    exemplars: tuple[RegionExemplar, ...] = Field(min_length=1, max_length=MAXIMUM_REGION_EXEMPLARS)
+
+
 class NoPrompt(BaseModel):
     """Ask nothing: the model answers about the whole image on its own terms."""
 
@@ -220,7 +273,8 @@ class NoPrompt(BaseModel):
 
 
 Prompt = Annotated[
-    TextPrompt | PointPrompt | ClassListPrompt | NoPrompt | BoxPrompt, Field(discriminator="kind")
+    TextPrompt | PointPrompt | ClassListPrompt | NoPrompt | BoxPrompt | RegionPrompt,
+    Field(discriminator="kind"),
 ]
 """How a caller says what it is looking for.
 
@@ -228,6 +282,40 @@ Discriminated on ``kind`` for the reason ``Geometry`` is discriminated on
 ``type``: a further way of asking arrives as one model plus one name in this
 union, and no existing payload stops parsing.
 """
+
+PROMPT_CAPABILITIES: Final[Mapping[str, frozenset[ModelCapability]]] = {
+    "text": frozenset({ModelCapability.TEXT_DETECT}),
+    "points": frozenset({ModelCapability.POINT_SUGGEST}),
+    "boxes": frozenset({ModelCapability.BOX_SUGGEST}),
+    "classes": frozenset({ModelCapability.CLASS_LIST}),
+    "none": frozenset({ModelCapability.UNPROMPTED, ModelCapability.TEXT_RECOGNIZE}),
+    "regions": frozenset({ModelCapability.VISUAL_PROMPT}),
+}
+"""Which declared capabilities answer each prompt kind: the one table every path consults."""
+
+
+def offers_answering(
+    kind: str, offers: Iterable[ServedCapability], *, connection_name: str
+) -> tuple[ServedCapability, ...]:
+    """The offers that answer a prompt of ``kind``, or the refusal, before any model is asked.
+
+    Judged on what the connection's model declares, never on what a runner
+    would do when handed the prompt, so the refusal costs no load.
+
+    Raises:
+        UnsupportedPrompt: no declared offer is asked with that kind of prompt.
+    """
+    offered = tuple(offers)
+    answering = PROMPT_CAPABILITIES.get(kind, frozenset())
+    found = tuple(offer for offer in offered if offer.prompt in answering)
+    if not found:
+        wanted = ", ".join(sorted(one.value for one in answering)) or "nothing known"
+        taken = ", ".join(sorted({offer.prompt.value for offer in offered})) or "nothing"
+        raise UnsupportedPrompt(
+            f"connection {connection_name!r} runs a model that is not asked with a "
+            f"{kind!r} prompt, which needs {wanted}; it is asked with {taken}"
+        )
+    return found
 
 
 class LabelPolicy(StrEnum):
