@@ -537,6 +537,40 @@ about the method's limits:
 - Two real objects of one class overlapping at `duplicate_iou` or more collapse into one prediction
   before matching, so the second is never suggested.
 
+### Verified discovery fixtures
+
+Scoring suggestions against held-out objects needs references nobody doubts and a held-out set the
+method never adapted to. `visionset.kernel.domain.discovery_fixtures` states both as a manifest of
+values, with no media and no model. It is an SDK module and a script; no REST, CLI or MCP surface
+reads it.
+
+- **Provenance:** a fixture is synthetic, with the seed that rebuilds it, or public, with its
+  source URL, and always carries a licence. `scripts/build_discovery_fixture.py` writes the
+  synthetic one: dense crowds, sparse scenes, small objects and occluded pairs, boxes and polygons,
+  with ignored and negative regions. An image's content hash is the SHA-256 of its scene
+  description, and the same seed gives the same manifest byte for byte. Masks are supported by the
+  model, the generator does not emit them.
+- **Partitions and denominators:** each image is `adaptive`, which may feed example banks and
+  calibration, or `held_out`, which is only scored. The manifest declares per partition the
+  images, references and how many are verified, ambiguous or unverified, and a manifest whose
+  declared counts differ from its references is refused. Recall is measured over verified
+  references only.
+- **Completeness and verification:** a held-out image must be marked complete (every object in it
+  is a reference) and may hold no unverified reference. A verified reference names who checked it;
+  an `ambiguous` one is never a hit nor a miss.
+- **Isolation:** `DiscoveryFixture.assert_isolated()` raises `BenchmarkLeakage` when a held-out and
+  an adaptive image share a group, a source or the bytes of an image, the same check the
+  [sequence benchmark](performance.md#benchmarking-sequence-auto-labeling) applies to its split.
+- **Matching:** the rule is stated once per fixture and passed to `judge(rule, image, class, box,
+  geometry)`: class-aware or not, an overlap threshold, and a region cover for ignored and negative
+  regions. A mask or polygon reference is measured under its own metric against a prediction of
+  the same geometry, and by box IoU against its extent otherwise. A prediction is `ambiguous`,
+  outside every denominator, when its best reference is itself ambiguous, when a runner-up
+  reference overlaps it within `threshold_band` of the threshold and within `tie_margin` of the
+  best, or when its overlap is within `threshold_band` below the threshold. Otherwise it is a
+  `match`, `ignored`, `negative` or `unmatched`. A prediction overlapping an ambiguous reference
+  below that band is judged like any other, so it can be `unmatched`.
+
 ## Review queues
 
 A review queue orders review candidates for a person to look at: which suspect label, suggested
