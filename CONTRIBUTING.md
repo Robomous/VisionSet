@@ -582,6 +582,11 @@ request never edits or regenerates `CHANGELOG.md` or its archive.**
   repeat the issue number, the category or a title; the generator adds the category heading and
   the issue link. No test counts, internal deliberation, long code or agent attribution; detail
   belongs in the issue, the pull request, the docs or an ADR.
+- **Experimental features** start with `**Experimental:**` when the change is not part of the
+  public contract (for example an SDK-only capability outside `visionset.kernel.services.__all__`,
+  or one on only some surfaces) and name where it is not available. Use the
+  [support tiers](docs/content/surfaces.md#support-tiers) meanings; a capability that is
+  supported on any surface needs no marker for that surface.
 - **Breaking changes** start with `**Breaking:**` and state what a user must do, under the
   [compatibility rules](docs/content/compatibility.md).
 - **Exception.** A breaking or security notice that cannot fit may run to 100 words when its

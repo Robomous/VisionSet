@@ -282,6 +282,7 @@ their results, the known limitations, and the pull request or decision record. T
 | Installed-artifact SDK, REST, CLI and MCP conformance | [#1318](https://github.com/Robomous/VisionSet/issues/1318) | | Not yet recorded |
 | External consumers and real-data workflows | [#1322](https://github.com/Robomous/VisionSet/issues/1322) | | Not yet recorded |
 | Durability, backup, migration and interrupted jobs | [#1319](https://github.com/Robomous/VisionSet/issues/1319) | | Not yet recorded |
+| Workspace migration | [#1922](https://github.com/Robomous/VisionSet/pull/1922), [#1923](https://github.com/Robomous/VisionSet/pull/1923) | The `wheel (build, install, serve)` job of CI run 50574266792 on `a272e500`: `VISIONSET_REQUIRE_WHEEL=1`, `tests/packaging` 52 tests passed and none skipped, including `test_installed_released_workspaces.py`. The [workspace upgrade checks](#the-workspace-upgrade-checks) still run on the final release candidate | In progress |
 | Performance and resource budgets | [#1321](https://github.com/Robomous/VisionSet/issues/1321) | | Not yet recorded |
 | README and documentation accuracy | [#1325](https://github.com/Robomous/VisionSet/issues/1325) | | Not yet recorded |
 | Curation, membership and correction-to-release integrity | [#1326](https://github.com/Robomous/VisionSet/issues/1326) | | Not yet recorded |
