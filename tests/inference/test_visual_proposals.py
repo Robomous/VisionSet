@@ -156,7 +156,7 @@ def test_a_class_with_an_empty_bank_or_outside_the_schema_is_refused(tmp_path: P
             rig.propose(connection.id, label_classes=("tree",))
         with pytest.raises(LabelClassNotInSchema):
             rig.propose(connection.id, label_classes=("giraffe",))
-        with pytest.raises(UnsupportedPrompt, match="at least one class"):
+        with pytest.raises(UnsupportedPrompt, match="from 1 to"):
             rig.propose(connection.id, label_classes=())
     finally:
         rig.workspace.close()

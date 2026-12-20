@@ -78,7 +78,7 @@ class VisualProposalSet:
     entries_held_out: int = 0
     #: Positives with no pixels to show: a tag, or an empty mask.
     entries_without_region: int = 0
-    #: Positives past the per-call limit of :data:`MAXIMUM_REGION_EXEMPLARS`.
+    #: Positives past each class's even share of :data:`MAXIMUM_REGION_EXEMPLARS`.
     entries_unused: int = 0
     #: Regions whose label names no asked class, or whose shape the class does not take.
     regions_discarded: int = 0
@@ -99,8 +99,8 @@ def propose_from_examples(
     """What the connection's model finds on one asset of a job, prompted by example regions.
 
     Each class in ``label_classes`` is prompted with the positives of its bank in
-    the batch's pinned schema version, in bank order, up to
-    :data:`MAXIMUM_REGION_EXEMPLARS` in all. A region is proposed only under a
+    the batch's pinned schema version, in bank order, each class taking an
+    even share of :data:`MAXIMUM_REGION_EXEMPLARS`. A region is proposed only under a
     class asked, in a shape it admits; ``confidence`` is the model's own score,
     uncalibrated. Proposal ids derive from the origin, whose ``prompt`` is
     ``visual_prompt``.
@@ -109,8 +109,9 @@ def propose_from_examples(
         InferenceConnectionNotFound: no such connection.
         InferenceConnectionNotSetUp: a local connection whose weights are absent.
         InferenceConnectionNotRunnable: nothing here runs that kind.
-        UnsupportedPrompt: the model declares no ``visual_prompt`` offer, no class
-            is asked, or an asked class has no positive with a region to show.
+        UnsupportedPrompt: the model declares no ``visual_prompt`` offer, no class or
+            more than :data:`MAXIMUM_REGION_EXEMPLARS` classes are asked, or an asked
+            class has no positive with a region to show.
         JobNotFound: no such job in this workspace.
         BatchNotInAnnotation: the job's batch is not open for annotation.
         JobFinished: the job is completed.
@@ -130,8 +131,12 @@ def propose_from_examples(
         connection_name=connection.name,
     )
     asked = tuple(dict.fromkeys(label_classes))
-    if not asked:
-        raise UnsupportedPrompt("name at least one class whose examples prompt the model")
+    if not 0 < len(asked) <= MAXIMUM_REGION_EXEMPLARS:
+        raise UnsupportedPrompt(
+            f"name from 1 to {MAXIMUM_REGION_EXEMPLARS} classes whose examples prompt the "
+            f"model, not {len(asked)}"
+        )
+    quota = MAXIMUM_REGION_EXEMPLARS // len(asked)
     produces = shapes_of(offers)
     tasks = tuple(sorted({offer.task for offer in offers}, key=lambda task: task.value))
     job, batch = JobService(workspace).require_pre_labelable(job_id)
@@ -172,7 +177,7 @@ def propose_from_examples(
                 without_region += 1
                 continue
             usable += 1
-            if len(chosen) >= MAXIMUM_REGION_EXEMPLARS:
+            if usable > quota:
                 unused += 1
                 continue
             chosen.append((name, entry, source, box))
