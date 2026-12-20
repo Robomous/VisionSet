@@ -35,7 +35,7 @@ in all, each class taking an even share. The answer carries:
 | `exemplars` | The bank entries the model was shown |
 | `bank_revisions` | Each class's bank revision, as read |
 | `entries_held_out` | Positives on the asset itself, never shown |
-| `entries_without_region` | Positives with no pixels to show, such as a tag |
+| `entries_without_region` | Positives with no pixels to show, such as a tag or a 3D shape |
 | `entries_unused` | Positives past their class's share of the 16 exemplars |
 | `regions_discarded`, `regions_out_of_bounds` | Answers dropped: an unasked label or shape, or off the image |
 

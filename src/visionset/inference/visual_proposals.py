@@ -25,6 +25,7 @@ from visionset.kernel.domain import (
     MAXIMUM_REGION_EXEMPLARS,
     Asset,
     ExampleBankEntry,
+    Geometry,
     GeometryType,
     ModelCapability,
     PositiveExampleRef,
@@ -76,7 +77,7 @@ class VisualProposalSet:
     bank_revisions: Mapping[str, str] = field(default_factory=dict)
     #: Positives on the asset itself, or on an image of the same content.
     entries_held_out: int = 0
-    #: Positives with no pixels to show: a tag, or an empty mask.
+    #: Positives with no pixels to show: a tag, a 3D shape, or an empty mask.
     entries_without_region: int = 0
     #: Positives past each class's even share of :data:`MAXIMUM_REGION_EXEMPLARS`.
     entries_unused: int = 0
@@ -121,7 +122,7 @@ def propose_from_examples(
         LabelClassNotInSchema: an asked class is not in the pinned schema.
         GeometryNotProduced: an asked class admits no shape the model answers in.
         ExampleBankStale: an entry of an asked class's bank no longer stands.
-        UnsupportedMedia: the asset or an example's asset is not an image.
+        UnsupportedMedia: the asset is not an image.
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
     resolved = pool or resident()
@@ -171,15 +172,19 @@ def propose_from_examples(
             if entry.example.asset_id == asset.id or entry.asset_content_hash == asset.content_hash:
                 held_out += 1
                 continue
-            source = require_image(ingest.asset(batch.project_id, entry.example.asset_id))
-            box = _box(entry, source)
+            geometry = entry.example.geometry
+            if geometry is None or geometry.type in _NO_PIXEL_GEOMETRIES:
+                without_region += 1
+                continue
+            if usable == quota:
+                unused += 1
+                continue
+            source = ingest.asset(batch.project_id, entry.example.asset_id)
+            box = _box(geometry, source)
             if box is None:
                 without_region += 1
                 continue
             usable += 1
-            if usable > quota:
-                unused += 1
-                continue
             chosen.append((name, entry, source, box))
         if not usable:
             raise UnsupportedPrompt(
@@ -287,14 +292,8 @@ def propose_from_examples(
     )
 
 
-def _box(entry: ExampleBankEntry, source: Asset) -> tuple[float, float, float, float] | None:
-    geometry = entry.example.geometry
-    if (
-        geometry is None
-        or geometry.type in _NO_PIXEL_GEOMETRIES
-        or source.width is None
-        or source.height is None
-    ):
+def _box(geometry: Geometry, source: Asset) -> tuple[float, float, float, float] | None:
+    if source.modality != "image" or source.width is None or source.height is None:
         return None
     try:
         crop = region_crop(
