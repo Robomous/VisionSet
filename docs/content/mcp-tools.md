@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-145 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+146 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -89,7 +89,8 @@ error envelope, and the three gate words.
 | `get_track_proposals` | `job_id`, `run_id`? | Read the tracks a finished tracking run of this job proposed. Writes nothing. |
 | `accept_track_proposals` | `job_id`, `origin`, `tracks` | Store proposed tracks `propose_tracks` returned, as a person's acceptance. All or none. |
 | `propose_sequence` | `job_id`, `connection`, `source_id`, `start`, `end`, `seeds`, `direction`, `runtime`? | Carry one object from its confirmed keyframes through a range of a sequence. |
-| `get_sequence_run` | `job_id`, `run_id` | Read where a propose run of this job stands, and its proposals once it ended. |
+| `refresh_sequence_proposals` | `job_id`, `origin`, `proposals`, `seeds` | Recompute a sequence run after a person corrected its keyframes. Writes nothing. |
+| `get_sequence_run` | `job_id`, `run_id` | Read where a propose or refresh run of this job stands, and its proposals once it ended. |
 | `review_sequence_proposals` | `job_id`, `origin`, `proposals`, `rejected`? | Read each proposal's status: `pending`, `accepted`, `rejected` or `stale`. Writes nothing. |
 | `accept_sequence_proposals` | `job_id`, `origin`, `proposals` | Store proposals `propose_sequence` returned, as reviewed labels. All or none. |
 | `create_track` | `source_id`, `label_class`, `external_id`? | Start an empty track of one class on a video, image-sequence or point-cloud-sequence source. |

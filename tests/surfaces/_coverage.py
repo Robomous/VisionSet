@@ -878,6 +878,7 @@ EDITOR_SEQUENCE: Final[dict[str, Stance]] = {
     "get_sequence_run": Offered("useSequenceRun"),
     "review_sequence_proposals": Offered("useSequenceReview"),
     "accept_sequence_proposals": Offered("useAcceptSequenceProposals"),
+    "refresh_sequence_proposals": Offered("useRefreshSequence"),
     "cancel_sequence_run": Offered("useCancelBackgroundJob"),
 }
 """The browser editor's column of each sequence row: the hook that sends the row's REST request,
