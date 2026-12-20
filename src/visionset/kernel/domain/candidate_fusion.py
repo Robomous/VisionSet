@@ -10,13 +10,13 @@ see what was merged or suppressed, into what, at what overlap and threshold.
 suppress a candidate that repeats one; the outcome has no way to name a label for
 removal, so a reviewed annotation can never be lost here.
 
-**Two candidates are one object when they share a class and a shape type and
-their extents overlap by more than the threshold.** Overlap is the intersection
-over union of :func:`~visionset.kernel.domain.extent_of`; a shape with no extent
-is never compared and is always kept. Different shape types are never compared,
-because a run that writes a box and a polygon for each region means both. With
-``class_aware`` off, classes are compared across and the winner's class threshold
-applies.
+**Two candidates are one object when both are axis-aligned boxes of one class
+whose intersection over union exceeds the threshold.** Only a box is compared,
+because only a box is its own extent: two polygons whose bounding boxes overlap
+can be disjoint. Every other shape is always kept, and so a box is never compared
+with a polygon either, which a run writing both shapes for each region means.
+With ``class_aware`` off, classes are compared across and the winner's class
+threshold applies.
 
 **The ranking is total and independent of input order:** confidence, highest
 first, then class name, then the top and then the left of the extent, then the
@@ -48,8 +48,8 @@ class FusionMode(StrEnum):
 
     #: The top-ranked candidate, unchanged; the rest are suppressed.
     SUPPRESS = "suppress"
-    #: For boxes, one box whose corners are the members' confidence-weighted mean,
-    #: at the winner's confidence; any other shape is kept as ``SUPPRESS`` keeps it.
+    #: One box whose corners are the members' confidence-weighted mean, at the
+    #: winner's confidence.
     FUSE = "fuse"
 
 
@@ -57,7 +57,8 @@ class FusionPolicy(BaseModel):
     """How candidates are judged duplicates and what a cluster of them becomes.
 
     An overlap strictly greater than the threshold is a duplicate: ``0.0`` merges
-    any touching pair, and ``1.0`` merges nothing.
+    any pair sharing area, while boxes that only touch share none and are kept;
+    ``1.0`` merges nothing.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -144,6 +145,10 @@ def _rank_key(candidate: FusionCandidate) -> tuple[float, str, float, float, str
     return (-candidate.confidence, candidate.label_class, top, left, canonical, candidate.key)
 
 
+def _box_of(geometry: Geometry) -> BboxGeometry | None:
+    return geometry if isinstance(geometry, BboxGeometry) else None
+
+
 def _comparable(policy: FusionPolicy, one: str, other: str) -> bool:
     return not policy.class_aware or one == other
 
@@ -190,7 +195,7 @@ def fuse_candidates(
         (
             (annotation, extent)
             for annotation in annotations
-            if (extent := extent_of(annotation.geometry)) is not None
+            if (extent := _box_of(annotation.geometry)) is not None
         ),
         key=lambda pair: str(pair[0].id),
     )
@@ -199,12 +204,10 @@ def fuse_candidates(
     remaining: list[tuple[FusionCandidate, BboxGeometry | None]] = []
 
     for candidate in ranked:
-        extent = extent_of(candidate.geometry)
+        extent = _box_of(candidate.geometry)
         if extent is not None:
             threshold = policy.threshold_for(candidate.label_class)
             for annotation, other in existing:
-                if annotation.geometry.type != candidate.geometry.type:
-                    continue
                 if not _comparable(policy, candidate.label_class, annotation.label_class):
                     continue
                 iou = box_iou(extent, other)
@@ -233,7 +236,6 @@ def fuse_candidates(
                 if (
                     member.key in absorbed
                     or member_extent is None
-                    or member.geometry.type != winner.geometry.type
                     or not _comparable(policy, winner.label_class, member.label_class)
                 ):
                     continue
@@ -250,11 +252,7 @@ def fuse_candidates(
                     )
         geometry: Geometry = winner.geometry
         disposition = FusionDisposition.KEPT
-        if (
-            policy.mode is FusionMode.FUSE
-            and len(members) > 1
-            and isinstance(winner.geometry, BboxGeometry)
-        ):
+        if policy.mode is FusionMode.FUSE and len(members) > 1:
             geometry = _fused_box(members)
             disposition = FusionDisposition.FUSED
         decisions[winner.key] = FusionDecision(candidate=winner.key, disposition=disposition)

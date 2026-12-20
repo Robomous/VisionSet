@@ -1021,26 +1021,27 @@ outcome.kept       # FusedCandidate(key, label_class, confidence, geometry, memb
 outcome.decisions  # one FusionDecision per candidate, in rank order
 ```
 
-**When two candidates are one object.** They share a class, they share a shape type, and the
-intersection over union of their extents - the axis-aligned box each occupies - is strictly
-greater than the threshold. `class_iou_threshold` replaces `iou_threshold` for the classes it
-names; both are in [0, 1], so `0.0` merges any overlapping pair and `1.0` merges nothing. A box and a
-polygon are never compared, because a run that writes both shapes for each region means both. A
-shape with no extent - a classification tag, a 3D label, a degenerate path, an empty mask - is
-never compared and always kept. With `class_aware=False`, classes are compared across and the
-threshold of the higher-ranked candidate's class applies.
+**When two candidates are one object.** Both are axis-aligned boxes of one class, and their
+intersection over union is strictly greater than the threshold. Only boxes are compared, because
+only a box is its own extent: two polygons whose bounding boxes overlap can share no area at all.
+Every other shape - polygon, mask, keypoints, rotated box, path, tag, 3D label - is always kept,
+and a box is never compared with one, which also keeps both shapes of a run that writes a box and
+a polygon for each region. `class_iou_threshold` replaces `iou_threshold` for the classes it names;
+both are in [0, 1]. Because the comparison is strict, `0.0` merges any pair that shares area -
+boxes that only touch share none and are both kept - and `1.0` merges nothing. With
+`class_aware=False`, classes are compared across and the threshold of the higher-ranked
+candidate's class applies.
 
 **What a cluster becomes.** `suppress`, the default, keeps the highest-ranked candidate
-unchanged. `fuse` replaces a cluster of boxes with one box whose corners are the members'
-confidence-weighted mean, keeping the highest-ranked candidate's key, class and confidence; a
-cluster of any other shape is kept as `suppress` keeps it. A cluster forms greedily around its
-highest-ranked candidate and is compared against that candidate's own geometry, never a fused
-one.
+unchanged. `fuse` replaces the cluster with one box whose corners are the members'
+confidence-weighted mean, keeping the highest-ranked candidate's key, class and confidence. A
+cluster forms greedily around its highest-ranked candidate and is compared against that
+candidate's own box, never a fused one.
 
-**Labels already on the asset are never removed.** A candidate that overlaps a label in
-`annotations` beyond its class threshold, under the same class and shape-type rules, is dropped
-as `covered` by the first such label in id order, and it absorbs nothing. The outcome has no way
-to name a label for removal, so a reviewed annotation cannot be lost through this step.
+**Labels already on the asset are never removed.** A candidate box that overlaps a box label in
+`annotations` beyond its class threshold, under the same class rule, is dropped as `covered` by
+the first such label in id order, and it absorbs nothing. The outcome has no way to name a label
+for removal, so a reviewed annotation cannot be lost through this step.
 
 **The ranking is total.** Confidence, highest first; then class name; then the top and then the
 left of the extent; then the geometry's canonical JSON; then the candidate key. The result does

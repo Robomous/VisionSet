@@ -120,19 +120,27 @@ def test_fuse_mode_weights_box_corners_by_confidence() -> None:
     }
 
 
-def test_fuse_mode_keeps_a_non_box_winner_unchanged() -> None:
-    square = PolygonGeometry(points=[(0, 0), (10, 0), (10, 10), (0, 10)])
-    shifted = PolygonGeometry(points=[(1, 0), (11, 0), (11, 10), (1, 10)])
+def test_shapes_other_than_boxes_are_never_deduplicated() -> None:
+    # Bounding-box IoU 0.81, yet the two triangles share no area.
+    first = PolygonGeometry(points=[(0, 0), (10, 0), (10, 10)])
+    second = PolygonGeometry(points=[(0, 1), (0, 10), (9, 10)])
     outcome = fuse_candidates(
         [
-            FusionCandidate(key="a", label_class="car", confidence=0.9, geometry=square),
-            FusionCandidate(key="b", label_class="car", confidence=0.8, geometry=shifted),
+            FusionCandidate(key="a", label_class="car", confidence=0.9, geometry=first),
+            FusionCandidate(key="b", label_class="car", confidence=0.8, geometry=second),
         ],
+        annotations=[reviewed(0, 0).model_copy(update={"geometry": first})],
         policy=FusionPolicy(mode=FusionMode.FUSE),
     )
 
-    assert [(k.key, k.geometry) for k in outcome.kept] == [("a", square)]
-    assert dispositions(outcome)["a"] is FusionDisposition.KEPT
+    assert [(k.key, k.geometry) for k in outcome.kept] == [("a", first), ("b", second)]
+    assert set(dispositions(outcome).values()) == {FusionDisposition.KEPT}
+
+
+def test_touching_boxes_share_no_area_and_are_kept_even_at_zero() -> None:
+    touching = [candidate("a", 0, 0, 0.9), candidate("b", 10, 0, 0.8)]
+
+    assert len(fuse_candidates(touching, policy=FusionPolicy(iou_threshold=0.0)).kept) == 2
 
 
 def test_a_candidate_repeating_an_existing_label_is_covered_and_the_label_untouched() -> None:
