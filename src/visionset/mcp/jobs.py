@@ -555,8 +555,7 @@ def propose_annotations(
     The batch's pinned schema is the prompt: `text_detect` sends class names as
     words, `class_list` names them from the model's closed class list,
     `unprompted` asks nothing. A task or prompt the model does not offer is
-    refused before any model loads. `phrases` asks a class under words of your
-    own; each proposal's `label` is the phrase it was found under.
+    refused before any model loads.
 
     With `segmenter`, each detection becomes one outline: `confidence` is the
     detector's, `mask_confidence` the segmenter's, `origin.components` names both

@@ -1039,7 +1039,8 @@
       "families": {
         "visionset_stub": "point_suggest",
         "visionset_stub_multi": "unprompted",
-        "visionset_stub_text": "text_detect"
+        "visionset_stub_text": "text_detect",
+        "visionset_stub_visual": "visual_prompt"
       },
       "offers": {
         "visionset_stub": [
@@ -1103,6 +1104,16 @@
             "prompt": "text_detect",
             "task": "detect"
           }
+        ],
+        "visionset_stub_visual": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "visual_prompt",
+            "task": "detect"
+          }
         ]
       },
       "provider_id": "stub",
@@ -1118,6 +1129,11 @@
           "supported": true
         },
         "visionset_stub_text": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "visionset_stub_visual": {
           "code": null,
           "reason": null,
           "supported": true

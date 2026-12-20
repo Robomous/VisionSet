@@ -73,7 +73,9 @@ installed VisionSet server; the plugin holds no model logic.
 5. `propose_annotations(job_id, asset_id, connection, task, prompt, geometries, class_geometries)`
    asks the model about one asset and writes nothing. It returns `origin` and `proposals`, each
    with a `label_class`, the model's own `label`, a `confidence` and a geometry in the asset's
-   native pixels. `class_geometries` narrows named classes to some of their shapes. Compare each
+   native pixels. `class_geometries` narrows named classes to some of their shapes, and
+   `phrases` (`{"automobile": "car"}`) asks a class under the person's own words on a
+   text-prompted model. Compare each
    to the image and show the person what you would keep. Four more parameters change what is
    asked; send them only when the person wants it. `segmenter` names a second connection that
    outlines each box `connection` finds, so `connection` is a text-prompted detector and the

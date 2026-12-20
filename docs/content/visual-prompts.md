@@ -15,8 +15,12 @@ about one asset of an open job, prompted by the positive entries of each named c
 from visionset.inference import propose_from_examples
 
 proposed = propose_from_examples(
-    workspace, job_id=job_id, asset_id=asset_id, connection_id=connection_id,
-    label_classes=("car",), minimum_confidence=0.3,
+    workspace,
+    job_id=job_id,
+    asset_id=asset_id,
+    connection_id=connection_id,
+    label_classes=("car",),
+    minimum_confidence=0.3,
 )
 ```
 
