@@ -148,8 +148,11 @@ const CATALOGUE = {
     { name: "class_counts", unit: "annotations", group_by: ["class", "geometry_kind", "split"], available: true, reason: null },
     { name: "split_breakdown", unit: "annotations", group_by: ["split"], available: true, reason: null },
     { name: "review_status_breakdown", unit: "assets", group_by: [], available: false, reason: "review progress is per-job evidence" },
+    { name: "image_quality_distribution", unit: "assets", group_by: ["sharpness", "brightness", "contrast", "clipped_fraction", "short_edge"], available: true, reason: null },
+    { name: "embedding_score_distribution", unit: "assets", group_by: ["uniqueness", "representativeness", "outlier_score"], available: true, reason: null },
+    { name: "split_leakage", unit: "groups", group_by: ["split_pair"], available: true, reason: null },
   ],
-  total: 3,
+  total: 6,
 };
 
 function dataset(assets = 3): void {
@@ -467,5 +470,256 @@ describe("the score distributions' knobs", () => {
     const scores = queryBody({ ...INITIAL_ANALYTICS, metric: "embedding_score_distribution", groupBy: "uniqueness" });
     expect([scores.mode, scores.embedding_model, scores.group_by]).toEqual(["read", "curated", "uniqueness"]);
     expect(coverageNoun("embedding_score_distribution", 2)).toBe("vectors");
+  });
+});
+
+const CURATED = { model_id: "google/siglip2-base", revision: "0123456789abcdef0123", preprocessing_hash: "h" };
+
+/** Four outlier-score bins, listed out of order: the view orders them by their numeric key. */
+function outlierScores(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return result({
+    metric: "embedding_score_distribution",
+    unit: "assets",
+    group_by: "outlier_score",
+    denominator: { name: "vectors", value: 4 },
+    coverage: { total: 7, measured: 4, missing: 2, stale: 1 },
+    provenance: { algorithm: "embedding_outliers", version: 2, params_hash: "p", thresholds: { k: 5, max_lof: 1.5, max_knn_distance: 0.5 }, embedding_model: CURATED },
+    histogram: { edges: [0.5, 1, 1.5, 2, 2.5], counts: [2, 0, 1, 2] },
+    buckets: [bucket("2", 1, "tok-sign"), bucket("0", 2, "tok-vehicle"), bucket("3", 2, "tok-lane"), bucket("1", 0, "tok-none")],
+    ...overrides,
+  });
+}
+
+async function chooseMetric(name: string): Promise<void> {
+  await userEvent.click(screen.getByTestId("analytics-metric"));
+  await userEvent.click(await screen.findByTestId(`analytics-metric-${name}`));
+}
+
+describe("score distributions as histograms", () => {
+  it("draws the bins in numeric order with the provenance's threshold, and a column resolves to its occurrences", async () => {
+    dataset();
+    answers((body) => (body.metric === "embedding_score_distribution" ? outlierScores() : result()));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await chooseMetric("embedding_score_distribution");
+    const histogram = await screen.findByTestId("analytics-histogram");
+    expect(queried.at(-1)).toMatchObject({ metric: "embedding_score_distribution", embedding_model: "curated" });
+    expect(within(histogram).getAllByRole("option").map((one) => one.getAttribute("aria-label"))).toEqual([
+      "Outlier score 0.5–1: 2, 2 assets",
+      "Outlier score 1–1.5: 0, 0 assets",
+      "Outlier score 1.5–2: 1, 1 asset",
+      "Outlier score 2–2.5: 2, 2 assets",
+    ]);
+    expect(screen.getByTestId("analytics-mark-max_lof").style.left).toBe("50%");
+    expect(screen.getByTestId("analytics-marks").textContent).toMatch(/Outlier above 1\.5/);
+    expect(screen.getByTestId("analytics-coverage-gap").textContent).toBe("2 missing and 1 out-of-date vectors are not in this answer.");
+    expect(screen.getByTestId("analytics-review-note").textContent).toMatch(/signal to review, never a verdict/);
+    await userEvent.click(screen.getByTestId("analytics-about-toggle"));
+    expect(screen.getByTestId("analytics-threshold-k").textContent).toMatch(/^5/);
+    expect(screen.getByTestId("analytics-threshold-max_lof").textContent).toMatch(/^1\.5/);
+    expect(screen.queryByTestId("analytics-threshold-max_knn_distance")).toBeNull();
+    expect(screen.getByTestId("analytics-about-model").textContent).toMatch(/google\/siglip2-base/);
+
+    await userEvent.click(screen.getByTestId("analytics-bucket-2"));
+    await waitFor(() => expect(within(screen.getByTestId("analytics-gallery")).getAllByRole("option")).toHaveLength(1));
+    expect(screen.getByTestId(`gallery-${occurrenceKey({ asset_id: BIKE, occurrence_id: null })}`)).toBeTruthy();
+    expect(screen.getByTestId("gallery-title").textContent).toBe("Outlier score 1.5–2");
+    expect(status()).toBe("Outlier score 1.5–2: 1 asset selected");
+    expect(screen.queryByTestId("analytics-remove")).toBeNull();
+  });
+
+  it("walks the columns from the keyboard, and a new metric drops the selection and the pick", async () => {
+    dataset();
+    answers((body) => (body.metric === "embedding_score_distribution" ? outlierScores() : result()));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await chooseMetric("embedding_score_distribution");
+    await screen.findByTestId("analytics-histogram");
+    screen.getByTestId("analytics-bucket-0").focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(document.activeElement).toBe(screen.getByTestId("analytics-bucket-2"));
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByTestId("analytics-bucket-2").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("analytics-histogram-readout").textContent).toBe("Selected Outlier score 1.5–2: 1 asset.");
+    await userEvent.click(await screen.findByTestId(`gallery-${occurrenceKey({ asset_id: BIKE, occurrence_id: null })}`));
+    expect(await screen.findByTestId("analytics-picked")).toBeTruthy();
+
+    await chooseMetric("class_counts");
+    await waitFor(() => expect(status()).toBe("No bar selected · 3 assets counted"));
+    expect(screen.queryByTestId("analytics-picked")).toBeNull();
+    expect(queried.at(-1)).toMatchObject({ metric: "class_counts", group_by: null });
+  });
+
+  it("says a bin's selection went stale and measures again", async () => {
+    dataset();
+    let calls = 0;
+    answers(() => (++calls === 1 ? outlierScores({ buckets: [bucket("0", 1, "tok-gone"), bucket("1", 0, "tok-none"), bucket("2", 0, "tok-none"), bucket("3", 0, "tok-none")] }) : outlierScores()));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await userEvent.click(await screen.findByTestId("analytics-bucket-0"));
+    expect((await screen.findByTestId("gallery-stale")).textContent).toMatch(/The dataset changed since this was measured/);
+    await userEvent.click(screen.getByTestId("gallery-measure-again"));
+    await waitFor(() => expect(status()).toBe("No bar selected · 3 assets counted"));
+  });
+
+  it("explains an image score with only its own thresholds, its version and no verdict", async () => {
+    dataset();
+    answers(
+      result({
+        metric: "image_quality_distribution",
+        unit: "assets",
+        group_by: "sharpness",
+        provenance: { algorithm: "image_signals", version: 3, params_hash: "p", thresholds: { min_short_edge: 64, min_sharpness: 25, min_brightness: 40 }, embedding_model: null },
+        histogram: { edges: [0, 100, 200], counts: [2, 1] },
+        buckets: [bucket("0", 2, "tok-vehicle"), bucket("1", 1, "tok-sign")],
+      }),
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-histogram");
+    expect(screen.getByTestId("analytics-mark-min_sharpness").style.left).toBe("12.5%");
+    expect(screen.queryByTestId("analytics-about-details")).toBeNull();
+    await userEvent.click(screen.getByTestId("analytics-about-toggle"));
+    const about = await screen.findByTestId("analytics-about-details");
+    expect(screen.getByTestId("analytics-about-toggle").textContent).toMatch(/About this score.*Sharpness/);
+    expect(screen.getByTestId("analytics-definition").textContent).toMatch(/Variance of a Laplacian filter over a grey copy reduced to fit 512 pixels/);
+    expect(screen.getByTestId("analytics-threshold-min_sharpness").textContent).toMatch(/^25/);
+    expect(screen.queryByTestId("analytics-threshold-min_brightness")).toBeNull();
+    expect(about.textContent).toMatch(/image_signals v3/);
+    expect(screen.queryByTestId("analytics-about-model")).toBeNull();
+  });
+
+  it("labels narrow bins at a precision that keeps every one distinct", async () => {
+    dataset();
+    const edges = Array.from({ length: 21 }, (_, at) => (at * 0.03) / 20);
+    answers(
+      result({
+        metric: "image_quality_distribution",
+        unit: "assets",
+        group_by: "clipped_fraction",
+        provenance: { algorithm: "image_signals", version: 3, params_hash: "p", thresholds: { max_clipped_fraction: 0.25 }, embedding_model: null },
+        histogram: { edges, counts: edges.slice(1).map(() => 1) },
+        buckets: edges.slice(1).map((_, at) => bucket(String(at), 1, "tok-sign")),
+      }),
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    const labels = within(await screen.findByTestId("analytics-histogram"))
+      .getAllByRole("option")
+      .map((one) => one.getAttribute("aria-label"));
+    expect(labels).toHaveLength(20);
+    expect(new Set(labels).size).toBe(20);
+    expect(labels[1]).toBe("Clipped pixels 0.0015–0.003: 1, 1 asset");
+    expect(screen.getByTestId("analytics-marks").textContent).toMatch(/Clipped above 0\.25, outside the range measured/);
+  });
+
+  it("says why nothing was scored when too few vectors are comparable, and why a score is unavailable", async () => {
+    dataset();
+    answers(
+      outlierScores({
+        coverage: { total: 4, measured: 0, missing: 4, stale: 0 },
+        reason: "4 comparable vectors; a group needs 6, so nothing is scored",
+        histogram: null,
+        buckets: [],
+        selection: { token: "tok-none", assets: 0 },
+      }),
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    expect((await screen.findByTestId("analytics-empty")).textContent).toMatch(/4 comparable vectors; a group needs 6, so nothing is scored\./);
+    expect(screen.getByTestId("analytics-coverage-gap").textContent).toBe("4 missing and 0 out-of-date vectors are not in this answer.");
+    expect(screen.getByTestId("analytics-coverage").textContent).toMatch(/0 of 4 vectors measured · 4 missing · 0 stale/);
+    expect(screen.getByTestId("analytics-about-toggle").textContent).toMatch(/About this measure/);
+    cleanup();
+
+    handlers = [];
+    dataset();
+    answers(outlierScores({ status: "unavailable", reason: "name an embedding_model to compare vectors", buckets: [], selection: null, coverage: null, provenance: null, histogram: null }));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    expect((await screen.findByTestId("analytics-unavailable")).textContent).toMatch(/Embedding scores cannot be measured here\.Name an embedding_model to compare vectors\./);
+  });
+});
+
+describe("split leakage as a fold-by-fold matrix", () => {
+  const leakage = (buckets: Record<string, unknown>[]): Record<string, unknown> =>
+    result({
+      metric: "split_leakage",
+      unit: "groups",
+      group_by: "split_pair",
+      provenance: { algorithm: "split_leakage", version: 1, params_hash: "p", thresholds: { min_cosine: 0.95 }, embedding_model: CURATED },
+      buckets,
+    });
+
+  it("puts each pair in its cell, reads an unlisted pair as 0, and a cell resolves to its occurrences", async () => {
+    dataset();
+    answers(leakage([bucket("train:test", 1, "tok-lane"), bucket("similar:train:val", 2, "tok-vehicle"), bucket("similar:val:test", 1, "tok-sign")]));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    const exact = await screen.findByTestId("analytics-pairs-exact");
+    expect(within(exact).getAllByRole("columnheader").map((one) => one.textContent)).toEqual(["Validation", "Test"]);
+    expect(within(exact).getAllByRole("rowheader").map((one) => one.textContent)).toEqual(["Train", "Validation"]);
+    expect(screen.getByTestId("analytics-pair-exact-train-test").getAttribute("aria-label")).toBe("Train and Test: 1 identical group, 2 assets");
+    expect(screen.getByTestId("analytics-pair-exact-train-val").textContent).toBe("0");
+    expect(screen.getByTestId("analytics-pair-similar-train-val").getAttribute("aria-label")).toBe("Train and Validation: 2 near-duplicate groups, 2 assets");
+    expect(screen.getByTestId("analytics-pair-similar-train-test").textContent).toBe("0");
+
+    await userEvent.click(screen.getByTestId("analytics-pair-similar-val-test"));
+    expect(screen.getByTestId("analytics-pair-similar-val-test").getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(within(screen.getByTestId("analytics-gallery")).getAllByRole("option")).toHaveLength(1));
+    expect(screen.getByTestId(`gallery-${occurrenceKey({ asset_id: BIKE, occurrence_id: null })}`)).toBeTruthy();
+    expect(status()).toBe("Similar in Validation and Test: 1 asset selected");
+    expect(screen.getByTestId("analytics-coverage").textContent).toMatch(/of 3 vectors measured/);
+  });
+
+  it("lists the pairs instead when the keys do not form a matrix", async () => {
+    dataset();
+    answers(leakage([bucket("train:val:test", 1, "tok-lane")]));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    expect(within(await screen.findByTestId("analytics-chart")).getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByTestId("analytics-pair-matrix")).toBeNull();
+  });
+
+  it("shows what the browser really receives, exact hashes only, and says what a zero means", async () => {
+    const exactOnly = (buckets: Record<string, unknown>[]): Record<string, unknown> =>
+      result({ metric: "split_leakage", unit: "groups", group_by: "split_pair", provenance: { algorithm: "split_leakage", version: 1, params_hash: "p", thresholds: null, embedding_model: null }, buckets });
+    dataset();
+    answers(exactOnly([bucket("train:test", 1, "tok-lane")]));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    expect(await screen.findByTestId("analytics-pairs-exact")).toBeTruthy();
+    expect(screen.queryByTestId("analytics-pairs-similar")).toBeNull();
+    expect(screen.getByTestId("analytics-pair-exact-train-test").getAttribute("aria-label")).toBe("Train and Test: 1 identical group, 2 assets");
+    expect(screen.getByTestId("analytics-coverage").textContent).toMatch(/3 of 3 assets measured/);
+    expect(screen.getByTestId("analytics-review-note").textContent).toMatch(/Only identical bytes were compared: a zero is not a claim that the folds hold no similar images\./);
+    cleanup();
+
+    handlers = [];
+    dataset();
+    answers(exactOnly([]));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    expect((await screen.findByTestId("analytics-empty")).textContent).toMatch(/No identical content is shared across splits\./);
+    expect(screen.getByTestId("analytics-review-note").textContent).toMatch(/not a claim that the folds hold no similar images/);
+  });
+
+  it("draws only the folds a release's split recipe holds", async () => {
+    dataset();
+    handlers.unshift((request, url) =>
+      request.method === "GET" && /\/releases$/.test(url.pathname)
+        ? { status: 200, body: { items: [{ ...RELEASE_ROW, split: { seed: 0, train: 0.8, val: 0.2, test: 0 } }], total: 1 } }
+        : undefined,
+    );
+    on("POST", /\/releases\/[^/]+\/analytics\/query$/, { status: 200, body: leakage([bucket("train:val", 1, "tok-lane")]) });
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByTestId("version-v1"));
+    await openAnalytics();
+    const exact = await screen.findByTestId("analytics-pairs-exact");
+    expect(within(exact).getAllByRole("columnheader").map((one) => one.textContent)).toEqual(["Validation"]);
+    expect(within(exact).getAllByRole("rowheader").map((one) => one.textContent)).toEqual(["Train"]);
+    expect(within(screen.getByTestId("analytics-pair-matrix")).queryByText("Test")).toBeNull();
   });
 });

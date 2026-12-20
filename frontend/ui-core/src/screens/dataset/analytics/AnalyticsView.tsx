@@ -40,7 +40,6 @@ import {
   useBucketMembers,
   useProjectAsset,
   useSelectionOccurrences,
-  type AnalyticsBucket,
   type AnalyticsMetricInfo,
   type AnalyticsResult,
   type AnalyticsScope,
@@ -60,7 +59,24 @@ import {
   type AnalyticsViewState,
   type SplitFold,
 } from "./analyticsState";
-import { bucketId, bucketLabel, coverageNoun, groupLabel, metricLabel, raised, reasonProse, spelled, statusState, valueText } from "./analyticsWords";
+import {
+  bucketId,
+  bucketLabel,
+  coverageNoun,
+  emptyProse,
+  groupLabel,
+  metricLabel,
+  raised,
+  reasonProse,
+  reviewNote,
+  spelled,
+  statusState,
+  valueText,
+} from "./analyticsWords";
+import { selectionOf, useBucketListbox, type BucketChartProps } from "./bucketListbox";
+import { ScoreAbout } from "./ScoreAbout";
+import { histogramOf, ScoreHistogram } from "./ScoreHistogram";
+import { pairMatrixOf, SplitPairMatrix } from "./SplitPairMatrix";
 
 const GALLERY_PAGE = 48;
 const SPLIT_CHOICES: readonly { readonly value: SplitFold; readonly label: string }[] = [
@@ -84,6 +100,8 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
   const [said, setSaid] = useState<string | null>(null);
   const release = version.release;
   const scope: AnalyticsScope | undefined = release !== null ? { kind: "release", id: release.id } : datasetId === undefined ? undefined : { kind: "dataset", id: datasetId };
+  const split = release?.split ?? null;
+  const folds = split === null ? null : SPLIT_CHOICES.map((one) => one.value).filter((fold) => split[fold] > 0);
   const catalogue = useAnalyticsMetrics(datasetId);
   const query = useAnalyticsQuery(scope, queryBody(state));
   const result = query.data;
@@ -169,6 +187,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
         <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background p-4 md:p-6" data-testid="analytics-chart-pane">
           <MetricControls state={state} dispatch={dispatch} catalogue={catalogue.data?.items} result={result} />
           <ResultBody
+            folds={folds}
             query={query}
             state={state}
             dispatch={dispatch}
@@ -343,6 +362,7 @@ function MetricControls({
 /* The answer ---------------------------------------------------------------------- */
 
 function ResultBody({
+  folds,
   query,
   state,
   dispatch,
@@ -358,6 +378,8 @@ function ResultBody({
   readonly unchecked: number;
   readonly unreadable: Error | undefined;
   readonly onRetry: () => void;
+  /** The folds a release's split recipe holds; null where the scope has none. */
+  readonly folds: readonly string[] | null;
 }): JSX.Element {
   const result = query.data;
   if (result === undefined) {
@@ -368,13 +390,15 @@ function ResultBody({
   if (result.status === "stale") return <StaleAnswer result={result} onRetry={onRetry} />;
   return (
     <div className={cn("flex flex-col gap-4 transition-opacity", query.isPlaceholderData && "opacity-60")} aria-busy={query.isPlaceholderData}>
-      <CountedAnswer result={result} state={state} dispatch={dispatch} holding={holding} />
+      <CountedAnswer result={result} state={state} dispatch={dispatch} holding={holding} folds={folds} />
       {result.next_cursor !== null && (
         <p className="text-xs text-muted-foreground" data-testid="analytics-more">
           The first {BUCKET_LIMIT} are shown.
         </p>
       )}
       <PickedBarsNotes picked={state.picked !== null} unchecked={unchecked} unreadable={unreadable} />
+      <EvidenceNotes result={result} />
+      <ScoreAbout result={result} />
       <Facts result={result} />
     </div>
   );
@@ -411,14 +435,21 @@ function CountedAnswer({
   state,
   dispatch,
   holding,
+  folds,
 }: {
   readonly result: AnalyticsResult;
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
   readonly holding: ReadonlySet<string>;
+  readonly folds: readonly string[] | null;
 }): JSX.Element {
   const counted = result.buckets.some((one) => one.value !== 0 || one.assets !== 0);
-  if (counted) return <BucketChart result={result} state={state} dispatch={dispatch} holding={holding} />;
+  const props = { result, state, dispatch, holding };
+  const matrix = pairMatrixOf(result, folds);
+  if (counted && matrix !== null) return <SplitPairMatrix {...props} matrix={matrix} />;
+  const bins = histogramOf(result);
+  if (counted && bins !== null) return <ScoreHistogram {...props} bins={bins} />;
+  if (counted) return <BucketChart {...props} />;
   const filtered = appliedFilters(state.filters) > 0;
   return (
     <EmptyState
@@ -427,7 +458,13 @@ function CountedAnswer({
       className="flex-none"
       data-testid="analytics-empty"
       title="Nothing counted."
-      description={filtered ? "Nothing in this version matches these filters." : "Nothing in this version carries what this measures."}
+      description={
+        filtered
+          ? "Nothing in this version matches these filters."
+          : result.reason !== null
+            ? reasonProse(result.reason)
+            : (emptyProse(result) ?? "Nothing in this version carries what this measures.")
+      }
       {...(filtered
         ? {
             action: (
@@ -458,46 +495,21 @@ function PickedBarsNotes({ picked, unchecked, unreadable }: { readonly picked: b
   );
 }
 
-function BucketChart({
-  result,
-  state,
-  dispatch,
-  holding,
-}: {
-  readonly result: AnalyticsResult;
-  readonly state: AnalyticsViewState;
-  readonly dispatch: (action: AnalyticsAction) => void;
-  readonly holding: ReadonlySet<string>;
-}): JSX.Element {
-  const list = useRef<HTMLUListElement>(null);
-  const [active, setActive] = useState(0);
+function BucketChart({ result, state, dispatch, holding }: BucketChartProps): JSX.Element {
   const max = Math.max(...result.buckets.map((one) => Math.abs(one.value)), 0);
   const selectedAt = result.buckets.findIndex((one) => bucketId(one) === state.bucket?.id);
-  const tabStop = selectedAt >= 0 ? selectedAt : Math.min(active, result.buckets.length - 1);
   // The grouping is named only once somebody chose one: a metric's own first grouping is in its name.
   const title = `${metricLabel(result.metric)}${state.groupBy === null || result.group_by === null ? "" : ` by ${groupLabel(result.group_by).toLowerCase()}`}`;
-
-  function choose(bucket: AnalyticsBucket): void {
-    dispatch({ type: "bucket", bucket: { id: bucketId(bucket), label: bucketLabel(result, bucket), token: bucket.selection.token, assets: bucket.selection.assets } });
-  }
-
-  function move(to: number): void {
-    const next = Math.max(0, Math.min(result.buckets.length - 1, to));
-    setActive(next);
-    list.current?.querySelectorAll<HTMLElement>('[role="option"]')[next]?.focus();
-  }
-
-  function onKey(event: KeyboardEvent<HTMLElement>, at: number): void {
-    const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: result.buckets.length - 1 };
-    const to = moves[event.key];
-    if (to !== undefined) move(to);
-    else if (event.key === "Enter" || event.key === " ") {
+  const listbox = useBucketListbox<HTMLUListElement>(
+    result.buckets.length,
+    selectedAt,
+    (at) => {
       const bucket = result.buckets[at];
-      if (bucket !== undefined) choose(bucket);
-    } else if (event.key === "Escape" && state.bucket !== null) dispatch({ type: "bucket", bucket: null });
-    else return;
-    event.preventDefault();
-  }
+      if (bucket !== undefined) dispatch({ type: "bucket", bucket: selectionOf(bucket, bucketLabel(result, bucket)) });
+    },
+    dispatch,
+    state.bucket !== null,
+  );
 
   return (
     <figure className="flex flex-col gap-2">
@@ -505,7 +517,7 @@ function BucketChart({
         {title}
         {result.unit === null ? "" : ` · in ${result.unit}`}
       </figcaption>
-      <ul ref={list} role="listbox" aria-label={title} className="flex flex-col" data-testid="analytics-chart">
+      <ul ref={listbox.ref} role="listbox" aria-label={title} className="flex flex-col" data-testid="analytics-chart">
         {result.buckets.map((bucket, index) => {
           const id = bucketId(bucket);
           const selected = state.bucket?.id === id;
@@ -518,14 +530,11 @@ function BucketChart({
               role="option"
               aria-selected={selected}
               aria-label={`${label}: ${valueText(bucket.value)}, ${formatCount(bucket.assets)} ${bucket.assets === 1 ? "asset" : "assets"}${holds ? ", holds the picked asset" : ""}`}
-              tabIndex={index === tabStop ? 0 : -1}
+              tabIndex={index === listbox.tabStop ? 0 : -1}
               data-testid={`analytics-bucket-${index}`}
               data-holds={holds || undefined}
-              onClick={() => {
-                setActive(index);
-                choose(bucket);
-              }}
-              onKeyDown={(event) => onKey(event, index)}
+              onClick={() => listbox.press(index)}
+              onKeyDown={(event) => listbox.onKey(event, index)}
               className={cn(
                 "group/bar grid cursor-pointer grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50",
                 selected && "bg-muted",
@@ -556,6 +565,24 @@ function BucketChart({
   );
 }
 
+/** Evidence the answer could not read, and how to take what it did: said where the chart is, not only in the facts. */
+function EvidenceNotes({ result }: { readonly result: AnalyticsResult }): JSX.Element | null {
+  const coverage = result.coverage;
+  const gap = coverage === null ? 0 : coverage.missing + coverage.stale;
+  const note = reviewNote(result);
+  if (gap === 0 && note === null) return null;
+  return (
+    <div className="flex flex-col gap-1 text-xs text-pretty text-muted-foreground">
+      {coverage !== null && gap > 0 && (
+        <p data-testid="analytics-coverage-gap">
+          {formatCount(coverage.missing)} missing and {formatCount(coverage.stale)} out-of-date {coverageNoun(result.metric, gap, result.provenance?.embedding_model != null)} are not in this answer.
+        </p>
+      )}
+      {note !== null && <p data-testid="analytics-review-note">{note}</p>}
+    </div>
+  );
+}
+
 function Facts({ result }: { readonly result: AnalyticsResult }): JSX.Element {
   const coverage = result.coverage;
   return (
@@ -564,7 +591,7 @@ function Facts({ result }: { readonly result: AnalyticsResult }): JSX.Element {
         <>
           <dt className="text-muted-foreground">Coverage</dt>
           <dd className="flex items-center gap-1.5 tabular-nums" data-testid="analytics-coverage">
-            {formatCount(coverage.measured)} of {formatCount(coverage.total)} {coverageNoun(result.metric, coverage.total)} measured · {formatCount(coverage.missing)} missing · {formatCount(coverage.stale)} stale
+            {formatCount(coverage.measured)} of {formatCount(coverage.total)} {coverageNoun(result.metric, coverage.total, result.provenance?.embedding_model != null)} measured · {formatCount(coverage.missing)} missing · {formatCount(coverage.stale)} stale
             {result.reason !== null && coverage.missing > 0 && (
               <WarnTip title="Some were not measured" size="sm" testId="analytics-coverage-reason">
                 {reasonProse(result.reason)}
