@@ -247,7 +247,7 @@ sources behind each verdict are in the next table.
 | `robomous/rtmpose-m-coco-256x192` | `1a921cb472a6` | server | admitted | this project's ONNX conversion of an `open-mmlab/mmpose@759b39c1` checkpoint; Apache-2.0 for the checkpoint, stated by OpenMMLab in the Apache-2.0 mmpose repository at that commit; the head trained on COCO only; CSPNeXt-m backbone pre-trained on AI Challenger and COCO, a caveat; the ONNX file is this project's conversion, pinned by a manifest with the upstream checkpoint's SHA-256 |
 | `google/owlvit-large-patch14` | `faf39bb4c1f3ff75544daacd5fd327e9101ecff7` | server | not curated | Apache-2.0 on its card, but the revision publishes only `pytorch_model.bin` (1,735,754,597 bytes) and no `model.safetensors`; safetensors-only loading refuses it before anything is fetched, and no conversion by the publisher exists to pin |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
-| `yunyangx/EfficientSAM` `efficient_sam_vitt.pt` | `1cf49585c39567bfc49e991ab8eb31f491ad4877` | server | not curated | weights permitted by the rule above (the first author's own Hub repository, `apache-2.0` since its initial commit); refused on use instead: a pickled `.pt` only, which safetensors-only loading refuses, no better than `sam2.1-hiera-tiny` on either device, and negative points unsupported ([measured](../../inference.md#lightweight-promptable-alternatives-evaluated)) |
+| `yunyangx/EfficientSAM` `efficient_sam_vitt.pt` | `1cf49585c39567bfc49e991ab8eb31f491ad4877` | server | not curated | weights permitted by the rule above (the first author's own Hub repository, `apache-2.0` since its initial commit); refused on use instead: a pickled `.pt` only, which safetensors-only loading refuses, no better than `sam2.1-hiera-tiny` on either device, and negative points unsupported ([measured](#lightweight-promptable-alternatives-evaluated)) |
 | `yunyangx/EfficientSAM` `efficient_sam_vits.pt` | `1cf49585c39567bfc49e991ab8eb31f491ad4877` | server | not curated | as Ti; 2.7x the size of SlimSAM and 2 to 3x slower than SAM 2.1 tiny |
 | `ChaoningZhang/MobileSAM` `weights/mobile_sam.pt` | `f706ad9c4eb7f219c00d9050e46328518ffb65d2` | server | not curated, weights licence unknown | the repository states only its code licence (Apache-2.0); the Hub mirrors tag the same bytes `mit` and `apache-2.0` and none is the revision read; a pickled `.pt` loaded by the `mobile_sam` package and timm, with no `transformers` class. The fastest candidate measured, so this is the one a stated weights licence and a safetensors release would change |
 
@@ -825,6 +825,71 @@ exact revision and not inferred from another artifact:
 
 What a recognizer reports as unreadable, and the confidence floor it is held to, are measured per
 checkpoint and recorded with its admission; no default is claimed here.
+
+### Lightweight promptable alternatives, evaluated
+
+[#1501](https://github.com/Robomous/VisionSet/issues/1501) asked whether EfficientSAM-Ti, EfficientSAM-S or
+MobileSAM should join SlimSAM and SAM 2.1 tiny as backend point-prompt providers. **None was added.** This is
+an evaluation outcome, not new inference support: no provider, manifest or catalog entry changed. The
+verdicts are in [model admission](#verdicts-recorded-today).
+
+Measured on 2026-12-07 with `scripts/benchmark_promptable_candidates.py` (the script sets itself up with
+pinned clones and SHA-256-checked weights, and reads SlimSAM and SAM 2.1 from the local cache). Python 3.13.12,
+torch 2.15.0+cu132, torchvision 0.29.2, timm 1.0.31, an i7-12700K with 12 torch threads, and an RTX 4070 as
+`cuda`, all in fp32. One positive point on a 640 x 480 image, 1024 long side for every model, medians of 15
+(encode) and 30 (decode) runs after two warm-ups; the host was shared (load average 7 to 11), and CPU encode
+medians repeated within about 5%. The candidates were run from the pinned upstream code
+(`yformer/EfficientSAM@d525f622`, `ChaoningZhang/MobileSAM@f706ad9c`), the served models through the same
+selection rule as `sam_provider` (highest predicted IoU of three).
+
+| | EfficientSAM-Ti | EfficientSAM-S | MobileSAM | SlimSAM-77 | SAM 2.1 tiny |
+| --- | --- | --- | --- | --- | --- |
+| Weights on disk | 41.0 MB | 105.7 MB | 40.7 MB | 38.9 MB | 155.9 MB |
+| Parameters, total / encoder | 10.2 M / 6.2 M | 26.4 M / 22.4 M | 10.1 M / 6.1 M | 9.7 M / 5.7 M | 31.4 M / 27.2 M |
+| Cold load, weights to ready | 0.08 s | 0.15 s | 0.13 s | 0.92 s | 0.93 s |
+| CPU encode, median | 1141 ms | 2440 ms | **429 ms** | 915 ms | 749 ms |
+| CPU decode, median | 20.5 ms | 19.4 ms | 19.7 ms | 20.8 ms | 19.9 ms |
+| CPU peak RSS | 1174 MB | 1583 MB | 1195 MB | 2537 MB | 1640 MB |
+| CUDA encode, median | 43.7 ms | 86.4 ms | **16.3 ms** | 118.8 ms | 38.2 ms |
+| CUDA decode, median | 2.15 ms | 2.16 ms | 2.28 ms | 2.92 ms | 3.17 ms |
+| CUDA peak allocated | 469 MB | 931 MB | **297 MB** | 2594 MB | 543 MB |
+| Easy set, mean IoU (20 synthetic images) | 0.991 | 0.992 | 0.991 | 0.991 | 0.998 |
+| Agreement with SAM 2.1 on the fixture, mean IoU | 0.996 | 0.997 | 0.996 | 0.997 | n/a |
+
+CPU and CUDA masks agreed to within 1e-4 for every model, and masks came back at the native height and width
+for 517 x 333, 333 x 517, 512 x 384 and 384 x 512 inputs. A harder synthetic set (clutter, low contrast, a
+two-tone object clicked on an inner patch) separates nothing useful: the top-predicted mask is the inner patch
+for every model but MobileSAM, while the best of the three masks scores 0.97 to 0.99 for all five, so it
+measures each model's IoU ranking rather than its masks. Peak CUDA memory for SlimSAM and SAM 2.1 matches the
+[recorded run](../../inference.md#real-inference-on-demand) within 9%.
+
+**Prompt constraints, from each model's code.** EfficientSAM takes at most six points and silently drops the
+rest. Its label 0 has no learned embedding, so a negative point acts as a positive: in a probe it moved the
+mask from the clicked object (IoU 0.99) onto a second one (IoU 0.49 against the clicked object). EfficientSAM
+therefore never declares negative prompts, as the browser entry does not, and it accepts no mask prompt.
+MobileSAM follows SAM: any number of points, labels 0 and 1, boxes and a mask input. Its predicted IoU can exceed
+1 (about 1.02), which the drivers' existing clamp already handles.
+
+**Value over what ships.**
+- EfficientSAM-Ti: no. It is slower than SAM 2.1 tiny on both devices (1141 against 749 ms on a CPU, 43.7
+  against 38.2 ms on CUDA), no more accurate, and cannot take negative points. Its advantages, a 3.8x smaller file and a lower memory footprint than SAM 2.1 tiny, are small
+  next to SlimSAM, which is the same size and already ships.
+- EfficientSAM-S: no. 2.7x the size of SlimSAM and 2.3 to 3.3x slower than SAM 2.1 tiny.
+- MobileSAM: yes on speed and memory (1.7x faster than SAM 2.1 tiny on a CPU, 2.3x on CUDA, about half the
+  GPU memory), but it is not eligible, so it is not offered.
+
+**Why nothing was integrated.** The weights axis decides MobileSAM: its repository states a code licence only,
+and the Hub copies of the same bytes carry contradicting tags. EfficientSAM's weights are permitted by the same
+publisher rule as SlimSAM's, but both candidates are pickles loaded by their authors' packages, which the
+safetensors-only loader refuses, and neither has a `transformers` class (the upstream pull requests were closed
+unmerged). Serving them would need a new driver, a new runtime dependency and an exception to the loading
+rule, for no gain (EfficientSAM) or for an unlicensed model (MobileSAM). Nothing was weakened to make either pass,
+and no CPU or CUDA path was added, so there is no new execution path to evidence beyond the measurements above.
+
+**Not verified.** fp16, `mps`, boxes and mask prompts on the candidates, quality on real photographs beyond the
+repository fixture (three prompts), and the SA-1B and SAM-teacher terms themselves (recorded as a caveat, not read
+as a grant). The browser EfficientSAM-Ti verdict is unchanged: pending until its manifest source and the hosted
+registry manifest are re-pointed together.
 
 ## The artifact manifest
 
