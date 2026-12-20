@@ -44,6 +44,7 @@ from visionset.kernel.domain import (
     BackgroundJobSpec,
     LabelPolicy,
     PipelineSpec,
+    PreLabelRange,
 )
 from visionset.kernel.errors import (
     InvalidSequenceRange,
@@ -71,7 +72,6 @@ from visionset.server.models import (
     PreLabelAbandonRequest,
     PreLabelConfirmationOut,
     PreLabelConfirmationSet,
-    PreLabelRequest,
     ProgressCounts,
     ProposalAcceptanceOut,
     ProposalAcceptRequest,
@@ -82,6 +82,7 @@ from visionset.server.models import (
     TrackProposalRequest,
     TrackProposalSetOut,
 )
+from visionset.server.prelabel_models import JobPreLabelRequest
 from visionset.server.routes._prelabel import pre_label_parameters
 from visionset.server.sequence_models import (
     SequenceAcceptRequest,
@@ -158,7 +159,7 @@ def pre_label_job(
     runner: RunnerDep,
     response: Response,
     job_id: UUID,
-    body: PreLabelRequest,
+    body: JobPreLabelRequest,
 ) -> BackgroundJobOut:
     """Ask a model to label every untouched asset in this job, and answer at once.
 
@@ -235,6 +236,21 @@ def pre_label_job(
     `INVALID_CONFIDENCE_FLOOR`; a live run asked
     differently is 409 `PRE_LABEL_RUN_CONFLICT`.
 
+    **`asset_range` bounds the run to a window of the job's assets**, in the job's own order:
+    positions `start` to `start + count - 1`, at most 1000 of them, and only the untouched
+    ones among them are collected. A window starting at a position the job does not hold, or
+    covering more than 1000, is 422 `INVALID_PRE_LABEL_RANGE`.
+
+    **Resuming is asking again.** A run stopped part-way — cancelled, failed, or its process
+    gone — leaves what it entered, and the next run collects only what is still untouched. Each
+    run records what it is made against on its row before its first forward pass: the pinned
+    schema version, the connection's model and revision, the floors, the range, and the
+    content of the assets in the range. A request that would resume an interrupted run under
+    anything else is 409 `PRE_LABEL_INPUTS_STALE`, checked after the schema and before a live
+    run is joined, so two runs' answers are never mixed in one job. Asking as that run was
+    asked resumes it; asking with `replace_model_labels` supersedes its unreviewed labels and
+    is never refused for this. Nothing a person judged is touched either way.
+
     These failures are about this installation rather than about the request, and answer 500
     carrying the message that says which: a machine without the optional local runtime is
     `LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a
@@ -267,6 +283,11 @@ def pre_label_job(
         task=body.task,
         prompt=body.prompt,
         label_policy=body.label_policy,
+        asset_range=(
+            None
+            if body.asset_range is None
+            else PreLabelRange(start=body.asset_range.start, count=body.asset_range.count)
+        ),
     )
     launch = prepare_job_launch(workspace, job_id, asked)
     row, _ = enqueue_or_join(workspace, launch, launch.targets[0])

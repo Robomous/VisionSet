@@ -284,6 +284,12 @@ flowchart TD
   it may have been reused; a dispatcher restarted inside one live server process does not sweep
   the rows that process claimed before; and the Windows probe
   (`OpenProcess`) is verified only with mocks, not on real Windows.
+- **A re-queued pre-label row resumes, or is refused.** The idempotent replacement collects only
+  the frames still untouched. It is held to the fingerprint the dead run recorded on its row
+  before its first forward pass (schema version, model revision, floors, range and the content
+  of the assets in it): changed inputs fail the new row `PRE_LABEL_INPUTS_STALE` before it writes
+  anything, and the frames the dead run entered stay as they are. See
+  [batches.md](batches.md#pre-labeling).
 - **A server restart** is the upper path. The orphan sweep logs what it settled and publishes no
   `BackgroundJobFailed`; the failed row is the record.
 - **A killed worker under a live server** fails its job through the pool's own error and

@@ -549,6 +549,29 @@ job. Interruption leaves only whole assets entered: an asset's labels and progre
 together, and a later run considers only assets still untouched - plus, where it is asked to
 replace, those still `pre_labeled`.
 
+**Bounded, cancellable and resumable runs.** A run over one job may be narrowed to a window of
+its assets in the job's own order (the batch's ingest order): `asset_range` `{start, count}` on
+`POST /jobs/{id}/pre-label` and MCP's `pre_label_job`, `--range-start` and `--range-count` on
+`visionset job pre-label`. A window covers 1 to 1000 positions (`MAX_PRE_LABEL_RANGE`) and ends at
+the job's last asset; one starting past it, or wider, is refused `INVALID_PRE_LABEL_RANGE` (422)
+before anything is written. Inside the window the entry rule is unchanged. Positions belong to
+one job, so the batch and project launches take no range and refuse one. The range is part of
+what a run is asked, so a live run over another range is a conflict.
+
+Cancelling stops a run between frames: the frame in flight commits or rolls back whole, nothing
+is written after the stop is observed, and the row settles `cancelled`, which frees the job's one
+live-run slot at once. Resuming is not a separate operation: asking again over the same job runs
+a new row that collects only what is still untouched, so a frame is never entered twice. Before
+its first forward pass every run records what it is made against on its own row's `result`, as
+`fingerprint`: the pinned schema version, the connection, its model and revision, the run-wide
+and per-class floors, the range, and a digest of the assets in the window with their content
+hashes. A failure keeps it on the row and so does a crash. When the job's latest run that
+recorded a fingerprint did not succeed, a run whose fingerprint differs from it is refused
+`PRE_LABEL_INPUTS_STALE` (409) naming what changed, at launch and again when a re-queued row
+starts, before anything is written, so one job never holds two runs' answers mixed. Ask as that
+run was asked to finish it, or ask with `replace_model_labels`, which supersedes its unreviewed
+labels and is exempt. Nothing a person judged is touched either way.
+
 **One live run per job, and the whole selection checked first.** All three surfaces go through
 `visionset.inference.prelabel_run`. A launch over a job, a batch or a project resolves the
 connection, the offers, every batch, job and pinned schema, and any live run asked differently
