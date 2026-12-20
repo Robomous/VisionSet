@@ -1012,12 +1012,16 @@ proposal set is not changed by it.
 from visionset.kernel.domain import FusionCandidate, FusionMode, FusionPolicy, fuse_candidates
 
 outcome = fuse_candidates(
-    candidates,                 # FusionCandidate(key, label_class, confidence, geometry)
-    annotations=existing,       # the labels already on the asset; only read
-    policy=FusionPolicy(mode=FusionMode.SUPPRESS, iou_threshold=0.5,
-                        class_iou_threshold={"person": 0.7}, class_aware=True),
+    candidates,  # FusionCandidate(key, label_class, confidence, geometry)
+    annotations=existing,  # the labels already on the asset; only read
+    policy=FusionPolicy(
+        mode=FusionMode.SUPPRESS,
+        iou_threshold=0.5,
+        class_iou_threshold={"person": 0.7},
+        class_aware=True,
+    ),
 )
-outcome.kept       # FusedCandidate(key, label_class, confidence, geometry, members), in rank order
+outcome.kept  # FusedCandidate(key, label_class, confidence, geometry, members), in rank order
 outcome.decisions  # one FusionDecision per candidate, in rank order
 ```
 
