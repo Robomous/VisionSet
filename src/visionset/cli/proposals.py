@@ -404,5 +404,7 @@ def _phrases(values: list[str] | None) -> dict[str, str] | None:
         phrase, sep, label_class = value.rpartition("=")
         if not sep or not phrase or not label_class:
             raise typer.BadParameter(f"{value!r} is not PHRASE=CLASS")
+        if phrase in chosen:
+            raise typer.BadParameter(f"the phrase {phrase!r} is given twice; give it once")
         chosen[phrase] = label_class
     return chosen

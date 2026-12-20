@@ -267,16 +267,29 @@ def test_several_phrases_may_ask_for_one_class() -> None:
     assert mapped == {"sedan": "car", "truck": "car", "person": "person"}
 
 
+def test_two_spellings_of_one_phrase_for_one_class_are_sent_once() -> None:
+    mapped = phrase_classes({"Car": "car", "car": "car"}, SCHEMA, ("car", "person"))
+    assert mapped == {"Car": "car", "person": "person"}
+
+
 @pytest.mark.parametrize(
     ("phrases", "refusal"),
     [
         ({"bicycle": "bike"}, LabelClassNotInSchema),
         ({"road line": "lane"}, GeometryNotProduced),
         ({"  ": "car"}, UnsupportedPrompt),
+        ({"": "giraffe"}, UnsupportedPrompt),
         ({"Person": "car"}, UnsupportedPrompt),
         ({"auto": "car", "AUTO": "person"}, UnsupportedPrompt),
     ],
-    ids=["unknown class", "class not asked", "blank", "reads as another class", "one phrase two"],
+    ids=[
+        "unknown class",
+        "class not asked",
+        "blank",
+        "blank before unknown class",
+        "reads as another class",
+        "one phrase two",
+    ],
 )
 def test_a_phrase_mapping_the_schema_cannot_hold_is_refused(
     phrases: dict[str, str], refusal: type[Exception]

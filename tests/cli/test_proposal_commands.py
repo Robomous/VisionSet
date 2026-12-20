@@ -318,9 +318,23 @@ def test_propose_asks_a_class_under_a_phrase_and_refuses_a_malformed_one(
         root, "inference", "propose", job, asset, "words", "--phrase", "bike=bicycle", "--json"
     )
     malformed = run(root, "inference", "propose", job, asset, "words", "--phrase", "automobile")
+    repeated = run(
+        root,
+        "inference",
+        "propose",
+        job,
+        asset,
+        "words",
+        "--phrase",
+        "automobile=car",
+        "--phrase",
+        "automobile=person",
+    )
 
     assert [(one["label_class"], one["label"]) for one in proposed["proposals"]] == [
         ("car", "automobile")
     ]
     assert json.loads(unknown.stdout)["error"]["code"] == "LABEL_CLASS_NOT_IN_SCHEMA"
     assert malformed.exit_code != 0
+    assert repeated.exit_code != 0
+    assert "given twice" in repeated.output

@@ -21,7 +21,8 @@ def phrase_classes(
 
     ``phrases`` maps a phrase to a class of ``schema``; ``asked`` is the classes a
     run asks, in order. A class asked with no phrase is asked under its own name.
-    Phrases are compared stripped and casefolded, as the answer is matched.
+    Phrases are compared stripped and casefolded, as the answer is matched; of two
+    that read the same, the first is sent.
 
     Raises:
         LabelClassNotInSchema: a phrase names a class ``schema`` does not declare.
@@ -32,6 +33,8 @@ def phrase_classes(
     declared = {one.name for one in schema.classes}
     asking = set(asked)
     for phrase, label_class in phrases.items():
+        if not phrase.strip():
+            raise UnsupportedPrompt(f"a phrase for class {label_class!r} is blank; name it")
         if label_class not in declared:
             raise LabelClassNotInSchema(
                 f"the phrase {phrase!r} names class {label_class!r}, which schema version "
@@ -40,10 +43,8 @@ def phrase_classes(
         if label_class not in asking:
             raise GeometryNotProduced(
                 f"the phrase {phrase!r} names class {label_class!r}, which this run does not "
-                "ask: no shape the model answers in is one it admits"
+                "ask: it admits none of the shapes the run writes"
             )
-        if not phrase.strip():
-            raise UnsupportedPrompt(f"a phrase for class {label_class!r} is blank; name it")
     mapped = set(phrases.values())
     pairs = [
         *((phrase.strip(), label_class) for phrase, label_class in phrases.items()),
@@ -53,10 +54,13 @@ def phrase_classes(
     result: dict[str, str] = {}
     for phrase, label_class in pairs:
         key = phrase.casefold()
-        if seen.setdefault(key, label_class) != label_class:
-            raise UnsupportedPrompt(
-                f"the phrase {phrase!r} would answer as both {seen[key]!r} and "
-                f"{label_class!r}; give each class a phrase of its own"
-            )
-        result.setdefault(phrase, label_class)
+        if key in seen:
+            if seen[key] != label_class:
+                raise UnsupportedPrompt(
+                    f"the phrase {phrase!r} would answer as both {seen[key]!r} and "
+                    f"{label_class!r}; give each class a phrase of its own"
+                )
+            continue
+        seen[key] = label_class
+        result[phrase] = label_class
     return result
