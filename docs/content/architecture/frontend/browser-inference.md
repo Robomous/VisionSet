@@ -78,16 +78,35 @@ against that kept embedding, for every point after the first. Keeping the embedd
 is what makes a refinement cheap instead of a second full run of the expensive graph, and what
 that costs and forbids is recorded in
 [the image embedding stays in the worker](../decisions/the-image-embedding-stays-in-the-worker.md).
-That embedding is the only tensor the worker keeps: what the decoder answers with - the candidate
+Embeddings are the only tensors the worker keeps: what the decoder answers with - the candidate
 masks and their scores - belongs to the one `suggest` that asked for it and is released before
-that call returns, so a long session of refinements retains one embedding rather than a set of
+that call returns, so a long session of refinements retains its embeddings rather than a set of
 full-size mask planes per click. `dispose()` ends the runtime the same way
 `BrowserInferenceRuntime`'s does.
 
-The worker holds exactly one prepared image at a time. Preparing a second supersedes the first:
+### A bounded embedding cache
+
+By default the worker holds one prepared image at a time. Preparing a second supersedes the first:
 the handle a caller still holds for the old image stops answering, and a `suggest` against it
-fails with `image-superseded` rather than silently describing the new image. There is no cache
-behind that one slot - a caller who wants two images ready at once holds two runtimes.
+fails with `image-superseded` rather than silently describing the new image.
+
+A host that steps through several frames can give the runtime a byte budget,
+`embeddingCacheBytes`, when it creates it. The worker then keeps embeddings up to that budget,
+for the frames a caller moves back and forth between:
+
+| Rule | What it means |
+| --- | --- |
+| Key | `prepareImage(image, { key: { assetDigest, preprocessing } })`. `assetDigest` names the asset's content; `preprocessing` names how the caller derived the pixels from it (decode, resize, orientation). Each is a string of 1 to 512 characters, or the call fails with `prompt-rejected` before anything is posted. |
+| Model revision | Not a caller string. The cache belongs to the graph pair that is loaded, and is emptied when that pair is loaded again or released, so an embedding never outlives the model that produced it. |
+| Hit | A keyed prepare whose key is cached does not run the encoder and names the same embedding as before. A hit whose image has a different width or height fails with `prompt-rejected` and changes nothing; the key is the caller's claim, and size is the one part of it the worker checks. An unkeyed prepare never hits. |
+| Bound | The total of the retained embeddings' byte lengths stays within the budget, except that the newest embedding is always kept. A budget of `0`, the default, is the one-slot behaviour above. A budget that is not a non-negative safe integer throws `RangeError` before any worker starts. |
+| Eviction | Least recently used first. A prepare, a hit and a `suggest` each count as a use, so the same sequence of calls always evicts the same embeddings. An evicted embedding is disposed straight away, and every handle that named it fails with `image-superseded`. |
+| Occurrences | Never part of the key, and never sent to the worker. Each `prepareImage` call returns its own handle, so two occurrences of one asset (two frames, two batches) are two handles that share one embedding. The caller keeps the occurrence a handle belongs to. |
+| Cancellation | A prepare cancelled after it encoded drops the embedding it made. A cancelled prepare that was a hit drops nothing, because other handles still name that embedding. |
+
+Choosing the budget is the host's decision. An EfficientSAM-Ti embedding is 4 MiB, so 32 MiB keeps
+eight frames. The budget bounds the embeddings only: the loaded sessions, WebAssembly memory and
+GPU buffers are outside it.
 
 EfficientSAM-Ti takes at most six points because its decoder graph does. A prompt over that limit
 is refused outright rather than trimmed to the first six: trimming would answer a prompt the

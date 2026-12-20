@@ -437,3 +437,139 @@ describe("letting go", () => {
     expect(sessions).toHaveLength(2);
   });
 });
+
+describe("a bounded embedding cache", () => {
+  // Each fake embedding retains 4 bytes, so a budget of 8 holds exactly two.
+  const TWO = { embeddingCacheBytes: 8 };
+  const key = (assetDigest: string, preprocessing = "rgb") => ({ assetDigest, preprocessing });
+
+  async function loadedHost(options: { embeddingCacheBytes?: number } = TWO) {
+    const host = createModelHost(factory, undefined, options);
+    await host.load(new Uint8Array([1]), new Uint8Array([2]));
+    return host;
+  }
+
+  function code(expected: string) {
+    return (error: unknown) => isInferenceRuntimeError(error) && error.code === expected;
+  }
+
+  it("answers a repeated key from the cache, without encoding again", async () => {
+    const host = await loadedHost();
+    const first = await host.prepare(image(), key("a"));
+    const second = await host.prepare(image(), key("a"));
+    expect(encoder.runs).toBe(1);
+    expect(first.reused).toBe(false);
+    expect(second).toEqual({ ...first, reused: true });
+    await host.suggest(second.generation, PROMPT);
+    expect(decoder.lastFeeds.image_embeddings).toBe(embeddings.last);
+  });
+
+  it("keeps two preprocessings of one asset apart", async () => {
+    const host = await loadedHost();
+    const plain = await host.prepare(image(), key("a", "rgb"));
+    const resized = await host.prepare(image(), key("a", "rgb-half"));
+    expect(encoder.runs).toBe(2);
+    expect(resized.generation).not.toBe(plain.generation);
+  });
+
+  it("never reuses an unkeyed prepare", async () => {
+    const host = await loadedHost();
+    await host.prepare(image());
+    await host.prepare(image());
+    expect(encoder.runs).toBe(2);
+  });
+
+  it("evicts the least recently used embedding, releases it, and refuses its handle", async () => {
+    const host = await loadedHost();
+    const a = await host.prepare(image(), key("a"));
+    const b = await host.prepare(image(), key("b"));
+    await host.suggest(a.generation, PROMPT);
+    await host.prepare(image(), key("c"));
+
+    expect(embeddings.disposed).toBe(1);
+    await expect(host.suggest(b.generation, PROMPT)).rejects.toSatisfy(code("image-superseded"));
+    await expect(host.suggest(a.generation, PROMPT)).resolves.toBeDefined();
+
+    const again = await host.prepare(image(), key("b"));
+    expect(again.reused).toBe(false);
+    expect(again.generation).not.toBe(b.generation);
+  });
+
+  it("evicts in the same order for the same sequence of calls", async () => {
+    async function script() {
+      const host = await loadedHost();
+      const seen: number[] = [];
+      for (const digest of ["a", "b", "a", "c", "b", "a"]) {
+        seen.push((await host.prepare(image(), key(digest))).generation);
+      }
+      return seen;
+    }
+    const first = await script();
+    const disposedFirst = embeddings.disposed;
+    created = 0;
+    embeddings = new Embeddings();
+    expect(await script()).toEqual(first);
+    expect(embeddings.disposed).toBe(disposedFirst);
+    expect(first).toEqual([1, 2, 1, 3, 4, 5]);
+  });
+
+  it("holds one embedding by default, as the one-slot runtime always did", async () => {
+    const host = await loadedHost({});
+    const a = await host.prepare(image(), key("a"));
+    await host.prepare(image(), key("b"));
+    expect(embeddings.disposed).toBe(1);
+    await expect(host.suggest(a.generation, PROMPT)).rejects.toSatisfy(code("image-superseded"));
+  });
+
+  it("refuses a hit whose image is a different size, and changes nothing", async () => {
+    const host = await loadedHost();
+    const first = await host.prepare(image(), key("a"));
+    const other = { width: WIDTH + 1, height: HEIGHT, rgb: new Uint8Array((WIDTH + 1) * HEIGHT * 3) };
+    await expect(host.prepare(other, key("a"))).rejects.toSatisfy(code("prompt-rejected"));
+    expect(encoder.runs).toBe(1);
+    expect(embeddings.disposed).toBe(0);
+    await expect(host.suggest(first.generation, PROMPT)).resolves.toBeDefined();
+  });
+
+  it.each([
+    ["an empty digest", { assetDigest: "", preprocessing: "rgb" }],
+    ["an empty preprocessing", { assetDigest: "a", preprocessing: "" }],
+    ["a digest that is not a string", { assetDigest: 7, preprocessing: "rgb" }],
+    ["an over-long digest", { assetDigest: "x".repeat(513), preprocessing: "rgb" }],
+  ])("refuses %s before encoding", async (_name, bad) => {
+    const host = await loadedHost();
+    await expect(host.prepare(image(), bad as never)).rejects.toSatisfy(code("prompt-rejected"));
+    expect(encoder.runs).toBe(0);
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])("refuses a budget of %s", (bytes) => {
+    expect(() => createModelHost(factory, undefined, { embeddingCacheBytes: bytes })).toThrow(RangeError);
+  });
+
+  it("forgets one embedding without touching the others", async () => {
+    const host = await loadedHost();
+    const a = await host.prepare(image(), key("a"));
+    const b = await host.prepare(image(), key("b"));
+    host.forget(b.generation);
+    expect(embeddings.disposed).toBe(1);
+    await expect(host.suggest(a.generation, PROMPT)).resolves.toBeDefined();
+    await expect(host.suggest(b.generation, PROMPT)).rejects.toSatisfy(code("image-superseded"));
+  });
+
+  it("releases every embedding when the model is loaded again or released", async () => {
+    const reloaded = await loadedHost();
+    const a = await reloaded.prepare(image(), key("a"));
+    await reloaded.prepare(image(), key("b"));
+    await reloaded.load(new Uint8Array([3]), new Uint8Array([4]));
+    expect(embeddings.disposed).toBe(2);
+    await expect(reloaded.suggest(a.generation, PROMPT)).rejects.toSatisfy(code("image-superseded"));
+
+    created = 0;
+    embeddings = new Embeddings();
+    const released = await loadedHost();
+    await released.prepare(image(), key("a"));
+    await released.prepare(image(), key("b"));
+    await released.release();
+    expect(embeddings.disposed).toBe(2);
+  });
+});

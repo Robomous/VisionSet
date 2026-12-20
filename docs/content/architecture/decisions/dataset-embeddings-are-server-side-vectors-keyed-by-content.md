@@ -17,7 +17,7 @@ nothing that writes one can change an annotation, an asset or a stored vector.
 ## The boundary with the browser tensor
 
 [The image embedding stays in the worker](the-image-embedding-stays-in-the-worker.md) forbids the
-*browser's* SAM encoder tensor from crossing the worker boundary or outliving one prepared image.
+*browser's* SAM encoder tensor from crossing the worker boundary or outliving the worker's bounded cache of prepared images.
 That rule is about an interactive, per-click intermediate that is 4 MiB, valid for one image in one
 tab, and worthless once the next image is prepared. It says nothing about the server. A dataset
 embedding is a different object: a model's descriptor of an asset or region, computed in batch,

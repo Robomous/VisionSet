@@ -42,7 +42,7 @@ interface Harness {
  * `client.test.ts`'s fake channel, this one records the transfer list too, because
  * that is the whole point of the test requirement it exists to satisfy.
  */
-function harness(): Harness {
+function harness(embeddingCacheBytes?: number): Harness {
   const posted: Posted[] = [];
   let deliver: ((message: unknown) => void) | undefined;
   let failChannel: ((error: unknown) => void) | undefined;
@@ -66,6 +66,8 @@ function harness(): Harness {
     channel,
     { providers: ["wasm"], wasmThreads: 1 },
     { encoder: ENCODER, decoder: DECODER },
+    undefined,
+    embeddingCacheBytes,
   );
 
   return {
@@ -110,8 +112,13 @@ async function readyRuntime(h: Harness): Promise<void> {
  * worker's reply would still pass every test that calls this helper and never looks at
  * the result's dimensions, because request and reply used to carry the same numbers.
  */
-async function prepared(h: Harness, image: PixelImage, generation: number): Promise<PreparedImage> {
-  const promise = h.runtime.prepareImage(image);
+async function prepared(
+  h: Harness,
+  image: PixelImage,
+  generation: number,
+  key?: { assetDigest: string; preprocessing: string },
+): Promise<PreparedImage> {
+  const promise = h.runtime.prepareImage(image, key === undefined ? undefined : { key });
   await tick();
   const prepareId = h.idsOf("model-prepare").at(-1);
   if (prepareId === undefined) throw new Error("prepareImage did not post model-prepare");
@@ -389,5 +396,59 @@ describe("asking the worker for a model answer", () => {
     expect((await rejection(h.runtime.prepareImage(validImage()))).code).toBe("disposed");
     expect((await rejection(h.runtime.suggest(image, pointPrompt([[1, 1]])))).code).toBe("disposed");
     expect(h.posted.length).toBe(before);
+  });
+});
+
+describe("keyed embeddings", () => {
+  const KEY = { assetDigest: "sha256:abc", preprocessing: "rgb-full" };
+
+  function lastPrepare(h: Harness): Extract<ToWorker, { kind: "model-prepare" }> {
+    const message = h.posted.filter((entry) => entry.message.kind === "model-prepare").at(-1)?.message;
+    if (message?.kind !== "model-prepare") throw new Error("no model-prepare was posted");
+    return message;
+  }
+
+  it("states the cache budget once, with the model load", () => {
+    const h = harness(64);
+    const load = h.posted[1]?.message;
+    expect(load?.kind === "model-load" && load.embeddingCacheBytes).toBe(64);
+    expect(() => harness(-1)).toThrow(RangeError);
+  });
+
+  it("sends the key with the pixels, and no key for an unkeyed prepare", async () => {
+    const h = harness(64);
+    await readyRuntime(h);
+    await prepared(h, validImage(), 1, KEY);
+    expect(lastPrepare(h).key).toEqual(KEY);
+    await prepared(h, validImage(), 2);
+    expect("key" in lastPrepare(h)).toBe(false);
+  });
+
+  it("refuses a malformed key before posting anything", async () => {
+    const h = harness(64);
+    await readyRuntime(h);
+    const before = h.posted.length;
+    const error = await rejection(
+      h.runtime.prepareImage(validImage(), { key: { assetDigest: "", preprocessing: "rgb" } }),
+    );
+    expect(error.code).toBe("prompt-rejected");
+    expect(h.posted.length).toBe(before);
+  });
+
+  it("gives two occurrences of one asset two handles over one embedding", async () => {
+    const h = harness(64);
+    await readyRuntime(h);
+    const first = await prepared(h, validImage(), 7, KEY);
+    const second = await prepared(h, validImage(), 7, KEY);
+    expect(second).not.toBe(first);
+
+    for (const handle of [first, second]) {
+      const suggestion = h.runtime.suggest(handle, pointPrompt([[1, 1]]));
+      await tick();
+      const message = h.posted.at(-1)?.message;
+      expect(message?.kind === "model-suggest" && message.generation).toBe(7);
+      h.reply({ kind: "segmentation", id: message!.id, width: 4, height: 4, mask: new Uint8Array(16), confidence: 0.5 });
+      await suggestion;
+    }
   });
 });

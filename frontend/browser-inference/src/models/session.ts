@@ -1,8 +1,8 @@
 /**
  * The seam between the model host and whatever actually runs an ONNX graph.
  *
- * This exists so the model host's behaviour — encode once, decode many, hold exactly
- * one embedding — can be proved in plain Node with a fake session, and so that the
+ * This exists so the model host's behaviour — encode once, decode many, hold a bounded
+ * set of embeddings — can be proved in plain Node with a fake session, and so that the
  * worker can later supply an ORT-backed `ModelSessionFactory` without this file, or
  * anything above it, importing `onnxruntime-web`. `int64` lives here rather than
  * widening the published `TensorLike`: EfficientSAM-Ti's `orig_im_size` is the only

@@ -10,8 +10,9 @@
  * 1. **One encode per asset.** The expensive half of a promptable segmentation is the image
  *    embedding; a refinement click only re-runs the decoder. So the `prepareImage` promise is
  *    held and reused — but in a *single slot*, not a per-source map, because that is the shape
- *    of the thing being cached: `PromptableSegmentationRuntime` "holds exactly one embedding at
- *    a time; preparing another image invalidates this one". A map could hold two entries the
+ *    of the thing being cached: a `PromptableSegmentationRuntime` created without an
+ *    `embeddingCacheBytes` budget, as this one is, holds one embedding at a time, and preparing
+ *    another image invalidates the last. A map could hold two entries the
  *    runtime cannot both honour, and the second one would be a handle the runtime has already
  *    invalidated — refused on every later click, with nothing to trigger a retry.
  *

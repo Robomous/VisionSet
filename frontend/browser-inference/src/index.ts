@@ -30,6 +30,7 @@ export type { GraphId, RunInputs, RunOutputs, TensorLike } from "./protocol.js";
 export type { BrowserInferenceRuntime, InferenceRuntimeOptions } from "./client.js";
 
 export type {
+  EmbeddingKey,
   PixelImage,
   PointPrompt,
   PreparedImage,
