@@ -507,6 +507,27 @@ class PreLabelRunConflict(VisionSetError):
     launched: object | None = None
 
 
+class PreLabelInputsStale(VisionSetError):
+    """This job's interrupted pre-labeling run was made against other inputs than this one.
+
+    Resuming is running again over what is still untouched, and a resumed run
+    must answer the way the interrupted one did: the same pinned schema version,
+    model revision, floors and range, over a window whose assets hold the same
+    content. One that differs is refused rather than mixing two runs' answers in
+    one job. The remedy is to ask as the interrupted run was asked, or to ask
+    with ``replace_model_labels``, which supersedes its unreviewed labels.
+    """
+
+
+class InvalidPreLabelRange(VisionSetError):
+    """A pre-label range covers no position of the job, or too many.
+
+    A range is a window over one job's assets in the job's order, starting at a
+    position the job holds and covering a bounded number of them, so one run
+    stays a bounded amount of work.
+    """
+
+
 class PreLabelRunFailed(VisionSetError):
     """The live pre-labeling run a request joined, owned by another caller, failed.
 

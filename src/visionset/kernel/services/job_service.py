@@ -65,6 +65,7 @@ from visionset.kernel.domain import (
     Liveness,
     Modality,
     PreLabelConfirmation,
+    PreLabelFingerprint,
     PreLabelRun,
     normalize_name,
     require_move,
@@ -196,6 +197,24 @@ class JobService:
             if job_id not in latest:
                 latest[job_id] = pre_label_run_of(row)
         return latest
+
+    def interrupted_pre_label_run(self, job_id: UUID) -> tuple[UUID, PreLabelFingerprint] | None:
+        """This job's latest settled run that recorded its inputs, and them, if it did not succeed.
+
+        A run records its inputs before its first forward pass, so a run refused
+        before that records none and is passed over. ``None`` when the latest
+        such run succeeded, or there is none: nothing was left part-way.
+        """
+        for row in self._workspace.job_queue.list(types={PRE_LABEL_JOB_TYPE}):
+            if row.payload.get(ANNOTATION_JOB_KEY) != str(job_id) or not row.settled:
+                continue
+            fingerprint = PreLabelFingerprint.read(row.result)
+            if fingerprint is None:
+                continue
+            if row.state is BackgroundJobState.SUCCEEDED:
+                return None
+            return row.id, fingerprint
+        return None
 
     def cancel_pre_label(self, job_id: UUID) -> PreLabelRun | None:
         """Ask this job's live pre-labeling run to stop, and answer its latest run.

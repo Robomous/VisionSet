@@ -733,6 +733,15 @@ from visionset.kernel.domain.point_sample import (
     thinned,
 )
 from visionset.kernel.domain.pose_estimate import AssetPoses, EstimatedPose
+from visionset.kernel.domain.pre_label_resume import (
+    MAX_PRE_LABEL_RANGE,
+    PRE_LABEL_FINGERPRINT_KEY,
+    PRE_LABEL_RANGE_KEY,
+    PreLabelFingerprint,
+    PreLabelRange,
+    assets_in_range,
+    window_digest,
+)
 from visionset.kernel.domain.prediction import (
     AssetPrediction,
     AssetRecognition,
@@ -1502,6 +1511,13 @@ __all__ = [
     "PRE_LABEL_GEOMETRIES_KEY",
     "PRE_LABEL_LABEL_POLICY_KEY",
     "PRE_LABEL_SETTINGS",
+    "MAX_PRE_LABEL_RANGE",
+    "PRE_LABEL_FINGERPRINT_KEY",
+    "PRE_LABEL_RANGE_KEY",
+    "PreLabelFingerprint",
+    "PreLabelRange",
+    "assets_in_range",
+    "window_digest",
     "PRE_LABEL_PROMPT_KEY",
     "PRE_LABEL_TASK_KEY",
     "PRE_LABEL_REPLACE_KEY",

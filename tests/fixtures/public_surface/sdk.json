@@ -324,6 +324,9 @@
     "InvalidPipeline": [
       "VisionSetError"
     ],
+    "InvalidPreLabelRange": [
+      "VisionSetError"
+    ],
     "InvalidProjectionParameters": [
       "VisionSetError"
     ],
@@ -419,6 +422,9 @@
       "VisionSetError"
     ],
     "PoseAnswerMisaligned": [
+      "VisionSetError"
+    ],
+    "PreLabelInputsStale": [
       "VisionSetError"
     ],
     "PreLabelRunConflict": [
@@ -798,6 +804,7 @@
     "InvalidOutlierParameters": "INVALID_OUTLIER_PARAMETERS",
     "InvalidPartition": "INVALID_PARTITION",
     "InvalidPipeline": "INVALID_PIPELINE",
+    "InvalidPreLabelRange": "INVALID_PRE_LABEL_RANGE",
     "InvalidProjectionParameters": "INVALID_PROJECTION_PARAMETERS",
     "InvalidRepresentativenessParameters": "INVALID_REPRESENTATIVENESS_PARAMETERS",
     "InvalidReviewQueueParameters": "INVALID_REVIEW_QUEUE_PARAMETERS",
@@ -830,6 +837,7 @@
     "PipelineRevisionMismatch": "PIPELINE_REVISION_MISMATCH",
     "PipelineStageUnsupported": "PIPELINE_STAGE_UNSUPPORTED",
     "PoseAnswerMisaligned": "POSE_ANSWER_MISALIGNED",
+    "PreLabelInputsStale": "PRE_LABEL_INPUTS_STALE",
     "PreLabelRunConflict": "PRE_LABEL_RUN_CONFLICT",
     "PreLabelRunFailed": "PRE_LABEL_RUN_FAILED",
     "PreLabelRunOwnerAlive": "PRE_LABEL_RUN_OWNER_ALIVE",
@@ -1278,6 +1286,7 @@
         "confirm_pre_labeled": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "float | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "min_confidence"}], "returns": "PreLabelConfirmation"},
         "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "AnnotationJob"},
         "hold_open_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "None"},
+        "interrupted_pre_label_run": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "tuple[UUID, PreLabelFingerprint] | None"},
         "job_progress": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "dict[AssetProgress, int]"},
         "latest_pre_label_run": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "PreLabelRun | None"},
         "live_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "job_type"}], "returns": "BackgroundJob | None"},

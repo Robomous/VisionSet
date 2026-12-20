@@ -58,6 +58,7 @@ from visionset.kernel.domain.offers import (
     canonical_offers,
     legacy_offers,
 )
+from visionset.kernel.domain.pre_label_resume import PRE_LABEL_RANGE_KEY, PreLabelRange
 from visionset.kernel.domain.prediction import LabelPolicy
 from visionset.kernel.domain.schema import GeometryType
 
@@ -972,6 +973,7 @@ def pre_label_job_payload(
     prompt: ModelCapability | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     class_minimum_confidence: Mapping[str, float] | None = None,
+    asset_range: PreLabelRange | None = None,
 ) -> dict[str, JsonValue]:
     """The payload a pre-labeling job carries. Built here, read here.
 
@@ -982,7 +984,8 @@ def pre_label_job_payload(
     ``single_label`` policy, so a row launched without any of them is the row it
     always was. The batch is carried beside the job
     so a batch listing can find its runs without a join; the job is the unit the
-    run is over.
+    run is over. ``asset_range``, only when the launch named one, narrows the run
+    to that window of the job's assets.
     """
     selected: JsonValue = (
         None if geometries is None else [shape.value for shape in sorted(geometries)]
@@ -1006,6 +1009,7 @@ def pre_label_job_payload(
             if class_minimum_confidence
             else {}
         ),
+        **({} if asset_range is None else {PRE_LABEL_RANGE_KEY: asset_range.to_json()}),
     }
 
 
@@ -1018,6 +1022,7 @@ PRE_LABEL_SETTINGS: Final[tuple[tuple[str, JsonValue], ...]] = (
     (PRE_LABEL_PROMPT_KEY, None),
     (PRE_LABEL_LABEL_POLICY_KEY, LabelPolicy.MULTI_LABEL.value),
     (PRE_LABEL_CLASS_CONFIDENCE_KEY, None),
+    (PRE_LABEL_RANGE_KEY, None),
 )
 """The payload keys that decide what a pre-labeling run does, each with what its absence means.
 

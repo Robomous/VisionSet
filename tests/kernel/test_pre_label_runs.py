@@ -24,9 +24,13 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     BackgroundJobSpec,
     BackgroundJobState,
+    PreLabelFingerprint,
+    PreLabelRange,
     PreLabelRun,
+    assets_in_range,
     connection_job_payload,
     pre_label_job_payload,
+    window_digest,
 )
 from visionset.kernel.services import BatchService, JobService, WorkspaceService
 
@@ -468,3 +472,79 @@ def test_a_jobs_newest_run_is_the_one_reported(workspace: WorkspaceService) -> N
 
     assert latest is not None
     assert latest.job_id == second.id
+
+
+# --- resuming -------------------------------------------------------------------
+
+
+def _fingerprint(**overrides: object) -> PreLabelFingerprint:
+    fields: dict[str, object] = {
+        "schema_version": 1,
+        "connection_id": UUID(int=1),
+        "model_id": "acme/detector",
+        "model_revision": "abc123",
+        "minimum_confidence": 0.35,
+        "assets": window_digest([(UUID(int=2), "hash-a"), (UUID(int=3), "hash-b")]),
+    }
+    return PreLabelFingerprint.model_validate({**fields, **overrides})
+
+
+def _settled_run(
+    workspace: WorkspaceService,
+    job_id: UUID,
+    state: BackgroundJobState,
+    fingerprint: PreLabelFingerprint | None,
+) -> BackgroundJob:
+    row = enqueue_run(workspace, uuid4(), job_id)
+    workspace.job_queue.claim("w", job_id=row.id)
+    result = {} if fingerprint is None else {"fingerprint": fingerprint.to_json()}
+    workspace.job_queue.finish(
+        row.id,
+        BackgroundJobOutcome(
+            state=state,
+            result=result,  # type: ignore[arg-type]
+            error=None if state is BackgroundJobState.SUCCEEDED else "stopped",
+        ),
+        worker="w",
+    )
+    return row
+
+
+def test_the_interrupted_run_is_the_latest_that_recorded_its_inputs_unless_it_succeeded(
+    workspace: WorkspaceService,
+) -> None:
+    jobs, job_id = JobService(workspace), uuid4()
+    assert jobs.interrupted_pre_label_run(job_id) is None
+
+    stopped = _settled_run(workspace, job_id, BackgroundJobState.CANCELLED, _fingerprint())
+    _settled_run(workspace, job_id, BackgroundJobState.FAILED, None)
+    enqueue_run(workspace, uuid4(), job_id)
+    assert jobs.interrupted_pre_label_run(job_id) == (stopped.id, _fingerprint())
+    assert jobs.interrupted_pre_label_run(uuid4()) is None
+
+    workspace.job_queue.request_cancel(jobs.live_job(job_id, job_type=PRE_LABEL_JOB_TYPE).id)  # type: ignore[union-attr]
+    _settled_run(workspace, job_id, BackgroundJobState.SUCCEEDED, _fingerprint())
+    assert jobs.interrupted_pre_label_run(job_id) is None
+
+
+def test_a_fingerprint_names_each_input_that_differs() -> None:
+    recorded = _fingerprint()
+
+    assert recorded.differences(_fingerprint()) == ()
+    assert recorded.differences(
+        _fingerprint(model_revision="def456", asset_range={"start": 0, "count": 2})
+    ) == ("model_revision", "asset_range")
+    swapped = window_digest([(UUID(int=3), "hash-b"), (UUID(int=2), "hash-a")])
+    rewritten = window_digest([(UUID(int=2), "hash-a"), (UUID(int=3), "hash-c")])
+    assert recorded.differences(_fingerprint(assets=swapped)) == ("assets",)
+    assert recorded.differences(_fingerprint(assets=rewritten)) == ("assets",)
+    assert PreLabelFingerprint.read({"fingerprint": {"model_id": "x"}}) is None
+    assert PreLabelFingerprint.read({"fingerprint": recorded.to_json()}) == recorded
+
+
+def test_a_range_is_a_window_over_the_jobs_order_ending_at_its_last_asset() -> None:
+    order = [UUID(int=n) for n in range(5)]
+
+    assert assets_in_range(order, None) == tuple(order)
+    assert assets_in_range(order, PreLabelRange(start=3, count=4)) == tuple(order[3:])
+    assert assets_in_range(order, PreLabelRange(start=1, count=2)) == tuple(order[1:3])
