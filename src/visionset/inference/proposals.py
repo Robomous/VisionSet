@@ -47,7 +47,9 @@ from visionset.kernel.domain import (
     Proposal,
     ProposalOrigin,
     Task,
+    TextPrompt,
     media_type_of,
+    phrase_classes,
     proposal_id,
     require_image,
 )
@@ -86,6 +88,19 @@ class ProposalSet:
     instances_unsegmented: int = 0
 
 
+def require_phrases_alone(phrases: Mapping[str, str] | None, *, composed: bool) -> None:
+    """Phrases ask one text-prompted model; a pipeline or second stage takes none.
+
+    Raises:
+        UnsupportedPrompt: phrases are given beside a pipeline or a second stage.
+    """
+    if phrases and composed:
+        raise UnsupportedPrompt(
+            "phrases ask one text-prompted model; leave them out of a pipeline or a run "
+            "with a second stage"
+        )
+
+
 def propose(
     workspace: WorkspaceService,
     *,
@@ -99,6 +114,7 @@ def propose(
     minimum_confidence: float | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     class_minimum_confidence: Mapping[str, float] | None = None,
+    phrases: Mapping[str, str] | None = None,
     pool: ProviderPool | None = None,
 ) -> ProposalSet:
     """What the connection's model proposes for one asset of a job, written nowhere.
@@ -112,6 +128,11 @@ def propose(
     in play, each region is cut at its class's floor after mapping, a score equal
     to a floor is kept, and both floors are recorded in the origin. A floor is a
     cut on an uncalibrated score; clearing one accepts nothing.
+
+    ``phrases`` maps an open-vocabulary phrase to the class it asks for, held to the
+    pinned schema by :func:`~visionset.kernel.domain.phrase_classes`; a class asked
+    with no phrase keeps its own name, and a proposal's ``label`` is the phrase
+    the model answered under. Only a ``text_detect`` run takes phrases.
 
     A whole-image tag is never proposed where accepting it would make a second
     tag of its class on the asset, whoever wrote the first. Under
@@ -132,9 +153,12 @@ def propose(
         InferenceDeviceUnavailable: the connection's device is not on this machine.
         UnsupportedTask: the model has no offer for ``task``, or ``single_label``
             is asked of offers that do not only classify.
-        UnsupportedPrompt: no offer answers with a prompt a schema can be turned into.
+        UnsupportedPrompt: no offer answers with a prompt a schema can be turned into,
+            or ``phrases`` is given to a run not asked with ``text_detect``, holds a
+            blank phrase, or reads one phrase as two classes.
         GeometryNotProduced: ``geometries`` or ``class_geometries`` names a shape
-            the run cannot write, or a class the schema does not declare.
+            the run cannot write, or a class the schema does not declare, or
+            ``phrases`` names a class the run does not ask.
         JobNotFound: no such job in this workspace.
         BatchNotInAnnotation: the job's batch is not open for annotation.
         JobFinished: the job is completed.
@@ -144,7 +168,7 @@ def propose(
         UnsupportedMedia: the asset is a point cloud, which has no pixels to read.
         InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
             or names a class the plan does not write.
-        LabelClassNotInSchema: a per-class floor names a class the schema lacks.
+        LabelClassNotInSchema: a per-class floor or a phrase names a class the schema lacks.
     """
     class_floors = checked_class_floors(class_minimum_confidence)
     connection = InferenceConnectionService(workspace).get(connection_id)
@@ -161,6 +185,14 @@ def propose(
     schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     plan = plan_for(schema, offers, class_geometries)
     require_class_floors(schema, plan, class_floors)
+    asked = {name: name for name in plan.asked}
+    if phrases:
+        if offers.prompt is not ModelCapability.TEXT_DETECT:
+            raise UnsupportedPrompt(
+                f"phrases are asked of a text_detect run, and this one is asked with "
+                f"{offers.prompt.value}; leave phrases out, or ask with text_detect"
+            )
+        asked = phrase_classes(phrases, schema, plan.asked)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))
 
@@ -176,7 +208,7 @@ def propose(
                 asset_id=asset.id, content=content, media_type=media_type_of(asset.format)
             ),
         ),
-        prompt=prompt_for(plan.prompt, plan.asked),
+        prompt=TextPrompt(phrases=tuple(asked)) if phrases else prompt_for(plan.prompt, plan.asked),
         minimum_confidence=lowest_floor(floor, class_floors),
         task=task,
         geometries=geometries,
@@ -203,7 +235,7 @@ def propose(
     if answer is None:
         return ProposalSet(origin=origin, proposals=(), plan=plan)
 
-    classes = class_by_answer({name: name for name in plan.asked})
+    classes = class_by_answer(asked)
     admits = {one.name: one.geometries for one in plan.class_geometries}
     slots = keypoint_slots(schema)
     tagged = {

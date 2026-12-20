@@ -56,6 +56,7 @@ from visionset.kernel.domain import (
     PointPrompt,
     PredictedRegion,
     PredictionRequest,
+    RegionPrompt,
     SegmentedMask,
     ServedCapability,
     ServedFamily,
@@ -100,6 +101,12 @@ STUB_TEXT_REVISION: Final = "text-detector"
 STUB_TEXT_FAMILY: Final = "visionset_stub_text"
 """The family of the text-prompted stand-in: boxes for words, and nothing else."""
 
+STUB_VISUAL_REVISION: Final = "visual-prompt"
+"""The revision of the stand-in that answers reviewed example regions."""
+
+STUB_VISUAL_FAMILY: Final = "visionset_stub_visual"
+"""The family of the visually prompted stand-in: boxes for example regions, and nothing else."""
+
 STUB_CLASSES: Final = ("car", "person", "sign")
 """The closed vocabulary the multi-task stand-in answers in, as a closed-set model would."""
 
@@ -125,6 +132,8 @@ def stub_family_of(connection: InferenceConnection) -> str:
         return STUB_MULTI_FAMILY
     if connection.model_revision == STUB_TEXT_REVISION:
         return STUB_TEXT_FAMILY
+    if connection.model_revision == STUB_VISUAL_REVISION:
+        return STUB_VISUAL_FAMILY
     return STUB_FAMILY
 
 
@@ -228,6 +237,56 @@ class StubTextDetector:
                 asset_id=target.asset_id,
                 model_ref=self.model_ref,
                 regions=_laid_out(prompt.phrases, width=width, height=height),
+            )
+
+
+class StubVisualDetector:
+    """Implements ``ModelProvider``: one box per example region, where the example sat.
+
+    Each answer is the exemplar's own box, clipped to the target and labelled as
+    the exemplar is, so a suite can tell which example a box answered.
+    """
+
+    def __init__(self, *, connection_name: str) -> None:
+        self._connection_name = connection_name
+
+    @property
+    def model_ref(self) -> str:
+        return f"{STUB_MODEL_ID}@{STUB_VISUAL_REVISION}"
+
+    def predict(self, request: PredictionRequest) -> Iterator[AssetPrediction]:
+        """A box under each exemplar's label, in exemplar order.
+
+        Raises:
+            UnsupportedPrompt: the request asks with anything but region prompts.
+        """
+        prompt = request.prompt
+        if not isinstance(prompt, RegionPrompt):
+            raise UnsupportedPrompt(
+                f"{self.model_ref} answers region prompts; it was asked with "
+                f"{prompt.kind!r}, which it has no way to interpret"
+            )
+        for target in request.targets:
+            with Image.open(BytesIO(target.content)) as image:
+                width, height = image.width, image.height
+            regions = []
+            for exemplar in prompt.exemplars:
+                x, y, box_width, box_height = exemplar.box
+                left, top = min(max(x, 0.0), float(width)), min(max(y, 0.0), float(height))
+                right = min(x + box_width, float(width))
+                bottom = min(y + box_height, float(height))
+                if right > left and bottom > top:
+                    regions.append(
+                        PredictedRegion(
+                            label=exemplar.label,
+                            confidence=SCORE,
+                            geometry=BboxGeometry(
+                                x=left, y=top, width=right - left, height=bottom - top
+                            ),
+                        )
+                    )
+            yield AssetPrediction(
+                asset_id=target.asset_id, model_ref=self.model_ref, regions=tuple(regions)
             )
 
 
@@ -371,6 +430,15 @@ STUB_FAMILIES: Final[Mapping[str, ServedFamily]] = {
             ),
         )
     ),
+    STUB_VISUAL_FAMILY: ServedFamily(
+        offers=(
+            ServedCapability(
+                task=Task.DETECT,
+                prompt=ModelCapability.VISUAL_PROMPT,
+                produces=frozenset({GeometryType.BBOX}),
+            ),
+        )
+    ),
 }
 """The families no checkpoint declares.
 
@@ -387,6 +455,9 @@ never cross, which is the shape the offer tuples exist to declare.
 ``visionset_stub_text`` finds a box for every phrase it is asked, so it and the
 point stand-in, which also outlines a box, run a detector-and-segmenter pipeline
 end to end.
+
+``visionset_stub_visual`` answers reviewed example regions with boxes, which is
+what makes the visual-prompt path reachable without a model that serves it.
 """
 
 
@@ -404,11 +475,13 @@ class StubProvider:
 
     def build(
         self, connection: InferenceConnection, *, family: str, workspace_root: Path
-    ) -> StubSegmenter | StubTextDetector:
+    ) -> StubSegmenter | StubTextDetector | StubVisualDetector:
         if family == STUB_MULTI_FAMILY:
             return StubMultiTask(connection_name=connection.name)
         if family == STUB_TEXT_FAMILY:
             return StubTextDetector(connection_name=connection.name)
+        if family == STUB_VISUAL_FAMILY:
+            return StubVisualDetector(connection_name=connection.name)
         return StubSegmenter(connection_name=connection.name)
 
     def price(self, model_id: str, model_revision: str) -> DownloadSize:

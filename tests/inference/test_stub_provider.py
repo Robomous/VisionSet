@@ -23,17 +23,24 @@ from visionset.inference.stub_provider import (
     STUB_FAMILIES,
     STUB_FAMILY,
     STUB_MODEL_ID,
+    STUB_VISUAL_FAMILY,
+    STUB_VISUAL_REVISION,
     StubSegmenter,
+    StubVisualDetector,
 )
 from visionset.inference.weights import fetch_weights, measure
 from visionset.kernel.domain import (
+    BboxGeometry,
     ConnectionSetupState,
     ConnectionType,
     InferenceConnection,
     ModelCapability,
     PointPrompt,
+    PositiveExampleRef,
     PredictionRequest,
     PredictionTarget,
+    RegionExemplar,
+    RegionPrompt,
     TextPrompt,
 )
 from visionset.kernel.errors import InferenceConnectionNotSetUp, UnsupportedPrompt
@@ -222,3 +229,41 @@ def test_it_declares_the_capability_that_makes_the_editor_offer_the_tool() -> No
         ModelCapability.POINT_SUGGEST,
         ModelCapability.BOX_SUGGEST,
     ]
+
+
+def _exemplar(label: str, box: tuple[float, float, float, float]) -> RegionExemplar:
+    return RegionExemplar(
+        label=label,
+        reference=PositiveExampleRef(occurrence_id=uuid4(), annotation_id=uuid4()),
+        content=b"not read",
+        media_type="image/png",
+        box=box,
+    )
+
+
+def test_the_visual_stand_in_answers_each_example_where_it_sat_clipped_to_the_target(
+    tmp_path: Path,
+) -> None:
+    content = write_image(tmp_path / "target.png", size=SIZE).read_bytes()
+    prompt = RegionPrompt(
+        exemplars=(
+            _exemplar("sign", (5.0, 6.0, 10.0, 8.0)),
+            _exemplar("tree", (50.0, 40.0, 30.0, 30.0)),
+        )
+    )
+    request = PredictionRequest(
+        targets=(PredictionTarget(asset_id=uuid4(), content=content, media_type="image/png"),),
+        prompt=prompt,
+    )
+
+    (answer,) = StubVisualDetector(connection_name="visual").predict(request)
+
+    assert [(one.label, one.geometry) for one in answer.regions] == [
+        ("sign", BboxGeometry(x=5.0, y=6.0, width=10.0, height=8.0)),
+        ("tree", BboxGeometry(x=50.0, y=40.0, width=10.0, height=8.0)),
+    ]
+    assert answer.model_ref == f"{STUB_MODEL_ID}@{STUB_VISUAL_REVISION}"
+
+
+def test_the_visual_stand_in_declares_visual_prompt_only() -> None:
+    assert capabilities_of(STUB_VISUAL_FAMILY) == [ModelCapability.VISUAL_PROMPT]
