@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
+import json
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -16,7 +18,10 @@ from pathlib import Path
 from typing import Any
 
 import typer.main
+from scripts.export_wire_fixtures import SEQUENCES_PATH
 from tests.surfaces._coverage import (
+    EDITOR_SEQUENCE,
+    EDITOR_SOURCES,
     LIMITS,
     OPERATIONS,
     SEQUENCE_OPERATIONS,
@@ -31,6 +36,7 @@ from tests.surfaces._coverage import (
     Tracked,
     Verified,
 )
+from tests.surfaces._editor_fixture import replayed_routes
 from tests.surfaces._sdk_coverage import (
     DATA_CLASSES,
     FUNCTIONS,
@@ -43,7 +49,8 @@ from tests.surfaces._sdk_coverage import (
 )
 
 SURFACES = ("sdk", "rest", "cli", "mcp")
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "export_public_surface.py"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPO_ROOT / "scripts" / "export_public_surface.py"
 
 
 @dataclass(frozen=True)
@@ -55,7 +62,10 @@ class Live:
     ``mcp_destructive`` the subset that exists only when the server is started to allow it.
     ``sequence`` is every ``(surface, name)`` of sequence auto-labeling: the routes under
     ``/sequence-proposals``, the ``sequence`` commands, the tools of ``visionset.mcp.sequences``
-    and the public methods of ``SequenceLabeling``.
+    and the public methods of ``SequenceLabeling``. ``rest_routes`` is every
+    ``(operationId, METHOD, path)``; ``editor`` every ``(hook, METHOD, path)`` a hook in
+    ``EDITOR_SOURCES`` sends, and ``editor_replayed`` every ``(METHOD, path)`` route the committed
+    editor fixture replays.
     """
 
     rest: frozenset[str]
@@ -65,6 +75,9 @@ class Live:
     sdk_data: frozenset[str] = frozenset()
     mcp_destructive: frozenset[str] = frozenset()
     sequence: frozenset[tuple[str, str]] = frozenset()
+    rest_routes: frozenset[tuple[str, str, str]] = frozenset()
+    editor: frozenset[tuple[str, str, str]] = frozenset()
+    editor_replayed: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -157,12 +170,55 @@ def live_sequence(paths: Mapping[str, Any], cli: frozenset[str]) -> frozenset[tu
     return frozenset(found)
 
 
+def live_rest_routes(paths: Mapping[str, Any]) -> frozenset[tuple[str, str, str]]:
+    return frozenset(
+        (operation["operationId"], method.upper(), path)
+        for path, methods in paths.items()
+        for method, operation in methods.items()
+    )
+
+
+_HOOK = re.compile(r"^export (?:function|const) (\w+)", re.MULTILINE)
+_CALL = re.compile(r"client\.(GET|POST|PUT|PATCH|DELETE)\(\s*[\"'`]([^\"'`]+)[\"'`]")
+_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+
+
+def live_editor(sources: tuple[str, ...] = EDITOR_SOURCES) -> frozenset[tuple[str, str, str]]:
+    found: set[tuple[str, str, str]] = set()
+    for source in sources:
+        text = _COMMENT.sub("", (REPO_ROOT / source).read_text(encoding="utf-8"))
+        hooks = list(_HOOK.finditer(text))
+        for hook, after in zip(hooks, [*hooks[1:], None], strict=True):
+            body = text[hook.end() : after.start() if after else len(text)]
+            found |= {(hook.group(1), m.group(1), m.group(2)) for m in _CALL.finditer(body)}
+    return frozenset(found)
+
+
+def live_editor_replayed(
+    routes: frozenset[tuple[str, str, str]],
+) -> frozenset[tuple[str, str]]:
+    fixture = json.loads((REPO_ROOT / SEQUENCES_PATH).read_text(encoding="utf-8"))
+    return replayed_routes(fixture, ((method, path) for _, method, path in routes))
+
+
 def live() -> Live:
     paths = _openapi_paths()
     cli = live_cli()
     mcp, destructive = live_mcp()
     sdk, data = live_sdk()
-    return Live(live_rest(paths), cli, mcp, sdk, data, destructive, live_sequence(paths, cli))
+    routes = live_rest_routes(paths)
+    return Live(
+        live_rest(paths),
+        cli,
+        mcp,
+        sdk,
+        data,
+        destructive,
+        live_sequence(paths, cli),
+        routes,
+        live_editor(),
+        live_editor_replayed(routes),
+    )
 
 
 def sdk_members(
@@ -204,6 +260,7 @@ def violations(
     data_classes: frozenset[str] = DATA_CLASSES,
     sequence_operations: tuple[str, ...] = SEQUENCE_OPERATIONS,
     sequence_sdk_only: Mapping[str, str] = SEQUENCE_SDK_ONLY,
+    editor_rows: Mapping[str, Stance] = EDITOR_SEQUENCE,
 ) -> list[str]:
     out: list[str] = []
     out += [f"undeclared REST operation: {op}" for op in sorted(found.rest - operations.keys())]
@@ -212,6 +269,9 @@ def violations(
     out += _mcp_exposure_violations(found, destructive)
     out += sequence_violations(
         found, runs, operations, bound, sequence_operations, sequence_sdk_only
+    )
+    out += editor_sequence_violations(
+        found, operations, bound, sequence_operations, editor_rows, limits
     )
 
     claimed = {"cli": set[str](), "mcp": set[str]()}
@@ -385,6 +445,65 @@ def sequence_violations(
     out += [
         f"sequence entry {surface} {name!r} belongs to no sequence operation"
         for surface, name in sorted(unclaimed)
+    ]
+    return out
+
+
+def editor_sequence_violations(
+    found: Live,
+    operations: Mapping[str, Operation],
+    bound: Mapping[str, tuple[str, ...]],
+    keys: tuple[str, ...],
+    editor_rows: Mapping[str, Stance],
+    limits: Mapping[str, Limit],
+) -> list[str]:
+    """The editor sends each sequence row's REST request from the hook it names, and replays it.
+
+    A row the editor offers names the hook that sends exactly that row's REST route, and the
+    route is among the exchanges the editor fixture replays; any other row names a limit or a
+    reason. The editor cannot offer what REST does not, and a hook in ``EDITOR_SOURCES`` that
+    sends a sequence route no row names it for fails.
+    """
+    out: list[str] = []
+    routes = {operation_id: (method, path) for operation_id, method, path in found.rest_routes}
+    sequence_routes: set[tuple[str, str]] = set()
+    claimed: set[tuple[str, str, str]] = set()
+    for key in keys:
+        operation = operations.get(key)
+        if operation is None:
+            continue
+        rest = stance(key, operation, "rest", bound)
+        route = routes.get(rest.name) if isinstance(rest, Offered) else None
+        if route is not None:
+            sequence_routes.add(route)
+        declared = editor_rows.get(key)
+        if isinstance(declared, Offered):
+            if route is None:
+                out.append(f"editor sequence operation {key}: the editor offers what REST does not")
+                continue
+            claimed.add((declared.name, *route))
+            if (declared.name, *route) not in found.editor:
+                out.append(
+                    f"editor sequence operation {key}: hook {declared.name!r} does not send"
+                    f" {' '.join(route)}"
+                )
+            if route not in found.editor_replayed:
+                out.append(
+                    f"editor sequence operation {key}: no recorded exchange replays"
+                    f" {' '.join(route)}"
+                )
+        elif isinstance(declared, Intended):
+            if declared.limit not in limits:
+                out.append(f"editor sequence operation {key}: unknown limit {declared.limit!r}")
+        elif not isinstance(declared, NotApplicable):
+            out.append(
+                f"editor sequence operation {key}: the editor states neither a hook nor a"
+                " named reason"
+            )
+    out += [
+        f"editor hook {hook!r} sends {method} {path}, which no sequence row names it for"
+        for hook, method, path in sorted(found.editor)
+        if (method, path) in sequence_routes and (hook, method, path) not in claimed
     ]
     return out
 

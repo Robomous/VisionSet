@@ -1,0 +1,1308 @@
+{
+  "scenarios": [
+    {
+      "arguments": {
+        "connection": "connection",
+        "direction": "forward",
+        "end": 5,
+        "job": "job-b",
+        "seeds": [
+          [
+            "occ-3",
+            "spare-3"
+          ]
+        ],
+        "start": 3
+      },
+      "exchanges": [
+        {
+          "body": {
+            "connection_id": "<connection>",
+            "direction": "forward",
+            "end": 5,
+            "runtime": null,
+            "seeds": [
+              {
+                "annotation_id": "<spare-3>",
+                "occurrence_id": "<occ-3>"
+              }
+            ],
+            "source_id": "<source>",
+            "start": 3
+          },
+          "method": "POST",
+          "path": "/jobs/<job-b>/sequence-proposals",
+          "response": {
+            "attempt": 0,
+            "cancel_requested": false,
+            "created_at": "2026-01-01T00:00:00Z",
+            "error": null,
+            "error_code": null,
+            "failures": [],
+            "finished_at": null,
+            "id": "<run>",
+            "processed": 0,
+            "result": {},
+            "started_at": null,
+            "state": "queued",
+            "total": null,
+            "type": "annotation.sequence_proposal"
+          },
+          "status": 202
+        },
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-b>/sequence-proposals/<run>",
+          "response": {
+            "done": 3,
+            "error_code": null,
+            "id": "<run>",
+            "outcome": "completed",
+            "proposals": {
+              "discarded": 0,
+              "frames_run": 3,
+              "origin": {
+                "algorithm": "nearest_seed_v1",
+                "connection_id": "<connection>",
+                "direction": "forward",
+                "end": 5,
+                "job_id": "<job-b>",
+                "known": [],
+                "label_class": "car",
+                "model_id": "visionset/stub-segmenter",
+                "model_ref": "acme/video@1",
+                "model_revision": "multitask",
+                "runtime": null,
+                "schema_version": 1,
+                "seeds": [
+                  {
+                    "annotation_id": "<spare-3>",
+                    "asset_id": "<asset-3>",
+                    "geometry_type": "bbox",
+                    "label_class": "car",
+                    "occurrence_id": "<occ-3>",
+                    "position": 3,
+                    "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                    "source_id": "<source>"
+                  }
+                ],
+                "source_id": "<source>",
+                "start": 3
+              },
+              "proposals": [
+                {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<id-1>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<id-2>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                }
+              ],
+              "skipped": []
+            },
+            "state": "succeeded",
+            "total": 3,
+            "unanswered": 0
+          },
+          "status": 200
+        }
+      ],
+      "name": "sequences-propose",
+      "refusal": null,
+      "verb": "sequence_propose"
+    },
+    {
+      "arguments": {
+        "connection": "connection",
+        "direction": "forward",
+        "end": 5,
+        "job": "job-b",
+        "seeds": [
+          [
+            "occ-2",
+            "spare-2"
+          ]
+        ],
+        "start": 2
+      },
+      "exchanges": [
+        {
+          "body": {
+            "connection_id": "<connection>",
+            "direction": "forward",
+            "end": 5,
+            "runtime": null,
+            "seeds": [
+              {
+                "annotation_id": "<spare-2>",
+                "occurrence_id": "<occ-2>"
+              }
+            ],
+            "source_id": "<source>",
+            "start": 2
+          },
+          "method": "POST",
+          "path": "/jobs/<job-b>/sequence-proposals",
+          "response": {
+            "code": "ASSET_NOT_IN_JOB",
+            "detail": null,
+            "message": "job <job-b> does not carry asset <asset-2>; a job's assets are fixed when its batch is approved"
+          },
+          "status": 404
+        }
+      ],
+      "name": "sequences-propose-seed-outside-the-job",
+      "refusal": "ASSET_NOT_IN_JOB",
+      "verb": "sequence_propose"
+    },
+    {
+      "arguments": {
+        "job": "job-a",
+        "run": "run"
+      },
+      "exchanges": [
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-a>/sequence-proposals/<run>",
+          "response": {
+            "code": "BACKGROUND_JOB_NOT_FOUND",
+            "detail": null,
+            "message": "no sequence propose run <run> of job <job-a>"
+          },
+          "status": 404
+        }
+      ],
+      "name": "sequences-run-of-another-job",
+      "refusal": "BACKGROUND_JOB_NOT_FOUND",
+      "verb": "sequence_run"
+    },
+    {
+      "arguments": {
+        "job": "job-b",
+        "run": "run"
+      },
+      "exchanges": [
+        {
+          "body": null,
+          "method": "POST",
+          "path": "/background-jobs/<run>/cancel",
+          "response": {
+            "attempt": 0,
+            "cancel_requested": true,
+            "created_at": "2026-01-01T00:00:00Z",
+            "error": null,
+            "error_code": null,
+            "failures": [],
+            "finished_at": "2026-01-01T00:00:00Z",
+            "id": "<run>",
+            "processed": 0,
+            "result": {},
+            "started_at": null,
+            "state": "cancelled",
+            "total": null,
+            "type": "annotation.sequence_proposal"
+          },
+          "status": 200
+        },
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-b>/sequence-proposals/<run>",
+          "response": {
+            "done": null,
+            "error_code": null,
+            "id": "<run>",
+            "outcome": null,
+            "proposals": null,
+            "state": "cancelled",
+            "total": null,
+            "unanswered": 0
+          },
+          "status": 200
+        }
+      ],
+      "name": "sequences-cancel-queued",
+      "refusal": null,
+      "verb": "sequence_cancel"
+    },
+    {
+      "arguments": {
+        "job": "job-b",
+        "rejected": [
+          1
+        ],
+        "run": "run"
+      },
+      "exchanges": [
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-b>/sequence-proposals/<run>",
+          "response": {
+            "done": 3,
+            "error_code": null,
+            "id": "<run>",
+            "outcome": "completed",
+            "proposals": {
+              "discarded": 0,
+              "frames_run": 3,
+              "origin": {
+                "algorithm": "nearest_seed_v1",
+                "connection_id": "<connection>",
+                "direction": "forward",
+                "end": 5,
+                "job_id": "<job-b>",
+                "known": [],
+                "label_class": "car",
+                "model_id": "visionset/stub-segmenter",
+                "model_ref": "acme/video@1",
+                "model_revision": "multitask",
+                "runtime": null,
+                "schema_version": 1,
+                "seeds": [
+                  {
+                    "annotation_id": "<spare-3>",
+                    "asset_id": "<asset-3>",
+                    "geometry_type": "bbox",
+                    "label_class": "car",
+                    "occurrence_id": "<occ-3>",
+                    "position": 3,
+                    "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                    "source_id": "<source>"
+                  }
+                ],
+                "source_id": "<source>",
+                "start": 3
+              },
+              "proposals": [
+                {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<id-1>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<id-2>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                }
+              ],
+              "skipped": []
+            },
+            "state": "succeeded",
+            "total": 3,
+            "unanswered": 0
+          },
+          "status": 200
+        },
+        {
+          "body": {
+            "origin": {
+              "algorithm": "nearest_seed_v1",
+              "connection_id": "<connection>",
+              "direction": "forward",
+              "end": 5,
+              "job_id": "<job-b>",
+              "known": [],
+              "label_class": "car",
+              "model_id": "visionset/stub-segmenter",
+              "model_ref": "acme/video@1",
+              "model_revision": "multitask",
+              "runtime": null,
+              "schema_version": 1,
+              "seeds": [
+                {
+                  "annotation_id": "<spare-3>",
+                  "asset_id": "<asset-3>",
+                  "geometry_type": "bbox",
+                  "label_class": "car",
+                  "occurrence_id": "<occ-3>",
+                  "position": 3,
+                  "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                  "source_id": "<source>"
+                }
+              ],
+              "source_id": "<source>",
+              "start": 3
+            },
+            "proposals": [
+              {
+                "asset_id": "<asset-4>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 1.5,
+                  "y": 1.0
+                },
+                "id": "<id-1>",
+                "occurrence_id": "<occ-4>",
+                "position": 4,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              },
+              {
+                "asset_id": "<asset-5>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 2.0,
+                  "y": 1.0
+                },
+                "id": "<id-2>",
+                "occurrence_id": "<occ-5>",
+                "position": 5,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              }
+            ],
+            "rejected": [
+              "<id-2>"
+            ]
+          },
+          "method": "POST",
+          "path": "/jobs/<job-b>/sequence-proposals/review",
+          "response": {
+            "proposals": [
+              {
+                "proposal": {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<id-1>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                "status": "pending"
+              },
+              {
+                "proposal": {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<id-2>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                "status": "rejected"
+              }
+            ]
+          },
+          "status": 200
+        }
+      ],
+      "name": "sequences-review",
+      "refusal": null,
+      "verb": "sequence_review"
+    },
+    {
+      "arguments": {
+        "job": "job-b",
+        "rejected": [],
+        "run": "run"
+      },
+      "exchanges": [
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-b>/sequence-proposals/<run>",
+          "response": {
+            "done": 3,
+            "error_code": null,
+            "id": "<run>",
+            "outcome": "completed",
+            "proposals": {
+              "discarded": 0,
+              "frames_run": 3,
+              "origin": {
+                "algorithm": "nearest_seed_v1",
+                "connection_id": "<connection>",
+                "direction": "forward",
+                "end": 5,
+                "job_id": "<job-b>",
+                "known": [],
+                "label_class": "car",
+                "model_id": "visionset/stub-segmenter",
+                "model_ref": "acme/video@1",
+                "model_revision": "multitask",
+                "runtime": null,
+                "schema_version": 1,
+                "seeds": [
+                  {
+                    "annotation_id": "<spare-3>",
+                    "asset_id": "<asset-3>",
+                    "geometry_type": "bbox",
+                    "label_class": "car",
+                    "occurrence_id": "<occ-3>",
+                    "position": 3,
+                    "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                    "source_id": "<source>"
+                  }
+                ],
+                "source_id": "<source>",
+                "start": 3
+              },
+              "proposals": [
+                {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<id-1>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<id-2>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                }
+              ],
+              "skipped": []
+            },
+            "state": "succeeded",
+            "total": 3,
+            "unanswered": 0
+          },
+          "status": 200
+        },
+        {
+          "body": {
+            "origin": {
+              "algorithm": "nearest_seed_v1",
+              "connection_id": "<connection>",
+              "direction": "forward",
+              "end": 5,
+              "job_id": "<job-b>",
+              "known": [],
+              "label_class": "car",
+              "model_id": "visionset/stub-segmenter",
+              "model_ref": "acme/video@1",
+              "model_revision": "multitask",
+              "runtime": null,
+              "schema_version": 1,
+              "seeds": [
+                {
+                  "annotation_id": "<spare-3>",
+                  "asset_id": "<asset-3>",
+                  "geometry_type": "bbox",
+                  "label_class": "car",
+                  "occurrence_id": "<occ-3>",
+                  "position": 3,
+                  "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                  "source_id": "<source>"
+                }
+              ],
+              "source_id": "<source>",
+              "start": 3
+            },
+            "proposals": [
+              {
+                "asset_id": "<asset-4>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 1.5,
+                  "y": 1.0
+                },
+                "id": "<id-1>",
+                "occurrence_id": "<occ-4>",
+                "position": 4,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              },
+              {
+                "asset_id": "<asset-5>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 2.0,
+                  "y": 1.0
+                },
+                "id": "<id-2>",
+                "occurrence_id": "<occ-5>",
+                "position": 5,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              }
+            ],
+            "rejected": []
+          },
+          "method": "POST",
+          "path": "/jobs/<job-b>/sequence-proposals/review",
+          "response": {
+            "proposals": [
+              {
+                "proposal": {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<id-1>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                "status": "stale"
+              },
+              {
+                "proposal": {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<id-2>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                "status": "stale"
+              }
+            ]
+          },
+          "status": 200
+        }
+      ],
+      "name": "sequences-review-stale",
+      "refusal": null,
+      "verb": "sequence_review"
+    },
+    {
+      "arguments": {
+        "edit": null,
+        "job": "job-b",
+        "run": "run"
+      },
+      "exchanges": [
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-b>/sequence-proposals/<run>",
+          "response": {
+            "done": 3,
+            "error_code": null,
+            "id": "<run>",
+            "outcome": "completed",
+            "proposals": {
+              "discarded": 0,
+              "frames_run": 3,
+              "origin": {
+                "algorithm": "nearest_seed_v1",
+                "connection_id": "<connection>",
+                "direction": "forward",
+                "end": 5,
+                "job_id": "<job-b>",
+                "known": [],
+                "label_class": "car",
+                "model_id": "visionset/stub-segmenter",
+                "model_ref": "acme/video@1",
+                "model_revision": "multitask",
+                "runtime": null,
+                "schema_version": 1,
+                "seeds": [
+                  {
+                    "annotation_id": "<spare-3>",
+                    "asset_id": "<asset-3>",
+                    "geometry_type": "bbox",
+                    "label_class": "car",
+                    "occurrence_id": "<occ-3>",
+                    "position": 3,
+                    "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                    "source_id": "<source>"
+                  }
+                ],
+                "source_id": "<source>",
+                "start": 3
+              },
+              "proposals": [
+                {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<new-box-4-0>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<new-box-5-0>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                }
+              ],
+              "skipped": []
+            },
+            "state": "succeeded",
+            "total": 3,
+            "unanswered": 0
+          },
+          "status": 200
+        },
+        {
+          "body": {
+            "origin": {
+              "algorithm": "nearest_seed_v1",
+              "connection_id": "<connection>",
+              "direction": "forward",
+              "end": 5,
+              "job_id": "<job-b>",
+              "known": [],
+              "label_class": "car",
+              "model_id": "visionset/stub-segmenter",
+              "model_ref": "acme/video@1",
+              "model_revision": "multitask",
+              "runtime": null,
+              "schema_version": 1,
+              "seeds": [
+                {
+                  "annotation_id": "<spare-3>",
+                  "asset_id": "<asset-3>",
+                  "geometry_type": "bbox",
+                  "label_class": "car",
+                  "occurrence_id": "<occ-3>",
+                  "position": 3,
+                  "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                  "source_id": "<source>"
+                }
+              ],
+              "source_id": "<source>",
+              "start": 3
+            },
+            "proposals": [
+              {
+                "asset_id": "<asset-4>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 1.5,
+                  "y": 1.0
+                },
+                "id": "<new-box-4-0>",
+                "occurrence_id": "<occ-4>",
+                "position": 4,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              },
+              {
+                "asset_id": "<asset-5>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 2.0,
+                  "y": 1.0
+                },
+                "id": "<new-box-5-0>",
+                "occurrence_id": "<occ-5>",
+                "position": 5,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              }
+            ]
+          },
+          "method": "POST",
+          "path": "/jobs/<job-b>/sequence-proposals/accept",
+          "response": {
+            "already_accepted": 0,
+            "written": [
+              {
+                "asset_id": "<asset-4>",
+                "attributes": {},
+                "confidence": 0.75,
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 1.5,
+                  "y": 1.0
+                },
+                "id": "<new-box-4-0>",
+                "inference": {
+                  "components": [],
+                  "minimum_confidence": null,
+                  "model_id": "visionset/stub-segmenter",
+                  "model_revision": "multitask",
+                  "prompt": null,
+                  "runtime": null,
+                  "task": "detect"
+                },
+                "job_id": "<job-b>",
+                "label_class": "car",
+                "model_ref": "acme/video@1",
+                "provenance": "model",
+                "schema_version": 1
+              },
+              {
+                "asset_id": "<asset-5>",
+                "attributes": {},
+                "confidence": 0.75,
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 2.0,
+                  "y": 1.0
+                },
+                "id": "<new-box-5-0>",
+                "inference": {
+                  "components": [],
+                  "minimum_confidence": null,
+                  "model_id": "visionset/stub-segmenter",
+                  "model_revision": "multitask",
+                  "prompt": null,
+                  "runtime": null,
+                  "task": "detect"
+                },
+                "job_id": "<job-b>",
+                "label_class": "car",
+                "model_ref": "acme/video@1",
+                "provenance": "model",
+                "schema_version": 1
+              }
+            ]
+          },
+          "status": 200
+        }
+      ],
+      "name": "sequences-accept",
+      "refusal": null,
+      "verb": "sequence_accept"
+    },
+    {
+      "arguments": {
+        "edit": null,
+        "job": "job-b",
+        "run": "run"
+      },
+      "exchanges": [
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-b>/sequence-proposals/<run>",
+          "response": {
+            "done": 3,
+            "error_code": null,
+            "id": "<run>",
+            "outcome": "completed",
+            "proposals": {
+              "discarded": 0,
+              "frames_run": 3,
+              "origin": {
+                "algorithm": "nearest_seed_v1",
+                "connection_id": "<connection>",
+                "direction": "forward",
+                "end": 5,
+                "job_id": "<job-b>",
+                "known": [],
+                "label_class": "car",
+                "model_id": "visionset/stub-segmenter",
+                "model_ref": "acme/video@1",
+                "model_revision": "multitask",
+                "runtime": null,
+                "schema_version": 1,
+                "seeds": [
+                  {
+                    "annotation_id": "<spare-3>",
+                    "asset_id": "<asset-3>",
+                    "geometry_type": "bbox",
+                    "label_class": "car",
+                    "occurrence_id": "<occ-3>",
+                    "position": 3,
+                    "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                    "source_id": "<source>"
+                  }
+                ],
+                "source_id": "<source>",
+                "start": 3
+              },
+              "proposals": [
+                {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<id-1>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<id-2>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                }
+              ],
+              "skipped": []
+            },
+            "state": "succeeded",
+            "total": 3,
+            "unanswered": 0
+          },
+          "status": 200
+        },
+        {
+          "body": {
+            "origin": {
+              "algorithm": "nearest_seed_v1",
+              "connection_id": "<connection>",
+              "direction": "forward",
+              "end": 5,
+              "job_id": "<job-b>",
+              "known": [],
+              "label_class": "car",
+              "model_id": "visionset/stub-segmenter",
+              "model_ref": "acme/video@1",
+              "model_revision": "multitask",
+              "runtime": null,
+              "schema_version": 1,
+              "seeds": [
+                {
+                  "annotation_id": "<spare-3>",
+                  "asset_id": "<asset-3>",
+                  "geometry_type": "bbox",
+                  "label_class": "car",
+                  "occurrence_id": "<occ-3>",
+                  "position": 3,
+                  "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                  "source_id": "<source>"
+                }
+              ],
+              "source_id": "<source>",
+              "start": 3
+            },
+            "proposals": [
+              {
+                "asset_id": "<asset-4>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 1.5,
+                  "y": 1.0
+                },
+                "id": "<id-1>",
+                "occurrence_id": "<occ-4>",
+                "position": 4,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              },
+              {
+                "asset_id": "<asset-5>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 2.0,
+                  "y": 1.0
+                },
+                "id": "<id-2>",
+                "occurrence_id": "<occ-5>",
+                "position": 5,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              }
+            ]
+          },
+          "method": "POST",
+          "path": "/jobs/<job-b>/sequence-proposals/accept",
+          "response": {
+            "code": "PROPOSAL_STALE",
+            "detail": null,
+            "message": "connection <connection> no longer exists, so the model these proposals came from cannot be confirmed; propose again"
+          },
+          "status": 409
+        }
+      ],
+      "name": "sequences-accept-stale",
+      "refusal": "PROPOSAL_STALE",
+      "verb": "sequence_accept"
+    },
+    {
+      "arguments": {
+        "edit": null,
+        "job": "job-b",
+        "run": "run"
+      },
+      "exchanges": [
+        {
+          "body": null,
+          "method": "GET",
+          "path": "/jobs/<job-b>/sequence-proposals/<run>",
+          "response": {
+            "done": 3,
+            "error_code": null,
+            "id": "<run>",
+            "outcome": "completed",
+            "proposals": {
+              "discarded": 0,
+              "frames_run": 3,
+              "origin": {
+                "algorithm": "nearest_seed_v1",
+                "connection_id": "<connection>",
+                "direction": "forward",
+                "end": 5,
+                "job_id": "<job-b>",
+                "known": [],
+                "label_class": "car",
+                "model_id": "visionset/stub-segmenter",
+                "model_ref": "acme/video@1",
+                "model_revision": "multitask",
+                "runtime": null,
+                "schema_version": 1,
+                "seeds": [
+                  {
+                    "annotation_id": "<spare-3>",
+                    "asset_id": "<asset-3>",
+                    "geometry_type": "bbox",
+                    "label_class": "car",
+                    "occurrence_id": "<occ-3>",
+                    "position": 3,
+                    "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                    "source_id": "<source>"
+                  }
+                ],
+                "source_id": "<source>",
+                "start": 3
+              },
+              "proposals": [
+                {
+                  "asset_id": "<asset-4>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 1.5,
+                    "y": 1.0
+                  },
+                  "id": "<id-1>",
+                  "occurrence_id": "<occ-4>",
+                  "position": 4,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                },
+                {
+                  "asset_id": "<asset-5>",
+                  "attributes": {},
+                  "confidence": 0.75,
+                  "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                  "geometry": {
+                    "height": 5.0,
+                    "type": "bbox",
+                    "width": 5.0,
+                    "x": 2.0,
+                    "y": 1.0
+                  },
+                  "id": "<id-2>",
+                  "occurrence_id": "<occ-5>",
+                  "position": 5,
+                  "rank": 0,
+                  "seed_annotation_id": "<spare-3>",
+                  "seed_occurrence_id": "<occ-3>"
+                }
+              ],
+              "skipped": []
+            },
+            "state": "succeeded",
+            "total": 3,
+            "unanswered": 0
+          },
+          "status": 200
+        },
+        {
+          "body": {
+            "origin": {
+              "algorithm": "nearest_seed_v1",
+              "connection_id": "<connection>",
+              "direction": "forward",
+              "end": 5,
+              "job_id": "<job-b>",
+              "known": [],
+              "label_class": "car",
+              "model_id": "visionset/stub-segmenter",
+              "model_ref": "acme/video@1",
+              "model_revision": "multitask",
+              "runtime": null,
+              "schema_version": 1,
+              "seeds": [
+                {
+                  "annotation_id": "<spare-3>",
+                  "asset_id": "<asset-3>",
+                  "geometry_type": "bbox",
+                  "label_class": "car",
+                  "occurrence_id": "<occ-3>",
+                  "position": 3,
+                  "revision": "bc0d883ed60883d639d046022dbb1b41233c695d539a3be6579645222cbd75a5",
+                  "source_id": "<source>"
+                }
+              ],
+              "source_id": "<source>",
+              "start": 3
+            },
+            "proposals": [
+              {
+                "asset_id": "<asset-4>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "455ea80e64d6f7ba121fe6b7dcbfad923440ac58516075414857f594849433e6",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 1.5,
+                  "y": 1.0
+                },
+                "id": "<id-1>",
+                "occurrence_id": "<occ-4>",
+                "position": 4,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              },
+              {
+                "asset_id": "<asset-5>",
+                "attributes": {},
+                "confidence": 0.75,
+                "content_hash": "2a2ee84a86f420cbd341cb6145fc91b50b9b6e0a919a4ec0c2ad6aac78fd8cf2",
+                "geometry": {
+                  "height": 5.0,
+                  "type": "bbox",
+                  "width": 5.0,
+                  "x": 2.0,
+                  "y": 1.0
+                },
+                "id": "<id-2>",
+                "occurrence_id": "<occ-5>",
+                "position": 5,
+                "rank": 0,
+                "seed_annotation_id": "<spare-3>",
+                "seed_occurrence_id": "<occ-3>"
+              }
+            ]
+          },
+          "method": "POST",
+          "path": "/jobs/<job-b>/sequence-proposals/accept",
+          "response": {
+            "code": "ANNOTATION_NOT_FOUND",
+            "detail": null,
+            "message": "no annotation <spare-3> in workspace 'ws'"
+          },
+          "status": 404
+        }
+      ],
+      "name": "sequences-accept-seed-deleted",
+      "refusal": "ANNOTATION_NOT_FOUND",
+      "verb": "sequence_accept"
+    }
+  ]
+}

@@ -8,22 +8,27 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from tests.surfaces import _coverage_check as check
 from tests.surfaces._coverage import (
+    EDITOR_SEQUENCE,
     LIMITS,
     OPERATIONS,
     SEQUENCE_OPERATIONS,
     SEQUENCE_SDK_ONLY,
+    Intended,
     Limit,
     NotApplicable,
     Offered,
     Operation,
     Pending,
+    Stance,
     Tracked,
     Verified,
 )
+from tests.surfaces._editor_fixture import route_of
 from tests.surfaces._sdk_coverage import SDK_BINDINGS, Binding, Implements, Role, SdkOnly
 from tests.surfaces.test_surface_coverage import read_doc, scenario_runs
 
@@ -367,3 +372,106 @@ def test_a_vanished_sequence_sdk_member_is_stale(live: check.Live) -> None:
 def test_a_sequence_sdk_only_member_needs_a_reason(live: check.Live) -> None:
     out = _sequence(live, sdk_only={**SEQUENCE_SDK_ONLY, "SequenceLabeling.check": " "})
     assert out == ["sequence sdk-only SequenceLabeling.check states no reason"]
+
+
+REVIEW = ("POST", "/jobs/{job_id}/sequence-proposals/review")
+RUN = ("GET", "/jobs/{job_id}/sequence-proposals/{run_id}")
+CANCEL = ("POST", "/background-jobs/{job_id}/cancel")
+
+
+def _editor(
+    live: check.Live,
+    *,
+    rows: Mapping[str, Stance] = EDITOR_SEQUENCE,
+    operations: Mapping[str, Operation] = OPERATIONS,
+) -> list[str]:
+    return check.editor_sequence_violations(
+        live, operations, check.sdk_members(), SEQUENCE_OPERATIONS, rows, LIMITS
+    )
+
+
+def test_the_editor_sends_and_replays_every_sequence_operation(live: check.Live) -> None:
+    assert {(method, path) for _, method, path in live.editor} >= {REVIEW, RUN, CANCEL}
+    assert _editor(live) == []
+
+
+def test_an_editor_hook_that_stops_sending_its_route_fails(live: check.Live) -> None:
+    out = _editor(replace(live, editor=live.editor - {("useSequenceReview", *REVIEW)}))
+    assert out == [
+        "editor sequence operation review_sequence_proposals: hook 'useSequenceReview' does not"
+        " send POST /jobs/{job_id}/sequence-proposals/review"
+    ]
+
+
+def test_an_editor_route_no_recorded_exchange_replays_fails(live: check.Live) -> None:
+    out = _editor(replace(live, editor_replayed=live.editor_replayed - {CANCEL}))
+    assert out == [
+        "editor sequence operation cancel_sequence_run: no recorded exchange replays"
+        " POST /background-jobs/{job_id}/cancel"
+    ]
+
+
+@pytest.mark.parametrize("gap", [None, Tracked(1)], ids=["absent", "tracked"])
+def test_an_editor_row_states_a_hook_or_a_reason(live: check.Live, gap: Tracked | None) -> None:
+    rows = {k: v for k, v in EDITOR_SEQUENCE.items() if k != "get_sequence_run"}
+    if gap is not None:
+        rows["get_sequence_run"] = gap
+    assert _editor(live, rows=rows) == [
+        "editor sequence operation get_sequence_run: the editor states neither a hook nor a"
+        " named reason",
+        "editor hook 'useSequenceRun' sends GET /jobs/{job_id}/sequence-proposals/{run_id},"
+        " which no sequence row names it for",
+    ]
+
+
+def test_an_editor_limit_must_be_a_known_one(live: check.Live) -> None:
+    rows = {**EDITOR_SEQUENCE, "get_sequence_run": Intended("no-such-limit")}
+    assert _editor(live, rows=rows)[0] == (
+        "editor sequence operation get_sequence_run: unknown limit 'no-such-limit'"
+    )
+
+
+def test_the_editor_cannot_offer_what_rest_does_not(live: check.Live) -> None:
+    row = replace(OPERATIONS["cancel_sequence_run"], rest=NotApplicable("narrowed for the test"))
+    out = _editor(live, operations={**OPERATIONS, "cancel_sequence_run": row})
+    assert out == [
+        "editor sequence operation cancel_sequence_run: the editor offers what REST does not"
+    ]
+
+
+def test_a_new_editor_hook_sending_a_sequence_route_must_be_named(live: check.Live) -> None:
+    added = {("useRepropagate", "POST", "/jobs/{job_id}/sequence-proposals")}
+    assert _editor(replace(live, editor=live.editor | added)) == [
+        "editor hook 'useRepropagate' sends POST /jobs/{job_id}/sequence-proposals, which no"
+        " sequence row names it for"
+    ]
+
+
+def test_the_editor_scan_reads_calls_and_const_hooks_and_ignores_comments(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "hooks.ts"
+    source.write_text(
+        "export const useArrow = () => client.PUT(`/c`);\n"
+        "export function useFn() {\n"
+        '  // client.POST("/a")\n'
+        '  /* client.GET("/b") */\n'
+        '  return client.GET("/d");\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    assert check.live_editor((str(source),)) == {
+        ("useArrow", "PUT", "/c"),
+        ("useFn", "GET", "/d"),
+    }
+
+
+def test_a_recorded_path_resolves_to_its_most_literal_route() -> None:
+    routes = [RUN, REVIEW, ("GET", "/jobs/{job_id}/sequence-proposals/review")]
+    assert route_of("POST", "/jobs/<job-b>/sequence-proposals/review", routes) == REVIEW
+    assert route_of("GET", "/jobs/<job-b>/sequence-proposals/<run>", routes) == RUN
+    assert route_of("GET", "/jobs/<job-b>/sequence-proposals/review", routes) == (
+        "GET",
+        "/jobs/{job_id}/sequence-proposals/review",
+    )
+    assert route_of("DELETE", "/jobs/<job-b>/sequence-proposals/<run>", routes) is None
