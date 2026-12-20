@@ -923,24 +923,26 @@ Each rule below is held by a test, so a change that weakens one fails a build ra
 | An axis with nothing recorded (`implementation_license`, `weights_license`, `base_model`, `training_data`, `runtime_dependencies`, `redistribution`, `provenance`, `integrity`) leaves the checkpoint pending, and an unknown one is never admitted | `tests/kernel/test_admission.py`, parametrized over every axis |
 | One restricted axis denies and outranks an unknown one, whichever axis it is, `redistribution` included | `test_one_restricted_axis_denies_and_outranks_unknown` |
 | Weights-licence evidence read at another revision than the weights' own is stale and counts as unknown | `test_weights_evidence_read_at_another_revision_is_stale` |
-| A curated server entry is admitted, or it is not curated; the only exception is a named list of pre-policy entries, to which nothing is added. A browser manifest is only held to not being denied | `tests/inference/test_curated_admission.py` |
+| A curated server entry is admitted, or it is not curated; the only exception is a named list of pre-policy entries, to which nothing is added. A browser manifest is never denied, and is never admitted while its weights licence is not permitted | `tests/inference/test_curated_admission.py`, `test_unverified_browser_weights_are_never_admitted` |
 | Integrity rests on a manifest: an entry whose files have no pinned size and SHA-256 cannot be admitted | `test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it` |
 | A Hub checkpoint is fetched and loaded as safetensors only, and a pickle-only one is refused before anything is downloaded; an ONNX conversion is held by its pinned manifest instead | `tests/inference/test_safetensors_only.py`, `test_curated_admission.py` |
 | Runtime licence evidence names the versions that are locked, so a dependency bump forces a re-read | `test_runtime_licence_evidence_names_the_versions_that_are_locked` |
-| Every admitted curated entry's [admission record](admission-record.md) has a manifest, every file pinned by SHA-256, only `safetensors` or `onnx` weights beside `json`, `txt` and `model` data files, and a non-zero weight footprint; every question its family declares is one its manifest offers, and the list of named exceptions is empty and may only shrink; a runtime with no recorded run is stated as having no evidence, never assumed to pass. The [audit contract](admission-record.md#the-audit-contract) lists each assertion and the refusal tests behind it | `tests/inference/test_admission_records.py` |
+| Every admitted curated entry's [admission record](admission-record.md) has a manifest, every file pinned by SHA-256, only `safetensors` or `onnx` weights beside `json`, `txt` and `model` data files, and a non-zero weight footprint; every question its family declares is one its manifest offers, and the list of named exceptions is empty and may only shrink; a runtime with no recorded run is stated as having no evidence, never assumed to pass. Every browser manifest has a record per runtime it records, held to the same files, formats and declared questions. A peak memory is stated only where a recorded run measured it for that revision and runtime, and every other record says `not measured`. The [audit contract](admission-record.md#the-audit-contract) lists each assertion and the refusal tests behind it | `tests/inference/test_admission_records.py` |
 | No model weights are bundled: no tracked file, no file a `frontend/` npm package could pack, and nothing in a wheel has a checkpoint suffix, whatever the case of the name. The suffix list includes every format a download skips as weights except `.tar`. The test runs on every pull request, before anything is built, so there the npm check reads only what a package ships from its source tree; it runs again after the frontend build, where every package's `files` entry must exist, so each `dist/` is read | `tests/architecture/test_no_bundled_weights.py` and `tests/packaging/test_wheel.py` (`WEIGHT_SUFFIXES`) |
 
-The [admission record](admission-record.md) lists, per curated checkpoint and runtime, what the
-evidence and the manifest already state; it is derived, and the evidence is still stored per
-checkpoint. What is not held yet: a memory budget per checkpoint, and measured figures for what a
-runtime can do. A manifest's `runtimes` says where its offers were verified on real weights, but it
-carries no latency or memory measurement, and the record's weight bytes are the manifest's listed
-sizes, not a measurement. The budget and the figures are not rules a test can hold today, because
-the fields do not exist.
+The [admission record](admission-record.md) lists, per curated checkpoint or browser model and
+runtime, what the evidence and the manifest already state; it is derived, and the evidence is still
+stored per checkpoint. A manifest's `runtimes` says where its offers were verified on real weights,
+and the record's weight bytes are the manifest's listed sizes, not a measurement. Its peak memory is
+the figure a published run measured for that exact revision and runtime
+(`inference/memory_measurements.py`, each figure citing the page that states it), or `not measured`;
+a test refuses a figure that names no record and fails if the cited page no longer states it. No
+latency is recorded on the record.
 
-**No memory budget per checkpoint.** Nothing states how much memory a checkpoint needs on a
-runtime, and nothing refuses a load or a run in advance for lack of it. Weight bytes leave out
-activations, the processor's tensors and the runtime's own overhead. What exists instead:
+**No memory budget per checkpoint.** A measured peak describes one recorded run; it is not a
+budget, and nothing refuses a load or a run in advance for lack of memory. Most records say
+`not measured`, and weight bytes leave out activations, the processor's tensors and the runtime's
+own overhead. What exists instead:
 
 - **Allocation failures are translated.** On the torch drivers, a failure while loading or
   running is answered as `InferenceOutOfMemory`, with a remedy that says whether host or device
