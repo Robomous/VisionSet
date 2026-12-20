@@ -296,8 +296,9 @@ function threshold(name: string, value: number): ScoreThreshold {
 export function scoreThresholds(result: AnalyticsResult): readonly ScoreThreshold[] {
   const all = Object.entries(result.provenance?.thresholds ?? {});
   const scores = result.metric === "image_quality_distribution" ? MARKS : result.metric === "embedding_score_distribution" ? EMBEDDING_THRESHOLDS : undefined;
-  const own = scores === undefined || result.group_by === null ? undefined : (scores[result.group_by] ?? []);
-  return all.filter(([name]) => own === undefined || own.includes(name)).map(([name, value]) => threshold(name, value));
+  const names = scores === undefined || result.group_by === null ? undefined : (scores[result.group_by] ?? []);
+  const own = names === undefined ? undefined : new Set(names);
+  return all.filter(([name]) => own === undefined || own.has(name)).map(([name, value]) => threshold(name, value));
 }
 
 /** The thresholds a histogram of this answer can draw on its axis, in the provenance's own values. */

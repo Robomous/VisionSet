@@ -75,8 +75,10 @@ import {
 } from "./analyticsWords";
 import { selectionOf, useBucketListbox, type BucketChartProps } from "./bucketListbox";
 import { ScoreAbout } from "./ScoreAbout";
-import { histogramOf, ScoreHistogram } from "./ScoreHistogram";
-import { pairMatrixOf, SplitPairMatrix } from "./SplitPairMatrix";
+import { histogramOf } from "./histogramBins";
+import { ScoreHistogram } from "./ScoreHistogram";
+import { pairMatrixOf } from "./pairMatrix";
+import { SplitPairMatrix } from "./SplitPairMatrix";
 
 const GALLERY_PAGE = 48;
 const SPLIT_CHOICES: readonly { readonly value: SplitFold; readonly label: string }[] = [
