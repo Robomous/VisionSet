@@ -569,3 +569,29 @@ def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "KEYPOINT_SKELETON_MISMATCH"
     assert (pool.detector_asked, pool.estimator_asked) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "update",
+    [{"phrases": {}}, {"prompt": "class_list"}],
+    ids=["empty-phrases", "phrases-without-text-detect"],
+)
+def test_an_origin_recording_phrases_wrongly_is_refused_for_that_reason(
+    pipeline: Pipeline, update: dict[str, object]
+) -> None:
+    proposed = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
+    ).json()
+    response = pipeline.client.post(
+        f"{pipeline.proposals_url}/accept",
+        json={
+            "origin": {**proposed["origin"], **update},
+            "proposals": proposed["proposals"],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "PROPOSAL_MISMATCH"
+    assert "is not one that was proposed" in response.json()["message"]
+    assert "no known task" not in response.json()["message"]

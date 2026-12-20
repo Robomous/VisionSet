@@ -1060,8 +1060,33 @@ def test_the_stages_are_part_of_a_proposals_identity(closed_set: Fixture) -> Non
     [
         {"phrases": {}},
         {"phrases": {"automobile": "car"}, "prompt": ModelCapability.CLASS_LIST},
+        {
+            "phrases": {"automobile": "car"},
+            "components": (
+                OriginComponent(
+                    connection_id=UUID(int=1),
+                    component=InferenceComponent(
+                        role=ComponentRole.DETECTOR,
+                        model_id="acme/detector",
+                        model_revision="abc123",
+                        task=Task.DETECT,
+                        prompt=ModelCapability.TEXT_DETECT,
+                    ),
+                ),
+                OriginComponent(
+                    connection_id=UUID(int=1),
+                    component=InferenceComponent(
+                        role=ComponentRole.SEGMENTER,
+                        model_id="acme/detector",
+                        model_revision="abc123",
+                        task=Task.SEGMENT,
+                        prompt=ModelCapability.POINT_SUGGEST,
+                    ),
+                ),
+            ),
+        },
     ],
-    ids=["empty", "not-text-detect"],
+    ids=["empty", "not-text-detect", "pipeline"],
 )
 def test_an_origin_records_phrases_only_for_a_text_prompted_model(
     update: dict[str, object],
