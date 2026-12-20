@@ -934,9 +934,10 @@ The [admission record](admission-record.md) lists, per curated checkpoint or bro
 runtime, what the evidence and the manifest already state; it is derived, and the evidence is still
 stored per checkpoint. A manifest's `runtimes` says where its offers were verified on real weights,
 and the record's weight bytes are the manifest's listed sizes, not a measurement. Its peak memory is
-the figure a published run measured for that exact revision and runtime
-(`inference/memory_measurements.py`, each figure citing the page that states it), or `not measured`;
-a test refuses a figure that names no record and fails if the cited page no longer states it. No
+the figure a published run measured for that exact revision on a runtime its manifest records a run
+on (`inference/memory_measurements.py`, each figure citing the table row that states it), or
+`not measured`; a test refuses a figure that names no such record and fails if the cited row no
+longer states it. No
 latency is recorded on the record.
 
 **No memory budget per checkpoint.** A measured peak describes one recorded run; it is not a

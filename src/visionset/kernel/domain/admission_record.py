@@ -183,7 +183,7 @@ def admission_records(
     Raises:
         ValueError: a manifest's model id, revision or source revision is not its
             entry's, so its files describe another artifact; or a memory figure
-            names no record built here.
+            names no record built here on a runtime its manifest records a run on.
     """
     wanted = tuple(runtimes)
     records: list[AdmissionRecord] = []
@@ -233,7 +233,8 @@ def manifest_admission_records(
     on a runtime without a recorded run.
 
     Raises:
-        ValueError: a memory figure names no record built here.
+        ValueError: a memory figure names no record built here on a runtime its manifest
+            records a run on.
     """
     records: list[AdmissionRecord] = []
     for manifest in manifests:
@@ -257,11 +258,15 @@ def _with_every_figure_placed(
     records: list[AdmissionRecord],
     memory: Mapping[MemoryKey, MemoryMeasurement] | None,
 ) -> tuple[AdmissionRecord, ...]:
-    built = {(one.model_id, one.revision, one.runtime) for one in records}
-    stray = sorted(set(memory or {}) - built)
+    run = {
+        (one.model_id, one.revision, one.runtime)
+        for one in records
+        if one.runtime_evidence is RuntimeEvidence.RECORDED
+    }
+    stray = sorted(set(memory or {}) - run)
     if stray:
         named = ", ".join(f"{model}@{revision} on {runtime}" for model, revision, runtime in stray)
-        raise ValueError(f"a memory figure names no record: {named}")
+        raise ValueError(f"a memory figure names no record with a recorded run: {named}")
     return tuple(records)
 
 

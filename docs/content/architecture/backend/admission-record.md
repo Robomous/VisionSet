@@ -30,7 +30,7 @@ at all.
 | Offers | The manifest's `offers`: each `task: prompt` question its weights were verified to answer. Without a manifest, none |
 | Declared, not offered | The questions the entry's family declares, less the ones the manifest offers |
 | Runtime evidence | `recorded` when the manifest's `runtimes` names the runtime, which says its offers were verified on real weights there; otherwise no evidence |
-| Peak memory | The peak a recorded run measured for this exact revision on this runtime, with what it counts and where the run is published (`inference/memory_measurements.py`); otherwise `not measured`. Never estimated from the weight bytes, which leave out activations and the runtime's own overhead |
+| Peak memory | The peak a published run measured for this exact revision on this runtime, with what it counts and the table row that states it (`inference/memory_measurements.py`); otherwise `not measured`. Only on a runtime the manifest records a run on, so a denied checkpoint without a manifest has none. `cuda` covers every CUDA device: a figure measured on `cuda` and `cuda:1` is the higher of the two, and the OWL figures do not record which device or phase they were taken on. Never estimated from the weight bytes, which leave out activations and the runtime's own overhead |
 
 A record is built for every runtime a form offers a server connection (`cpu`, `cuda`, `mps`) and
 for any further runtime a manifest records. **A runtime with nothing recorded is never assumed to
@@ -84,7 +84,7 @@ also tested with an input that has to be refused.
 | Trusted formats only. The pickle formats the record names are ones a download skips and a manifest refuses, and are on the no-bundled-weights list, as is every weight format a download skips but `.tar` | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_no_layer_trusts_a_format_that_can_run_code`, `test_every_format_a_download_skips_as_weights_is_never_bundled` |
 | A runtime is `recorded` only where the manifest records a run, and is otherwise at least pending | `test_a_runtime_without_a_recorded_run_is_never_admitted_on_it` |
 | Every question the family declares is offered. A schema-prompted run resolves only offered questions and refuses the rest | `test_an_admitted_entry_declares_only_what_its_manifest_offers`, `test_a_schema_prompted_run_resolves_only_what_the_manifest_offers` |
-| Every measured peak sits on the record of its revision and runtime, cites a page that states it, and every other record says `not measured` | `test_every_measured_figure_is_on_its_record_and_every_other_record_says_not_measured`, `test_every_measured_figure_cites_its_recorded_run` |
+| Every measured peak sits on the record of its revision and a runtime with a recorded run, is stated in the cited section's row for that model, revision and runtime, and every other record says `not measured` | `test_every_measured_figure_is_on_its_record_and_every_other_record_says_not_measured`, `test_every_measured_figure_cites_its_recorded_run` |
 | Every browser manifest has one record per runtime it records; each is at its content revision, converted from a whole commit, every file pinned, trusted formats only, and no finding | `test_every_browser_manifest_has_one_record_per_recorded_runtime`, `test_a_browser_record_rests_on_pinned_trusted_weights_at_a_content_revision` |
 | A browser model whose weights licence is not permitted is never admitted, and none is denied | `test_unverified_browser_weights_are_never_admitted`, `test_efficient_sam_ti_names_no_weights_licence_and_stays_pending` |
 
@@ -113,14 +113,16 @@ These tests feed in what has to be refused:
 - **Unverified browser weights.** A weights licence read at another revision leaves the model
   pending, and a restricted one denies it on its recorded runtime
   (`test_browser_weights_licensed_at_another_revision_stay_pending`,
-  `test_a_restricted_browser_weights_licence_is_denied_on_its_recorded_runtime`). A file without a
+  `test_a_restricted_browser_weights_licence_is_denied_on_its_recorded_runtime`), and the editor's
+  licence label names a weights licence exactly where the record permits one
+  (`test_the_browser_licence_label_agrees_with_the_record`). A file without a
   whole SHA-256, or a pickle file, is a finding
   (`test_a_browser_file_without_a_whole_sha256_is_a_finding`, `test_a_browser_pickle_file_is_a_finding`),
   and a manifest recording no runtime is enabled nowhere
   (`test_a_browser_manifest_recording_no_runtime_enables_nothing`).
-- **A memory figure that is not this record's.** One for another revision, runtime or model is
-  refused, and so is a figure that is not positive or that does not say how and where it was
-  measured (`test_a_memory_figure_that_names_no_record_is_refused`,
+- **A memory figure that is not this record's.** One for another revision, runtime or model, or
+  for a runtime with no recorded run, is refused, and so is a figure that is not positive or that does not say how and where it was
+  measured (`test_a_memory_figure_that_names_no_record_with_a_recorded_run_is_refused`,
   `test_a_browser_memory_figure_for_an_unrecorded_runtime_is_refused`,
   `test_a_memory_figure_is_positive_and_says_how_and_where_it_was_measured`).
 
@@ -194,7 +196,7 @@ and the last column gives each measured peak by runtime. Browser models are
 | `facebook/sam2.1-hiera-small` | `ee5bba1d82bb8749febdf90f45e84b687142ba03` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 184,305,280 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | no evidence | no evidence | no evidence | not measured |
 | `facebook/sam2.1-hiera-base-plus` | `b7320756a13354e7530a63935656d35b2f91a290` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 323,476,296 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | no evidence | no evidence | no evidence | not measured |
 | `facebook/sam2.1-hiera-large` | `665f8e2ad61cf5f53d65644ff27c8ee525124610` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 897,897,416 | `detect: point_suggest`, `segment: box_suggest`, `segment: point_suggest` | - | no evidence | no evidence | no evidence | not measured |
-| `facebook/sam3` | `3c879f39826c281e95690f02c7821c4de09afae7` | denied | restricted (`SAM License`) | no | no | - | - | - | `detect: point_suggest`, `segment: point_suggest` | no evidence | no evidence | no evidence | `cuda` 2,222 MiB |
+| `facebook/sam3` | `3c879f39826c281e95690f02c7821c4de09afae7` | denied | restricted (`SAM License`) | no | no | - | - | - | `detect: point_suggest`, `segment: point_suggest` | no evidence | no evidence | no evidence | not measured |
 | `IDEA-Research/grounding-dino-tiny` | `a2bb814dd30d776dcf7e30523b00659f4f141c71` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors`, `txt` | 689,359,096 | `detect: text_detect` | - | recorded | recorded | no evidence | `cuda` 1,916 MiB |
 | `IDEA-Research/grounding-dino-base` | `12bdfa3120f3e7ec7b434d90674b3396eccf88eb` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors`, `txt` | 933,400,872 | `detect: text_detect` | - | no evidence | no evidence | no evidence | not measured |
 | `Roboflow/rf-detr-nano` | `9f201577d9415f0378084748d27e68586e6b3600` | admitted | permitted (`Apache-2.0`) | yes | yes | `json`, `safetensors` | 121,926,336 | `detect: class_list` | - | no evidence | no evidence | no evidence | not measured |
@@ -237,7 +239,7 @@ whose identity, size or SHA-256 differs from the build's, refuses negative point
 `BROWSER_NEGATIVE_POINTS_UNSUPPORTED`, and never offers a manifest whose evidence records a
 restriction. The licence the editor shows is derived from the manifest's evidence: it names the
 implementation's licence and states that no weights licence is established until the
-`weights_license` axis is permitted.
+`weights_license` axis is permitted at the source revision, as the record reads it.
 
 | Model | Revision | Runtime | Verdict | Weights licence | All pinned | Formats | Weight bytes | Offers | Declared, not offered | Runtime evidence | Peak memory |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

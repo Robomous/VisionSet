@@ -13,7 +13,7 @@ import {
 function withVerdict(axis: string, verdict: "permitted" | "restricted" | "unknown"): ArtifactManifest {
   return {
     ...EFFICIENT_SAM_TI_MANIFEST,
-    evidence: { ...EFFICIENT_SAM_TI_MANIFEST.evidence, [axis]: [{ verdict }] },
+    evidence: { ...EFFICIENT_SAM_TI_MANIFEST.evidence, [axis]: [{ verdict, revision: EFFICIENT_SAM_TI_MANIFEST.source.revision }] },
   };
 }
 
@@ -52,7 +52,7 @@ describe("verdictOf", () => {
 
   it("denies on any restriction, reads an empty axis as unknown, and admits only all-permitted evidence", () => {
     expect(verdictOf(withVerdict("training_data", "restricted"))).toEqual({ state: "denied", reason: "restricted: training_data" });
-    const permitted = Object.fromEntries(Object.keys(EFFICIENT_SAM_TI_MANIFEST.evidence).map((axis) => [axis, [{ verdict: "permitted" as const }]]));
+    const permitted = Object.fromEntries(Object.keys(EFFICIENT_SAM_TI_MANIFEST.evidence).map((axis) => [axis, [{ verdict: "permitted" as const, revision: EFFICIENT_SAM_TI_MANIFEST.source.revision }]]));
     expect(verdictOf({ ...EFFICIENT_SAM_TI_MANIFEST, evidence: permitted })).toEqual({ state: "admitted", reason: null });
     expect(verdictOf({ ...EFFICIENT_SAM_TI_MANIFEST, evidence: { ...permitted, provenance: [] } })).toEqual({
       state: "pending",
@@ -72,11 +72,22 @@ describe("licenseLabelOf", () => {
   });
 
   it("names a weights licence only when every item permits it and states one", () => {
-    expect(licenseLabelOf(withWeights([{ verdict: "permitted", license: "MIT" }]))).toBe("weights: MIT; code: Apache-2.0");
+    const at = EFFICIENT_SAM_TI_MANIFEST.source.revision;
+    expect(licenseLabelOf(withWeights([{ verdict: "permitted", revision: at, license: "MIT" }]))).toBe("weights: MIT; code: Apache-2.0");
     expect(licenseLabelOf(withWeights([]))).toBe("weights: not established; code: Apache-2.0");
-    expect(licenseLabelOf(withWeights([{ verdict: "permitted" }]))).toBe("weights: not established; code: Apache-2.0");
+    expect(licenseLabelOf(withWeights([{ verdict: "permitted", revision: at }]))).toBe("weights: not established; code: Apache-2.0");
     expect(
-      licenseLabelOf(withWeights([{ verdict: "permitted", license: "MIT" }, { verdict: "restricted", license: "CC-BY-NC-4.0" }])),
+      licenseLabelOf(
+        withWeights([
+          { verdict: "permitted", revision: at, license: "MIT" },
+          { verdict: "restricted", revision: at, license: "CC-BY-NC-4.0" },
+        ]),
+      ),
     ).toBe("weights: not established; code: Apache-2.0");
+  });
+
+  it("never names a weights licence read at another revision than the source's", () => {
+    const stale = withWeights([{ verdict: "permitted", revision: "f".repeat(40), license: "Apache-2.0" }]);
+    expect(licenseLabelOf(stale)).toBe("weights: not established; code: Apache-2.0");
   });
 });

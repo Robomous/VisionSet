@@ -1206,7 +1206,7 @@ describe("Browser, once a browser runtime is wired", () => {
       modelRef: "robomous/efficient-sam-ti@revision",
       revision: "revision",
       bytes: 41_301_678,
-      license: "Apache-2.0",
+      license: "weights: not established; code: Apache-2.0",
       source: { label: "EfficientSAM", href: "https://github.com/yformer/EfficientSAM" },
       state: "available",
       storage: "none",
@@ -1263,7 +1263,7 @@ describe("Browser, once a browser runtime is wired", () => {
     // The size is on the Download itself, so it is read before the press.
     expect(screen.getByTestId("suggest-device-acquire-efficient-sam-ti").textContent).toContain("41 MB");
     expect(tip()).toContain("41 MB");
-    expect(tip()).toContain("Apache-2.0");
+    expect(tip()).toContain("weights: not established; code: Apache-2.0");
     expect(tip()).toContain("EfficientSAM");
 
     await openModelMenu();

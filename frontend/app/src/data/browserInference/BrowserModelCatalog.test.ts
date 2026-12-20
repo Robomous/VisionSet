@@ -26,7 +26,7 @@ const ADMISSION: BrowserModelAdmission = {
   registryModelRef: "robomous/efficient-sam-ti@fixture-revision",
   manifestPath: "/models/efficient-sam-ti/fixture-revision/manifest.json",
   adapter: "efficient-sam-ti",
-  license: "Apache-2.0",
+  license: "weights: not established; code: Apache-2.0",
   source: { label: "EfficientSAM", repository: "https://example.test/source", revision: "source-rev" },
   runtime: { format: "onnx", opset: 17, onnxruntimeWeb: "1.29.0", executionProviders: ["wasm"] },
   capabilities: { pointSuggest: true, positivePoints: true, negativePoints: false, maxPoints: 6 },

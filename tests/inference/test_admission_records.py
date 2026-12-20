@@ -10,6 +10,7 @@ table to them.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -22,6 +23,7 @@ from tests.inference.test_curated_admission import (
     backend_manifests,
     browser_manifests,
 )
+from tests.inference.test_curated_admission import MANIFESTS as MANIFESTS_DIR
 from tests.packaging._wheel import WEIGHT_SUFFIXES
 
 from visionset.inference.checkpoints import NOT_FETCHED, fetched
@@ -711,12 +713,50 @@ def test_every_measured_figure_is_on_its_record_and_every_other_record_says_not_
         assert record.memory_evidence is expected
 
 
+CITED_ROWS: dict[str, str] = {
+    "Zigeng/SlimSAM-uniform-77": "| `Zigeng/SlimSAM-uniform-77` @ `79c09c1c` |",
+    "facebook/sam2.1-hiera-tiny": "| `facebook/sam2.1-hiera-tiny` @ `de431c40` |",
+    "IDEA-Research/grounding-dino-tiny": "| `IDEA-Research/grounding-dino-tiny` @ `a2bb814d` |",
+    "google/owlv2-base-patch16-ensemble": "| OWLv2 base |",
+    "google/owlvit-base-patch32": "| OWL-ViT base |",
+}
+"""The table row that states each figure. A row that names no revision is read with the
+paragraph that leads its table, which must name the model at its whole revision."""
+
+
+def _section(page: str, anchor: str) -> str:
+    lines = (REPO_ROOT / page).read_text().splitlines(keepends=True)
+    for at, line in enumerate(lines):
+        found = re.match(r"(#+) (.+)", line)
+        if found and re.sub(r"[^\w\s-]", "", found[2].lower()).strip().replace(" ", "-") == anchor:
+            level = len(found[1])
+            end = next(
+                (
+                    i
+                    for i in range(at + 1, len(lines))
+                    if (h := re.match(r"(#+) ", lines[i])) and len(h[1]) <= level
+                ),
+                len(lines),
+            )
+            return "".join(lines[at:end])
+    raise AssertionError(f"{page} has no heading #{anchor}")
+
+
 def test_every_measured_figure_cites_its_recorded_run() -> None:
-    for (model_id, _, _), figure in MEASURED_MEMORY.items():
+    assert set(CITED_ROWS) == {model_id for model_id, _, _ in MEASURED_MEMORY}
+    for (model_id, revision, runtime), figure in MEASURED_MEMORY.items():
         page, _, anchor = figure.source.partition("#")
-        assert anchor, model_id
-        text = (REPO_ROOT / page).read_text()
-        assert f"{figure.peak_mib:,} MiB" in text, f"{model_id}: {page} states no such peak"
+        section = _section(page, anchor)
+        rows = [line for line in section.splitlines() if line.startswith(CITED_ROWS[model_id])]
+        assert len(rows) == 1, f"{model_id}: {page}#{anchor} has no single row for it"
+        (row,) = rows
+        assert re.search(rf"(?<![\d,.]){figure.peak_mib:,} MiB", row), (
+            f"{model_id}: its row states no peak of {figure.peak_mib:,} MiB"
+        )
+        lead = section[: section.index(row)].rsplit("\n\n**", 1)[-1]
+        named = f"@ `{revision[:8]}`" in row or f"`{model_id}` @ `{revision}`" in lead
+        assert named, f"{model_id}: neither its row nor its table's lead names {revision}"
+        assert re.search(rf"\b{runtime}\b", row + lead), f"{model_id}: no run on {runtime}"
 
 
 @pytest.mark.parametrize(
@@ -725,10 +765,14 @@ def test_every_measured_figure_cites_its_recorded_run() -> None:
         ("Zigeng/SlimSAM-uniform-77", "f" * 40, "cuda"),
         ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911", "tpu"),
         ("someone/else", "f" * 40, "cuda"),
+        ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911", "mps"),
+        ("facebook/sam3", "3c879f39826c281e95690f02c7821c4de09afae7", "cuda"),
     ],
-    ids=["another-revision", "another-runtime", "another-model"],
+    ids=["another-revision", "another-runtime", "another-model", "no-run-on-it", "no-manifest"],
 )
-def test_a_memory_figure_that_names_no_record_is_refused(key: tuple[str, str, str]) -> None:
+def test_a_memory_figure_that_names_no_record_with_a_recorded_run_is_refused(
+    key: tuple[str, str, str],
+) -> None:
     figure = MemoryMeasurement(peak_mib=1, measured="fp32", source="docs/x.md#y")
     with pytest.raises(ValueError, match="names no record"):
         admission_records(ENTRIES, MANIFESTS, FAMILIES, memory={key: figure})
@@ -936,3 +980,39 @@ def test_the_published_browser_records_are_the_derived_ones() -> None:
     assert len(published) == len(expected) or not published[-1].startswith("|"), (
         f"{DOCS.name} lists a browser row no record backs"
     )
+
+
+def label_names_weights(raw: dict[str, Any]) -> bool:
+    """``licenseLabelOf`` in admissionCatalog.ts: whether it names a weights licence."""
+    items = raw["evidence"]["weights_license"]
+    return bool(items) and all(
+        item["verdict"] == "permitted"
+        and item["revision"] == raw["source"]["revision"]
+        and item.get("license") is not None
+        for item in items
+    )
+
+
+def _relicensed(raw: dict[str, Any], **item: str) -> dict[str, Any]:
+    (first,) = raw["evidence"]["weights_license"]
+    evidence = {**raw["evidence"], "weights_license": [{**first, **item}]}
+    return {**raw, "evidence": evidence}
+
+
+def test_the_browser_licence_label_agrees_with_the_record() -> None:
+    """The editor names a weights licence exactly where the record's verdict permits one,
+    stale evidence included. A restricted licence denies the model, which is never shipped."""
+    for path in sorted(MANIFESTS_DIR.glob("*.json")):
+        raw = json.loads(path.read_text())
+        at = raw["source"]["revision"]
+        cases = [
+            raw,
+            _relicensed(raw, verdict="permitted", license="Apache-2.0", revision=at),
+            _relicensed(raw, verdict="permitted", license="Apache-2.0", revision="f" * 40),
+            _relicensed(raw, verdict="unknown", license="Apache-2.0", revision=at),
+        ]
+        for case in cases:
+            manifest = ArtifactManifest.model_validate(case)
+            record = _browser_one(manifest)
+            permitted = record.weights_license is EvidenceVerdict.PERMITTED
+            assert label_names_weights(case) is permitted, (path.name, case["evidence"])

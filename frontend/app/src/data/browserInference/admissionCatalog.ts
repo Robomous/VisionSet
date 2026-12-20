@@ -22,7 +22,14 @@ export interface ArtifactManifest {
     readonly execution_providers: readonly string[];
   } | null;
   readonly evidence: Readonly<
-    Record<string, readonly { readonly verdict: "permitted" | "restricted" | "unknown"; readonly license?: string }[]>
+    Record<
+      string,
+      readonly {
+        readonly verdict: "permitted" | "restricted" | "unknown";
+        readonly revision: string;
+        readonly license?: string;
+      }[]
+    >
   >;
   readonly curated: boolean;
 }
@@ -112,13 +119,16 @@ function licensesOf(manifest: ArtifactManifest, axis: string): string {
   const items = manifest.evidence[axis] ?? [];
   const names = [...new Set(items.map((item) => item.license))];
   const established =
-    items.length > 0 && items.every((item) => item.verdict === "permitted") && names.every((name) => name !== undefined);
+    items.length > 0 &&
+    items.every((item) => item.verdict === "permitted" && (axis !== "weights_license" || item.revision === manifest.source.revision)) &&
+    names.every((name) => name !== undefined);
   return established ? names.join(", ") : NOT_ESTABLISHED;
 }
 
 /**
  * What the evidence supports, weights first: a licence is named only where every item on its
- * axis is permitted and states one. The implementation's licence is never read as the weights'.
+ * axis is permitted and states one, and weights evidence only at the source revision, as the
+ * kernel's `_item_verdict` reads it. The implementation's licence is never read as the weights'.
  */
 export function licenseLabelOf(manifest: ArtifactManifest): string {
   return `weights: ${licensesOf(manifest, "weights_license")}; code: ${licensesOf(manifest, "implementation_license")}`;
