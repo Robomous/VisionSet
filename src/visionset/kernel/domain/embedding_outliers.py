@@ -249,6 +249,30 @@ def flagged(scores: OutlierScores, parameters: OutlierParameters) -> bool:
     return scores.knn_distance > parameters.max_knn_distance
 
 
+def method_score(scores: OutlierScores, parameters: OutlierParameters) -> float:
+    """The score ``parameters.method`` flags by."""
+    return scores.lof if parameters.method is OutlierMethod.LOF else scores.knn_distance
+
+
+def scored_subjects(
+    subjects: Sequence[OutlierSubject], parameters: OutlierParameters
+) -> tuple[str | None, list[tuple[OutlierSubject, OutlierScores]]]:
+    """Every subject with both of its scores, in name order; or why none can be scored.
+
+    ``subjects`` are usable: non-zero, of one dimension, at most :data:`OUTLIER_MAX_VECTORS`.
+    """
+    needed = parameters.k + 1
+    if len(subjects) < needed:
+        return (
+            f"{len(subjects)} comparable vector(s) cannot be judged with k={parameters.k}: at "
+            f"least {needed} are needed, so nothing is flagged",
+            [],
+        )
+    ordered = sorted(subjects, key=lambda one: one.name)
+    scores = outlier_scores([one.values for one in ordered], parameters.k)
+    return None, list(zip(ordered, scores, strict=True))
+
+
 def judge_outliers(
     subjects: Sequence[OutlierSubject], parameters: OutlierParameters
 ) -> tuple[OutlierStatus, str | None, list[EmbeddingOutlier]]:
@@ -256,22 +280,14 @@ def judge_outliers(
 
     ``subjects`` are usable: non-zero, of one dimension, at most :data:`OUTLIER_MAX_VECTORS`.
     """
-    needed = parameters.k + 1
-    if len(subjects) < needed:
-        return (
-            OutlierStatus.NOT_ENOUGH_VECTORS,
-            f"{len(subjects)} comparable vector(s) cannot be judged with k={parameters.k}: at "
-            f"least {needed} are needed, so nothing is flagged",
-            [],
-        )
-    ordered = sorted(subjects, key=lambda one: one.name)
+    refusal, scored = scored_subjects(subjects, parameters)
+    if refusal is not None:
+        return OutlierStatus.NOT_ENOUGH_VECTORS, refusal, []
     found: list[EmbeddingOutlier] = []
-    for subject, scores in zip(
-        ordered, outlier_scores([one.values for one in ordered], parameters.k), strict=True
-    ):
+    for subject, scores in scored:
         if not flagged(scores, parameters):
             continue
-        score = scores.lof if parameters.method is OutlierMethod.LOF else scores.knn_distance
+        score = method_score(scores, parameters)
         found.append(
             EmbeddingOutlier(
                 asset_id=subject.asset_id,

@@ -487,7 +487,15 @@
           "issue",
           "split_pair",
           "similarity",
-          "provenance"
+          "provenance",
+          "sharpness",
+          "brightness",
+          "contrast",
+          "clipped_fraction",
+          "short_edge",
+          "uniqueness",
+          "representativeness",
+          "outlier_score"
         ],
         "title": "AnalyticsGroupBy",
         "type": "string"
@@ -575,7 +583,9 @@
           "confidence_distribution",
           "review_queue",
           "class_confusion",
-          "precision_recall"
+          "precision_recall",
+          "image_quality_distribution",
+          "embedding_score_distribution"
         ],
         "title": "AnalyticsMetric",
         "type": "string"

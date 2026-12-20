@@ -108,12 +108,15 @@ export function useAnalyticsViewState(initial: AnalyticsViewState = INITIAL_ANAL
 
 /**
  * Metric knobs the analytics page documents, not legality: `quality_issue_counts`
- * decodes images and so needs `compute`, and `diversity` compares the curated
- * model's stored vectors. Every other metric reads stored evidence.
+ * and `image_quality_distribution` decode images and so need `compute`, and
+ * `diversity` and `embedding_score_distribution` compare the curated model's
+ * stored vectors. Every other metric reads stored evidence.
  */
 const KNOBS: Partial<Record<AnalyticsMetric, Partial<AnalyticsQueryBody>>> = {
   quality_issue_counts: { mode: "compute" },
+  image_quality_distribution: { mode: "compute" },
   diversity: { embedding_model: "curated" },
+  embedding_score_distribution: { embedding_model: "curated" },
 };
 
 /** Buckets per answer; the view says so when there are more. */

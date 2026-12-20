@@ -11,7 +11,8 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DatasetScreen } from "./DatasetScreen";
-import { analyticsReducer, INITIAL_ANALYTICS, occurrenceKey } from "./dataset/analytics/analyticsState";
+import { analyticsReducer, INITIAL_ANALYTICS, occurrenceKey, queryBody } from "./dataset/analytics/analyticsState";
+import { coverageNoun } from "./dataset/analytics/analyticsWords";
 import { renderWithData } from "../testing/dataHarness";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -456,5 +457,15 @@ describe("the selection reducer", () => {
   it("keeps the selected bar across a re-read under its new token", () => {
     const selected = analyticsReducer(INITIAL_ANALYTICS, { type: "bucket", bucket: vehicle });
     expect(analyticsReducer(selected, { type: "rebucket", token: "t2", assets: 3 }).bucket).toEqual({ ...vehicle, token: "t2", assets: 3 });
+  });
+});
+
+describe("the score distributions' knobs", () => {
+  it("decodes images for image quality and compares curated vectors for embedding scores", () => {
+    const image = queryBody({ ...INITIAL_ANALYTICS, metric: "image_quality_distribution", groupBy: "brightness" });
+    expect([image.mode, image.embedding_model, image.group_by]).toEqual(["compute", null, "brightness"]);
+    const scores = queryBody({ ...INITIAL_ANALYTICS, metric: "embedding_score_distribution", groupBy: "uniqueness" });
+    expect([scores.mode, scores.embedding_model, scores.group_by]).toEqual(["read", "curated", "uniqueness"]);
+    expect(coverageNoun("embedding_score_distribution", 2)).toBe("vectors");
   });
 });
