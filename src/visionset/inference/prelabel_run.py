@@ -75,6 +75,7 @@ from visionset.inference.prelabel import (
     prepare_connection,
     require_class_floors,
     require_detectable_schema,
+    require_resumable,
     resolve_offers,
     select_pre_labelable,
     target_for,
@@ -107,6 +108,7 @@ from visionset.kernel.domain import (
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
     BackgroundJobNotFound,
+    InvalidPreLabelRange,
     InvalidTransition,
     PreLabelRunConflict,
     PreLabelRunFailed,
@@ -161,6 +163,7 @@ class PreLabelLaunch:
             prompt=asked.prompt,
             label_policy=asked.label_policy,
             class_minimum_confidence=asked.class_minimum_confidence,
+            asset_range=asked.asset_range,
         )
 
     def resolved(self, payload: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
@@ -343,13 +346,15 @@ def prepare_job_launch(
     """A launch over one job, checked whole.
 
     Raises:
-        Everything :func:`prepare_connection` and :func:`target_for` raise.
+        Everything :func:`prepare_connection`, :func:`target_for` and
+            :func:`require_resumable` raise.
         PreLabelRunConflict: the job has a live run asked differently.
     """
     prepared = prepare_connection(workspace, parameters, pool=pool)
     target = target_for(
         workspace, prepared, job_id, class_minimum_confidence=parameters.class_minimum_confidence
     )
+    require_resumable(workspace, prepared, parameters, target)
     return _checked(workspace, PreLabelLaunch(parameters, prepared, (target.batch,), (target,)))
 
 
@@ -416,6 +421,11 @@ def _launch_over(
     prepared: PreparedConnection,
     batches: Sequence[Batch],
 ) -> PreLabelLaunch:
+    if parameters.asset_range is not None:
+        raise InvalidPreLabelRange(
+            "a range is a window over one job's assets, so a batch or project launch takes "
+            "none; launch each ranged run on its job"
+        )
     targets: list[PreLabelTarget] = []
     for batch in batches:
         schema = require_detectable_schema(
@@ -423,10 +433,10 @@ def _launch_over(
         )
         plan = plan_for(schema, prepared.offers)
         require_class_floors(schema, plan, parameters.class_minimum_confidence)
-        targets.extend(
-            PreLabelTarget(batch, job, index, schema, plan)
-            for index, job in enumerate(open_jobs_of(workspace, batch.id))
-        )
+        for index, job in enumerate(open_jobs_of(workspace, batch.id)):
+            target = PreLabelTarget(batch, job, index, schema, plan)
+            require_resumable(workspace, prepared, parameters, target)
+            targets.append(target)
     return PreLabelLaunch(parameters, prepared, tuple(batches), tuple(targets))
 
 

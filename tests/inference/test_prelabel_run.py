@@ -46,6 +46,7 @@ from visionset.inference.prelabel_run import (
 from visionset.kernel.adapters.process_owner import is_gone, is_owned, machine_id, owner_tag
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
+    MAX_PRE_LABEL_RANGE,
     PRE_LABEL_JOB_TYPE,
     AssetProgress,
     BackgroundJob,
@@ -54,6 +55,7 @@ from visionset.kernel.domain import (
     GeometryType,
     InferenceConnection,
     ModelCapability,
+    PreLabelRange,
     Task,
     pre_label_job_payload,
     pre_label_run_differences,
@@ -63,7 +65,9 @@ from visionset.kernel.errors import (
     BatchNotInAnnotation,
     GeometryNotProduced,
     InferenceOutOfMemory,
+    InvalidPreLabelRange,
     JobFinished,
+    PreLabelInputsStale,
     PreLabelRunConflict,
     PreLabelRunFailed,
 )
@@ -728,3 +732,92 @@ def test_a_settled_rows_result_reads_back_as_its_outcome() -> None:
     outcome = PreLabelOutcome(3, 2, 4, "acme@1", stopped_early=True, assets_skipped=1)
     assert outcome_of(outcome_result(outcome, job_id=uuid4(), batch_id=uuid4())) == outcome
     assert outcome_of({}) is None
+
+
+def _ran(world: Fixture, parameters: PreLabelParameters, **kwargs: object) -> PreLabelFanOutReport:
+    launch = prepare_job_launch(world.workspace, world.job_id, parameters, pool=world.pool)
+    return run_launch(world.workspace, launch, pool=world.pool, **kwargs)  # type: ignore[arg-type]
+
+
+def test_a_ranged_run_writes_only_its_window_and_the_next_window_extends_it(
+    world: Fixture,
+) -> None:
+    first = _ran(world, asked(world, asset_range=PreLabelRange(start=1, count=1)))
+
+    (item,) = first.items
+    assert item.outcome is not None and item.outcome.assets_considered == 1
+    (row,) = pre_label_rows(world.workspace)
+    assert row.payload["asset_range"] == {"start": 1, "count": 1}
+    progress = world.job().progress
+    assert [progress[a] for a in world.assets] == [
+        AssetProgress.UNANNOTATED,
+        AssetProgress.PRE_LABELED,
+        AssetProgress.UNANNOTATED,
+    ]
+    labeled = world.annotations_on(world.assets[1])
+
+    second = _ran(world, asked(world, asset_range=PreLabelRange(start=0, count=10)))
+
+    (item,) = second.items
+    assert item.outcome is not None and item.outcome.assets_considered == 2
+    assert set(world.job().progress.values()) == {AssetProgress.PRE_LABELED}
+    assert world.annotations_on(world.assets[1]) == labeled
+
+
+def test_a_range_outside_the_job_or_too_wide_or_over_a_batch_is_refused_before_any_row(
+    world: Fixture,
+) -> None:
+    with pytest.raises(InvalidPreLabelRange, match="holds 3 assets"):
+        prepare_job_launch(
+            world.workspace,
+            world.job_id,
+            asked(world, asset_range=PreLabelRange(start=3, count=1)),
+            pool=world.pool,
+        )
+    for start, count in ((-1, 1), (0, 0), (0, MAX_PRE_LABEL_RANGE + 1)):
+        with pytest.raises(InvalidPreLabelRange):
+            PreLabelRange(start=start, count=count)
+    with pytest.raises(InvalidPreLabelRange, match="one job's assets"):
+        prepare_batch_launch(
+            world.workspace,
+            world.batch.id,
+            asked(world, asset_range=PreLabelRange(start=0, count=1)),
+            pool=world.pool,
+        )
+
+    assert pre_label_rows(world.workspace) == []
+
+
+def test_resuming_a_stopped_run_under_other_inputs_is_refused_and_as_asked_finishes_it(
+    world: Fixture,
+) -> None:
+    asked_once: list[bool] = []
+    world.pool.on_asset = lambda _asset: asked_once.append(True)
+    stopped = _ran(world, asked(world), should_stop=lambda: bool(asked_once))
+    world.pool.on_asset = None
+    assert stopped.items[0].status is PreLabelJobStatus.CANCELLED
+    first = world.annotations_on(world.assets[0])
+    rows = pre_label_rows(world.workspace)
+
+    for changed in (
+        asked(world, minimum_confidence=0.5),
+        asked(world, asset_range=PreLabelRange(start=0, count=3)),
+    ):
+        with pytest.raises(PreLabelInputsStale, match="stopped part-way"):
+            prepare_job_launch(world.workspace, world.job_id, changed, pool=world.pool)
+    with pytest.raises(PreLabelInputsStale):
+        prepare_batch_launch(
+            world.workspace, world.batch.id, asked(world, minimum_confidence=0.5), pool=world.pool
+        )
+    assert pre_label_rows(world.workspace) == rows
+
+    resumed = _ran(world, asked(world))
+
+    (item,) = resumed.items
+    assert item.status is PreLabelJobStatus.COMPLETED
+    assert item.outcome is not None and item.outcome.assets_considered == 2
+    assert world.annotations_on(world.assets[0]) == first
+    assert [len(world.annotations_on(a)) for a in world.assets] == [len(first)] * 3
+    assert _ran(world, asked(world, minimum_confidence=0.5)).items[0].status is (
+        PreLabelJobStatus.COMPLETED
+    )
