@@ -514,8 +514,22 @@ as removable chips and says, in a polite live region, what is selected and how m
 with *Clear selection* and *Reset*. One metric is chosen at a time, and its grouping where the
 catalogue lists more than one; a metric this build cannot compute stays in the list, disabled with
 its reason. Its answer is a list of bars, a listbox the arrows walk and Enter selects, with its
-status as a chip, its coverage, what it counts out of, the algorithm and the evidence revision. A
-selected bar fills the gallery beside it with the occurrences its selection token resolves to, and
+status as a chip, its coverage, what it counts out of, the algorithm and the evidence revision.
+An answer with a `histogram` is drawn as one instead (`ScoreHistogram.tsx`): a column per bin in
+numeric order, each holding its lower edge but not its upper one and the last holding both, the
+bin edges on the axis at a precision that keeps neighbouring edges distinct, and a dashed line where a `provenance.thresholds` value on
+that score's own axis falls (*Blurry below 25*, *Outlier above 1.5*), with a legend saying so in
+words; the columns are the same listbox. `split_leakage` by `split_pair` is a fold-by-fold table
+(`SplitPairMatrix.tsx`), one for identical bytes and one for near-duplicate vectors when a model
+compared them, each counted pair a cell that selects its bucket and an unlisted pair a 0, over the folds the
+release's split recipe holds; keys that
+do not name two folds stay a list of pairs. *About this score* (`ScoreAbout.tsx`) folds the measure's
+definition, which is the view's own words because the wire carries none, beside the thresholds,
+algorithm version and model the provenance names. Missing and stale evidence is said beside the
+chart as well as in the coverage, and the curation measures say that a score, a signal or a shared
+group is for a person to review, never a verdict: a rare image may be the case the dataset needs.
+The browser asks `split_leakage` without an `embedding_model`, so it shows the exact-hash table
+only and says that a zero there is not a claim that the folds hold no similar images. A selected bar fills the gallery beside it with the occurrences its selection token resolves to, and
 with no bar selected the gallery holds everything the answer counted; an occurrence picked in the
 gallery marks the bars whose tokens hold its asset, read from the server, never derived. An answer
 the server cannot give says why in a sentence (*Labels per split cannot be measured here*), a stale
