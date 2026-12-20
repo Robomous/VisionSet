@@ -2261,6 +2261,13 @@ export interface paths {
          *     `class_minimum_confidence` replaces the run's floor (a pipeline's detector's)
          *     for the classes named; `origin` records both. A value outside [0, 1], a class
          *     the schema lacks or one the plan does not write is refused before any model loads.
+         *
+         *     `phrases` maps an open-vocabulary phrase to the pinned schema class it asks for,
+         *     e.g. `{"automobile": "car"}`, for a single `text_detect` model; a class with no
+         *     phrase is asked under its own name, and each proposal's `label` is the phrase it
+         *     was found under. A phrase naming a class the schema lacks or the plan does not
+         *     ask, a blank phrase, one reading as two classes, or phrases beside another prompt
+         *     or a second stage are refused before any model loads.
          */
         post: operations["propose_annotations"];
         delete?: never;
@@ -9392,7 +9399,7 @@ export interface components {
          * @description What a connection's model can be asked for: the kind of prompt it takes.
          * @enum {string}
          */
-        ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | "text_recognize" | (string & {});
+        ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | "text_recognize" | "visual_prompt" | (string & {});
         /**
          * ModelOrigin
          * @description Where a connection's weights come from — who published them, not who runs them.
@@ -11015,6 +11022,10 @@ export interface components {
             label_policy?: components["schemas"]["LabelPolicy"] | null;
             /** Minimum Confidence */
             minimum_confidence?: number | null;
+            /** Phrases */
+            phrases?: {
+                [key: string]: string;
+            } | null;
             /** Pipeline */
             pipeline?: unknown;
             /** Pose Connection Id */
@@ -26970,7 +26981,7 @@ export interface KnownMembers {
   ConnectionAction: "download_weights" | "check_integrity" | "test_endpoint" | "update" | "update_model" | "delete";
   JobAction: "start" | "pre_label" | "complete";
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
-  ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | "text_recognize";
+  ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | "text_recognize" | "visual_prompt";
   PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | "incompatible_skeleton" | "not_a_text_class";
   ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination" | "format_unsupported";
   SuggestParameter: "tolerance";
