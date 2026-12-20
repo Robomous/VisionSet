@@ -14,6 +14,8 @@ confirmed empty, or inside a negative the caller states, is kept apart as a
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
@@ -191,6 +193,22 @@ class MissingEvidence(BaseModel):
     def unit_ids(self) -> set[UUID]:
         regions = (*self.negatives, *self.ignored)
         return {one.unit_id for one in self.predictions} | {one.unit_id for one in regions}
+
+    def digest(self) -> str:
+        """The supplied evidence, independent of the order it was given in."""
+
+        def ordered(items: Sequence[BaseModel]) -> list[object]:
+            dumped = (one.model_dump(mode="json") for one in items)
+            return sorted(dumped, key=lambda one: json.dumps(one, sort_keys=True))
+
+        document = {
+            "predictions": ordered(self.predictions),
+            "negatives": ordered(self.negatives),
+            "ignored": ordered(self.ignored),
+        }
+        return hashlib.sha256(
+            json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
 
 
 class MissingSuggestion(BaseModel):

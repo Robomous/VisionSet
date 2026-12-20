@@ -289,6 +289,17 @@ from visionset.kernel.domain.discovery import (
     discover,
     new_object_identity,
 )
+from visionset.kernel.domain.discovery_scope import (
+    DISCOVERY_MODES,
+    MAX_DISCOVERY_UNITS,
+    DiscoveryMode,
+    DiscoveryScope,
+    DiscoveryScopeKind,
+    ScopedAsset,
+    ScopedMissingReport,
+    discovery_evidence_revision,
+    discovery_scope_revision,
+)
 from visionset.kernel.domain.embedding import (
     EMBEDDING_HEADER_SIZE,
     EMBEDDING_KEY_DOMAIN,
@@ -2151,6 +2162,15 @@ __all__ = [
     "MissingSuggestion",
     "MissingTally",
     "MissingThresholds",
+    "DISCOVERY_MODES",
+    "MAX_DISCOVERY_UNITS",
+    "DiscoveryMode",
+    "DiscoveryScope",
+    "DiscoveryScopeKind",
+    "ScopedAsset",
+    "ScopedMissingReport",
+    "discovery_evidence_revision",
+    "discovery_scope_revision",
     "QualityScope",
     "QualitySeverity",
     "RecipeSpec",
