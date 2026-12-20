@@ -90,7 +90,8 @@ def execute(
         result = handler(workspace_root, payload, reporter)
         outcome = WorkerResult(
             result=result,
-            cancelled=reporter.is_cancelled(),
+            cancelled=reporter.is_cancelled()
+            and not (ref.reports_stop and result.get("stopped_early") is False),
             processed=reporter.reported_processed,
             total=reporter.reported_total,
             failures=reporter.reported_failures,

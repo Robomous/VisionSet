@@ -15,8 +15,13 @@ from tests.inference.test_prelabel import Fixture, _open_over
 
 import visionset.inference.prelabel as prelabel_engine
 import visionset.inference.prelabel_run as prelabel_run
-from visionset.inference.prelabel import pre_label
-from visionset.inference.prelabel_run import pre_label_recorded, pre_label_selection
+from visionset.inference.prelabel import PreLabelParameters, pre_label
+from visionset.inference.prelabel_run import (
+    pre_label_recorded,
+    pre_label_selection,
+    prepare_job_launch,
+    run_launch,
+)
 from visionset.jobs import JobRunner, prelabel
 from visionset.jobs.runner import ORPHAN_REASON
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
@@ -26,6 +31,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobSpec,
     BackgroundJobState,
+    PreLabelRange,
     RunFence,
 )
 from visionset.kernel.error_codes import error_code
@@ -271,6 +277,44 @@ def test_a_failed_run_still_holds_a_relaunch_to_its_inputs(world: Fixture) -> No
     )
     assert replaced.assets_considered == ASSETS
     assert [len(ids) for ids in label_ids(world).values()] == [1] * ASSETS
+
+
+def test_a_windowed_replacing_success_does_not_clear_a_whole_job_run_left_part_way(
+    world: Fixture,
+) -> None:
+    asked: list[bool] = []
+    the_nth_forward_pass(world, 1, lambda: asked.append(True))
+    pre_label_recorded(
+        world.workspace,
+        job_id=world.job_id,
+        connection_id=world.connection.id,
+        should_stop=lambda: bool(asked),
+    )
+    world.pool.on_asset = None
+    revise_the_model(world)
+    windowed = PreLabelParameters(
+        connection_id=world.connection.id,
+        replace_model_labels=True,
+        asset_range=PreLabelRange(start=0, count=2),
+    )
+    launch = prepare_job_launch(world.workspace, world.job_id, windowed, pool=world.pool)
+    assert run_launch(world.workspace, launch, pool=world.pool).failure is None
+    before = label_ids(world)
+
+    with pytest.raises(PreLabelInputsStale, match="model_revision 'abc123' there, 'def456' here"):
+        pre_label_recorded(world.workspace, job_id=world.job_id, connection_id=world.connection.id)
+    assert label_ids(world) == before
+
+
+def test_a_cancel_after_the_last_frame_settles_the_run_succeeded(world: Fixture) -> None:
+    queued = enqueue(world)
+    the_nth_forward_pass(world, ASSETS, lambda: world.workspace.job_queue.request_cancel(queued.id))
+
+    runner_of(world).drain()
+
+    row = settled(world, queued)
+    assert (row.state, row.result["stopped_early"]) == (BackgroundJobState.SUCCEEDED, False)
+    assert set(world.job().progress.values()) == {AssetProgress.PRE_LABELED}
 
 
 @pytest.fixture()

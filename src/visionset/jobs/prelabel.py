@@ -61,7 +61,9 @@ can show a run it did not start. The kernel may not import this package, so the
 constant lives there and this names it.
 """
 
-HANDLER = register(HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=True))
+HANDLER = register(
+    HandlerRef(type=JOB_TYPE, func=f"{__name__}:run", idempotent=True, reports_stop=True)
+)
 
 
 def payload_for(
