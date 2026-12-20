@@ -133,7 +133,7 @@ def suggest(
     parameters = suggest_parameters(kind) if kind is not None else ()
 
     connection = InferenceConnectionService(workspace).get(connection_id)
-    runner = (pool or resident()).get(connection, workspace_root=workspace.root)
+    runner = (resident() if pool is None else pool).get(connection, workspace_root=workspace.root)
     if not isinstance(runner, PointSegmenter):
         # A detector resolved for a pointing gesture. It is refused here rather
         # than inside the adapter because the adapter it would reach has no

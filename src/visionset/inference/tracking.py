@@ -154,7 +154,7 @@ def plan_tracks(
     """
     require_supported_mode(mode)
     connection = InferenceConnectionService(workspace).get(connection_id)
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     offers = resolve_offers(
         resolved.served(connection, workspace_root=workspace.root),
         OutputSelection(task=Task.DETECT, prompt=prompt, geometries=_BOXES),
@@ -254,7 +254,7 @@ def propose_tracks(
             or a vector :func:`~visionset.kernel.domain.associate` refuses.
     """
     chosen = parameters or AssociationParameters()
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     planned = plan_tracks(
         workspace,
         job_id=job_id,

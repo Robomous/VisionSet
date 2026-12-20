@@ -439,3 +439,23 @@ def test_a_recorded_provider_resolving_to_no_family_is_refused_not_keyerror(
     connection = a_local(connections, provider_id="sam")
     with pytest.raises(InferenceConnectionNotRunnable):
         ProviderPool().served(connection, workspace_root=tmp_path)
+
+
+def test_no_inference_module_resolves_a_pool_by_truthiness() -> None:
+    inference = Path(providers_module.__file__).parent
+    offenders = [
+        path.name
+        for path in inference.glob("*.py")
+        if "pool or resident()" in path.read_text(encoding="utf-8")
+    ]
+
+    assert offenders == []
+
+
+def test_a_supplied_empty_pool_is_not_replaced_by_the_resident_one() -> None:
+    from visionset.inference.prelabel import pool_of
+
+    empty = ProviderPool()
+
+    assert pool_of(empty) is empty
+    assert pool_of(None) is resident()
