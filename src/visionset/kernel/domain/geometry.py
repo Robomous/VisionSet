@@ -629,6 +629,38 @@ whose geometry has no model would create a class nobody could ever annotate.
 """
 
 
+# ponytail: extent IoU; exact polygon IoU when a measurement shows the extent wrong.
+def extent_of(geometry: Geometry) -> BboxGeometry | None:
+    """The axis-aligned box a shape occupies, or ``None`` for a shape with no area.
+
+    A box is its own extent; a polygon, polyline or keypoints set is the box around
+    its points.
+    A zero-width or zero-height path — a vertical polyline — has no box
+    ``BboxGeometry`` will construct and answers ``None``, as does an empty mask, a
+    classification tag, which occupies nothing, and a 3D label, which has no
+    pixel extent without projecting it.
+    """
+    match geometry:
+        case BboxGeometry():
+            return geometry
+        case ObbGeometry():
+            return obb_enclosing_box(geometry)
+        case MaskGeometry():
+            return mask_enclosing_box(geometry)
+        case ClassificationGeometry() | Polyline3DGeometry() | Cuboid3DGeometry():
+            return None
+        case PolygonGeometry() | PolylineGeometry() | KeypointsGeometry():
+            xs = [x for x, _ in geometry.points]
+            ys = [y for _, y in geometry.points]
+            width = max(xs) - min(xs)
+            height = max(ys) - min(ys)
+            if width <= 0.0 or height <= 0.0:
+                return None
+            return BboxGeometry(x=min(xs), y=min(ys), width=width, height=height)
+        case _:
+            assert_never(geometry)
+
+
 @dataclass(frozen=True)
 class _Frame:
     width: float

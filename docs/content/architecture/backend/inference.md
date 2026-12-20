@@ -999,6 +999,65 @@ byte-identical to the shorthand's, so the same stages propose the same proposals
 `tests/kernel/test_pipeline_spec.py`, `tests/inference/test_pipeline_specs.py` and the
 `pipeline-*` scenarios of `tests/surfaces/families/pipelines.py` are that protocol.
 
+## Candidate fusion
+
+One object can be answered more than once: by one model, by a pipeline, or by several runs over
+the same image. `fuse_candidates` in `visionset.kernel.domain` decides which candidates stand for
+the same object, keeps one for each, and records why
+([`candidate_fusion.py`](../../../../src/visionset/kernel/domain/candidate_fusion.py)). It is an
+SDK contract: no REST route, CLI command or MCP tool runs it yet, and a pre-label run or a
+proposal set is not changed by it.
+
+```python
+from visionset.kernel.domain import FusionCandidate, FusionMode, FusionPolicy, fuse_candidates
+
+outcome = fuse_candidates(
+    candidates,  # FusionCandidate(key, label_class, confidence, geometry)
+    annotations=existing,  # the labels already on the asset; only read
+    policy=FusionPolicy(
+        mode=FusionMode.SUPPRESS,
+        iou_threshold=0.5,
+        class_iou_threshold={"person": 0.7},
+        class_aware=True,
+    ),
+)
+outcome.kept  # FusedCandidate(key, label_class, confidence, geometry, members), in rank order
+outcome.decisions  # one FusionDecision per candidate, in rank order
+```
+
+**When two candidates are one object.** Both are axis-aligned boxes of one class, and their
+intersection over union is strictly greater than the threshold. Only boxes are compared, because
+only a box is its own extent: two polygons whose bounding boxes overlap can share no area at all.
+Every other shape - polygon, mask, keypoints, rotated box, path, tag, 3D label - is always kept,
+and a box is never compared with one, which also keeps both shapes of a run that writes a box and
+a polygon for each region. `class_iou_threshold` replaces `iou_threshold` for the classes it names;
+both are in [0, 1]. Because the comparison is strict, `0.0` merges any pair that shares area -
+boxes that only touch share none and are both kept - and `1.0` merges nothing. With
+`class_aware=False`, classes are compared across and the threshold of the higher-ranked
+candidate's class applies.
+
+**What a cluster becomes.** `suppress`, the default, keeps the highest-ranked candidate
+unchanged. `fuse` replaces the cluster with one box whose corners are the members'
+confidence-weighted mean, keeping the highest-ranked candidate's key, class and confidence. A
+cluster forms greedily around its highest-ranked candidate and is compared against that
+candidate's own box, never a fused one.
+
+**Labels already on the asset are never removed.** A candidate box that overlaps a box label in
+`annotations` beyond its class threshold, under the same class rule, is dropped as `covered` by
+the first such label in id order, and it absorbs nothing. The outcome has no way to name a label
+for removal, so a reviewed annotation cannot be lost through this step.
+
+**The ranking is total.** Confidence, highest first; then class name; then the top and then the
+left of the extent; then the geometry's canonical JSON; then the candidate key. The result does
+not depend on the order the candidates arrive in. Keys must be unique: a repeated key is refused
+with `ValueError`, and a policy outside these bounds or with an unknown field does not construct.
+
+**The evidence.** Each `FusionDecision` names the candidate and its `disposition`: `kept`,
+`fused` (kept as the representative of a fused box), `suppressed` (by the kept candidate named
+in `by`) or `covered` (by the annotation whose id is in `by`). A dropped candidate also carries
+the `iou` that exceeded the `threshold`. Each `FusedCandidate` lists the keys it absorbed in
+`members`, its own first. The outcome carries the policy it was made under.
+
 ## A recognizer's texts are written into a text class
 
 `text_recognize` is the one task asked with the `text_recognize` prompt, and its offer is gated per

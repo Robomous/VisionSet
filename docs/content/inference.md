@@ -1534,8 +1534,9 @@ their geometry. At most `limit` - 100 - come back; the least confident past it a
 `over_limit`. `id` is the candidate's position in that order, `c0` first, and means nothing outside
 this answer. An empty `candidates` is a successful answer.
 
-**Overlapping candidates are not merged.** Spatial overlap alone does not establish that two
-answers are one object, and the model has already applied whatever suppression it applies.
+**Overlapping candidates are not merged.** Overlap alone does not make two answers one object,
+and the model already applied its own suppression; SDK
+[fusion](architecture/backend/inference.md#candidate-fusion) is not run here.
 
 **Nothing is written.** As with a suggestion, accepting a candidate is an ordinary annotation write
 carrying `provenance: model`, `model_ref` and that candidate's `confidence`. No job, no progress
