@@ -93,7 +93,7 @@ closed = with_config(ConfigDict(extra="forbid"))
 
 
 class AssetRangeInput(BaseModel):
-    """A window over one job's assets, in the job's own order."""
+    """A window over one job's assets, in the job's stored membership order."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -107,8 +107,9 @@ AssetRangeChoice = Annotated[
     AssetRangeInput | None,
     Field(
         description=(
-            "Only the job's assets at these positions are candidates, in the order "
-            "`list_batch_assets` lists them; the untouched ones among them are labeled. "
+            "Only the job's assets at these positions are candidates, counted in the job's "
+            "stored membership order (not `list_batch_assets` order); the untouched ones "
+            "among them are labeled. "
             "Absent: the whole job. A window starting past the job's last asset, or wider "
             f"than {MAX_PRE_LABEL_RANGE}, is refused (INVALID_PRE_LABEL_RANGE)."
         )
@@ -220,7 +221,7 @@ def pre_label_job(
     `cancel_pre_label`, stops it between frames: `cancelled` with `stopped_early`
     true, or with no outcome fields if it was waiting on another call's run, which
     goes on. Calling again resumes; a call asked differently from a run that stopped
-    part-way (another floor, range, model revision or schema) is refused
+    part-way (another floor, range, model revision, schema or selection) is refused
     (`PRE_LABEL_INPUTS_STALE`) unless it sets `replace_model_labels`, which also
     rewrites unjudged model labels and cannot be undone. `asset_range` bounds the run to
     a window of the job's assets. Read `plan` when `assets_labeled` is low.

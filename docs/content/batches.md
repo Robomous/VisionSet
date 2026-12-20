@@ -550,7 +550,7 @@ together, and a later run considers only assets still untouched - plus, where it
 replace, those still `pre_labeled`.
 
 **Bounded, cancellable and resumable runs.** A run over one job may be narrowed to a window of
-its assets in the job's own order (the batch's ingest order): `asset_range` `{start, count}` on
+its assets in the job's stored membership order: `asset_range` `{start, count}` on
 `POST /jobs/{id}/pre-label` and MCP's `pre_label_job`, `--range-start` and `--range-count` on
 `visionset job pre-label`. A window covers 1 to 1000 positions (`MAX_PRE_LABEL_RANGE`) and ends at
 the job's last asset; one starting past it, or wider, is refused `INVALID_PRE_LABEL_RANGE` (422)
@@ -564,13 +564,16 @@ live-run slot at once. Resuming is not a separate operation: asking again over t
 a new row that collects only what is still untouched, so a frame is never entered twice. Before
 its first forward pass every run records what it is made against on its own row's `result`, as
 `fingerprint`: the pinned schema version, the connection, its model and revision, the run-wide
-and per-class floors, the range, and a digest of the assets in the window with their content
-hashes. A failure keeps it on the row and so does a crash. When the job's latest run that
-recorded a fingerprint did not succeed, a run whose fingerprint differs from it is refused
-`PRE_LABEL_INPUTS_STALE` (409) naming what changed, at launch and again when a re-queued row
-starts, before anything is written, so one job never holds two runs' answers mixed. Ask as that
-run was asked to finish it, or ask with `replace_model_labels`, which supersedes its unreviewed
-labels and is exempt. Nothing a person judged is touched either way.
+and per-class floors, the resolved tasks, prompt kind and shapes, the label policy, whether it
+replaces, the range, and a digest of the assets in the window with their content hashes. A
+failure keeps it on the row and so does a crash. The run a new one resumes is the job's newest
+run that recorded a fingerprint and did not succeed (or whose process is provably gone), unless a
+whole-job run succeeded since; a run over a window never stands in for an unresolved whole-job
+run before it, and a windowed success resolves nothing. A run whose fingerprint differs from that
+run's is refused `PRE_LABEL_INPUTS_STALE` (409) naming what changed, at launch and again when a
+re-queued row starts, before anything is written, so one job never holds two runs' answers mixed.
+Ask as that run was asked to finish it, or ask with `replace_model_labels`, which supersedes its
+unreviewed labels and is exempt. Nothing a person judged is touched either way.
 
 **One live run per job, and the whole selection checked first.** All three surfaces go through
 `visionset.inference.prelabel_run`. A launch over a job, a batch or a project resolves the

@@ -236,16 +236,17 @@ def pre_label_job(
     `INVALID_CONFIDENCE_FLOOR`; a live run asked
     differently is 409 `PRE_LABEL_RUN_CONFLICT`.
 
-    **`asset_range` bounds the run to a window of the job's assets**, in the job's own order:
-    positions `start` to `start + count - 1`, at most 1000 of them, and only the untouched
-    ones among them are collected. A window starting at a position the job does not hold, or
-    covering more than 1000, is 422 `INVALID_PRE_LABEL_RANGE`.
+    **`asset_range` bounds the run to a window of the job's assets**, in the job's stored
+    membership order: positions `start` to `start + count - 1`, at most 1000 of them, and only
+    the untouched ones among them are collected. A window starting at a position the job does
+    not hold, or covering more than 1000, is 422 `INVALID_PRE_LABEL_RANGE`.
 
     **Resuming is asking again.** A run stopped part-way — cancelled, failed, or its process
     gone — leaves what it entered, and the next run collects only what is still untouched. Each
     run records what it is made against on its row before its first forward pass: the pinned
-    schema version, the connection's model and revision, the floors, the range, and the
-    content of the assets in the range. A request that would resume an interrupted run under
+    schema version, the connection's model and revision, the floors, the resolved task, prompt
+    and shapes, the label policy, whether it replaces, the range, and the content of the assets
+    in the range. A request that would resume an interrupted run under
     anything else is 409 `PRE_LABEL_INPUTS_STALE`, checked after the schema and before a live
     run is joined, so two runs' answers are never mixed in one job. Asking as that run was
     asked resumes it; asking with `replace_model_labels` supersedes its unreviewed labels and

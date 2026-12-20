@@ -518,8 +518,8 @@ def job_pre_label(
         int | None,
         typer.Option(
             "--range-start",
-            help="First position of the job's assets to consider, from 0, in the job's order. "
-            "Given with --range-count.",
+            help="First position of the job's assets to consider, from 0, in the job's stored "
+            "membership order. Given with --range-count.",
         ),
     ] = None,
     range_count: Annotated[

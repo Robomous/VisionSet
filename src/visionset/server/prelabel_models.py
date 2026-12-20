@@ -13,7 +13,7 @@ from visionset.server.models import PreLabelRequest
 
 
 class PreLabelRangeBody(BaseModel):
-    """A window over one job's assets, in the job's own order."""
+    """A window over one job's assets, in the job's stored membership order."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -27,8 +27,8 @@ class PreLabelRangeBody(BaseModel):
 class JobPreLabelRequest(PreLabelRequest):
     """A pre-label request for one job, which may narrow the run to a window of its assets."""
 
-    #: Only the job's assets at these positions are candidates, in the order the
-    #: job lists them; inside the window the entry rule is unchanged. Absent or
+    #: Only the job's assets at these positions are candidates, counted in the
+    #: job's stored membership order; inside the window the entry rule is unchanged. Absent or
     #: `null`: the whole job. A window starting at a position the job does not
     #: hold, or covering more than 1000 assets, is 422 `INVALID_PRE_LABEL_RANGE`.
     #: The range is part of what a run is asked, so a live run over another range
