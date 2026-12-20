@@ -424,9 +424,35 @@ def test_a_phrase_asks_for_a_class_and_the_proposal_keeps_the_phrase(pipeline: P
         json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
     )
     assert response.status_code == 200, response.text
-    assert [(one["label_class"], one["label"]) for one in response.json()["proposals"]] == [
+    proposed = response.json()
+    assert [(one["label_class"], one["label"]) for one in proposed["proposals"]] == [
         ("car", "automobile")
     ]
+    assert proposed["origin"]["phrases"] == {"automobile": "car"}
+
+
+@pytest.mark.parametrize(
+    "phrases",
+    [None, {"sedan": "car"}, {}],
+    ids=["dropped", "another-map", "empty"],
+)
+def test_an_origin_whose_phrases_were_changed_is_a_mismatch(
+    pipeline: Pipeline, phrases: dict[str, str] | None
+) -> None:
+    proposed = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
+    ).json()
+    response = pipeline.client.post(
+        f"{pipeline.proposals_url}/accept",
+        json={
+            "origin": {**proposed["origin"], "phrases": phrases},
+            "proposals": proposed["proposals"],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "PROPOSAL_MISMATCH"
 
 
 @pytest.mark.parametrize(

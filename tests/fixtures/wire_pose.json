@@ -172,6 +172,7 @@
       "model_id": "simulated/pose-fixture",
       "model_ref": "simulated/pose-fixture@0",
       "model_revision": "0",
+      "phrases": null,
       "prompt": "class_list",
       "runtime": "simulated",
       "schema_version": 1,

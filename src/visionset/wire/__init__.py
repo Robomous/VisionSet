@@ -1181,6 +1181,7 @@ def proposal_origin(value: ProposalOrigin) -> shapes.ProposalOrigin:
         "class_minimum_confidence": (
             None if value.class_minimum_confidence is None else dict(value.class_minimum_confidence)
         ),
+        "phrases": None if value.phrases is None else dict(value.phrases),
     }
 
 

@@ -105,6 +105,9 @@ class ProposalOriginBody(BaseModel):
     #: One model's run-wide floor; null for a pipeline (its detector stage records it).
     minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     class_minimum_confidence: dict[str, float] | None = None
+    #: Each phrase a `text_detect` model was asked, to its class; a class given no
+    #: phrase appears under its own name. Null when the request gave no phrases.
+    phrases: dict[str, str] | None = None
 
     @classmethod
     def of(cls, origin: ProposalOrigin) -> Self:
@@ -129,6 +132,7 @@ class ProposalOriginBody(BaseModel):
             ],
             minimum_confidence=origin.minimum_confidence,
             class_minimum_confidence=origin.class_minimum_confidence,
+            phrases=origin.phrases,
         )
 
     def to_domain(self) -> ProposalOrigin:
@@ -153,6 +157,7 @@ class ProposalOriginBody(BaseModel):
             ),
             minimum_confidence=self.minimum_confidence,
             class_minimum_confidence=self.class_minimum_confidence,
+            phrases=self.phrases,
         )
 
 

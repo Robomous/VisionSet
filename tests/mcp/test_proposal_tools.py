@@ -361,4 +361,5 @@ def test_a_phrase_asks_for_a_class_and_one_the_schema_lacks_is_refused(
     assert [(one["label_class"], one["label"]) for one in proposed["proposals"]] == [
         ("car", "automobile")
     ]
+    assert proposed["origin"]["phrases"] == {"automobile": "car"}
     assert error(refused)["code"] == "LABEL_CLASS_NOT_IN_SCHEMA"

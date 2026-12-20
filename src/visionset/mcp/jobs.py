@@ -443,6 +443,7 @@ class ProposalOriginInput(BaseModel):
     components: list[OriginComponentInput] = Field(default_factory=list)
     minimum_confidence: float | None = None
     class_minimum_confidence: dict[str, float] | None = None
+    phrases: dict[str, str] | None = None
 
     def to_domain(self) -> ProposalOrigin:
         return ProposalOrigin.read(self.model_dump())

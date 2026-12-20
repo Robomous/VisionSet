@@ -676,8 +676,8 @@ PRE_LABEL_PLAN = PreLabelPlan(
     ),
 )
 
-#: A task named and a label the model spelled differently from the class, so
-#: both nullable leaves carry a value.
+#: A task named and a label the model was asked as a phrase for the class, so
+#: every nullable leaf carries a value.
 PROPOSAL_ORIGIN = ProposalOrigin(
     job_id=uuid4(),
     asset_id=ASSET.id,
@@ -687,8 +687,9 @@ PROPOSAL_ORIGIN = ProposalOrigin(
     model_id=INFERENCE_CONNECTION.model_id,
     model_revision=INFERENCE_CONNECTION.model_revision,
     model_ref="acme/detector@abc123",
-    prompt=ModelCapability.CLASS_LIST,
+    prompt=ModelCapability.TEXT_DETECT,
     task=Task.DETECT,
+    phrases={"Sign": "sign"},
 )
 PROPOSAL_SET = ProposalSet(
     origin=PROPOSAL_ORIGIN,
