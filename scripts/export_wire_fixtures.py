@@ -119,10 +119,10 @@ from visionset.server.models import (  # noqa: E402
     AnnotationOut,
     AssetOut,
     CalibrationOut,
-    ProposalSetOut,
     SchemaVersionOut,
     geometry_of,
 )
+from visionset.server.proposal_models import ProposalSetOut  # noqa: E402
 
 OUTPUT_PATH = "tests/fixtures/wire_annotations.json"
 CAPABILITIES_PATH = "tests/fixtures/wire_capabilities.json"

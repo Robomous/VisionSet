@@ -29,7 +29,7 @@ from visionset.inference import (
 )
 from visionset.jobs import prelabel as prelabel_handler
 from visionset.kernel.domain import LabelPolicy, ModelCapability, ProposalOrigin, Task
-from visionset.server.models import ProposalOriginBody
+from visionset.server.proposal_models import ProposalOriginBody
 
 #: How the stand-in's box was made, as every surface reports it once accepted. The
 #: stand-in's download records no driver, so the runtime is honestly unknown.

@@ -77,15 +77,13 @@ from visionset.server.models import (
     PreLabelConfirmationSet,
     ProgressCounts,
     ProposalAcceptanceOut,
-    ProposalAcceptRequest,
-    ProposalRequest,
-    ProposalSetOut,
     TrackProposalAcceptanceOut,
     TrackProposalAcceptRequest,
     TrackProposalRequest,
     TrackProposalSetOut,
 )
 from visionset.server.prelabel_models import JobPreLabelRequest
+from visionset.server.proposal_models import ProposalAcceptRequest, ProposalRequest, ProposalSetOut
 from visionset.server.routes._prelabel import pre_label_parameters
 from visionset.server.sequence_models import (
     SequenceAcceptRequest,

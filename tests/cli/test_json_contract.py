@@ -240,6 +240,7 @@ from visionset.server import (
     inference_models,
     models,
     near_duplicate_models,
+    proposal_models,
     review_queue_models,
     signal_models,
     similarity_models,
@@ -1188,7 +1189,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         models.AugmentParameterOut,
     ),
     ("pre_label_plan", wire.pre_label_plan(PRE_LABEL_PLAN), models.PreLabelPlanOut),
-    ("proposal_set", wire.proposal_set(PROPOSAL_SET), models.ProposalSetOut),
+    ("proposal_set", wire.proposal_set(PROPOSAL_SET), proposal_models.ProposalSetOut),
     (
         "pipeline_validation",
         wire.pipeline_validation(VALIDATED_PIPELINE),
