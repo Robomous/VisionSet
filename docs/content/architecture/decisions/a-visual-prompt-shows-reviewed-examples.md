@@ -27,7 +27,8 @@ a prompt kind and a capability of its own.
 - **Proposals, never writes.** The answer is `Proposal` values under an origin whose `prompt` is
   `visual_prompt`. Accepting is the existing `ProposalService.accept`, so an accepted region is an
   ordinary model label with its provenance, and no new state exists.
-- **Bounded.** At most `MAXIMUM_REGION_EXEMPLARS` (16) exemplars per call; the rest are counted.
+- **Bounded.** At most `MAXIMUM_REGION_EXEMPLARS` (16) exemplars per call, shared evenly across
+  the classes asked; the rest are counted.
 
 ## No shipped model is admitted yet
 

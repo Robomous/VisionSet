@@ -22,7 +22,7 @@ proposed = propose_from_examples(
 
 Each positive becomes one exemplar: the image it was drawn on, its bounding box, and the
 reference to the confirmed annotation it came from. Exemplars are taken in bank order, at most 16
-in all. The answer carries:
+in all, each class taking an even share. The answer carries:
 
 | Field | Means |
 | --- | --- |
@@ -32,7 +32,7 @@ in all. The answer carries:
 | `bank_revisions` | Each class's bank revision, as read |
 | `entries_held_out` | Positives on the asset itself, never shown |
 | `entries_without_region` | Positives with no pixels to show, such as a tag |
-| `entries_unused` | Positives past the 16-exemplar limit |
+| `entries_unused` | Positives past their class's share of the 16 exemplars |
 | `regions_discarded`, `regions_out_of_bounds` | Answers dropped: an unasked label or shape, or off the image |
 
 Accept a selection with `ProposalService.accept`, exactly as any proposal: an accepted region is
@@ -56,7 +56,7 @@ Every refusal below comes before a model is loaded.
 
 | Code | When |
 | --- | --- |
-| `UNSUPPORTED_PROMPT` | The connection's model does not declare `visual_prompt`; no class is named; or a named class's bank holds no positive with a region on another image |
+| `UNSUPPORTED_PROMPT` | The connection's model does not declare `visual_prompt`; no class or more than 16 are named; or a named class's bank holds no positive with a region on another image |
 | `LABEL_CLASS_NOT_IN_SCHEMA` | A named class is not in the pinned schema version |
 | `GEOMETRY_NOT_PRODUCED` | A named class admits no shape the model answers in |
 | `EXAMPLE_BANK_STALE` | A bank entry was edited, deleted, withdrawn or contradicted since it was banked |
