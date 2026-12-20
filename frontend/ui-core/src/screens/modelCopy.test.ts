@@ -53,6 +53,7 @@ it("names where a model runs and whether it is ready in the same words everywher
     ["unprompted", "No prompt"],
     ["box_suggest", "Box prompts"],
     ["text_recognize", "Text recognition"],
+    ["visual_prompt", "Example prompts"],
   ]);
 });
 
