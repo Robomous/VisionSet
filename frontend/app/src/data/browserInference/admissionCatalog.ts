@@ -21,7 +21,16 @@ export interface ArtifactManifest {
     readonly dtype: string;
     readonly execution_providers: readonly string[];
   } | null;
-  readonly evidence: Readonly<Record<string, readonly { readonly verdict: "permitted" | "restricted" | "unknown" }[]>>;
+  readonly evidence: Readonly<
+    Record<
+      string,
+      readonly {
+        readonly verdict: "permitted" | "restricted" | "unknown";
+        readonly revision: string;
+        readonly license?: string;
+      }[]
+    >
+  >;
   readonly curated: boolean;
 }
 
@@ -46,7 +55,7 @@ export interface BrowserModelAdmission {
   readonly registryModelRef: string;
   readonly manifestPath: string;
   readonly adapter: "efficient-sam-ti";
-  /** The code licence the hosted manifest states. Never the weights' licence: see the manifest's evidence. */
+  /** Derived from the manifest's evidence by `licenseLabelOf`; names a weights licence only once its axis is permitted. */
   readonly license: string;
   readonly source: {
     readonly label: string;
@@ -104,6 +113,27 @@ export function verdictOf(manifest: ArtifactManifest): AdmissionVerdict {
   return { state: "admitted", reason: null };
 }
 
+const NOT_ESTABLISHED = "not established";
+
+function licensesOf(manifest: ArtifactManifest, axis: string): string {
+  const items = manifest.evidence[axis] ?? [];
+  const names = [...new Set(items.map((item) => item.license))];
+  const established =
+    items.length > 0 &&
+    items.every((item) => item.verdict === "permitted" && (axis !== "weights_license" || item.revision === manifest.source.revision)) &&
+    names.every((name) => name !== undefined);
+  return established ? names.join(", ") : NOT_ESTABLISHED;
+}
+
+/**
+ * What the evidence supports, weights first: a licence is named only where every item on its
+ * axis is permitted and states one, and weights evidence only at the source revision, as the
+ * kernel's `_item_verdict` reads it. The implementation's licence is never read as the weights'.
+ */
+export function licenseLabelOf(manifest: ArtifactManifest): string {
+  return `weights: ${licensesOf(manifest, "weights_license")}; code: ${licensesOf(manifest, "implementation_license")}`;
+}
+
 function artifactOf(manifest: ArtifactManifest, role: ArtifactAdmission["role"], path: string): ArtifactAdmission {
   const file = manifest.files.find((candidate) => candidate.path === path);
   if (file === undefined) throw new Error(`${manifest.model_id} lists no ${path}`);
@@ -139,7 +169,7 @@ export const EFFICIENT_SAM_TI_ADMISSION: BrowserModelAdmission = Object.freeze({
   registryModelRef: `${EFFICIENT_SAM_TI_MANIFEST.model_id}@${EFFICIENT_SAM_TI_MANIFEST.revision}`,
   manifestPath: `/models/efficient-sam-ti/${EFFICIENT_SAM_TI_MANIFEST.revision}/manifest.json`,
   adapter: "efficient-sam-ti",
-  license: "Apache-2.0",
+  license: licenseLabelOf(EFFICIENT_SAM_TI_MANIFEST),
   source: {
     label: "EfficientSAM",
     repository: EFFICIENT_SAM_TI_MANIFEST.source.repository,

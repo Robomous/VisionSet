@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import registryV1 from "./fixtures/registry-v1.json";
 import { EFFICIENT_SAM_TI_MANIFEST_V1 } from "./fixtures/manifests-v1.js";
+import { EFFICIENT_SAM_TI_ADMISSION } from "./admissionCatalog.js";
 import { fetchAdmittedBrowserModels, resolveModelPath } from "./registryClient.js";
 
 const BASE = "https://models.example";
@@ -42,7 +43,7 @@ describe("fetchAdmittedBrowserModels", () => {
       revision: "b19782d049c0-843761ca46f4",
       registryModelRef: "robomous/efficient-sam-ti@b19782d049c0-843761ca46f4",
       annotationModelRef: "efficient-sam-ti@b19782d049c0-843761ca46f4",
-      license: "Apache-2.0",
+      license: EFFICIENT_SAM_TI_ADMISSION.license,
       source: { repository: "https://github.com/yformer/EfficientSAM" },
     });
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -66,14 +67,20 @@ describe("fetchAdmittedBrowserModels", () => {
   });
 
   it("validates and preserves a registry license when the deployed registry supplies one", async () => {
-    const row = { ...admittedRow(), license: "Apache-2.0" };
+    const row = { ...admittedRow(), license: EFFICIENT_SAM_TI_ADMISSION.license };
 
     const [model] = await fetchAdmittedBrowserModels(BASE, {
       fetch: fetchFixture(registryWith(row)),
     });
 
-    expect(model?.license).toBe("Apache-2.0");
-    expect(model?.registryLicense).toBe("Apache-2.0");
+    expect(model?.license).toBe(EFFICIENT_SAM_TI_ADMISSION.license);
+    expect(model?.registryLicense).toBe(EFFICIENT_SAM_TI_ADMISSION.license);
+  });
+
+  it("rejects a registry that names the code's licence as the model's while the weights licence is not established", async () => {
+    await expect(
+      fetchAdmittedBrowserModels(BASE, { fetch: fetchFixture(registryWith({ ...admittedRow(), license: "Apache-2.0" })) }),
+    ).rejects.toThrow(/admission mismatch at registry\.license/i);
   });
 
   it("rejects a registry license mismatch against the admission", async () => {
