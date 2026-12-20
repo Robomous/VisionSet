@@ -720,6 +720,20 @@ def test_a_phrase_asks_for_its_class_and_the_proposal_keeps_the_phrase(
     assert proposed.plan.asked == ("car", "person")
 
 
+@pytest.fixture
+def runners_built(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
+    """Every connection a provider pool builds a runner for, whichever pool is asked."""
+    built: list[UUID] = []
+    get = ProviderPool.get
+
+    def counting(self: ProviderPool, connection: InferenceConnection, **kwargs: object) -> object:
+        built.append(connection.id)
+        return get(self, connection, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ProviderPool, "get", counting)
+    return built
+
+
 @pytest.mark.parametrize(
     ("phrases", "refusal"),
     [
@@ -730,7 +744,10 @@ def test_a_phrase_asks_for_its_class_and_the_proposal_keeps_the_phrase(
     ids=["unknown class", "class not asked", "reads as another class"],
 )
 def test_a_phrase_the_pinned_schema_cannot_hold_is_refused(
-    phrased: tuple[Fixture, UUID, UUID], phrases: dict[str, str], refusal: type[Exception]
+    phrased: tuple[Fixture, UUID, UUID],
+    phrases: dict[str, str],
+    refusal: type[Exception],
+    runners_built: list[UUID],
 ) -> None:
     fixture, words, _ = phrased
     with pytest.raises(refusal):
@@ -742,10 +759,11 @@ def test_a_phrase_the_pinned_schema_cannot_hold_is_refused(
             phrases=phrases,
             pool=ProviderPool(),
         )
+    assert runners_built == []
 
 
 def test_phrases_are_refused_for_a_run_not_asked_with_words(
-    phrased: tuple[Fixture, UUID, UUID],
+    phrased: tuple[Fixture, UUID, UUID], runners_built: list[UUID]
 ) -> None:
     fixture, _, closed_set = phrased
     with pytest.raises(UnsupportedPrompt, match="text_detect"):
@@ -757,6 +775,7 @@ def test_phrases_are_refused_for_a_run_not_asked_with_words(
             phrases={"automobile": "car"},
             pool=ProviderPool(),
         )
+    assert runners_built == []
 
 
 def test_visual_prompt_is_refused_as_a_schema_prompt_before_a_runner_is_built(
