@@ -199,22 +199,33 @@ class JobService:
         return latest
 
     def interrupted_pre_label_run(self, job_id: UUID) -> tuple[UUID, PreLabelFingerprint] | None:
-        """This job's latest settled run that recorded its inputs, and them, if it did not succeed.
+        """The run this job's next run resumes, and the inputs it recorded; ``None`` when none.
 
-        A run records its inputs before its first forward pass, so a run refused
-        before that records none and is passed over. ``None`` when the latest
-        such run succeeded, or there is none: nothing was left part-way.
+        Read newest first over the runs that recorded their inputs: a settled run
+        that did not succeed, or a ``running`` one whose process is provably gone.
+        A run refused before its first forward pass records none and is passed
+        over. Only a whole-job run that succeeded resolves what came before it. A
+        run over a window never stands in for an unresolved whole-job run before
+        it, which stays the reference; failing that, the newest such run is.
         """
+        latest: tuple[UUID, PreLabelFingerprint] | None = None
         for row in self._workspace.job_queue.list(types={PRE_LABEL_JOB_TYPE}):
-            if row.payload.get(ANNOTATION_JOB_KEY) != str(job_id) or not row.settled:
+            if row.payload.get(ANNOTATION_JOB_KEY) != str(job_id):
+                continue
+            if not row.settled and liveness(row.worker) is not Liveness.GONE:
                 continue
             fingerprint = PreLabelFingerprint.read(row.result)
             if fingerprint is None:
                 continue
+            whole = fingerprint.asset_range is None
             if row.state is BackgroundJobState.SUCCEEDED:
-                return None
-            return row.id, fingerprint
-        return None
+                if whole:
+                    break
+                continue
+            if whole:
+                return row.id, fingerprint
+            latest = latest or (row.id, fingerprint)
+        return latest
 
     def cancel_pre_label(self, job_id: UUID) -> PreLabelRun | None:
         """Ask this job's live pre-labeling run to stop, and answer its latest run.

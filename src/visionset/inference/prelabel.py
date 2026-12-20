@@ -1238,6 +1238,11 @@ def fingerprint_of(
             if parameters.class_minimum_confidence is None
             else dict(sorted(parameters.class_minimum_confidence.items()))
         ),
+        tasks=prepared.offers.tasks,
+        prompt=prepared.offers.prompt,
+        geometries=tuple(sorted(prepared.offers.produces)),
+        label_policy=parameters.label_policy,
+        replace_model_labels=parameters.replace_model_labels,
         asset_range=parameters.asset_range,
         assets=window_digest(contents),
     )
@@ -1254,7 +1259,8 @@ def require_fresh_inputs(
 
     A replacing run is exempt: it supersedes the unreviewed labels the
     interrupted run left, so nothing of two runs' answers is mixed, and what a
-    person judged stays untouched either way.
+    person judged stays untouched either way. The flag is part of the
+    fingerprint, so an interrupted replacing run is resumed only by another.
 
     Raises:
         PreLabelInputsStale: the job's latest run that recorded its inputs did

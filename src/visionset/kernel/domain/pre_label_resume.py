@@ -13,8 +13,9 @@ only untouched assets are collected.
 whose assets part is a namespaced UUIDv5 over canonical JSON. A run records it
 on its row before its first forward pass. Resuming is still just running again,
 and a run that would resume an interrupted one under other inputs — another
-schema version, model revision, floor or range, or a window whose assets changed
-— is refused rather than mixing two runs' answers in one job.
+schema version, model revision, floor, task, prompt, shape selection, label
+policy, replacement or range, or a window whose assets changed — is refused
+rather than mixing two runs' answers in one job.
 """
 
 from __future__ import annotations
@@ -26,6 +27,10 @@ from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from visionset.kernel.domain.export_target import Task
+from visionset.kernel.domain.offers import ModelCapability
+from visionset.kernel.domain.prediction import LabelPolicy
+from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.errors import InvalidPreLabelRange
 
 MAX_PRE_LABEL_RANGE: Final = 1000
@@ -118,6 +123,12 @@ class PreLabelFingerprint(BaseModel):
     #: The run-wide floor, resolved.
     minimum_confidence: float = Field(ge=0.0, le=1.0)
     class_minimum_confidence: dict[str, Annotated[float, Field(ge=0.0, le=1.0)]] | None = None
+    #: The offers' tasks, prompt kind and shapes as the connection resolved them.
+    tasks: tuple[Task, ...]
+    prompt: ModelCapability
+    geometries: tuple[GeometryType, ...]
+    label_policy: LabelPolicy
+    replace_model_labels: bool
     asset_range: PreLabelRange | None = None
     #: :func:`window_digest` over the window's assets and their content hashes.
     assets: UUID

@@ -484,6 +484,11 @@ def _fingerprint(**overrides: object) -> PreLabelFingerprint:
         "model_id": "acme/detector",
         "model_revision": "abc123",
         "minimum_confidence": 0.35,
+        "tasks": ["detect"],
+        "prompt": "text_detect",
+        "geometries": ["bbox"],
+        "label_policy": "multi_label",
+        "replace_model_labels": False,
         "assets": window_digest([(UUID(int=2), "hash-a"), (UUID(int=3), "hash-b")]),
     }
     return PreLabelFingerprint.model_validate({**fields, **overrides})
@@ -534,6 +539,15 @@ def test_a_fingerprint_names_each_input_that_differs() -> None:
     assert recorded.differences(
         _fingerprint(model_revision="def456", asset_range={"start": 0, "count": 2})
     ) == ("model_revision", "asset_range")
+    assert recorded.differences(
+        _fingerprint(
+            tasks=["classify"],
+            prompt="class_list",
+            geometries=["bbox", "polygon"],
+            label_policy="single_label",
+            replace_model_labels=True,
+        )
+    ) == ("tasks", "prompt", "geometries", "label_policy", "replace_model_labels")
     swapped = window_digest([(UUID(int=3), "hash-b"), (UUID(int=2), "hash-a")])
     rewritten = window_digest([(UUID(int=2), "hash-a"), (UUID(int=3), "hash-c")])
     assert recorded.differences(_fingerprint(assets=swapped)) == ("assets",)
@@ -548,3 +562,29 @@ def test_a_range_is_a_window_over_the_jobs_order_ending_at_its_last_asset() -> N
     assert assets_in_range(order, None) == tuple(order)
     assert assets_in_range(order, PreLabelRange(start=3, count=4)) == tuple(order[3:])
     assert assets_in_range(order, PreLabelRange(start=1, count=2)) == tuple(order[1:3])
+
+
+def test_a_windowed_success_resolves_nothing_and_never_hides_a_whole_job_run(
+    workspace: WorkspaceService,
+) -> None:
+    jobs, job_id = JobService(workspace), uuid4()
+    window = {"start": 0, "count": 10}
+    whole = _settled_run(workspace, job_id, BackgroundJobState.CANCELLED, _fingerprint())
+    _settled_run(
+        workspace,
+        job_id,
+        BackgroundJobState.SUCCEEDED,
+        _fingerprint(model_revision="rev2", replace_model_labels=True, asset_range=window),
+    )
+    _settled_run(workspace, job_id, BackgroundJobState.FAILED, _fingerprint(asset_range=window))
+
+    assert jobs.interrupted_pre_label_run(job_id) == (whole.id, _fingerprint())
+
+    _settled_run(workspace, job_id, BackgroundJobState.SUCCEEDED, _fingerprint())
+    windowed = _settled_run(
+        workspace, job_id, BackgroundJobState.CANCELLED, _fingerprint(asset_range=window)
+    )
+    assert jobs.interrupted_pre_label_run(job_id) == (
+        windowed.id,
+        _fingerprint(asset_range=window),
+    )

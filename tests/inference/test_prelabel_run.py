@@ -28,6 +28,7 @@ from visionset.inference.prelabel import (
     DEFAULT_MINIMUM_CONFIDENCE,
     PreLabelOutcome,
     PreLabelParameters,
+    fingerprint_of,
     outcome_of,
     outcome_result,
 )
@@ -821,3 +822,21 @@ def test_resuming_a_stopped_run_under_other_inputs_is_refused_and_as_asked_finis
     assert _ran(world, asked(world, minimum_confidence=0.5)).items[0].status is (
         PreLabelJobStatus.COMPLETED
     )
+
+
+def test_a_launch_is_held_to_the_inputs_of_a_run_whose_process_is_gone(world: Fixture) -> None:
+    stale = live_row(world, worker=dead_owner())
+    launch = prepare_job_launch(world.workspace, world.job_id, asked(world), pool=world.pool)
+    (target,) = launch.targets
+    recorded = fingerprint_of(
+        world.workspace, launch.prepared, launch.parameters, target.schema, target.job
+    )
+    assert world.workspace.job_queue.record_result(
+        stale.id, {"fingerprint": recorded.to_json()}, worker=stale.worker or ""
+    )
+
+    with pytest.raises(PreLabelInputsStale, match="minimum_confidence 0.35 there, 0.5 here"):
+        prepare_job_launch(
+            world.workspace, world.job_id, asked(world, minimum_confidence=0.5), pool=world.pool
+        )
+    assert [row.id for row in pre_label_rows(world.workspace)] == [stale.id]
