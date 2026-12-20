@@ -304,3 +304,23 @@ def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "KEYPOINT_SKELETON_MISMATCH"
     assert (pool.detector_asked, pool.estimator_asked) == ([], [])
+
+
+def test_propose_asks_a_class_under_a_phrase_and_refuses_a_malformed_one(
+    root: Path, tmp_path: Path
+) -> None:
+    job, asset = _pipeline(root, tmp_path, [{"name": "car", "geometries": ["bbox"]}])
+
+    proposed = payload(
+        root, "inference", "propose", job, asset, "words", "--phrase", "automobile=car"
+    )
+    unknown = run(
+        root, "inference", "propose", job, asset, "words", "--phrase", "bike=bicycle", "--json"
+    )
+    malformed = run(root, "inference", "propose", job, asset, "words", "--phrase", "automobile")
+
+    assert [(one["label_class"], one["label"]) for one in proposed["proposals"]] == [
+        ("car", "automobile")
+    ]
+    assert json.loads(unknown.stdout)["error"]["code"] == "LABEL_CLASS_NOT_IN_SCHEMA"
+    assert malformed.exit_code != 0

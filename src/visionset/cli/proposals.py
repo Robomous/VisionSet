@@ -46,6 +46,7 @@ from visionset.inference import (
     propose_with_pipeline,
     require_one_composition,
     require_one_second_stage,
+    require_phrases_alone,
     validate_pipeline,
 )
 from visionset.kernel.domain import (
@@ -122,6 +123,15 @@ def inference_propose(
     minimum_confidence: MinimumConfidenceOption = None,
     class_minimum_confidence: ClassMinimumConfidenceOption = None,
     label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
+    phrase: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--phrase",
+            help="Ask a class under words of your own, as PHRASE=CLASS; repeat for several. "
+            "Classes with no phrase are asked under their own name. One text_detect model "
+            "only, not with --segmenter, --pose or --pipeline.",
+        ),
+    ] = None,
     segmenter: Annotated[
         str | None,
         typer.Option(
@@ -163,6 +173,10 @@ def inference_propose(
         connection_id = connections.resolve(connection).id
         require_one_composition(loaded, segmenter, pose)
         require_one_second_stage(segmenter, pose)
+        phrases = _phrases(phrase)
+        require_phrases_alone(
+            phrases, composed=loaded is not None or segmenter is not None or pose is not None
+        )
         if loaded is not None:
             spec = PipelineSpec.read(loaded)
             proposed = propose_with_pipeline(
@@ -222,6 +236,7 @@ def inference_propose(
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_floors,
                 label_policy=label_policy,
+                phrases=phrases,
             )
     if json_out:
         document(wire.proposal_set(proposed))
@@ -378,4 +393,16 @@ def _class_geometries(values: list[str] | None) -> dict[str, frozenset[GeometryT
             chosen[name] = frozenset(GeometryType(one) for one in shapes.split(","))
         except ValueError as exc:
             raise typer.BadParameter(f"{value!r} names an unknown shape: {exc}") from exc
+    return chosen
+
+
+def _phrases(values: list[str] | None) -> dict[str, str] | None:
+    if not values:
+        return None
+    chosen: dict[str, str] = {}
+    for value in values:
+        phrase, sep, label_class = value.rpartition("=")
+        if not sep or not phrase or not label_class:
+            raise typer.BadParameter(f"{value!r} is not PHRASE=CLASS")
+        chosen[phrase] = label_class
     return chosen

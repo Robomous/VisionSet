@@ -418,6 +418,41 @@ def test_a_pairing_that_cannot_run_is_refused_with_its_code(
     assert response.json()["code"] == code
 
 
+def test_a_phrase_asks_for_a_class_and_the_proposal_keeps_the_phrase(pipeline: Pipeline) -> None:
+    response = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
+    )
+    assert response.status_code == 200, response.text
+    assert [(one["label_class"], one["label"]) for one in response.json()["proposals"]] == [
+        ("car", "automobile")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ({"phrases": {"bicycle": "bike"}}, "LABEL_CLASS_NOT_IN_SCHEMA"),
+        ({"phrases": {"Car": "lane"}}, "GEOMETRY_NOT_PRODUCED"),
+        ({"phrases": {" ": "car"}}, "UNSUPPORTED_PROMPT"),
+        ({"phrases": {"car": "car"}, "segmenter_connection_id": "segmenter"}, "UNSUPPORTED_PROMPT"),
+        ({"prompt": "visual_prompt"}, "UNSUPPORTED_PROMPT"),
+    ],
+    ids=["unknown-class", "class-not-asked", "blank", "beside-a-second-stage", "visual-prompt"],
+)
+def test_a_prompt_the_run_cannot_ask_is_refused_with_its_code(
+    pipeline: Pipeline, body: dict[str, object], code: str
+) -> None:
+    if body.get("segmenter_connection_id") == "segmenter":
+        body = {**body, "segmenter_connection_id": pipeline.segmenter}
+    response = pipeline.client.post(
+        pipeline.proposals_url, json={"connection_id": pipeline.detector, **body}
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == code
+
+
 # --- a detector's boxes prompting a pose model ------------------------------------
 
 

@@ -3187,6 +3187,7 @@ class ProposalRequest(BaseModel):
     minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     #: `PreLabelRequest.class_minimum_confidence`; a pipeline's detector takes it.
     class_minimum_confidence: dict[str, StrictFloat] | None = None
+    phrases: dict[str, str] | None = None
     #: `PreLabelRequest.label_policy`.
     label_policy: LabelPolicy | None = None
 
