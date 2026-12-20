@@ -222,9 +222,8 @@ def pre_label_job(
     true, or with no outcome fields if it was waiting on another call's run, which
     goes on. Calling again resumes; a call asked differently from a run that stopped
     part-way (another floor, range, model revision, schema or selection) is refused
-    (`PRE_LABEL_INPUTS_STALE`) unless it sets `replace_model_labels`, which also
-    rewrites unjudged model labels and cannot be undone. `asset_range` bounds the run to
-    a window of the job's assets. Read `plan` when `assets_labeled` is low.
+    (`PRE_LABEL_INPUTS_STALE`) unless it sets `replace_model_labels`. `asset_range`
+    bounds the run to a window. Read `plan` when `assets_labeled` is low.
 
     Another call running this job the same way is waited for: `joined` true with its
     `run_id`, and a progress message names who holds it (a server's run is waited on

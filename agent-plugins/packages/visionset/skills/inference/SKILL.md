@@ -94,7 +94,9 @@ installed VisionSet server; the plugin holds no model logic.
    version, write it as an ordinary annotation, as the annotate skill describes.
 7. `list_asset_annotations(job_id, asset_id)` to confirm what was stored.
 8. To label every untouched asset, `pre_label_job(job_id, connection, task, prompt, geometries)`
-   after the plan was shown and agreed. It blocks
+   after the plan was shown and agreed. Pass `asset_range` (`start`, `count`) to label only a
+   window of the job's assets; a relaunch asked differently from a run that stopped part-way is
+   refused with `PRE_LABEL_INPUTS_STALE`. It blocks
    until done and writes `pre_labeled`; its result carries the `plan` it ran under, so read it
    when fewer assets were labeled than expected.
 
