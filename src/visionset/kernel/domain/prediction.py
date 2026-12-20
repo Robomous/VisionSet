@@ -291,7 +291,9 @@ PROMPT_CAPABILITIES: Final[Mapping[str, frozenset[ModelCapability]]] = {
     "none": frozenset({ModelCapability.UNPROMPTED, ModelCapability.TEXT_RECOGNIZE}),
     "regions": frozenset({ModelCapability.VISUAL_PROMPT}),
 }
-"""Which declared capabilities answer each prompt kind: the one table every path consults."""
+"""Which declared capabilities answer each prompt kind, as ``offers_answering`` reads it.
+
+Pre-labeling and proposals choose their offer through ``resolve_offers`` instead."""
 
 
 def offers_answering(
