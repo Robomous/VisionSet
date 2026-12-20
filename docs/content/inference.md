@@ -799,14 +799,14 @@ same capabilities on REST, the CLI and MCP
 | `unprompted` | Answer about the whole image, asked nothing | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
 | `box_suggest` | Give me the thing inside each of these boxes | [outlining what a detector finds](#outlining-what-a-detector-finds), below |
 | `text_recognize` | Read the text, each piece as a region and its string | [model admission](architecture/backend/model-admission.md#text-recognition-candidates) |
+| `visual_prompt` | Find more like these examples | [visual prompts](visual-prompts.md) |
 
-**The vocabulary is closed and the set of models answering to it is not.** These six are the
+**The vocabulary is closed and the set of models answering to it is not.** These seven are the
 whole of what a connection can declare, and each exists because a surface consumes it. Which
 *model families* answer to them belongs to this installation rather than to this release: a
 driver declares the families it serves, what each may be asked for and the shapes it answers in,
 and drivers are found
-through an entry-point group, so one somebody `pip`-installed serves families this repository
-has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
+through an entry-point group, so one installed may add families. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
 `point_suggest` (SAM and SAM 2 also for `box_suggest`, answered only as a polygon), the Grounding
 DINO families for `text_detect`, and RF-DETR (`rf_detr` for
 boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) and D-FINE (`d_fine`, boxes) for
