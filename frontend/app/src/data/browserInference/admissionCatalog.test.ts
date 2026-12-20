@@ -4,6 +4,7 @@ import {
   OFFERED_BROWSER_MODELS,
   EFFICIENT_SAM_TI_ADMISSION,
   EFFICIENT_SAM_TI_MANIFEST,
+  licenseLabelOf,
   offerable,
   verdictOf,
   type ArtifactManifest,
@@ -57,5 +58,25 @@ describe("verdictOf", () => {
       state: "pending",
       reason: "no permissive evidence for: provenance",
     });
+  });
+});
+
+describe("licenseLabelOf", () => {
+  function withWeights(items: ArtifactManifest["evidence"][string]): ArtifactManifest {
+    return { ...EFFICIENT_SAM_TI_MANIFEST, evidence: { ...EFFICIENT_SAM_TI_MANIFEST.evidence, weights_license: items } };
+  }
+
+  it("never reads EfficientSAM-Ti's Apache-2.0 code licence as its weights' licence", () => {
+    expect(EFFICIENT_SAM_TI_MANIFEST.evidence["weights_license"]).toEqual([expect.objectContaining({ verdict: "unknown" })]);
+    expect(EFFICIENT_SAM_TI_ADMISSION.license).toBe("weights: not established; code: Apache-2.0");
+  });
+
+  it("names a weights licence only when every item permits it and states one", () => {
+    expect(licenseLabelOf(withWeights([{ verdict: "permitted", license: "MIT" }]))).toBe("weights: MIT; code: Apache-2.0");
+    expect(licenseLabelOf(withWeights([]))).toBe("weights: not established; code: Apache-2.0");
+    expect(licenseLabelOf(withWeights([{ verdict: "permitted" }]))).toBe("weights: not established; code: Apache-2.0");
+    expect(
+      licenseLabelOf(withWeights([{ verdict: "permitted", license: "MIT" }, { verdict: "restricted", license: "CC-BY-NC-4.0" }])),
+    ).toBe("weights: not established; code: Apache-2.0");
   });
 });

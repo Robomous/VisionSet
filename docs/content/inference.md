@@ -1851,7 +1851,7 @@ offered for download in the app, and today that is EfficientSAM-Ti alone. Its id
 digests are read from its artifact manifest in `manifests/`, the same shape the Python kernel
 validates, which also records the licence evidence its admission verdict is derived from. That
 verdict is pending, because a repository's code licence is not read as its weights' licence; the
-app's licence label shows the code licence, and does not yet show the verdict. The package itself ships no
+app's label, derived from it, reads `weights: not established; code: Apache-2.0`. The package itself ships no
 weights (`frontend/browser-inference/THIRD-PARTY-NOTICES.md`), so a model's licence is a question for
 the artifact that carries it. Recording a licence and checksums for another model is part of
 admitting it, not of defining it.
