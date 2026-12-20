@@ -89,3 +89,18 @@ The mapping is checked against the pinned schema before a model loads:
 
 Phrases are compared stripped and case-insensitively, as answers are matched. A pre-label run asks
 every class under its own name; phrases are for proposals only.
+
+### The origin records the phrases
+
+The proposal's `origin` carries `phrases`: every phrase the model was asked, stripped, to the
+class it asks for, with each class given no phrase under its own name. `--phrase automobile=car`
+over the classes `car` and `person` records `{"automobile": "car", "person": "person"}`. A request
+with no phrases records `null`, and its proposal ids are the ones it always had.
+
+The phrases are part of every proposal's id: the same mapping, in any order or spelled with
+different surrounding spaces, gives the same ids, and another mapping gives other ids. Accepting
+over REST, the CLI or MCP sends the origin back with its `phrases`; an origin whose `phrases` were
+changed, dropped or emptied is `PROPOSAL_MISMATCH`, as is one recording phrases under a prompt
+other than `text_detect` or with pipeline stages. An accepted label records the prompt kind, not
+the phrases, as [any model label](annotations.md#provenance-is-the-models-own-rule-not-the-services)
+does; its id is the proposal's, derived from them.
