@@ -31,6 +31,8 @@ export const METRIC_LABELS = {
   comparison: "Comparison",
   class_confusion: "Class confusion",
   precision_recall: "Precision and recall",
+  image_quality_distribution: "Image quality scores",
+  embedding_score_distribution: "Embedding scores",
 } as const satisfies Record<AnalyticsMetric, string>;
 
 export const GROUP_LABELS = {
@@ -44,6 +46,14 @@ export const GROUP_LABELS = {
   split_pair: "Split pair",
   similarity: "Similarity",
   provenance: "Origin",
+  sharpness: "Sharpness",
+  brightness: "Brightness",
+  contrast: "Contrast",
+  clipped_fraction: "Clipped pixels",
+  short_edge: "Shorter edge",
+  uniqueness: "Uniqueness",
+  representativeness: "Representativeness",
+  outlier_score: "Outlier score",
 } as const satisfies Record<AnalyticsGroupBy, string>;
 
 const SPLITS: Readonly<Record<string, string>> = { train: "Train", val: "Validation", test: "Test" };
@@ -177,6 +187,7 @@ export function coverageNoun(metric: string, count: number): string {
     case "confidence_distribution":
       return one ? "model label" : "model labels";
     case "diversity":
+    case "embedding_score_distribution":
       return one ? "vector" : "vectors";
     default:
       return one ? "asset" : "assets";

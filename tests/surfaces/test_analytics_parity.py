@@ -86,6 +86,19 @@ QUERIES = [
     ("dataset", {"metric": "image_dimensions", "group_by": "aspect_ratio", "bins": 3}),
     ("dataset", {"metric": "object_count_histogram"}),
     ("dataset", {"metric": "spatial_distribution", "bins": 4}),
+    (
+        "dataset",
+        {"metric": "image_quality_distribution", "mode": "compute", "bins": 3},
+    ),
+    (
+        "release",
+        {
+            "metric": "image_quality_distribution",
+            "mode": "compute",
+            "group_by": "brightness",
+            "limit": 2,
+        },
+    ),
 ]
 
 

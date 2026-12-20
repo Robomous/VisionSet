@@ -43,7 +43,7 @@ export const checkAnalyticsIncompatibilityOut: Check<Schemas["AnalyticsIncompati
   /*#__PURE__*/ object({ "baseline": [true, either([isString, isNull] as const)], "field": [true, isString], "proposed": [true, either([isString, isNull] as const)] } as const);
 
 export const checkAnalyticsMetric: Check<Schemas["AnalyticsMetric"]> =
-  /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives", "label_verification", "confidence_distribution", "review_queue", "class_confusion", "precision_recall"] as const);
+  /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives", "label_verification", "confidence_distribution", "review_queue", "class_confusion", "precision_recall", "image_quality_distribution", "embedding_score_distribution"] as const);
 
 export const checkSelectionRefOut: Check<Schemas["SelectionRefOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "token": [true, isString] } as const);
@@ -61,7 +61,7 @@ export const checkAnalyticsDenominatorOut: Check<Schemas["AnalyticsDenominatorOu
   /*#__PURE__*/ object({ "name": [true, isString], "value": [true, isInteger] } as const);
 
 export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
-  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance"] as const);
+  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance", "sharpness", "brightness", "contrast", "clipped_fraction", "short_edge", "uniqueness", "representativeness", "outlier_score"] as const);
 
 export const checkAnalyticsHistogramOut: Check<Schemas["AnalyticsHistogramOut"]> =
   /*#__PURE__*/ object({ "counts": [true, arrayOf(isInteger)], "edges": [true, arrayOf(isNumber)] } as const);
