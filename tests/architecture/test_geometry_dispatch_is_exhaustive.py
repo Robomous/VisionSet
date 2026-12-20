@@ -16,7 +16,6 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from visionset.formats import _yolo_writer
 from visionset.formats.coco import _annotation as coco_annotation
 from visionset.formats.voc import _as_box as voc_box
-from visionset.inference.nms import extent_of
 from visionset.kernel.domain import (
     IMPLEMENTED_GEOMETRIES,
     BboxGeometry,
@@ -31,6 +30,7 @@ from visionset.kernel.domain import (
     Task,
     VertexVisibility,
     check_vertex_visibility,
+    extent_of,
     geometry_fits_modality,
     geometry_needs_calibration,
     geometry_reference,
@@ -84,7 +84,7 @@ SITES: dict[str, Callable[[pytest.MonkeyPatch], object]] = {
     "preprocessing scale": lambda _: preprocessing_transform._scaled(STAND_IN, 2.0, 2.0, 0.0, 0.0),
     "preprocessing mirror": lambda _: preprocessing_transform._mirrored(STAND_IN, 8.0),
     "preprocessing rotate": lambda _: preprocessing_transform._rotated_once(STAND_IN, 8.0),
-    "nms extent": lambda _: extent_of(STAND_IN),
+    "extent_of": lambda _: extent_of(STAND_IN),
     "yolo derive_task": lambda _: _yolo_writer.derive_task(MANIFEST, frozenset(Task)),
     "yolo box": lambda _: _yolo_writer._as_box(ANNOTATION),
     "yolo ring": lambda _: _yolo_writer._as_ring(ANNOTATION),
@@ -150,7 +150,7 @@ ANSWERS_3D: dict[str, Callable[[Any], object]] = {
     "geometry_needs_calibration": lambda g: geometry_needs_calibration(g, modality="image"),
     "geometry_reference on a scan": lambda g: geometry_reference(g, modality="point_cloud"),
     "geometry_fits_modality": lambda g: geometry_fits_modality(g, modality="point_cloud"),
-    "nms extent": lambda g: extent_of(g),
+    "extent_of": lambda g: extent_of(g),
     "yolo derive_task": lambda g: _yolo_writer.derive_task(_in_manifest(g)[2], frozenset(Task)),
     "yolo box": lambda g: _yolo_writer._as_box(_in_manifest(g)[0]),
     "yolo ring": lambda g: _yolo_writer._as_ring(_in_manifest(g)[0]),
@@ -164,7 +164,7 @@ EXPECTED_3D: dict[str, Callable[[Any], object]] = {
     "geometry_needs_calibration": lambda _: True,
     "geometry_reference on a scan": lambda _: "scan_frame",
     "geometry_fits_modality": lambda _: True,
-    "nms extent": lambda _: None,
+    "extent_of": lambda _: None,
     "yolo derive_task": lambda _: Task.DETECT,
     "yolo box": lambda _: None,
     "yolo ring": lambda _: None,
@@ -214,7 +214,7 @@ EXPECTED_KEYPOINTS: dict[str, object] = {
     "geometry_needs_calibration": False,
     "geometry_reference on a scan": None,
     "geometry_fits_modality": False,
-    "nms extent": BboxGeometry(x=1.0, y=1.0, width=4.0, height=2.0),
+    "extent_of": BboxGeometry(x=1.0, y=1.0, width=4.0, height=2.0),
     "yolo derive_task": Task.POSE,
     "yolo box": None,
     "yolo ring": None,

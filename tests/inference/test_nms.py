@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from visionset.inference.nms import (
     DEFAULT_IOU_THRESHOLD,
-    extent_of,
     intersection_over_union,
     suppressed,
 )
@@ -24,6 +23,7 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     PolylineGeometry,
     PredictedRegion,
+    extent_of,
 )
 
 
