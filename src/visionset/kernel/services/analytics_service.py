@@ -77,15 +77,18 @@ from visionset.kernel.services._analytics_comparison import (
     incompatibilities,
 )
 from visionset.kernel.services._analytics_composition import MEASURES as COMPOSITION
-from visionset.kernel.services._analytics_composition import Measure, answer
+from visionset.kernel.services._analytics_composition import Measure, answer, page_after
 from visionset.kernel.services._analytics_curation import (
+    EMBEDDING_SCORES,
+    IMAGE_SCORES,
+    SCORE_GROUPINGS,
     compares_vectors,
     curation_algorithm,
     curation_digest,
     curation_refusal,
-    measure_curation,
     reads_vectors,
 )
+from visionset.kernel.services._analytics_scores import measure as measure_curation
 from visionset.kernel.services._scope_evidence import (
     NO_SPLITS,
     Evidence,
@@ -174,6 +177,18 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
     AnalyticsMetricInfo(
         name=AnalyticsMetric.REVIEW_QUEUE, unit="review priority", group_by=(), available=True
     ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.IMAGE_QUALITY_DISTRIBUTION,
+        unit="images",
+        group_by=IMAGE_SCORES,
+        available=True,
+    ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.EMBEDDING_SCORE_DISTRIBUTION,
+        unit="assets",
+        group_by=EMBEDDING_SCORES,
+        available=True,
+    ),
     *(
         AnalyticsMetricInfo(
             name=metric, unit=unit, group_by=(), available=False, reason=review.NEEDS_PREDICTIONS
@@ -243,9 +258,9 @@ class AnalyticsService:
         """Measure one metric over one scope. Never infers, never writes, whatever the mode.
 
         A metric this build does not compute, a split grouping or filter over a
-        scope without folds, image signals in ``read`` mode, image signals over more
-        images than ``ANALYTICS_MAX_DECODED_IMAGES``, ``diversity`` without an
-        ``embedding_model``, or a vector comparison over more current vectors than
+        scope without folds, image signals or measurements in ``read`` mode or over more
+        images than ``ANALYTICS_MAX_DECODED_IMAGES``, ``diversity`` or embedding scores without
+        an ``embedding_model``, or a vector comparison over more current vectors than
         ``ANALYTICS_MAX_COMPARED_VECTORS``, is ``status=unavailable`` with a reason, not an
         error. A cursor is checked whatever the answer. The model is ignored by a metric that
         compares no vectors. A stored vector that cannot be compared counts as missing.
@@ -320,6 +335,7 @@ class AnalyticsService:
             return unavailable(refusal)
 
         compared: str | None = None
+        measured: str | None = None
 
         def selection(bucket: str | None, asset_count: int) -> SelectionRef:
             payload = SelectionPayload(
@@ -330,10 +346,13 @@ class AnalyticsService:
                 group_by=group_by,
                 bucket=bucket,
                 filters=query.filters,
-                bins=query.bins if query.metric in MEASURES else None,
+                bins=query.bins
+                if query.metric in MEASURES or group_by in SCORE_GROUPINGS
+                else None,
                 algorithm=curation_digest(group_by, model),
                 embedding_model=model,
                 vectors=compared if reads_vectors(group_by, bucket) else None,
+                measured=measured,
                 within=within,
             )
             return SelectionRef(token=_minted(selection_token(payload)), assets=asset_count)
@@ -361,6 +380,7 @@ class AnalyticsService:
             group_by,
             model=model,
             vectors=self._vectors(evidence.project_id),
+            bins=query.bins,
         )
         revision = evidence.revision
         if curated is not None and curated.vectors is not None:
@@ -369,22 +389,27 @@ class AnalyticsService:
             scope = scope.model_copy(update={"evidence_revision": revision})
         if curated is not None and curated.refusal is not None:
             return unavailable(curated.refusal, revision)
+        if curated is not None:
+            measured = curated.measured
         if curated is None:
             counts, assets = _tally(evidence.members, query.filters, group_by)
         else:
             counts, assets = curated.counts, curated.assets
         if model is not None:
             check_cursor(cursor, revision)
-        keys = sorted(counts)
-        remaining = [key for key in keys if after is None or key > after]
-        page = remaining[:limit]
-        more = len(remaining) > len(page)
+        if curated is not None and curated.order is not None:
+            page, more = page_after(curated.order, after, limit)
+        else:
+            remaining = [key for key in sorted(counts) if after is None or key > after]
+            page = remaining[:limit]
+            more = len(remaining) > len(page)
 
         everything = set[UUID]().union(*assets.values())
         return AnalyticsResult(
             scope=scope,
             metric=query.metric,
             status=AnalyticsStatus.AVAILABLE,
+            reason=curated.reason if curated else None,
             unit=info.unit,
             group_by=group_by,
             denominator=curated.denominator
@@ -414,6 +439,7 @@ class AnalyticsService:
                 )
                 for key in page
             ),
+            histogram=curated.histogram if curated else None,
             next_cursor=cursor_of(page[-1], bound, revision) if more else None,
             selection=selection(None, len(everything)),
         )
@@ -436,7 +462,8 @@ class AnalyticsService:
             AnalyticsScopeUnsupported: the token names a ``view`` scope.
             AnalyticsSelectionStale: the scope's evidence revision, the metric's thresholds or
                 algorithm version, or the stored vectors it compared moved since the token was
-                minted; checked before the vector bound.
+                minted, checked before the vector bound; or the images an image-measurement bin
+                measured, or their values, changed.
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.
             EmbeddingNotFound: a vector listed for a member was removed before it was read.
@@ -662,6 +689,7 @@ class AnalyticsService:
             payload.bucket,
             model=payload.embedding_model,
             vectors=self._vectors(evidence.project_id),
+            bins=payload.bins or ANALYTICS_DEFAULT_BINS,
         )
         if payload.vectors != (curated.vectors if curated else None):
             raise AnalyticsSelectionStale(
@@ -669,6 +697,11 @@ class AnalyticsService:
             )
         if curated is not None and curated.refusal is not None:
             raise AnalyticsTokenInvalid(curated.refusal)
+        if payload.measured != (curated.measured if curated else None):
+            raise AnalyticsSelectionStale(
+                "the images measured, or what they measured, changed since this selection was "
+                "made; query again"
+            )
         assets: Mapping[str, Iterable[UUID]]
         if measure is not None:
             bins = payload.bins or ANALYTICS_DEFAULT_BINS

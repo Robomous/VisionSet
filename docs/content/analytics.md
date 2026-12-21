@@ -31,6 +31,8 @@ visionset analytics metrics --project road-signs
 visionset analytics query --project road-signs --metric class_counts --group-by geometry_kind
 visionset analytics query --project road-signs --release v1 --metric class_counts --split train
 visionset analytics query --project road-signs --metric diversity --model curated
+visionset analytics query --project road-signs --metric image_quality_distribution --mode compute --group-by brightness
+visionset analytics query --project road-signs --metric embedding_score_distribution --group-by uniqueness --model curated
 visionset analytics compare --project road-signs --metric class_counts --baseline-release v1
 visionset analytics occurrences TOKEN --limit 20 --offset 20
 ```
@@ -53,8 +55,8 @@ different points:
   exit 2 (`USAGE_ERROR` under `--json`), and by the MCP argument schema (`isError` true). REST
   answers 422 `VALIDATION_ERROR`.
 - Everything else is judged by the SDK: `bins`, `limit`, `offset`, the class filter, an unknown
-  `group_by` (`class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`,
-  `split_pair` or `similarity`), and tokens and cursors. Its refusal is `VALIDATION_ERROR` or an
+  `group_by` (any value of the `group_by` row below that the metric does not list), and tokens and
+  cursors. Its refusal is `VALIDATION_ERROR` or an
   analytics code, at CLI exit 1 or in the MCP error result.
 
 ## A query
@@ -63,12 +65,12 @@ different points:
 | --- | --- | --- |
 | `metric` | A catalogue name, for example `class_counts` | |
 | `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | At most 16 classes of 1 to 255 characters |
-| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, `similarity`, `provenance`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
+| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, `similarity`, `provenance`, `sharpness`, `brightness`, `contrast`, `clipped_fraction`, `short_edge`, `uniqueness`, `representativeness`, `outlier_score`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
 | `bins` | Histogram bins, or grid cells per side for `spatial_distribution` | 2 to 64, default 20 |
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
 | `mode` | `read` uses stored evidence only; `compute` may derive from stored evidence | Default `read` |
-| `embedding_model` | Whose stored vectors `diversity` and `split_leakage` compare: `curated`, the model [embedding evidence](quality.md#embedding-evidence) judges (`--model` on the CLI). Any other metric ignores it, and answers as if it were omitted | Omitted, no vector is read |
+| `embedding_model` | Whose stored vectors `diversity`, `embedding_score_distribution` and `split_leakage` compare: `curated`, the model [embedding evidence](quality.md#embedding-evidence) judges (`--model` on the CLI). Any other metric ignores it, and answers as if it were omitted | Omitted, no vector is read |
 
 Neither mode runs inference or writes anything. A value out of bounds is 422 `VALIDATION_ERROR`.
 
@@ -95,13 +97,14 @@ otherwise), and its own `selection`, which resolves to exactly those assets.
 An available result may still carry a `reason`: it names what `coverage.missing` counts.
 
 `coverage` counts assets for most metrics, annotations for `spatial_distribution`, model labels
-for `confidence_distribution`, and vectors for `diversity` and for `split_leakage` with a model,
-independently of the metric's `unit`.
+for `confidence_distribution`, and vectors for `diversity`, `embedding_score_distribution` and
+`split_leakage` with a model, independently of the metric's `unit`.
 
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
-split grouping or filter over a scope without split folds, `quality_issue_counts` in `read` mode
-or over more images than it decodes, `diversity` without an `embedding_model`, or a comparison of
-more vectors than a query compares answers `unavailable` with a `reason`. That is a normal result, not an error.
+split grouping or filter over a scope without split folds, `quality_issue_counts` or
+`image_quality_distribution` in `read` mode or over more images than a query decodes, `diversity`
+or `embedding_score_distribution` without an `embedding_model`, or a comparison of more vectors
+than a query compares answers `unavailable` with a `reason`. That is a normal result, not an error.
 
 ## Metrics
 
@@ -119,6 +122,8 @@ three frames is three objects on three assets.
 | `quality_issue_counts` | `issue` | Images with the signal, or shared content hashes | Assets behind them | Assets the filters keep | Assets |
 | `split_leakage` | `split_pair` | Groups shared across the two folds, by content hash or, with a model, by vector | Their assets in those folds | Distinct content hashes | Assets, or vectors with a model |
 | `diversity` | `similarity` | Near-duplicate groups, or singletons | Their assets | Vectors compared | Vectors |
+| `image_quality_distribution` | `sharpness`, `brightness`, `contrast`, `clipped_fraction`, `short_edge` | Images whose measurement is in the bin | The same assets | Images measured | Assets |
+| `embedding_score_distribution` | `uniqueness`, `representativeness`, `outlier_score` | Assets whose vector's score is in the bin | The same assets | Vectors scored | Vectors |
 | `label_verification` | `class`, `provenance` | Labels, with `facet` `verified` or `unreviewed` | Assets carrying them | Labels | Assets |
 | `confidence_distribution` | none | Model labels whose reported confidence is in the bin | Assets carrying them | Scored model labels | Model labels |
 | `review_queue` | none | The entry's score | The label's asset | Queued labels | Assets |
@@ -240,9 +245,9 @@ the groups and resolves to their assets; `singleton` counts the compared assets 
 are values of the unit `groups`: a singleton is a group of one. `provenance.thresholds` carries
 `min_cosine`, `provenance.embedding_model` the model and its revision, and both are bound into
 `params_hash` and every token. A near-duplicate is a finding for a person to review: nothing is
-deleted, merged or moved to another fold. Uniqueness, representativeness and outlier scores, and
-their histograms, are not analytics metrics; per-vector scores are the separate
-[embedding-outlier report](quality.md#embedding-outliers) and
+deleted, merged or moved to another fold. Uniqueness, representativeness and outlier scores are
+binned by `embedding_score_distribution` below; the flagged vectors, clusters and medoids are the
+separate [embedding-outlier report](quality.md#embedding-outliers) and
 [uniqueness and representativeness report](quality.md#embedding-uniqueness-and-representativeness),
 a [diverse subset](quality.md#embedding-subsets) is a separate preview, and a
 [two-dimensional projection](quality.md#embedding-projection) is a separate picture.
@@ -256,6 +261,64 @@ narrow it with class, geometry or split filters`, and a drill-down over it is
 `ANALYTICS_TOKEN_INVALID` with the same sentence. Exact-hash `split_leakage` buckets and their
 drill-downs read no vector. The scope's members themselves are still read whole, one annotation
 read per member as for every metric, and held in memory for the query; that read is not bounded.
+
+### Score distributions
+
+`image_quality_distribution` and `embedding_score_distribution` bin one score per asset, so a chart
+can show where a threshold falls among the scope's assets rather than only how many crossed it.
+Their grouping names the score; the first listed is the default. Bins, edges and keys are as for
+`image_dimensions`: `bins` equal-width bins from the smallest value to the largest, every bin
+listed in numeric order, and `histogram.counts` holding the same values. Each bin's selection
+resolves to exactly the assets in it, and resolving one measures every asset again, because an edge
+depends on every value. Neither scores anything of its own, neither has a threshold of its own,
+and nothing is flagged, removed or moved to another fold on a score.
+
+`image_quality_distribution` measures each image as the [image-signal report](quality.md#what-is-measured)
+does, rounded to 4 places as its evidence is: `sharpness` (variance of the Laplacian, blur),
+`brightness` (mean grey value, exposure), `contrast` (standard deviation of grey),
+`clipped_fraction` (share of pixels at 0-2 or 253-255) and `short_edge` (the shorter edge in pixels,
+resolution). `provenance.thresholds` carries the default signal thresholds, such as `min_sharpness`
+and `max_brightness`, so a chart can mark where a signal starts, and `provenance.version` the
+image-signal version; both are bound into `params_hash` and every token. It decodes images, so it
+needs `mode=compute`, and it is held to the same `ANALYTICS_MAX_DECODED_IMAGES` bound, checked
+before any image is decoded, as `quality_issue_counts`. `coverage` is as for `quality_issue_counts`;
+the images whose media is missing or does not decode, and the filtered assets that are not images,
+are never binned, and `reason` names how many of each.
+
+`embedding_score_distribution` reads the same current whole-asset vectors of the named model as
+`diversity`, with the same `coverage.stale` and `coverage.missing` (an all-zero vector, or one of a
+minority dimension, counts as missing), the same vector bound checked before any vector is read, the
+same `+` on the evidence revision, and the same refusal without a model. It scores them as one group
+under the reports' default parameters:
+
+- `uniqueness` is a vector's mean cosine distance to its `k` nearest others, 0 to 2, higher being
+  rarer, as in the [uniqueness and representativeness report](quality.md#embedding-uniqueness-and-representativeness).
+- `representativeness` is `1 - d / 2` for `d` the vector's cosine distance to its own cluster's
+  medoid, 0 to 1, 1 being the medoid, from that report's seeded k-means. It is a score per vector, so
+  it is binned like the others; the clusters themselves are the report's.
+- `outlier_score` is the vector's local outlier factor, the score the
+  [embedding-outlier report](quality.md#embedding-outliers) flags by default, near 1 for a typical
+  vector.
+
+`provenance.thresholds` carries the numeric parameters: `k`, `min_group_size`, `coverage_radius`
+and `seed` for the first two, `k`, `max_lof` and `max_knn_distance` for `outlier_score`, where
+`max_lof` is where the report starts to flag. `provenance.version` is that report's version and
+`provenance.embedding_model` the model and its revision; all of them are bound into `params_hash`
+and every token. Fewer comparable vectors than a group needs (6 under the defaults) score nothing:
+the answer is `available` with no bins, `coverage.measured` 0 and a `reason` saying how many are
+needed. These scores are signals: a rare vector is not a defective one.
+
+An embedding score is relative to the vectors it is scored among, and those are the current
+vectors of the scope the query reads, after its filters. The reports score the whole trunk, so a
+vector's score here equals the report's only for an unfiltered query over the trunk: over a
+release, under a class, geometry or split filter, or within a comparison side's token, the same
+vector can score differently because its neighbours and clusters differ. An image measurement
+depends on its image alone and never differs this way.
+
+A bin's selection token also carries a digest of every image measured and its value for
+`image_quality_distribution`, as an embedding bin carries the vectors it read. Media that vanished,
+or now measures differently, since the query makes the token `ANALYTICS_SELECTION_STALE` rather
+than resolving to other assets; query again.
 
 `label_verification` and `review_queue` answer `unavailable` over a release. The review metrics
 below read stored labels only: they take no predictions and never run a model.
@@ -412,9 +475,10 @@ metric, so a dataset token or cursor minted by an earlier release is refused as 
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
 grouping, the bucket, the filters and, for `class_distribution`, `split_breakdown`,
-`image_dimensions`, `object_count_histogram`, `spatial_distribution` and the three review
-metrics, the bins, plus a digest
-of the thresholds and algorithm version for `quality_issue_counts`, and for a query that compared
+`image_dimensions`, `object_count_histogram`, `spatial_distribution`, the three review
+metrics and the two score distributions, the bins, plus a digest
+of the thresholds, parameters and algorithm version for `quality_issue_counts` and the score
+distributions, and for a query that compared
 vectors the model and a digest of which stored vectors were current, with a digest over them, and
 is at most 8192 characters. A vector stored or replaced since then makes a token that compared
 vectors, and a cursor of such a query, `ANALYTICS_SELECTION_STALE`; a cursor under another model
@@ -427,8 +491,8 @@ once with `occurrence_id` null.
 
 | Refusal | When |
 | --- | --- |
-| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, or the stored vectors it compared changed, checked before the vector bound. Run the query again |
-| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, nests more than 3 tokens, from another query, or names a metric, grouping or split its scope cannot answer, a signal bucket over more images than a query decodes, a vector bucket over more vectors than a query compares, or a `diversity` selection naming no model |
+| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, the stored vectors it compared changed, checked before the vector bound, or the images an image-measurement bin measured, or their values, changed. Run the query again |
+| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, nests more than 3 tokens, from another query, or names a metric, grouping or split its scope cannot answer, a signal or image-measurement bucket over more images than a query decodes, a vector bucket over more vectors than a query compares, or a `diversity` or embedding-score selection naming no model |
 | 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |
 
@@ -450,8 +514,22 @@ as removable chips and says, in a polite live region, what is selected and how m
 with *Clear selection* and *Reset*. One metric is chosen at a time, and its grouping where the
 catalogue lists more than one; a metric this build cannot compute stays in the list, disabled with
 its reason. Its answer is a list of bars, a listbox the arrows walk and Enter selects, with its
-status as a chip, its coverage, what it counts out of, the algorithm and the evidence revision. A
-selected bar fills the gallery beside it with the occurrences its selection token resolves to, and
+status as a chip, its coverage, what it counts out of, the algorithm and the evidence revision.
+An answer with a `histogram` is drawn as one instead (`ScoreHistogram.tsx`): a column per bin in
+numeric order, each holding its lower edge but not its upper one and the last holding both, the
+bin edges on the axis at a precision that keeps neighbouring edges distinct, and a dashed line where a `provenance.thresholds` value on
+that score's own axis falls (*Blurry below 25*, *Outlier above 1.5*), with a legend saying so in
+words; the columns are the same listbox. `split_leakage` by `split_pair` is a fold-by-fold table
+(`SplitPairMatrix.tsx`), one for identical bytes and one for near-duplicate vectors when a model
+compared them, each counted pair a cell that selects its bucket and an unlisted pair a 0, over the folds the
+release's split recipe holds; keys that
+do not name two folds stay a list of pairs. *About this score* (`ScoreAbout.tsx`) folds the measure's
+definition, which is the view's own words because the wire carries none, beside the thresholds,
+algorithm version and model the provenance names. Missing and stale evidence is said beside the
+chart as well as in the coverage, and the curation measures say that a score, a signal or a shared
+group is for a person to review, never a verdict: a rare image may be the case the dataset needs.
+The browser asks `split_leakage` without an `embedding_model`, so it shows the exact-hash table
+only and says that a zero there is not a claim that the folds hold no similar images. A selected bar fills the gallery beside it with the occurrences its selection token resolves to, and
 with no bar selected the gallery holds everything the answer counted; an occurrence picked in the
 gallery marks the bars whose tokens hold its asset, read from the server, never derived. An answer
 the server cannot give says why in a sentence (*Labels per split cannot be measured here*), a stale
