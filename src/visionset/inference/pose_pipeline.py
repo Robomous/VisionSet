@@ -306,7 +306,7 @@ def run_pose_pipeline(
         Every other error :func:`propose_pose_pipeline` raises, in the same order.
     """
     class_floors = checked_class_floors(class_minimum_confidence)
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     validated = validate_pipeline(
         workspace,
         spec,

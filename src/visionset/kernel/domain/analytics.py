@@ -81,6 +81,8 @@ class AnalyticsMetric(StrEnum):
     REVIEW_QUEUE = "review_queue"
     CLASS_CONFUSION = "class_confusion"
     PRECISION_RECALL = "precision_recall"
+    IMAGE_QUALITY_DISTRIBUTION = "image_quality_distribution"
+    EMBEDDING_SCORE_DISTRIBUTION = "embedding_score_distribution"
 
 
 class AnalyticsGroupBy(StrEnum):
@@ -96,6 +98,14 @@ class AnalyticsGroupBy(StrEnum):
     SPLIT_PAIR = "split_pair"
     SIMILARITY = "similarity"
     PROVENANCE = "provenance"
+    SHARPNESS = "sharpness"
+    BRIGHTNESS = "brightness"
+    CONTRAST = "contrast"
+    CLIPPED_FRACTION = "clipped_fraction"
+    SHORT_EDGE = "short_edge"
+    UNIQUENESS = "uniqueness"
+    REPRESENTATIVENESS = "representativeness"
+    OUTLIER_SCORE = "outlier_score"
 
 
 class AnalyticsMode(StrEnum):
@@ -208,12 +218,13 @@ class AnalyticsCoverage(BaseModel):
     """Of what a metric considered: how many were measured, missing or stale.
 
     It counts assets for most metrics, annotations for `spatial_distribution`, model labels for
-    `confidence_distribution`, and vectors for `diversity` and for `split_leakage` with a model,
-    whatever the metric's `unit` says.
+    `confidence_distribution`, and vectors for `diversity`, `embedding_score_distribution` and
+    `split_leakage` with a model, whatever the metric's `unit` says.
     Where it counts assets, ``total`` is every asset in the scope, whatever the filters.
     ``measured`` is every asset for a metric read from labels, folds or content hashes; for
-    ``quality_issue_counts`` it is the images decoded among the assets the filters keep, and
-    ``missing`` the images there whose media is missing or does not decode.
+    ``quality_issue_counts`` and ``image_quality_distribution`` it is the images decoded among the
+    assets the filters keep, and ``missing`` the images there whose media is missing or does not
+    decode.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -343,6 +354,8 @@ class SelectionPayload(BaseModel):
     )
     #: A digest of the stored vectors a similarity bucket compared.
     vectors: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: A digest of every image an image-measurement bucket binned, and its value.
+    measured: str | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The selection token a comparison side narrowed this scope's members to.
     within: str | None = Field(default=None, exclude_if=lambda value: value is None)
 

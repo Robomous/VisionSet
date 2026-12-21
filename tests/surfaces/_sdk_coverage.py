@@ -326,7 +326,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "rank_review_queue": "dataset_review_queue",
         },
         only={"assess_scoped_missing_annotations": _SCOPED_DISCOVERY_NO_ADAPTER_YET},
-        lookup="measure_images",
+        lookup="measure_images measurements",
     ),
     "ReleaseService": _service(
         {

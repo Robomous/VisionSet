@@ -361,7 +361,7 @@ def _run(
     if not running:
         return _Answers([], 0)
 
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     segmenter = require_sequence_segmenter(resolved.get(connection, workspace_root=workspace.root))
     ingest = IngestService(workspace)
     contents: dict[UUID, bytes] = {}

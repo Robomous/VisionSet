@@ -125,7 +125,7 @@ def propose_from_examples(
         UnsupportedMedia: the asset is not an image.
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     offers = offers_answering(
         "regions",
         resolved.served(connection, workspace_root=workspace.root).offers,
