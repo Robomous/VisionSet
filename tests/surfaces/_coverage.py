@@ -516,6 +516,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _v("sequence_accept"),
         sdk=_o("SequenceLabeling.accept"),
     ),
+    "refresh_sequence_proposals": Operation(
+        _o("sequence refresh"),
+        _o("refresh_sequence_proposals"),
+        _v("sequence_refresh"),
+        sdk=_o("SequenceLabeling.refresh"),
+    ),
     "list_asset_annotations": Operation(
         _o("annotation list"), _o("list_asset_annotations"), _v("annotation_list")
     ),
@@ -849,6 +855,7 @@ SEQUENCE_OPERATIONS: Final = (
     "get_sequence_run",
     "review_sequence_proposals",
     "accept_sequence_proposals",
+    "refresh_sequence_proposals",
     "cancel_sequence_run",
 )
 """Held to a stricter rule: every offering surface runs a scenario, every other states why."""
@@ -856,8 +863,8 @@ SEQUENCE_OPERATIONS: Final = (
 SEQUENCE_SDK_ONLY: Final[dict[str, str]] = {
     "SequenceLabeling.check": "the validation `propose` and the REST route run before anything"
     " is queued or recorded; no surface offers it alone",
-    "SequenceLabeling.refresh": "recomputing after a keyframe correction is SDK-only; the"
-    " support tiers say so",
+    "SequenceLabeling.check_refresh": "the validation `refresh` and the REST route run before"
+    " anything is queued or recorded; no surface offers it alone",
 }
 
 EDITOR_SOURCES: Final = (
@@ -871,6 +878,7 @@ EDITOR_SEQUENCE: Final[dict[str, Stance]] = {
     "get_sequence_run": Offered("useSequenceRun"),
     "review_sequence_proposals": Offered("useSequenceReview"),
     "accept_sequence_proposals": Offered("useAcceptSequenceProposals"),
+    "refresh_sequence_proposals": Offered("useRefreshSequence"),
     "cancel_sequence_run": Offered("useCancelBackgroundJob"),
 }
 """The browser editor's column of each sequence row: the hook that sends the row's REST request,

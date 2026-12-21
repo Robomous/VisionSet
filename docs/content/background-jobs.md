@@ -35,6 +35,7 @@ handling for one GIL.
 | `annotation.pre_label` | `visionset/jobs/prelabel.py` | `POST /jobs/{id}/pre-label`, `POST /batches/{id}/pre-label`, `POST /projects/{id}/batches/pre-label` (one row per job) |
 | `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals`; MCP `propose_tracks` writes the same row inline |
 | `annotation.sequence_proposal` | `visionset/jobs/sequence_proposal.py` | `POST /jobs/{id}/sequence-proposals`; CLI `sequence propose` and MCP `propose_sequence` write the same row inline; a cancelled run keeps the answered frames' proposals |
+| `annotation.sequence_refresh` | `visionset/jobs/sequence_refresh.py` | `POST /jobs/{id}/sequence-proposals/refresh`; CLI `sequence refresh` and MCP `refresh_sequence_proposals` write the same row inline; it reruns only the frames a keyframe correction affects and writes nothing to the dataset |
 
 Several operations can report progress for minutes. A weight download may be
 gigabytes, an integrity check reads every byte of them, and pre-labeling is one
@@ -56,6 +57,8 @@ CLI `sequence propose` and MCP `propose_sequence` record their sequence propose 
 way, after every refusal made before the run; `sequence show`, `get_sequence_run` and
 `GET /jobs/{id}/sequence-proposals/{run_id}` read it, and a cancel request on the row, from
 `sequence cancel` or `POST /background-jobs/{id}/cancel`, stops it at its next frame.
+CLI `sequence refresh` and MCP `refresh_sequence_proposals` record a refresh run the same way,
+and the same reads and cancels reach it.
 
 ### Inline exports
 

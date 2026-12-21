@@ -514,6 +514,7 @@ CLI_JSON: dict[str, Any] = {
     "sequence accept": shapes.ProposalAcceptance,
     "sequence cancel": wire_sequence.SequenceRunShape,
     "sequence propose": wire_sequence.SequenceRunShape,
+    "sequence refresh": wire_sequence.SequenceRunShape,
     "sequence review": wire_sequence.SequenceReview,
     "sequence show": wire_sequence.SequenceRunShape,
     "settings": shapes.WorkspaceSettings,

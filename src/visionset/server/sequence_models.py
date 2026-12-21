@@ -1,5 +1,5 @@
 # usage: from visionset.server.sequence_models import SequenceProposalRequest, SequenceRunOut
-"""Sequence auto-labeling on the wire: the propose request, the run, review and acceptance.
+"""Sequence auto-labeling on the wire: propose and refresh requests, the run, review, acceptance.
 
 Beside ``models.py`` rather than in it, for the reason ``signal_models.py`` is: the
 module is at its size ceiling. A class docstring ships verbatim in ``openapi.json``.
@@ -23,9 +23,11 @@ from visionset.kernel.domain import (
     PropagationOrigin,
     PropagationProposal,
     PropagationProposalSet,
+    ProposalStaleReason,
     ProposalStatus,
     SequenceOutcome,
     SequenceProposalState,
+    SequenceRefreshChanges,
     SequenceRun,
 )
 from visionset.kernel.errors import InvalidSequenceRange, ProposalMismatch
@@ -179,8 +181,35 @@ class PropagationProposalSetOut(BaseModel):
         )
 
 
+class CarriedProposalOut(BaseModel):
+    """A proposal kept unchanged: its id in the corrected run and in this one."""
+
+    old_id: UUID
+    new_id: UUID
+
+
+class SequenceRefreshOut(BaseModel):
+    """What a refresh run changed against the run it corrected."""
+
+    #: Occurrences the correction changed, by position.
+    affected: list[UUID]
+    carried: list[CarriedProposalOut]
+    #: Old proposals neither carried nor accepted.
+    superseded: list[UUID]
+
+    @classmethod
+    def of(cls, changes: SequenceRefreshChanges) -> Self:
+        return cls(
+            affected=list(changes.affected),
+            carried=[
+                CarriedProposalOut(old_id=old, new_id=new) for old, new in changes.carried.items()
+            ],
+            superseded=list(changes.superseded),
+        )
+
+
 class SequenceRunOut(BaseModel):
-    """A propose run as it stands. Its proposals are here once it completed or was cancelled."""
+    """A propose or refresh run as it stands; its proposals once completed or cancelled."""
 
     id: UUID
     state: BackgroundJobState
@@ -193,6 +222,8 @@ class SequenceRunOut(BaseModel):
     proposals: PropagationProposalSetOut | None
     #: Frames a cancelled run never answered.
     unanswered: int
+    #: Null except for a refresh run with proposals.
+    refresh: SequenceRefreshOut | None
 
     @classmethod
     def of(cls, run: SequenceRun) -> Self:
@@ -206,6 +237,7 @@ class SequenceRunOut(BaseModel):
             outcome=None if result is None else result.outcome,
             proposals=None if result is None else PropagationProposalSetOut.of(result.proposals),
             unanswered=0 if result is None else result.unanswered,
+            refresh=None if run.refresh is None else SequenceRefreshOut.of(run.refresh),
         )
 
 
@@ -236,9 +268,21 @@ class SequenceReviewRequest(BaseModel):
     rejected: list[UUID] = Field(default_factory=list)
 
 
+class SequenceRefreshRequest(BaseModel):
+    """A run to recompute, and every keyframe of the object now."""
+
+    model_config = _FORBID
+
+    origin: PropagationOriginBody
+    proposals: list[PropagationProposalBody]
+    seeds: list[KeyframeRefBody]
+
+
 class SequenceProposalStateOut(BaseModel):
     proposal: PropagationProposalBody
     status: ProposalStatus
+    #: Why it is `stale`; empty otherwise.
+    reasons: list[ProposalStaleReason]
 
 
 class SequenceReviewOut(BaseModel):
@@ -251,7 +295,9 @@ class SequenceReviewOut(BaseModel):
         return cls(
             proposals=[
                 SequenceProposalStateOut(
-                    proposal=PropagationProposalBody.of(one.proposal), status=one.status
+                    proposal=PropagationProposalBody.of(one.proposal),
+                    status=one.status,
+                    reasons=list(one.reasons),
                 )
                 for one in states
             ]

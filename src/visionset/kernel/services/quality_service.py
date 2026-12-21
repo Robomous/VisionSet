@@ -47,6 +47,7 @@ from visionset.kernel.domain import (
     ExactDuplicateGroup,
     ExportCompatibility,
     ExportTarget,
+    ImageMeasurement,
     ImageSignalReport,
     ImageSignalThresholds,
     ManifestAsset,
@@ -448,19 +449,30 @@ class QualityService:
 
         Media that is missing or does not decode is an ``IMAGE_UNMEASURABLE`` finding.
         """
-        blobs = self._workspace.blob_store
         findings: list[Finding] = []
         measured = 0
-        for asset_id, content_hash in images:
-            try:
-                with blobs.get(content_hash) as stream:
-                    found = self._meter.measure(stream, name=asset_id)
-            except (OSError, MediaError):
+        for asset_id, found in self.measurements(images):
+            if found is None:
                 findings.append(unmeasurable(asset_id))
                 continue
             measured += 1
             findings.extend(judge(asset_id, found, limits))
         return measured, findings
+
+    def measurements(
+        self, images: Iterable[tuple[str, str]]
+    ) -> Iterator[tuple[str, ImageMeasurement | None]]:
+        """Each ``(asset id, content hash)`` image's measurement, in order, decoded one at a time;
+        ``None`` for media that is missing or does not decode."""
+        blobs = self._workspace.blob_store
+        for asset_id, content_hash in images:
+            try:
+                with blobs.get(content_hash) as stream:
+                    found = self._meter.measure(stream, name=asset_id)
+            except (OSError, MediaError):
+                yield asset_id, None
+                continue
+            yield asset_id, found
 
     def assess_suspect_annotations(
         self,

@@ -490,7 +490,7 @@ describe("reviewing in bulk", () => {
 });
 
 function run(patch: Partial<SequenceRun>): SequenceRun {
-  return { id: "r", state: "running", done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, ...patch };
+  return { id: "r", state: "running", done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, refresh: null, ...patch };
 }
 
 describe("where a run stands", () => {

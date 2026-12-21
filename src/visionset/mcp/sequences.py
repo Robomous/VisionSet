@@ -2,9 +2,10 @@
 """Sequence tools: carry one object from confirmed keyframes through a sequence, then accept.
 
 Each tool is a call of ``visionset.inference.SequenceLabeling``. ``propose_sequence``
-blocks and records its run, as ``propose_tracks`` does, so ``get_sequence_run`` reads
-a run whose answer was lost. There is no cancel tool: cancelling the request stops the
-run between answers, and its answered frames' proposals stay readable by run id.
+and ``refresh_sequence_proposals`` block and record their run, as ``propose_tracks``
+does, so ``get_sequence_run`` reads a run whose answer was lost. There is no cancel
+tool: cancelling the request stops the run between answers, and its answered frames'
+proposals stay readable by run id.
 Nothing is written to the dataset except by ``accept_sequence_proposals``.
 """
 
@@ -17,7 +18,13 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import BaseModel, ConfigDict, Field
 
-from visionset.inference import SequenceLabeling, keyframe_propose_request, record_sequence_run
+from visionset.inference import (
+    SequenceLabeling,
+    keyframe_propose_request,
+    keyframe_refresh_request,
+    record_refresh_run,
+    record_sequence_run,
+)
 from visionset.kernel import InvalidSequenceRange, ProposalMismatch
 from visionset.kernel.domain import (
     Geometry,
@@ -39,7 +46,10 @@ JobRef = Annotated[
 ]
 RunRef = Annotated[
     str,
-    Field(description="The propose run, by the `id` `propose_sequence` answered or reported."),
+    Field(
+        description="The run, by the `id` `propose_sequence` or `refresh_sequence_proposals` "
+        "answered or reported."
+    ),
 ]
 
 
@@ -207,8 +217,71 @@ def propose_sequence(
     return wire_sequence.run(found)
 
 
+def refresh_sequence_proposals(
+    job_id: JobRef,
+    origin: OriginArgument,
+    proposals: Annotated[
+        list[SequenceProposalInput],
+        Field(description="The run's `proposals.proposals`, each exactly as proposed."),
+    ],
+    seeds: Annotated[
+        list[KeyframeRefInput],
+        Field(
+            description=(
+                "Every keyframe of the object now, after the person's correction: each an "
+                "`occurrence_id` and an `annotation_id`."
+            )
+        ),
+    ],
+    ctx: Context[Any, Any] | None = None,
+) -> wire_sequence.SequenceRunShape:
+    """Recompute a sequence run after a person corrected its keyframes. Writes nothing.
+
+    Only the frames whose ranked seeds changed are rerun; a keyframe the correction did
+    not touch bounds them, and when none changed no model runs. The answer is a new run:
+    its `proposals`, and `refresh` with `affected` occurrences, `carried` (each kept
+    proposal's `old_id` and `new_id`) and `superseded` old ids. Blocks and records the
+    run as `propose_sequence` does, and cancelling the request stops it the same way.
+
+    Refused before anything runs: PROPOSAL_MISMATCH for an origin or proposal not as
+    proposed, KEYFRAME_CLASS_MISMATCH for seeds of another class, PROPOSAL_STALE when the
+    schema pin or the connection's model moved, INVALID_SEQUENCE_REQUEST for no seed, and
+    every keyframe refusal of `propose_sequence`. Never call it on your own judgment to
+    get rid of stale proposals: a correction is the person's.
+    """
+    message = "Propagating frames"
+
+    def recorded(run_id: UUID) -> None:
+        nonlocal message
+        message = f"Propagating frames (run {run_id}; read with get_sequence_run)"
+
+    parsed_origin, parsed = _selection(origin, proposals)
+    with opened_workspace() as workspace, reporting(ctx) as report:
+        request = keyframe_refresh_request(
+            workspace,
+            job_id=identifier(job_id, what="job_id"),
+            origin=parsed_origin,
+            proposals=parsed,
+            seeds=[(one.occurrence_id, one.annotation_id) for one in seeds],
+        )
+        found = record_refresh_run(
+            workspace,
+            request,
+            on_recorded=recorded,
+            on_progress=lambda progress: report(progress.done, progress.total, message),
+            should_stop=call_cancelled,
+        )
+    if (
+        found.result is not None
+        and found.result.outcome is SequenceOutcome.CANCELLED
+        and call_cancelled()
+    ):
+        anyio.from_thread.check_cancelled()
+    return wire_sequence.run(found)
+
+
 def get_sequence_run(job_id: JobRef, run_id: RunRef) -> wire_sequence.SequenceRunShape:
-    """Read where a propose run of this job stands, and its proposals once it ended.
+    """Read where a propose or refresh run of this job stands, and its proposals once it ended.
 
     Writes nothing. `state` is the run's; `done` of `total` frames are answered.
     Once it completed or was cancelled, `outcome`, `proposals` and `unanswered` are
@@ -237,8 +310,9 @@ def review_sequence_proposals(
     """Read each proposal's status: `pending`, `accepted`, `rejected` or `stale`. Writes nothing.
 
     `stale` means a seed, the schema pin, the connection or the frame moved since the
-    run: propose again. PROPOSAL_MISMATCH for a proposal that is not, unchanged, one
-    made against `origin`.
+    run; `reasons` names the causes found. A seed restored to what the run read makes its
+    proposals current again; after a real correction, refresh or propose again.
+    PROPOSAL_MISMATCH for a proposal that is not, unchanged, one made against `origin`.
     """
     parsed_origin, parsed = _selection(origin, proposals)
     with opened_workspace() as workspace:

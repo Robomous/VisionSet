@@ -83,7 +83,7 @@ def record_tracking_run(
         otherwise.
     """
     chosen = parameters or AssociationParameters()
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     plan_tracks(
         workspace,
         job_id=job_id,

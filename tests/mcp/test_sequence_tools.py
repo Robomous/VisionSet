@@ -18,7 +18,12 @@ from tests.mcp._flow import call, call_with_progress, error, payload, tool_schem
 
 import visionset.inference.propagation as propagation_module
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, SequenceLabeling
-from visionset.kernel.domain import SEQUENCE_PROPOSAL_JOB_TYPE, BackgroundJob, BackgroundJobState
+from visionset.kernel.domain import (
+    SEQUENCE_PROPOSAL_JOB_TYPE,
+    SEQUENCE_REFRESH_JOB_TYPE,
+    BackgroundJob,
+    BackgroundJobState,
+)
 from visionset.kernel.services import AnnotationService, WorkspaceService
 from visionset.mcp._progress import call_cancelled
 from visionset.mcp.main import READS, TOOLS, WRITES, server
@@ -261,3 +266,70 @@ def test_accept_stores_all_or_none_and_once(
         "proposals"
     ]
     assert {one["status"] for one in statuses} == {"accepted"}
+
+
+def test_refresh_is_recorded_and_answers_what_the_correction_changed(
+    world: TrackWorld, connection: str, tmp_path: Path
+) -> None:
+    proposed = _proposed(world, connection)["proposals"]
+    seed = next(one for one in _labels_at(tmp_path, world, 3) if str(one.id) == world.spare[3])
+    with WorkspaceService.open(_root(tmp_path)) as opened:
+        AnnotationService(opened).update(
+            UUID(world.jobs[1]),
+            [seed.model_copy(update={"geometry": seed.geometry.model_copy(update={"x": 2.0})})],
+        )
+    hints = {tool.__name__: annotations for tool, annotations in TOOLS}
+
+    answered = payload(
+        call(
+            "refresh_sequence_proposals",
+            job_id=world.jobs[1],
+            origin=proposed["origin"],
+            proposals=proposed["proposals"],
+            seeds=[{"occurrence_id": world.occurrences[3], "annotation_id": world.spare[3]}],
+        )
+    )
+
+    assert hints["refresh_sequence_proposals"] is WRITES
+    assert answered["state"] == "succeeded" and answered["refresh"] is not None
+    assert answered["refresh"]["superseded"] == [one["id"] for one in proposed["proposals"]]
+    assert answered == payload(
+        call("get_sequence_run", job_id=world.jobs[1], run_id=answered["id"])
+    )
+    reviewed = payload(
+        call(
+            "review_sequence_proposals",
+            job_id=world.jobs[1],
+            origin=proposed["origin"],
+            proposals=proposed["proposals"],
+        )
+    )
+    assert [one["reasons"] for one in reviewed["proposals"]] == [["seed_edited"]] * 2
+    assert _labels(_root(tmp_path), world) == []
+
+
+def test_a_refused_refresh_answers_its_code_and_records_no_run(
+    world: TrackWorld, connection: str, tmp_path: Path
+) -> None:
+    proposed = _proposed(world, connection)["proposals"]
+
+    refused = error(
+        call(
+            "refresh_sequence_proposals",
+            job_id=world.jobs[1],
+            origin=proposed["origin"],
+            proposals=[{**proposed["proposals"][0], "confidence": 0.01}],
+            seeds=[{"occurrence_id": world.occurrences[3], "annotation_id": world.spare[3]}],
+        )
+    )
+
+    assert refused["code"] == "PROPOSAL_MISMATCH"
+    with WorkspaceService.open(_root(tmp_path)) as opened:
+        assert opened.job_queue.list(types={SEQUENCE_REFRESH_JOB_TYPE}) == []
+
+
+def _labels_at(tmp_path: Path, world: TrackWorld, position: int) -> list[Any]:
+    with WorkspaceService.open(_root(tmp_path)) as opened:
+        return AnnotationService(opened).for_asset(
+            UUID(world.jobs[1]), UUID(world.assets[position])
+        )

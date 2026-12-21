@@ -218,7 +218,7 @@ def detect(
     asked = (phrase if phrase is not None else label_class).strip() or label_class
 
     connection = InferenceConnectionService(workspace).get(connection_id)
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     runner = resolved.get(connection, workspace_root=workspace.root)
     if not isinstance(runner, ModelProvider):
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))

@@ -127,7 +127,7 @@ const MARK_MEANING: Readonly<Record<SequenceMark, string>> = {
     "Its labels are at a progress a person judged (annotated, in review or accepted); a box or mask label on it of the run's class can seed a propagation.",
   pending: "Propagation proposed a label here; it waits for you to accept or reject it.",
   accepted: "The proposal was accepted and is stored as a label.",
-  stale: `The proposal can no longer be accepted: another proposal for this picture was accepted, or ${STALE_CAUSES}.`,
+  stale: `The proposal can no longer be accepted: another proposal for this picture was accepted, or ${STALE_CAUSES}. Its row names each cause. After a keyframe correction, Repropagate affected frames asks those frames again; after a schema or model change, propose again.`,
   rejected: "You rejected the proposal, so it is never stored; its row can take the rejection back.",
   gap: "The propagation reached this frame but proposed nothing.",
 };

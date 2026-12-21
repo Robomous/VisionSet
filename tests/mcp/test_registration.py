@@ -83,6 +83,7 @@ SHIPPED = {
     "get_track_proposals",
     "accept_track_proposals",
     "propose_sequence",
+    "refresh_sequence_proposals",
     "get_sequence_run",
     "review_sequence_proposals",
     "accept_sequence_proposals",
@@ -248,6 +249,7 @@ def test_all_advertised_tools_document_themselves_and_their_parameters() -> None
         "pre_label_job",
         "download_connection_weights",
         "propose_sequence",
+        "refresh_sequence_proposals",
     ],
 )
 def test_the_progress_context_is_injected_never_published(name: str) -> None:

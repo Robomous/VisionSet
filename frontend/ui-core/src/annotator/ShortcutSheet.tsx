@@ -74,6 +74,8 @@ import {
   TOGGLE_ERASER,
   NEW_MASK,
   MASK_UNDO,
+  ACCEPT_UNDO,
+  ACCEPT_REDO,
   MASK_REDO,
   DELETE_MASK,
   POSE_UNDO,
@@ -188,6 +190,8 @@ function hostPhrase(name: string): string {
   if (name === TOGGLE_ERASER) return "Brush: switch between painting and erasing";
   if (name === NEW_MASK) return "Brush: let go of the mask, so the next stroke starts a new one";
   if (name === MASK_UNDO) return "Undo the last mask edit — masks keep their own history";
+  if (name === ACCEPT_UNDO) return "Undo the last accepted propagation — removes the labels it stored, unless one was edited since";
+  if (name === ACCEPT_REDO) return "Store the undone propagation's labels again";
   if (name === MASK_REDO) return "Redo the last mask edit";
   if (name === DELETE_MASK) return "Delete the selected mask";
   if (name === POSE_UNDO) return "Undo the last pose edit — poses keep their own history";

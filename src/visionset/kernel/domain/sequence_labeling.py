@@ -33,7 +33,7 @@ from visionset.kernel.domain.propagation import (
     PropagationProposalSet,
     PropagationRefresh,
 )
-from visionset.kernel.domain.proposal_review import ProposalStatus
+from visionset.kernel.domain.proposal_review import ProposalStaleReason, ProposalStatus
 from visionset.kernel.domain.tracking import SequenceRange
 from visionset.kernel.errors import InvalidSequenceRequest
 
@@ -43,6 +43,10 @@ _STRICT = ConfigDict(frozen=True, extra="forbid")
 #: a ``SequenceProposalResult`` under :data:`SEQUENCE_PROPOSALS_RESULT_KEY`.
 SEQUENCE_PROPOSAL_JOB_TYPE: Final = "annotation.sequence_proposal"
 SEQUENCE_PROPOSALS_RESULT_KEY: Final = "sequence_proposals"
+#: A queued refresh run: its payload is a ``RefreshSequenceRequest``, its result
+#: a ``SequenceRefreshResult`` under :data:`SEQUENCE_REFRESH_RESULT_KEY`.
+SEQUENCE_REFRESH_JOB_TYPE: Final = "annotation.sequence_refresh"
+SEQUENCE_REFRESH_RESULT_KEY: Final = "sequence_refresh"
 
 
 class ProposeSequenceRequest(BaseModel):
@@ -138,6 +142,16 @@ class SequenceProposalResult(BaseModel):
     unanswered: int = Field(default=0, ge=0)
 
 
+class SequenceRefreshChanges(BaseModel):
+    """What a refresh run changed against the run it corrected; see ``PropagationRefresh``."""
+
+    model_config = _STRICT
+
+    affected: tuple[UUID, ...] = ()
+    carried: dict[UUID, UUID] = Field(default_factory=dict)
+    superseded: tuple[UUID, ...] = ()
+
+
 class SequenceRefreshResult(BaseModel):
     """What a refresh run made, and how it ended."""
 
@@ -147,18 +161,36 @@ class SequenceRefreshResult(BaseModel):
     refresh: PropagationRefresh
     unanswered: int = Field(default=0, ge=0)
 
+    def proposed(self) -> SequenceProposalResult:
+        """The run's proposals, as a propose run reports them."""
+        return SequenceProposalResult(
+            outcome=self.outcome, proposals=self.refresh.proposals, unanswered=self.unanswered
+        )
+
+    def changes(self) -> SequenceRefreshChanges:
+        return SequenceRefreshChanges(
+            affected=self.refresh.affected,
+            carried=self.refresh.carried,
+            superseded=self.refresh.superseded,
+        )
+
 
 class SequenceProposalState(BaseModel):
-    """One proposal and its status at the moment it was read."""
+    """One proposal and its status at the moment it was read; ``reasons`` only when stale."""
 
     model_config = _STRICT
 
     proposal: PropagationProposal
     status: ProposalStatus
+    reasons: tuple[ProposalStaleReason, ...] = ()
 
 
 class SequenceRun(BaseModel):
-    """A queued propose run as it stands; ``result`` is kept once it completed or was cancelled."""
+    """A queued propose or refresh run as it stands.
+
+    ``result`` is kept once it completed or was cancelled; a refresh run's also
+    carries ``refresh``, what it changed against the run it corrected.
+    """
 
     model_config = _STRICT
 
@@ -169,6 +201,7 @@ class SequenceRun(BaseModel):
     #: The stable code of a failed run's refusal, when it was a declared one.
     error_code: str | None = None
     result: SequenceProposalResult | None = None
+    refresh: SequenceRefreshChanges | None = None
 
 
 def sequence_request(

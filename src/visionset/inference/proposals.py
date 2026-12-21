@@ -172,7 +172,7 @@ def propose(
     """
     class_floors = checked_class_floors(class_minimum_confidence)
     connection = InferenceConnectionService(workspace).get(connection_id)
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     offers = resolve_offers(
         resolved.served(connection, workspace_root=workspace.root),
         OutputSelection(task=task, prompt=prompt, geometries=geometries, label_policy=label_policy),

@@ -43,7 +43,7 @@ export const checkAnalyticsIncompatibilityOut: Check<Schemas["AnalyticsIncompati
   /*#__PURE__*/ object({ "baseline": [true, either([isString, isNull] as const)], "field": [true, isString], "proposed": [true, either([isString, isNull] as const)] } as const);
 
 export const checkAnalyticsMetric: Check<Schemas["AnalyticsMetric"]> =
-  /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives", "label_verification", "confidence_distribution", "review_queue", "class_confusion", "precision_recall"] as const);
+  /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives", "label_verification", "confidence_distribution", "review_queue", "class_confusion", "precision_recall", "image_quality_distribution", "embedding_score_distribution"] as const);
 
 export const checkSelectionRefOut: Check<Schemas["SelectionRefOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "token": [true, isString] } as const);
@@ -61,7 +61,7 @@ export const checkAnalyticsDenominatorOut: Check<Schemas["AnalyticsDenominatorOu
   /*#__PURE__*/ object({ "name": [true, isString], "value": [true, isInteger] } as const);
 
 export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
-  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance"] as const);
+  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance", "sharpness", "brightness", "contrast", "clipped_fraction", "short_edge", "uniqueness", "representativeness", "outlier_score"] as const);
 
 export const checkAnalyticsHistogramOut: Check<Schemas["AnalyticsHistogramOut"]> =
   /*#__PURE__*/ object({ "counts": [true, arrayOf(isInteger)], "edges": [true, arrayOf(isNumber)] } as const);
@@ -912,11 +912,14 @@ export const checkSchemaVersionPage: Check<Schemas["SchemaVersionPage"]> =
 export const checkPropagationProposalBody: Check<Schemas["PropagationProposalBody"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [false, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, isNumber], "content_hash": [true, isString], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "occurrence_id": [true, isString], "position": [true, isInteger], "rank": [true, isInteger], "seed_annotation_id": [true, isString], "seed_occurrence_id": [true, isString] } as const);
 
+export const checkProposalStaleReason: Check<Schemas["ProposalStaleReason"]> =
+  /*#__PURE__*/ openOneOf(["seed_edited", "seed_deleted", "seed_unjudged", "schema_changed", "model_changed", "range_changed", "frame_changed", "frame_settled", "overtaken", "already_propagated"] as const);
+
 export const checkProposalStatus: Check<Schemas["ProposalStatus"]> =
   /*#__PURE__*/ oneOf(["pending", "accepted", "rejected", "stale"] as const);
 
 export const checkSequenceProposalStateOut: Check<Schemas["SequenceProposalStateOut"]> =
-  /*#__PURE__*/ object({ "proposal": [true, checkPropagationProposalBody], "status": [true, checkProposalStatus] } as const);
+  /*#__PURE__*/ object({ "proposal": [true, checkPropagationProposalBody], "reasons": [true, arrayOf(checkProposalStaleReason)], "status": [true, checkProposalStatus] } as const);
 
 export const checkSequenceReviewOut: Check<Schemas["SequenceReviewOut"]> =
   /*#__PURE__*/ object({ "proposals": [true, arrayOf(checkSequenceProposalStateOut)] } as const);
@@ -939,8 +942,14 @@ export const checkPropagationProposalSetOut: Check<Schemas["PropagationProposalS
 export const checkSequenceOutcome: Check<Schemas["SequenceOutcome"]> =
   /*#__PURE__*/ oneOf(["completed", "cancelled"] as const);
 
+export const checkCarriedProposalOut: Check<Schemas["CarriedProposalOut"]> =
+  /*#__PURE__*/ object({ "new_id": [true, isString], "old_id": [true, isString] } as const);
+
+export const checkSequenceRefreshOut: Check<Schemas["SequenceRefreshOut"]> =
+  /*#__PURE__*/ object({ "affected": [true, arrayOf(isString)], "carried": [true, arrayOf(checkCarriedProposalOut)], "superseded": [true, arrayOf(isString)] } as const);
+
 export const checkSequenceRunOut: Check<Schemas["SequenceRunOut"]> =
-  /*#__PURE__*/ object({ "done": [true, either([isInteger, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "id": [true, isString], "outcome": [true, either([checkSequenceOutcome, isNull] as const)], "proposals": [true, either([checkPropagationProposalSetOut, isNull] as const)], "state": [true, checkBackgroundJobState], "total": [true, either([isInteger, isNull] as const)], "unanswered": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "done": [true, either([isInteger, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "id": [true, isString], "outcome": [true, either([checkSequenceOutcome, isNull] as const)], "proposals": [true, either([checkPropagationProposalSetOut, isNull] as const)], "refresh": [true, either([checkSequenceRefreshOut, isNull] as const)], "state": [true, checkBackgroundJobState], "total": [true, either([isInteger, isNull] as const)], "unanswered": [true, isInteger] } as const);
 
 export const checkSimilarityHitOut: Check<Schemas["SimilarityHitOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "score": [true, isNumber] } as const);
@@ -1213,6 +1222,7 @@ export const checkPublishRelease = checkReleaseOut;
 export const checkPublishSchemaDraft = checkSchemaPublicationOut;
 export const checkQueryDatasetAnalytics = checkAnalyticsResultOut;
 export const checkQueryReleaseAnalytics = checkAnalyticsResultOut;
+export const checkRefreshSequenceProposals = checkBackgroundJobOut;
 export const checkRegisterImageSource = checkSourceOut;
 export const checkRegisterPointCloudSource = checkSourceOut;
 export const checkRemoveBatchAssets = checkBatchMembershipOut;

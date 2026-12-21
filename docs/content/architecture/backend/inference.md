@@ -857,7 +857,9 @@ serves it. The contract, its refusals and acceptance are in
 `mask_propagation` stays refused: the track proposal path does not use this port.
 `refresh_propagation` reruns only the occurrences a keyframe correction affects, on the same
 connection through the same gate, and every run re-reads its seeds between answers so a superseded
-one is cancelled; see
+one is cancelled. Queued, it is its own job type, `annotation.sequence_refresh`, whose payload is
+the corrected run's origin and proposals and the keyframes read now, so the server keeps no run
+state beyond the row; see
 [Recomputing after a correction](../../annotations.md#recomputing-after-a-correction).
 
 ## A detector's boxes prompt a pose model, and both stages are named
