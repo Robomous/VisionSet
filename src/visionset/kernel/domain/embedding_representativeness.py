@@ -353,25 +353,37 @@ def _row(
     )
 
 
-def _judge_group(
-    label: str | None,
-    ordered: Sequence[OutlierSubject],
-    missing: int,
-    parameters: RepresentativenessParameters,
-) -> RepresentativenessGroup:
+def not_enough(count: int, parameters: RepresentativenessParameters) -> str | None:
+    """Why ``count`` comparable vectors are too few to score as one group, or ``None``."""
     needed = parameters.needed
-    if len(ordered) < needed:
-        return RepresentativenessGroup(
-            label=label,
-            status=RepresentativenessStatus.NOT_ENOUGH_VECTORS,
-            reason=(
-                f"{len(ordered)} comparable vector(s) cannot be judged with k={parameters.k} and "
-                f"min_group_size={parameters.min_group_size}: at least {needed} are needed, so "
-                "nothing is scored"
-            ),
-            compared=0,
-            missing=missing,
-        )
+    if count >= needed:
+        return None
+    return (
+        f"{count} comparable vector(s) cannot be judged with k={parameters.k} and "
+        f"min_group_size={parameters.min_group_size}: at least {needed} are needed, so "
+        "nothing is scored"
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class GroupScores:
+    """Every position's scores in one judged group, and the partition they came from."""
+
+    distance: list[list[float]]
+    clusters: list[list[int]]
+    medoids: list[int]
+    home: list[int]
+    unique: list[float]
+    represent: list[float]
+
+
+def group_scores(
+    ordered: Sequence[OutlierSubject], parameters: RepresentativenessParameters
+) -> GroupScores:
+    """Uniqueness and representativeness of every subject, in the order given (by name).
+
+    At least ``parameters.needed`` usable subjects: :func:`not_enough` first.
+    """
     count = len(ordered)
     units = [unit_of(one.values) for one in ordered]
     distance = cosine_distances(units)
@@ -385,6 +397,28 @@ def _judge_group(
         for at in members:
             home[at] = number
     represent = [1.0 - distance[at][medoids[home[at]]] / 2.0 for at in range(count)]
+    return GroupScores(distance, clusters, medoids, home, unique, represent)
+
+
+def _judge_group(
+    label: str | None,
+    ordered: Sequence[OutlierSubject],
+    missing: int,
+    parameters: RepresentativenessParameters,
+) -> RepresentativenessGroup:
+    refusal = not_enough(len(ordered), parameters)
+    if refusal is not None:
+        return RepresentativenessGroup(
+            label=label,
+            status=RepresentativenessStatus.NOT_ENOUGH_VECTORS,
+            reason=refusal,
+            compared=0,
+            missing=missing,
+        )
+    count = len(ordered)
+    scores = group_scores(ordered, parameters)
+    distance, clusters, medoids = scores.distance, scores.clusters, scores.medoids
+    home, unique, represent = scores.home, scores.unique, scores.represent
     covered = sum(
         min(distance[at][one] for one in medoids) <= parameters.coverage_radius
         for at in range(count)

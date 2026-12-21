@@ -291,6 +291,10 @@ def _decoded(surface: Any, token: str | None) -> Any:
             # The vectors digest names each asset by its per-workspace id.
             assert _DIGEST.fullmatch(document["vectors"]), document
             document["vectors"] = "<vectors>"
+        if "measured" in document:
+            # So does the image-measurement digest.
+            assert _DIGEST.fullmatch(document["measured"]), document
+            document["measured"] = "<measured>"
     else:
         # A cursor's `params` digests its scope's id as well as its knobs.
         document.update(revision="<revision>", params="<params>")
@@ -773,6 +777,27 @@ _ONE_PAIR_AND_A_SINGLETON: Final = {
     "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
 }
 
+#: The three stored vectors are fewer than the six uniqueness needs (k=5, min_group_size=5).
+_TOO_FEW_TO_SCORE: Final = {
+    "status": "available",
+    "group_by": "uniqueness",
+    "rows": [],
+    "histogram": None,
+    "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
+    "reason": "3 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 "
+    "are needed, so nothing is scored",
+}
+#: Every image of the world is 32x24, so all three fall in the first of the two bins.
+_SHORT_EDGES: Final = {
+    "status": "available",
+    "group_by": "short_edge",
+    "rows": [["0", 3, 3], ["1", 0, 0]],
+    "histogram": {"edges": [24.0, 24.5, 25.0], "counts": [3, 0]},
+    "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+    "provenance.thresholds.min_short_edge": 64.0,
+    "reason": None,
+}
+
 
 def _composed(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
     expected = knobs.pop("expected", {})
@@ -1204,6 +1229,31 @@ SCENARIOS: tuple[Scenario, ...] = (
     _query("analytics-quality-issues", metric="quality_issue_counts", mode="compute"),
     _query("analytics-quality-issues-need-compute", metric="quality_issue_counts"),
     _query("analytics-leakage-over-a-trunk-is-unavailable", metric="split_leakage"),
+    _query(
+        "analytics-image-quality-needs-compute",
+        metric="image_quality_distribution",
+        expected=_UNAVAILABLE,
+    ),
+    _query(
+        "analytics-image-short-edges",
+        metric="image_quality_distribution",
+        mode="compute",
+        group_by="short_edge",
+        bins=2,
+        expected=_SHORT_EDGES,
+    ),
+    _query(
+        "analytics-image-sharpness-of-signs",
+        metric="image_quality_distribution",
+        mode="compute",
+        classes=["lane"],
+        expected={"group_by": "sharpness", "coverage.measured": 2, "everything.assets": 2},
+    ),
+    _query(
+        "analytics-embedding-scores-need-a-model",
+        metric="embedding_score_distribution",
+        expected=_UNAVAILABLE,
+    ),
     _query("analytics-stale-cursor", "ANALYTICS_SELECTION_STALE", limit=1, cursor="stale"),
     _query("analytics-garbage-cursor", "ANALYTICS_TOKEN_INVALID", cursor="garbage"),
     _query("analytics-overlong-cursor", "ANALYTICS_TOKEN_INVALID", cursor="long"),
@@ -1274,6 +1324,33 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"metric": "split_leakage", "embedding_model": "curated"},
         ALL,
         expected={"rows": [["similar:train:test", 1, 2]], "denominator.value": 3},
+        prepare=seeded_with_vectors,
+    ),
+    Scenario(
+        "analytics-uniqueness-of-too-few-vectors",
+        "promoted",
+        "analytics_query",
+        {"metric": "embedding_score_distribution", "embedding_model": "curated"},
+        ALL,
+        expected=_TOO_FEW_TO_SCORE,
+        prepare=seeded_with_vectors,
+    ),
+    Scenario(
+        "analytics-release-outlier-scores-of-too-few-vectors",
+        "promoted",
+        "analytics_query_release",
+        {
+            "metric": "embedding_score_distribution",
+            "group_by": "outlier_score",
+            "embedding_model": "curated",
+        },
+        ALL,
+        expected={
+            **_TOO_FEW_TO_SCORE,
+            "group_by": "outlier_score",
+            "reason": "3 comparable vector(s) cannot be judged with k=5: at least 6 are needed, "
+            "so nothing is scored",
+        },
         prepare=seeded_with_vectors,
     ),
     Scenario(
