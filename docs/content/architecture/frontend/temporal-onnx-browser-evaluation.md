@@ -66,7 +66,7 @@ the `asyncify` WebAssembly artifacts, the same pair the package copies; Python `
 `onnxruntime` 1.32.0 (CPU) for the static analysis and the reference. Headless Chromium has no
 WebGPU adapter on this host, so every WebGPU result is from a headed browser. The page was served
 with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, so
-the threaded WebAssembly build was available; the thread count used was not recorded. It ran on the page's main thread, not in the package's worker.
+the threaded WebAssembly build was available. It ran on the page's main thread, not in the package's worker. The thread count and the random-input seed of the original run were not recorded; the [committed harness](#reproducing) prints both, so a re-run fills them in.
 
 1. **Pin and fetch.** Resolve each repository's `sha` from `https://huggingface.co/api/models/<repo>`,
    list files and sizes from `.../tree/<sha>?recursive=1`, download each file from
@@ -298,8 +298,30 @@ curl -s https://raw.githubusercontent.com/microsoft/onnxruntime/v1.29.0/js/web/d
 curl -s https://raw.githubusercontent.com/microsoft/onnxruntime/v1.29.0/docs/OperatorKernels.md
 ```
 
-The harness is a script of about 100 lines kept out of the repository: a static server that adds
-the two cross-origin isolation headers, a headed Chrome launched through Playwright with the flags
-above, a page that imports `ort.webgpu.bundle.min.mjs` and points `env.wasm.wasmPaths` at the
-`asyncify` artifacts, and the loop described in [Protocol](#protocol). The weights, the inputs
-and the references are not committed.
+The harness is committed at
+[`scripts/browser_models/temporal_eval/`](../../../../scripts/browser_models/temporal_eval/): a static
+server that adds the two cross-origin isolation headers, a headed Chrome launched through Playwright
+with the flags above, a page that imports `ort.webgpu.bundle.min.mjs` and points `env.wasm.wasmPaths`
+at the `asyncify` artifacts, and the loop described in [Protocol](#protocol). Its README gives the
+commands. The weights, the inputs and the references are not committed.
+
+Two things differ from the original run, and a re-run is a re-measurement, not a replay:
+
+- The harness generates the inputs in the page from a fixed, documented seed (default 1742) with a
+  mulberry32 generator and can write them out with `--dump-inputs`, so the Python reference in
+  step 4 is computed from the bytes the browser used. The original run's seed was not recorded, so
+  its inputs cannot be regenerated.
+- It prints the WebAssembly thread count, `min(4, ceil(hardwareConcurrency / 2))` unless `--threads`
+  overrides it, and refuses, with a non-zero exit and the error text, a graph that cannot be parsed,
+  an operator outside the CPU kernel table, or a session that fails to create or run. The original
+  run's thread count was not recorded.
+
+The matrix above holds only the original run's numbers; none was re-measured when the harness was
+committed.
+
+## Scope
+
+This issue is an evaluation. It changes no runtime code and adds no model, so it adds no runtime
+tests: the committed harness is the repeatable evidence. An operator-level explicit failure was not
+observed (see [Unsupported operators and explicit failure](#unsupported-operators-and-explicit-failure)),
+so enforcing it is for the runtime that adopts a graph, not for this evaluation.
