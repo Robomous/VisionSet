@@ -154,6 +154,8 @@ import {
   TOGGLE_ERASER,
   NEW_MASK,
   MASK_UNDO,
+  ACCEPT_UNDO,
+  ACCEPT_REDO,
   NEXT_PROPOSAL,
   PREV_PROPOSAL,
   REJECT_PROPOSAL,
@@ -326,6 +328,12 @@ export const TRACK_BINDINGS: readonly Binding[] = [
   { chord: "shift+m", action: { kind: "host", name: PREV_TRACK } },
   { chord: "m", action: { kind: "host", name: NEXT_TRACK } },
 ];
+
+/** Passed last while an accepted propagation is the last step, so `mod+z` takes it back. */
+export const ACCEPT_UNDO_BINDINGS: readonly Binding[] = [{ chord: "mod+z", action: { kind: "host", name: ACCEPT_UNDO } }];
+
+/** Passed last while an undone acceptance can be stored again. */
+export const ACCEPT_REDO_BINDINGS: readonly Binding[] = [{ chord: "mod+shift+z", action: { kind: "host", name: ACCEPT_REDO } }];
 
 /**
  * The overrides a host passes while poses have the keyboard — the keypoints

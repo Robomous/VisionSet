@@ -9,7 +9,7 @@
 
 import { Alert, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, cn } from "@robomous/ui-core";
 import { ChevronRight, TriangleAlert, Undo2, X } from "lucide-react";
-import { useId, useRef, useState, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
 
 import { DescriptionRow } from "../patterns/DataDisplay";
 import { formatScore } from "./reviewQueue";
@@ -52,6 +52,10 @@ import {
 export interface PropagationReviewProps {
   readonly set: PropagationProposalSet;
   readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  /** The review's reasons for each stale proposal; empty where it named none. */
+  readonly reasons?: ReadonlyMap<string, readonly string[]>;
+  /** What a correction invalidated, and its repropagation, under the provenance. */
+  readonly correction?: ReactNode;
   /** The server's review has answered, so the statuses are its own. */
   readonly reviewRead: boolean;
   /** The kernel's statuses could not be read; the list still shows, without them. */
@@ -110,6 +114,8 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </span>
       </div>
 
+      {props.correction}
+
       {props.reviewError !== null && (
         <Alert variant="destructive" data-testid="propagation-review-failed">
           <AlertDescription className="text-xs">{props.reviewError}</AlertDescription>
@@ -130,7 +136,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
                 proposal={proposal}
                 status={statuses.get(proposal.id) ?? "pending"}
                 seedPosition={seedPosition.get(proposal.seed_occurrence_id) ?? null}
-                stale={staleReason(proposal, set.proposals, statuses)}
+                stale={staleReason(proposal, set.proposals, statuses, props.reasons?.get(proposal.id))}
                 low={low.has(proposal.id)}
                 selected={session.selected.has(proposal.id)}
                 accepting={accepting}
@@ -209,8 +215,9 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
       <p className="text-xs text-muted-foreground">
         A score is the model's raw score from 0 to 1, not a probability.{" "}
         {low.size > 0 && "“Low for this run” compares a score with the rest of this run only. "}
-        Accepted labels are stored at once — undo does not take them back. A rejection stays on this screen and is never
-        stored; discarding the run forgets it. A stale proposal says why; propagate again for those frames.
+        Accepted labels are stored at once; Undo accept removes exactly those again, and refuses if one was edited since. A
+        rejection stays on this screen and is never stored; discarding the run forgets it. A stale proposal says why;
+        repropagate the affected frames for it.
       </p>
     </section>
   );

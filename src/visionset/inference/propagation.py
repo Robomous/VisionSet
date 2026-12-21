@@ -22,6 +22,8 @@ from visionset.inference.sequence import propagate_sequence, require_sequence_se
 from visionset.kernel.domain import (
     SEQUENCE_PROPOSAL_JOB_TYPE,
     SEQUENCE_PROPOSALS_RESULT_KEY,
+    SEQUENCE_REFRESH_JOB_TYPE,
+    SEQUENCE_REFRESH_RESULT_KEY,
     AcceptSequenceRequest,
     BackgroundJob,
     InferenceConnection,
@@ -190,13 +192,25 @@ class SequenceLabeling:
         return self._planned(asked)[0]
 
     def run(self, job_id: UUID, run_id: UUID) -> SequenceRun:
-        """Where the queued propose run ``run_id`` of ``job_id`` stands; nothing is written.
+        """Where the queued propose or refresh run ``run_id`` of ``job_id`` stands.
+
+        Nothing is written. A refresh run's ``refresh`` is set once it has a result.
 
         Raises:
-            BackgroundJobNotFound: ``run_id`` is not a propose run of this job.
+            BackgroundJobNotFound: ``run_id`` is not a propose or refresh run of this job.
         """
         row = self._row(job_id, run_id)
-        found = row.result.get(SEQUENCE_PROPOSALS_RESULT_KEY)
+        proposed: SequenceProposalResult | None = None
+        changes = None
+        if row.type == SEQUENCE_REFRESH_JOB_TYPE:
+            found = row.result.get(SEQUENCE_REFRESH_RESULT_KEY)
+            if found is not None:
+                refreshed = SequenceRefreshResult.model_validate(found)
+                proposed, changes = refreshed.proposed(), refreshed.changes()
+        else:
+            found = row.result.get(SEQUENCE_PROPOSALS_RESULT_KEY)
+            if found is not None:
+                proposed = SequenceProposalResult.model_validate(found)
         return SequenceRun(
             id=row.id,
             state=row.state,
@@ -206,11 +220,12 @@ class SequenceLabeling:
                 else SequenceProgress(done=min(row.processed, row.total), total=row.total)
             ),
             error_code=row.error_code,
-            result=None if found is None else SequenceProposalResult.model_validate(found),
+            result=proposed,
+            refresh=changes,
         )
 
     def cancel(self, job_id: UUID, run_id: UUID) -> SequenceRun:
-        """Ask the propose run ``run_id`` of ``job_id`` to stop; where it stands afterwards.
+        """Ask the propose or refresh run ``run_id`` of ``job_id`` to stop; where it stands then.
 
         The queue's own cancel, as ``POST /background-jobs/{id}/cancel`` asks it: a
         queued run is cancelled outright, a running one - queued or run inline, in
@@ -218,7 +233,7 @@ class SequenceLabeling:
         proposals, and a settled one is left as it is. Nothing is written to the dataset.
 
         Raises:
-            BackgroundJobNotFound: ``run_id`` is not a propose run of this job.
+            BackgroundJobNotFound: ``run_id`` is not a propose or refresh run of this job.
         """
         self._row(job_id, run_id)
         self._workspace.job_queue.request_cancel(run_id)
@@ -228,10 +243,10 @@ class SequenceLabeling:
         row = self._workspace.job_queue.get(run_id)
         if (
             row is None
-            or row.type != SEQUENCE_PROPOSAL_JOB_TYPE
+            or row.type not in (SEQUENCE_PROPOSAL_JOB_TYPE, SEQUENCE_REFRESH_JOB_TYPE)
             or row.payload.get("job_id") != str(job_id)
         ):
-            raise BackgroundJobNotFound(f"no sequence propose run {run_id} of job {job_id}")
+            raise BackgroundJobNotFound(f"no sequence run {run_id} of job {job_id}")
         return row
 
     def refresh(
@@ -242,6 +257,9 @@ class SequenceLabeling:
         should_stop: Callable[[], bool] | None = None,
     ) -> SequenceRefreshResult:
         """Rerun ``request``'s affected window; a cancelled run keeps what it answered.
+
+        Nothing is written to the dataset. When no occurrence is affected no runner is
+        built, and every proposal not yet accepted is carried under the new origin.
 
         Raises:
             InvalidSequenceRequest: ``request`` is not a valid ``RefreshSequenceRequest``.
@@ -259,6 +277,22 @@ class SequenceLabeling:
             unanswered=run.unanswered,
         )
 
+    def check_refresh(
+        self, request: RefreshSequenceRequest | Mapping[str, Any]
+    ) -> RefreshSequenceRequest:
+        """``request`` validated and planned as :meth:`refresh` would, without running anything.
+
+        Raises:
+            InvalidSequenceRequest: ``request`` is not a valid ``RefreshSequenceRequest``.
+            InferenceConnectionNotFound: the origin's connection is gone.
+            Every refusal of :func:`~visionset.inference.readiness.ready_connection`.
+            Every refusal of ``PropagationService.plan_refresh``.
+        """
+        asked = sequence_request(RefreshSequenceRequest, request)
+        ready_connection(self._workspace, asked.origin.connection_id)
+        self._service.plan_refresh(asked.job_id, asked.origin, asked.proposals, asked.seeds)
+        return asked
+
     def review(
         self, request: ReviewSequenceRequest | Mapping[str, Any]
     ) -> tuple[SequenceProposalState, ...]:
@@ -272,7 +306,9 @@ class SequenceLabeling:
         verdicts = self._service.review(asked.job_id, asked.origin, asked.proposals, asked.rejected)
         by_id = {one.id: one for one in asked.proposals}
         return tuple(
-            SequenceProposalState(proposal=by_id[one.proposal_id], status=one.status)
+            SequenceProposalState(
+                proposal=by_id[one.proposal_id], status=one.status, reasons=one.reasons
+            )
             for one in verdicts
         )
 

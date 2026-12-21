@@ -675,11 +675,46 @@ run keeps the proposals of the frames it answered for review and says how many w
 The review counts proposals over frames, and lists every proposal with its frame, its keyframe, its score and the kernel's status
 (`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
 only with the review, never stored, and can be taken back; the list shows a rejection or its undo at
-once, while only the kernel's accepted and stale stand over it. The kernel names no reason for a
-stale proposal, so its row says the one the review shows: another proposal for the same picture was
-accepted, and a picture holding a label propagated from these keyframes takes no other; otherwise a
-keyframe, the frame or a confirmed label changed since the run, the batch now pins another schema
-version, or the run's connection is gone or runs another model or revision.
+once, while only the kernel's accepted and stale stand over it. A stale proposal's row says every
+cause the review names in `reasons`, each in words from one table (`STALE_REASON_WORDS` in
+`propagationModel.ts`): a keyframe edited, deleted or no longer judged, another schema version, the
+connection's model, the range, the frame's picture or progress, a label confirmed since, or one
+already propagated onto the frame; a cause this build does not know reads *something the run relied
+on changed*, and a review that names none falls back to the client's own reading.
+
+**After a correction** — a keyframe edited, deleted or added, or anything else that makes proposals
+stale — the review heads its list with *N suggestions invalidated — frames …* and the distinct
+causes. *Repropagate affected frames* is the one way to recompute, and never runs on its own: it
+saves first, then sends the run's origin and proposals unchanged with the run's own keyframes — by
+the label each named, which the server reads as it is now — plus any keyframe checked in the form
+that is an observation of the run's own track (the followed track, when it holds one of the run's
+keyframes), to `POST .../sequence-proposals/refresh`, which writes nothing. Unchecking a keyframe in
+the form never drops one of the run's, and a keyframe of another object of the same class is never
+sent; the group's note names exactly what is sent (*From the run's keyframe 1 and keyframe 4 added
+from its track as they are now*). It is withheld, with the reason, on the same job declaration as
+*Propagate*, while a run or an acceptance is in progress, while an accept is being undone or redone,
+and while another repropagation works; when a stale cause is another schema version or the run's
+model, which a repropagation cannot answer, it is withheld and says to propose again. While it works the group says
+how far it got and offers *Cancel repropagation* (the queue's cancel), which takes the focus, and
+*Accept selected* is withheld. When it succeeds its proposals replace the list: the selection, the
+rejections and the last bulk rejection follow each carried proposal to its new id, and a superseded
+or rerun proposal leaves them; the outcome says which frames were rerun, how many suggestions are
+new, kept or replaced, and the focus moves to it. Accepted labels and every frame it did not affect
+are untouched. A cancelled run, a failed one, one something it relied on changed under while it ran
+(`PROPOSAL_STALE`, which the run reports for a keyframe, the schema pin and the model alike, so the
+words do not guess which), or one that cannot be read keeps the list shown and says so. Discarding
+the run, or launching another, forgets a repropagation still working, and one whose answer arrives
+for a run no longer shown says so and replaces nothing.
+
+**Propagation jobs** lists, under the review, the sequence's `annotation.sequence_proposal` and
+`annotation.sequence_refresh` background jobs (`GET /background-jobs`) — those this page started for
+the source, and settled ones whose answer names this job and source — newest first, each with its
+state (*queued*, *running* with frames answered, *done*, *failed*, *cancelled*) and a *Cancel* for
+one still queued or running; cancelling one moves the focus to its row. It is read once while the
+form is open or the page has started a run for the source, and polled only while a run this page
+started for the source is queued or running — another person's or another sequence's run never
+keeps it polling. Each answer is cut to the sequence runs and their results, which carry every
+proposal, are not kept. It is absent when there is none; a list that cannot be read says so.
 
 **A proposal's score is not a probability.** The wire carries one `confidence` per proposal, a raw
 model score in [0, 1] that nothing declares calibrated, so the row says *Score 0.87* beside a short
@@ -751,7 +786,37 @@ withholds *Accept* as nothing to do. A refused acceptance stores nothing and say
 (`PROPOSAL_STALE`: a keyframe, the schema or the model changed; `STALE_WRITE`: a frame changed while
 storing); the selection is kept, the review rereads, and the preview then names the selected frames
 that went stale, so accepting again sends the rest. The keyframes and every other stored label are
-never changed. Recomputing a run after a keyframe correction has no REST route and is not offered.
+never changed.
+
+**An acceptance is one editor step.** *Undo accept*, beside the acceptance's outcome, removes
+exactly the labels that acceptance stored (named in its description: *Removes the 3 labels on
+frames 2–4 the last accept stored*): it saves first, reads each label back (at most four frames at
+a time), and deletes them in one request through the page's own delete path (`DELETE
+/jobs/{id}/annotations`) only when every one is still as stored. One edited or removed since refuses
+the whole undo with the frame and nothing removed, so a correction is never deleted. From the press
+until the undo or redo lands the frame on screen — and any frame stepped to meanwhile — takes no
+edits: the canvas, the tools, the track actions and the frame's own undo are read-only, and a banner
+says why (*Undoing the accept — this frame takes no edits until it is done.*), so nothing can be
+written between the read-back and the delete. A frame left before the delete is sent refuses the
+undo with nothing removed; once the delete is sent it completes. A refusal from the server — a
+batch no longer open, a finished job — is said in words. The labels leave the frame on screen once
+the delete lands, any other unsaved work kept. The check and the delete are two requests, so an edit
+made through another client between them is not seen. *Redo accept* sends the same proposals through the same atomic
+acceptance, which may refuse them as stale and says so. Each is withheld while the job does not
+declare `pre_label` and while the other is in flight; the focus moves to the counterpart a press
+brings in. `mod+z` and `mod+shift+z` — and the tool strip's undo and redo, which then read *Undo
+accept — …* — reach it only while it is the last step taken: the first edit of a frame's document
+after it (a command, or the frame's own undo or redo) hands the keys back to the frame's history and
+forgets an undone acceptance, while the accepted labels arriving on the frame on screen do not count
+as an edit. Actions outside the frame's documents — observing, splitting or deleting a track,
+setting the frame's progress — do not count either: they leave the acceptance the last step, and an
+undo after one still reads every accepted label back, so one such action that changed or removed a
+label refuses it. While an undo or redo is out both keys stay with it and do nothing more, the tool
+strip says so, and *Accept selected* waits. Each step belongs to the job and sequence its run was
+made on: the keys, the tool strip and the buttons offer it only on a frame of that sequence, and
+never quote another sequence's frames. The keys answer in the editor's notices, which a step to
+another frame clears as it clears every editor notice; the buttons answer in the review, *Redo
+accept* showing its key as *Undo accept* does.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and

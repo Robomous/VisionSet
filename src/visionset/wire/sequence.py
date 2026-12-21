@@ -1,12 +1,12 @@
 # usage: from visionset.wire import sequence
-"""Sequence auto-labeling as the CLI and MCP publish it: a propose run, a review, an acceptance.
+"""Sequence auto-labeling as the CLI and MCP publish it: a run, a review, an acceptance.
 
 Beside ``wire/__init__.py`` rather than in it, so the two surfaces' projections of
 :mod:`visionset.kernel.domain.sequence_labeling` read as one unit. The keys agree, key
 for key and value for value, with ``visionset.server.sequence_models``: a run here is
 ``GET /jobs/{id}/sequence-proposals/{run_id}``, a review the review route's answer and
 an acceptance the accept route's. The ``*_from`` readers take a run's ``origin`` and
-``proposals`` back exactly as they were published.
+``proposals`` back exactly as they were published, for review, accept or refresh.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from visionset.kernel.domain import (
     PropagationProposal,
     PropagationProposalSet,
     SequenceProposalState,
+    SequenceRefreshChanges,
     SequenceRun,
 )
 from visionset.kernel.services.propagation_service import PropagationAcceptance
@@ -97,6 +98,19 @@ class SequenceProposalSet(TypedDict):
 
 
 @closed
+class CarriedProposal(TypedDict):
+    old_id: str
+    new_id: str
+
+
+@closed
+class SequenceRefreshShape(TypedDict):
+    affected: list[str]
+    carried: list[CarriedProposal]
+    superseded: list[str]
+
+
+@closed
 class SequenceRunShape(TypedDict):
     id: str
     state: str
@@ -106,12 +120,14 @@ class SequenceRunShape(TypedDict):
     outcome: Literal["completed", "cancelled"] | None
     proposals: SequenceProposalSet | None
     unanswered: int
+    refresh: SequenceRefreshShape | None
 
 
 @closed
 class SequenceProposalStatus(TypedDict):
     proposal: SequenceProposal
     status: str
+    reasons: list[str]
 
 
 @closed
@@ -188,8 +204,17 @@ def proposal_set(value: PropagationProposalSet) -> SequenceProposalSet:
     }
 
 
+def refresh(value: SequenceRefreshChanges) -> SequenceRefreshShape:
+    """What a refresh run changed against the run it corrected."""
+    return {
+        "affected": [str(one) for one in value.affected],
+        "carried": [{"old_id": str(old), "new_id": str(new)} for old, new in value.carried.items()],
+        "superseded": [str(one) for one in value.superseded],
+    }
+
+
 def run(value: SequenceRun) -> SequenceRunShape:
-    """A propose run as it stands; its proposals once it completed or was cancelled."""
+    """A propose or refresh run as it stands; its proposals once it completed or was cancelled."""
     result = value.result
     return {
         "id": str(value.id),
@@ -200,6 +225,7 @@ def run(value: SequenceRun) -> SequenceRunShape:
         "outcome": None if result is None else result.outcome.value,
         "proposals": None if result is None else proposal_set(result.proposals),
         "unanswered": 0 if result is None else result.unanswered,
+        "refresh": None if value.refresh is None else refresh(value.refresh),
     }
 
 
@@ -207,7 +233,12 @@ def review(states: Sequence[SequenceProposalState]) -> SequenceReview:
     """Each distinct proposal with its status, in the order asked."""
     return {
         "proposals": [
-            {"proposal": proposal(one.proposal), "status": one.status.value} for one in states
+            {
+                "proposal": proposal(one.proposal),
+                "status": one.status.value,
+                "reasons": [reason.value for reason in one.reasons],
+            }
+            for one in states
         ]
     }
 

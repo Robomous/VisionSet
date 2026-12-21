@@ -24,6 +24,7 @@ from fastapi import Query, Response, status
 from visionset.inference import (
     SequenceLabeling,
     enqueue_or_join,
+    keyframe_refresh_request,
     named_prompt,
     named_task,
     plan_tracks,
@@ -41,6 +42,7 @@ from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
 from visionset.jobs.track_proposal import payload_for as track_proposal_payload_for
 from visionset.kernel.domain import (
     SEQUENCE_PROPOSAL_JOB_TYPE,
+    SEQUENCE_REFRESH_JOB_TYPE,
     AssociationParameters,
     BackgroundJobSpec,
     LabelPolicy,
@@ -88,6 +90,7 @@ from visionset.server.routes._prelabel import pre_label_parameters
 from visionset.server.sequence_models import (
     SequenceAcceptRequest,
     SequenceProposalRequest,
+    SequenceRefreshRequest,
     SequenceReviewOut,
     SequenceReviewRequest,
     SequenceRunOut,
@@ -772,11 +775,56 @@ def propose_sequence_job(
     return BackgroundJobOut.of(row)
 
 
+@router.post(
+    "/{job_id}/sequence-proposals/refresh",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=documented(404, 409),
+)
+def refresh_sequence_proposals(
+    workspace: WorkspaceDep,
+    runner: RunnerDep,
+    response: Response,
+    job_id: UUID,
+    body: SequenceRefreshRequest,
+) -> BackgroundJobOut:
+    """Recompute a run after a keyframe correction, only where it changed. Writes nothing.
+
+    Send the run's `origin` and `proposals` unchanged, and every keyframe of the object now
+    in `seeds`. The run read back holds the new proposals and `refresh`. Progress,
+    cancellation and `PROPOSAL_STALE` are as for propose.
+
+    Refused before anything queues: 422 `PROPOSAL_MISMATCH`, `INVALID_SEQUENCE_REQUEST`,
+    `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`, `SOURCE_NOT_SEQUENCE`,
+    `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`, `ANNOTATION_NOT_AT_OCCURRENCE`; 404
+    `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`,
+    `ASSET_NOT_IN_JOB`, `INFERENCE_CONNECTION_NOT_FOUND`, `SOURCE_NOT_FOUND`; 409
+    `PROPOSAL_STALE`, `KEYFRAME_CLASS_MISMATCH`, `ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,
+    `INFERENCE_CONNECTION_NOT_SET_UP`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.
+    """
+    origin, proposals = selection(body.origin, body.proposals)
+    request = keyframe_refresh_request(
+        workspace,
+        job_id=job_id,
+        origin=origin,
+        proposals=proposals,
+        seeds=[(one.occurrence_id, one.annotation_id) for one in body.seeds],
+    )
+    asked = SequenceLabeling(workspace).check_refresh(request)
+    row = workspace.job_queue.enqueue(
+        BackgroundJobSpec(
+            type=SEQUENCE_REFRESH_JOB_TYPE, payload=asked.model_dump(mode="json"), idempotent=True
+        )
+    )
+    runner.wake()
+    response.headers["Location"] = f"/background-jobs/{row.id}"
+    return BackgroundJobOut.of(row)
+
+
 @router.get("/{job_id}/sequence-proposals/{run_id}", responses=documented(404))
 def get_sequence_run(workspace: WorkspaceDep, job_id: UUID, run_id: UUID) -> SequenceRunOut:
-    """A propose run's state and progress, and its proposals once it completed or was cancelled.
+    """A propose or refresh run's state and progress, and its proposals once it ended.
 
-    404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's propose run.
+    404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's.
     """
     return SequenceRunOut.of(SequenceLabeling(workspace).run(job_id, run_id))
 

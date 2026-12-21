@@ -40,10 +40,12 @@ EDITOR_SCENARIOS: Final = (
     "sequences-accept",
     "sequences-accept-stale",
     "sequences-accept-seed-deleted",
+    "sequences-refresh-edited-seed",
+    "sequences-refresh-seed-outside-the-job",
 )
 
 # The editor reads the run before it reviews or accepts; the REST scenario reads it in the kernel.
-_READS_THE_RUN_FIRST: Final = {"sequence_review", "sequence_accept"}
+_READS_THE_RUN_FIRST: Final = {"sequence_review", "sequence_accept", "sequence_refresh"}
 
 
 class _Recorder:

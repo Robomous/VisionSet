@@ -25,9 +25,12 @@ from visionset.inference import (
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
     SEQUENCE_PROPOSAL_JOB_TYPE,
+    SEQUENCE_REFRESH_JOB_TYPE,
+    Annotation,
     BackgroundJob,
     BackgroundJobSpec,
     BackgroundJobState,
+    BboxGeometry,
     SequenceRequest,
 )
 from visionset.kernel.services import AnnotationService, WorkspaceService
@@ -373,3 +376,64 @@ def test_accept_never_runs_implicitly(root: Path, world: TrackWorld) -> None:
     assert _labels(root, world, *frames) == before
     assert run(root, "sequence", "accept", _job(world)).exit_code == 2
     assert _labels(root, world, *frames) == before
+
+
+def _add_keyframe(root: Path, world: TrackWorld, position: int) -> str:
+    with WorkspaceService.open(root) as service:
+        (added,) = AnnotationService(service).add(
+            UUID(_job(world)),
+            [
+                Annotation(
+                    asset_id=UUID(world.assets[position]),
+                    label_class="car",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=1.0, y=1.0, width=5.0, height=5.0),
+                    provenance="human",
+                )
+            ],
+        )
+    return f"{world.occurrences[position]}:{added.id}"
+
+
+def test_refresh_records_a_run_that_carries_what_the_correction_left(
+    root: Path, world: TrackWorld, tmp_path: Path
+) -> None:
+    proposed = payload(root, *_propose_argv(world))
+    four, five = proposed["proposals"]["proposals"]
+    added = _add_keyframe(root, world, 5)
+
+    refreshed = payload(
+        root,
+        *("sequence", "refresh", _job(world), _document(tmp_path, proposed)),
+        *("--seed", f"{world.occurrences[3]}:{world.spare[3]}", "--seed", added),
+    )
+
+    (kept,) = refreshed["proposals"]["proposals"]
+    assert refreshed["refresh"] == {
+        "affected": [world.occurrences[5]],
+        "carried": [{"old_id": four["id"], "new_id": kept["id"]}],
+        "superseded": [five["id"]],
+    }
+    assert payload(root, "sequence", "show", _job(world), refreshed["id"]) == refreshed
+    with WorkspaceService.open(root) as service:
+        found = SequenceLabeling(service).run(UUID(_job(world)), UUID(refreshed["id"]))
+    assert refreshed == SequenceRunOut.of(found).model_dump(mode="json")
+    reviewed = payload(root, "sequence", "review", _job(world), _document(tmp_path, proposed))
+    assert [(one["status"], one["reasons"]) for one in reviewed["proposals"]] == [
+        ("pending", []),
+        ("stale", ["overtaken"]),
+    ]
+    assert _labels(root, world, 4) == []
+
+
+def test_refresh_refuses_with_its_code_and_records_no_run(
+    root: Path, world: TrackWorld, tmp_path: Path
+) -> None:
+    proposed = payload(root, *_propose_argv(world))
+    document = _document(tmp_path, proposed)
+
+    refused = _refusal(root, "sequence", "refresh", _job(world), document)
+
+    assert refused["code"] == "INVALID_SEQUENCE_REQUEST"
+    with WorkspaceService.open(root) as service:
+        assert service.job_queue.list(types={SEQUENCE_REFRESH_JOB_TYPE}) == []

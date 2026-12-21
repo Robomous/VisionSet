@@ -178,7 +178,7 @@ import {
 } from "@visionset/annotator/react";
 import { WireFormatError, parseAssetDescriptor } from "@visionset/annotator";
 import { carriedAcross } from "./carriedTool";
-import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, ListChecks, Loader2, MonitorSmartphone, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, ListChecks, Loader2, MonitorSmartphone, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -237,6 +237,9 @@ import {
   type TrackSequence,
 } from "./trackQueries";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
+import { historyHold, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
+import { AcceptHistoryNotice, AcceptHoldBanner, acceptHostAction, useAcceptHistoryKeys } from "./acceptHistoryWiring";
+import { HistoryIsland } from "./historyIsland";
 import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
@@ -248,7 +251,6 @@ import { queueShown } from "./suggestReview";
 import { CanvasShapeMenu, type ShapeMenuRequest } from "./CanvasShapeMenu";
 import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
-import { modKey } from "./modKey";
 import { ScanShortcutSheet, ShortcutSheet } from "./ShortcutSheet";
 import { runSelectionNudge, selectionNudgeBindings } from "./selectionNudge";
 import { ScanToolPalette, ToolPalette } from "./ToolPalette";
@@ -1198,6 +1200,8 @@ function Workspace({
   const isScan = asset.modality === "point_cloud";
   const depth = useDepthDisplay(projectId, asset, !isScan, depthView, onDepthView);
   const depthOffered = !isScan && (depth.depth !== null || depth.descriptor.isError);
+  const acceptHold = historyHold(trackRun.propagation.history);
+  const annotatable = declares(asset, ASSET_ACTION.annotate) && acceptHold === null;
   // The scan's cuboids live in their own store beside the image one, held by the
   // same frame session so an autosave keeps them as it keeps a box. Read-only is
   // the same wire declaration `readOnly` below reads.
@@ -1205,7 +1209,7 @@ function Workspace({
     asset,
     schema,
     loaded,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     session:
       frame.scanStore === null
         ? null
@@ -1243,7 +1247,7 @@ function Workspace({
     store: frame.maskStore,
     tool: toolFor(store.document, activeClass, activeTool),
     activeClass,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     hiddenIds,
     sceneSelected: snapshot.selection.size > 0,
   });
@@ -1368,7 +1372,7 @@ function Workspace({
     store: frame.poseStore,
     tool: toolFor(store.document, activeClass, activeTool),
     activeClass,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     hiddenIds,
     sceneSelected: snapshot.selection.size > 0,
     suggesting: session !== null,
@@ -1383,7 +1387,7 @@ function Workspace({
     assetId: asset.id,
     schema: store.document.schema,
     schemaVersion: schemaVersion ?? 0,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    readOnly: !annotatable,
     frameSession,
     commit: commitLatest,
     onRecorded: (recorded) => setSavedRecords((known) => new Map([...known, ...recorded])),
@@ -1392,18 +1396,27 @@ function Workspace({
   const maskKeys = masks?.bindings;
   const poseKeys = poses?.bindings;
   const reviewKeys = proposalReview.bindings;
-  const nudgeKeys = selectionNudgeBindings(snapshot.document, snapshot.selection, !declares(asset, ASSET_ACTION.annotate));
+  const nudgeKeys = selectionNudgeBindings(snapshot.document, snapshot.selection, !annotatable);
   // Read here, ahead of the Tracks region's own read of the same query, so the track keys can join the overrides.
-  const inSequence = (useAssetOccurrences(projectId, asset.id).data?.length ?? 0) > 0;
+  const frameOccurrences = useAssetOccurrences(projectId, asset.id).data;
+  const inSequence = (frameOccurrences?.length ?? 0) > 0;
   const trackKeys = inSequence ? TRACK_BINDINGS : undefined;
+  const { scope: historyScope, withheld: propagationWithheld, setPropagation, keys: acceptKeys } = useAcceptHistoryKeys({
+    jobId,
+    jobActions,
+    frameOccurrences,
+    propagation: trackRun.propagation,
+    onTrackRun,
+    stores: { store, masks: frame.maskStore, poses: frame.poseStore, scan: frame.scanStore },
+  });
   // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
   // The selection's arrow nudge goes first, so a selected joint's nudge wins over it.
   const maskBindings = useMemo(
     () =>
-      maskKeys === undefined && poseKeys === undefined && reviewKeys === undefined && trackKeys === undefined && nudgeKeys.length === 0
+      maskKeys === undefined && poseKeys === undefined && reviewKeys === undefined && trackKeys === undefined && acceptKeys === undefined && nudgeKeys.length === 0
         ? undefined
-        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? []), ...(reviewKeys ?? []), ...(trackKeys ?? [])],
-    [nudgeKeys, maskKeys, poseKeys, reviewKeys, trackKeys],
+        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? []), ...(reviewKeys ?? []), ...(trackKeys ?? []), ...(acceptKeys ?? [])],
+    [nudgeKeys, maskKeys, poseKeys, reviewKeys, trackKeys, acceptKeys],
   );
   /** Whether a dragged polygon vertex snaps to other shapes: the panel's switch, the canvas's rule. */
   const [snapping, setSnapping] = useState(false);
@@ -1979,6 +1992,7 @@ function Workspace({
    * `false` for anything else, which is what that return value is for.
    */
   function hostAction(name: string): boolean {
+    if (acceptHostAction(name, propagationHistory)) return true;
     if (name === TOGGLE_HELP) {
       setHelpOpen((open) => !open);
       return true;
@@ -2411,6 +2425,17 @@ function Workspace({
     },
     [commit],
   );
+  const quietRef = useRef(false);
+  const propagationHistory = usePropagationHistory({
+    jobId,
+    batchId,
+    session: trackRun.propagation,
+    onSession: setPropagation,
+    withheld: propagationWithheld,
+    saveThen: attempt,
+    forget: (ids) => frameSession.forget(ids, quietRef.current),
+    scope: historyScope,
+  });
 
   /**
    * Open a frame by its position, saving first.
@@ -2576,15 +2601,10 @@ function Workspace({
    * undoing their own work. An afternoon's boxes, stranded in a tab.
    */
   const canAnnotate = declares(asset, ASSET_ACTION.annotate);
-  const readOnly = !canAnnotate;
-  // No action declares propagation. `pre_label` is the job's declaration for an unattended
-  // model run into it — open batch, unfinished job — the two job-wide gates propagation
-  // has; whether each frame takes a proposal is the server's to judge.
-  const propagationWithheld = declares({ allowed_actions: jobActions }, JOB_ACTION.preLabel)
-    ? null
-    : "This job is finished or its batch is not open for annotation.";
+  const readOnly = !canAnnotate || acceptHold !== null;
+  const viewingOnly = acceptHold ?? "Viewing only";
   const observeWithheld = readOnly
-    ? "Viewing only"
+    ? viewingOnly
     : declares(asset, ASSET_ACTION.observe)
       ? null
       : (REFUSAL_PROSE[withheldCode(asset, ASSET_ACTION.observe) ?? ""] ?? "Adding to a track is not available on this frame.");
@@ -2943,6 +2963,7 @@ function Workspace({
   const quiet = !dirty && !save.isPending && !busy;
   useEffect(() => {
     frameSession.receive(loaded, quiet);
+    quietRef.current = quiet;
   }, [frameSession, loaded, quiet]);
   useEffect(() => {
     frameSession.repin(schema);
@@ -3205,50 +3226,16 @@ function Workspace({
           {(confirmMove !== undefined && !readOnly) || lastFrame ? (
             <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
           ) : null}
-          {(
-            [
-              // While poses or masks have the keyboard the island steps their history, as the keys do.
-              poseHistory !== null
-                ? { testId: "tool-undo", can: poseHistory.canUndo, label: poseHistory.undoLabel === null ? "Undo pose edit" : `Undo ${poseHistory.undoLabel}`, empty: "No pose edit to undo", keys: `${modKey()}Z`, run: poseHistory.undo, Icon: Undo2 }
-                : maskHistory !== null
-                ? { testId: "tool-undo", can: maskHistory.canUndo, label: maskHistory.undoLabel === null ? "Undo mask edit" : `Undo ${maskHistory.undoLabel}`, empty: "No mask edit to undo", keys: `${modKey()}Z`, run: maskHistory.undo, Icon: Undo2 }
-                : { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-              poseHistory !== null
-                ? { testId: "tool-redo", can: poseHistory.canRedo, label: poseHistory.redoLabel === null ? "Redo pose edit" : `Redo ${poseHistory.redoLabel}`, empty: "No pose edit to redo", keys: `⇧${modKey()}Z`, run: poseHistory.redo, Icon: Redo2 }
-                : maskHistory !== null
-                ? { testId: "tool-redo", can: maskHistory.canRedo, label: maskHistory.redoLabel === null ? "Redo mask edit" : `Redo ${maskHistory.redoLabel}`, empty: "No mask edit to redo", keys: `⇧${modKey()}Z`, run: maskHistory.redo, Icon: Redo2 }
-                : { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
-            ]
-          ).map(({ testId, can, label, empty, keys, run, Icon }) => (
-            <Tooltip key={testId}>
-              <TooltipTrigger asChild>
-                {/* `aria-disabled`, not `disabled`, so the reason stays readable on hover and focus. */}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  data-testid={testId}
-                  aria-label={can ? label : empty}
-                  aria-disabled={!can || undefined}
-                  className={cn("size-8 rounded-md", !can && "cursor-not-allowed opacity-40")}
-                  onMouseDown={keepCanvasFocus}
-                  onClick={() => {
-                    if (can) run();
-                  }}
-                >
-                  <Icon className="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {can ? (
-                  <>
-                    {label} <Kbd>{keys}</Kbd>
-                  </>
-                ) : (
-                  empty
-                )}
-              </TooltipContent>
-            </Tooltip>
-          ))}
+          <HistoryIsland
+            acceptKeys={acceptKeys}
+            accept={propagationHistory}
+            poseHistory={poseHistory}
+            maskHistory={maskHistory}
+            scan={scan}
+            snapshot={snapshot}
+            store={store}
+            readOnly={readOnly}
+          />
         </>
       )}
     </div>
@@ -3264,6 +3251,7 @@ function Workspace({
         </button>
       </p>
     ) : trackSequences === undefined || trackSequences.length === 0 ? null : (
+      <PropagationHistoryContext.Provider value={propagationHistory}>
       <TrackRegion
         jobId={jobId}
         batchId={batchId}
@@ -3275,7 +3263,7 @@ function Workspace({
         schemaVersion={schemaVersion}
         run={trackRun}
         onRun={onTrackRun}
-        withheld={readOnly ? "Viewing only" : null}
+        withheld={readOnly ? viewingOnly : null}
         propagationWithheld={propagationWithheld}
         observeWithheld={observeWithheld}
         selectionCount={trackSelectionCount}
@@ -3290,6 +3278,7 @@ function Workspace({
         onOutcome={onTrackOutcome}
         readFailure={regionFailure === null ? null : { error: regionFailure, retry: retryRegionReads }}
       />
+      </PropagationHistoryContext.Provider>
     );
 
   return (
@@ -3539,7 +3528,8 @@ function Workspace({
           withholds there, so this banner — and the correction route it carries —
           is the one surface that can still say something actionable.
         */}
-        {readOnly && (!skipped || workflowBecause !== null) && (
+        {canAnnotate && acceptHold !== null && <AcceptHoldBanner hold={acceptHold} />}
+        {!canAnnotate && (!skipped || workflowBecause !== null) && (
           <p
             className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground"
             data-testid="readonly-banner"
@@ -3901,6 +3891,8 @@ function Workspace({
               practice: each is a single press, and react-query clears the error
               on the next attempt.
             */}
+            {trackRun.propagation.historyNotice !== null && <AcceptHistoryNotice notice={trackRun.propagation.historyNotice} />}
+
             {actionRefusal !== null && (
               <EditorNotice
                 testId="action-refusal"

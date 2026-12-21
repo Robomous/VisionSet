@@ -21,7 +21,7 @@ import { VisionSetDataProvider } from "../data/VisionSetDataProvider";
 import { ApiError } from "../data/errors";
 import { harnessClient, harnessQueryClient } from "../testing/dataHarness";
 import type { SequenceRun } from "./propagationModel";
-import { useAcceptSequenceProposals, useProposeSequence, useSequenceReview, useSequenceRun } from "./propagationQueries";
+import { useAcceptSequenceProposals, useProposeSequence, useRefreshSequence, useSequenceReview, useSequenceRun } from "./propagationQueries";
 import { useCancelBackgroundJob } from "./trackProposalQueries";
 
 interface Exchange {
@@ -162,6 +162,21 @@ const DRIVERS: Record<string, (args: Record<string, unknown>, steps: Steps, wrap
     if (set == null) return;
     const { result } = renderHook(() => useAcceptSequenceProposals(id(args["job"]), id("batch")), { wrapper });
     await steps.mutation(() => result.current.mutateAsync({ origin: set.origin, proposals: set.proposals }));
+  },
+
+  async sequence_refresh(args, steps, wrapper) {
+    const set = (await readRun(steps, wrapper, id(args["job"]), id(args["run"])))?.proposals;
+    if (set == null) return;
+    const seeds = args["seeds"] as readonly (readonly [string, string])[];
+    const { result } = renderHook(() => useRefreshSequence(id(args["job"])), { wrapper });
+    const job = await steps.mutation(() =>
+      result.current.mutateAsync({
+        origin: set.origin,
+        proposals: set.proposals,
+        seeds: seeds.map(([occurrence, annotation]) => ({ occurrenceId: id(occurrence), annotationId: id(annotation) })),
+      }),
+    );
+    if (job !== null) await readRun(steps, wrapper, id(args["job"]), job.id);
   },
 };
 
