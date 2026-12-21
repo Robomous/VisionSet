@@ -7,6 +7,7 @@ assets sit in more than one fold of the release's own assignment; with an embedd
 a near-duplicate group of their stored vectors whose assets do too. Diversity counts those
 near-duplicate groups and the assets in none. Reads only, decodes pixels only for the
 buckets that are image signals, and reads vectors only for the buckets that compare them.
+The score distributions (``_analytics_scores``) share the groupings' rules held here.
 """
 
 from __future__ import annotations
@@ -24,14 +25,21 @@ from visionset.kernel.domain import (
     AnalyticsDenominator,
     AnalyticsFilters,
     AnalyticsGroupBy,
+    AnalyticsHistogram,
     AnalyticsMode,
     EmbeddingModel,
     ImageSignalThresholds,
+    OutlierParameters,
     QualityCode,
+    RepresentativenessParameters,
 )
 from visionset.kernel.domain.analytics import (
     ANALYTICS_MAX_DECODED_IMAGES,
     ANALYTICS_NEAR_DUPLICATE_COSINE,
+)
+from visionset.kernel.domain.embedding_outliers import EMBEDDING_OUTLIERS_VERSION
+from visionset.kernel.domain.embedding_representativeness import (
+    EMBEDDING_REPRESENTATIVENESS_VERSION,
 )
 from visionset.kernel.domain.image_signals import IMAGE_SIGNALS_VERSION
 from visionset.kernel.services._analytics_similarity import (
@@ -46,16 +54,37 @@ from visionset.kernel.services.quality_service import QualityService, content_gr
 CURATION_GROUPINGS: Final = frozenset(
     {AnalyticsGroupBy.ISSUE, AnalyticsGroupBy.SPLIT_PAIR, AnalyticsGroupBy.SIMILARITY}
 )
+#: The image measurements ``image_quality_distribution`` bins, first the default.
+IMAGE_SCORES: Final = (
+    AnalyticsGroupBy.SHARPNESS,
+    AnalyticsGroupBy.BRIGHTNESS,
+    AnalyticsGroupBy.CONTRAST,
+    AnalyticsGroupBy.CLIPPED_FRACTION,
+    AnalyticsGroupBy.SHORT_EDGE,
+)
+#: The stored-vector scores ``embedding_score_distribution`` bins, first the default.
+EMBEDDING_SCORES: Final = (
+    AnalyticsGroupBy.UNIQUENESS,
+    AnalyticsGroupBy.REPRESENTATIVENESS,
+    AnalyticsGroupBy.OUTLIER_SCORE,
+)
+SCORE_GROUPINGS: Final = frozenset((*IMAGE_SCORES, *EMBEDDING_SCORES))
+_DECODES: Final = frozenset({AnalyticsGroupBy.ISSUE, *IMAGE_SCORES})
+_COMPARES: Final = frozenset(
+    {AnalyticsGroupBy.SIMILARITY, AnalyticsGroupBy.SPLIT_PAIR, *EMBEDDING_SCORES}
+)
 NEAR_DUPLICATE: Final = "near_duplicate"
 SINGLETON: Final = "singleton"
 SIMILAR: Final = "similar:"
 _NEEDS_MODEL: Final = (
-    "diversity compares stored embedding vectors; name the embedding model whose vectors to compare"
+    "{metric} compares stored embedding vectors; name the embedding model whose vectors to compare"
 )
 _FOLD_ORDER: Final = ("train", "val", "test")
+_IMAGE_METRIC: Final = "image_quality_distribution"
+_EMBEDDING_METRIC: Final = "embedding_score_distribution"
 _LEAKAGE_VERSION: Final = 1
 _MEASURES_PIXELS: Final = (
-    "quality_issue_counts decodes every image to measure it, which is not stored evidence; "
+    "{metric} decodes every image to measure it, which is not stored evidence; "
     "query with mode=compute"
 )
 
@@ -67,7 +96,7 @@ class _Label(Protocol):
     def geometry_kind(self) -> str: ...
 
 
-class _Member(Protocol):
+class CuratedMember(Protocol):
     @property
     def asset_id(self) -> UUID: ...
     @property
@@ -93,16 +122,26 @@ class Curated:
     embedding_model: EmbeddingModel | None = None
     #: A digest of the current vectors compared, for a result that compared any.
     vectors: str | None = None
+    #: The buckets' own order, when it is not the keys sorted.
+    order: tuple[str, ...] | None = None
+    histogram: AnalyticsHistogram | None = None
+    #: What an available answer left out, and why.
+    reason: str | None = None
+    #: A digest of every image measured and its value, for an image-measurement histogram.
+    measured: str | None = None
 
 
 def curation_refusal(
     group_by: AnalyticsGroupBy | None, mode: AnalyticsMode, model: EmbeddingModel | None = None
 ) -> str | None:
     """Why this grouping cannot be answered in this mode or without a model, or ``None``."""
-    if group_by is AnalyticsGroupBy.ISSUE and mode is AnalyticsMode.READ:
-        return _MEASURES_PIXELS
+    if group_by in _DECODES and mode is AnalyticsMode.READ:
+        metric = "quality_issue_counts" if group_by is AnalyticsGroupBy.ISSUE else _IMAGE_METRIC
+        return _MEASURES_PIXELS.format(metric=metric)
     if group_by is AnalyticsGroupBy.SIMILARITY and model is None:
-        return _NEEDS_MODEL
+        return _NEEDS_MODEL.format(metric="diversity")
+    if group_by in EMBEDDING_SCORES and model is None:
+        return _NEEDS_MODEL.format(metric=_EMBEDDING_METRIC)
     return None
 
 
@@ -110,10 +149,21 @@ def curation_algorithm(
     group_by: AnalyticsGroupBy | None, model: EmbeddingModel | None = None
 ) -> dict[str, Any] | None:
     """What a query judges by beyond its knobs: thresholds, algorithm versions and model."""
-    if group_by is AnalyticsGroupBy.ISSUE:
-        algorithm: dict[str, Any] = {
-            "thresholds": _thresholds(ImageSignalThresholds()),
+    algorithm: dict[str, Any]
+    if group_by in _DECODES:
+        algorithm = {
+            "thresholds": thresholds_of(ImageSignalThresholds()),
             "version": IMAGE_SIGNALS_VERSION,
+        }
+    elif group_by is AnalyticsGroupBy.OUTLIER_SCORE:
+        algorithm = {
+            "parameters": OutlierParameters().model_dump(mode="json"),
+            "version": EMBEDDING_OUTLIERS_VERSION,
+        }
+    elif group_by in EMBEDDING_SCORES:
+        algorithm = {
+            "parameters": RepresentativenessParameters().model_dump(mode="json"),
+            "version": EMBEDDING_REPRESENTATIVENESS_VERSION,
         }
     else:
         algorithm = {}
@@ -139,7 +189,7 @@ def curation_digest(
 
 def measure_curation(
     quality: QualityService,
-    members: Iterable[_Member],
+    members: Iterable[CuratedMember],
     filters: AnalyticsFilters,
     group_by: AnalyticsGroupBy | None,
     only: str | None = None,
@@ -155,7 +205,7 @@ def measure_curation(
     if group_by not in CURATION_GROUPINGS:
         return None
     scope = list(members)
-    chosen = [one for one in scope if _admitted(one, filters)]
+    chosen = [one for one in scope if admitted(one, filters)]
     if group_by is AnalyticsGroupBy.ISSUE:
         return _issues(quality, scope, chosen, pixels=only != QualityCode.DUPLICATE_CONTENT)
     if model is None or vectors is None:
@@ -169,19 +219,21 @@ def measure_curation(
 
 def compares_vectors(group_by: AnalyticsGroupBy | None) -> bool:
     """Whether a named embedding model shapes this grouping; any other ignores it."""
-    return group_by in (AnalyticsGroupBy.SIMILARITY, AnalyticsGroupBy.SPLIT_PAIR)
+    return group_by in _COMPARES
 
 
 def reads_vectors(group_by: AnalyticsGroupBy | None, bucket: str | None) -> bool:
     """Whether resolving this bucket compares stored vectors."""
-    if group_by is AnalyticsGroupBy.SIMILARITY:
+    if group_by is AnalyticsGroupBy.SIMILARITY or group_by in EMBEDDING_SCORES:
         return True
     return group_by is AnalyticsGroupBy.SPLIT_PAIR and (
         bucket is None or bucket.startswith(SIMILAR)
     )
 
 
-def _admitted(member: _Member, filters: AnalyticsFilters) -> bool:
+def admitted(member: CuratedMember, filters: AnalyticsFilters) -> bool:
+    """Whether a member is in the filters' splits and carries a label they keep, if they name
+    classes or geometry kinds."""
     if filters.splits and member.fold not in filters.splits:
         return False
     if not filters.classes and not filters.geometry_kinds:
@@ -194,14 +246,24 @@ def _admitted(member: _Member, filters: AnalyticsFilters) -> bool:
     )
 
 
-def _thresholds(limits: ImageSignalThresholds) -> dict[str, float]:
+def thresholds_of(limits: ImageSignalThresholds) -> dict[str, float]:
     return {name: float(value) for name, value in limits.model_dump().items()}
+
+
+def too_many_images(images: int) -> str | None:
+    """Why ``images`` are too many for one query to decode, or ``None``."""
+    if images <= ANALYTICS_MAX_DECODED_IMAGES:
+        return None
+    return (
+        f"scope too large: {images} images exceed the {ANALYTICS_MAX_DECODED_IMAGES} an "
+        "analytics query decodes; narrow it with class, geometry or split filters"
+    )
 
 
 def _issues(
     quality: QualityService,
-    scope: Sequence[_Member],
-    members: Sequence[_Member],
+    scope: Sequence[CuratedMember],
+    members: Sequence[CuratedMember],
     *,
     pixels: bool,
 ) -> Curated:
@@ -209,17 +271,16 @@ def _issues(
     images = sorted(
         (str(one.asset_id), one.content_hash) for one in members if one.modality == "image"
     )
-    if pixels and len(images) > ANALYTICS_MAX_DECODED_IMAGES:
+    refusal = too_many_images(len(images)) if pixels else None
+    if refusal is not None:
         return Curated(
             counts={},
             assets={},
             denominator=AnalyticsDenominator(name="assets", value=len(members)),
             coverage=AnalyticsCoverage(total=len(scope), measured=0, missing=0, stale=0),
-            thresholds=_thresholds(limits),
+            thresholds=thresholds_of(limits),
             version=IMAGE_SIGNALS_VERSION,
-            refusal=f"scope too large: {len(images)} images exceed the "
-            f"{ANALYTICS_MAX_DECODED_IMAGES} an analytics query decodes; narrow it with class, "
-            "geometry or split filters",
+            refusal=refusal,
         )
     measured, findings = quality.measure_images(images, limits) if pixels else (0, [])
     assets: dict[str, set[UUID]] = {}
@@ -241,14 +302,14 @@ def _issues(
             missing=len(images) - measured if pixels else 0,
             stale=0,
         ),
-        thresholds=_thresholds(limits),
+        thresholds=thresholds_of(limits),
         version=IMAGE_SIGNALS_VERSION,
     )
 
 
 def _leakage(
-    scope: Sequence[_Member],
-    members: Sequence[_Member],
+    scope: Sequence[CuratedMember],
+    members: Sequence[CuratedMember],
     model: EmbeddingModel | None = None,
     vectors: VectorSource | None = None,
 ) -> Curated:
@@ -297,8 +358,8 @@ def _leakage(
 
 
 def _diversity(
-    scope: Sequence[_Member],
-    members: Sequence[_Member],
+    scope: Sequence[CuratedMember],
+    members: Sequence[CuratedMember],
     model: EmbeddingModel,
     vectors: VectorSource,
 ) -> Curated:
@@ -335,19 +396,40 @@ def _diversity(
 
 
 def _refused(
-    scope: Sequence[_Member],
-    members: Sequence[_Member],
+    scope: Sequence[CuratedMember],
+    members: Sequence[CuratedMember],
     refusal: str,
     model: EmbeddingModel,
     digest: str,
 ) -> Curated:
+    return refused_vectors(
+        scope,
+        members,
+        refusal,
+        model,
+        digest,
+        _near_duplicate_thresholds(),
+        NEAR_DUPLICATE_VERSION,
+    )
+
+
+def refused_vectors(
+    scope: Sequence[CuratedMember],
+    members: Sequence[CuratedMember],
+    refusal: str,
+    model: EmbeddingModel,
+    digest: str,
+    thresholds: dict[str, float],
+    version: int,
+) -> Curated:
+    """Nothing measured: the current vectors are too many to read."""
     return Curated(
         counts={},
         assets={},
         denominator=AnalyticsDenominator(name="assets", value=len(members)),
         coverage=AnalyticsCoverage(total=len(scope), measured=0, missing=0, stale=0),
-        thresholds=_near_duplicate_thresholds(),
-        version=NEAR_DUPLICATE_VERSION,
+        thresholds=thresholds,
+        version=version,
         refusal=refusal,
         embedding_model=model,
         vectors=digest,

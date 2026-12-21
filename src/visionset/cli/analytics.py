@@ -113,9 +113,8 @@ def analytics_query(
         str | None,
         typer.Option(
             "--group-by",
-            help="The bucket dimension: class, geometry_kind, split, width, height, "
-            "aspect_ratio, issue, split_pair, similarity or provenance, as `metrics` lists per "
-            "metric; its first when omitted.",
+            help="The bucket dimension, or the score a distribution bins, as `metrics` lists "
+            "per metric; its first when omitted.",
         ),
     ] = None,
     bins: Annotated[
@@ -130,14 +129,15 @@ def analytics_query(
         typer.Option(
             "--mode",
             help="read uses stored evidence; compute may derive from it, and decodes every "
-            "image for quality_issue_counts.",
+            "image for quality_issue_counts and image_quality_distribution.",
         ),
     ] = AnalyticsMode.READ,
     embedding_model: Annotated[
         AnalyticsEmbeddingModel | None,
         typer.Option(
             "--model",
-            help="The stored vectors diversity and split_leakage compare: curated, the model "
+            help="The stored vectors diversity, embedding_score_distribution and split_leakage "
+            "compare: curated, the model "
             "`dataset embeddings` judges. Omitted, no vector is read.",
         ),
     ] = None,

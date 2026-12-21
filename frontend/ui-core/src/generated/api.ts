@@ -5709,7 +5709,7 @@ export interface components {
          * @description The one dimension a metric's buckets are keyed by.
          * @enum {string}
          */
-        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair" | "similarity" | "provenance";
+        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair" | "similarity" | "provenance" | "sharpness" | "brightness" | "contrast" | "clipped_fraction" | "short_edge" | "uniqueness" | "representativeness" | "outlier_score";
         /** AnalyticsHistogramOut */
         AnalyticsHistogramOut: {
             /** Counts */
@@ -5734,7 +5734,7 @@ export interface components {
          * @description A metric in the analytics catalogue.
          * @enum {string}
          */
-        AnalyticsMetric: "class_counts" | "geometry_distribution" | "quality_issue_counts" | "diversity" | "split_leakage" | "disagreement" | "comparison" | "class_distribution" | "split_breakdown" | "image_dimensions" | "object_count_histogram" | "spatial_distribution" | "review_status_breakdown" | "reviewed_negatives" | "label_verification" | "confidence_distribution" | "review_queue" | "class_confusion" | "precision_recall";
+        AnalyticsMetric: "class_counts" | "geometry_distribution" | "quality_issue_counts" | "diversity" | "split_leakage" | "disagreement" | "comparison" | "class_distribution" | "split_breakdown" | "image_dimensions" | "object_count_histogram" | "spatial_distribution" | "review_status_breakdown" | "reviewed_negatives" | "label_verification" | "confidence_distribution" | "review_queue" | "class_confusion" | "precision_recall" | "image_quality_distribution" | "embedding_score_distribution";
         /** AnalyticsMetricInfoOut */
         AnalyticsMetricInfoOut: {
             /** Available */

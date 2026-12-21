@@ -135,7 +135,7 @@ def validate_pipeline(
                 f"{connection.name!r} runs {connection.model_revision!r}; update the pin, or "
                 "point the connection back at the pinned revision"
             )
-    resolved = pool or resident()
+    resolved = resident() if pool is None else pool
     detector, second = connections
     segmenting = author is ComponentRole.SEGMENTER
     detecting = resolve_offers(
