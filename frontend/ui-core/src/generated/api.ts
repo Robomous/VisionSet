@@ -11015,6 +11015,10 @@ export interface components {
             model_ref: string;
             /** Model Revision */
             model_revision: string;
+            /** Phrases */
+            phrases?: {
+                [key: string]: string;
+            } | null;
             /** Prompt */
             prompt: string;
             /** Runtime */
