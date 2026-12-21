@@ -31,7 +31,7 @@ import logging
 import os
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import TypeVar
+from typing import Any, TypeVar
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -437,7 +437,7 @@ class InferenceConnectionService:
                 if current.connection_type is ConnectionType.HTTP and (
                     credential_moved or _moved(changes, current, "endpoint_url") is not None
                 ):
-                    resulting = current.model_dump() | changes
+                    resulting: dict[str, Any] = {**current.model_dump(), **changes}
                     _refuse_endpoint_policy(
                         resulting["endpoint_url"] or "",
                         resulting["credential_env"],
