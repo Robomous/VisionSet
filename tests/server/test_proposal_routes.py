@@ -29,7 +29,7 @@ from visionset.inference import (
 )
 from visionset.jobs import prelabel as prelabel_handler
 from visionset.kernel.domain import LabelPolicy, ModelCapability, ProposalOrigin, Task
-from visionset.server.models import ProposalOriginBody
+from visionset.server.proposal_models import ProposalOriginBody
 
 #: How the stand-in's box was made, as every surface reports it once accepted. The
 #: stand-in's download records no driver, so the runtime is honestly unknown.
@@ -424,9 +424,35 @@ def test_a_phrase_asks_for_a_class_and_the_proposal_keeps_the_phrase(pipeline: P
         json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
     )
     assert response.status_code == 200, response.text
-    assert [(one["label_class"], one["label"]) for one in response.json()["proposals"]] == [
+    proposed = response.json()
+    assert [(one["label_class"], one["label"]) for one in proposed["proposals"]] == [
         ("car", "automobile")
     ]
+    assert proposed["origin"]["phrases"] == {"automobile": "car"}
+
+
+@pytest.mark.parametrize(
+    "phrases",
+    [None, {"sedan": "car"}, {}],
+    ids=["dropped", "another-map", "empty"],
+)
+def test_an_origin_whose_phrases_were_changed_is_a_mismatch(
+    pipeline: Pipeline, phrases: dict[str, str] | None
+) -> None:
+    proposed = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
+    ).json()
+    response = pipeline.client.post(
+        f"{pipeline.proposals_url}/accept",
+        json={
+            "origin": {**proposed["origin"], "phrases": phrases},
+            "proposals": proposed["proposals"],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "PROPOSAL_MISMATCH"
 
 
 @pytest.mark.parametrize(
@@ -543,3 +569,29 @@ def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "KEYPOINT_SKELETON_MISMATCH"
     assert (pool.detector_asked, pool.estimator_asked) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "update",
+    [{"phrases": {}}, {"prompt": "class_list"}],
+    ids=["empty-phrases", "phrases-without-text-detect"],
+)
+def test_an_origin_recording_phrases_wrongly_is_refused_for_that_reason(
+    pipeline: Pipeline, update: dict[str, object]
+) -> None:
+    proposed = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
+    ).json()
+    response = pipeline.client.post(
+        f"{pipeline.proposals_url}/accept",
+        json={
+            "origin": {**proposed["origin"], **update},
+            "proposals": proposed["proposals"],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "PROPOSAL_MISMATCH"
+    assert "is not one that was proposed" in response.json()["message"]
+    assert "no known task" not in response.json()["message"]

@@ -443,7 +443,7 @@ def test_a_proposal_floor_that_cannot_mean_what_it_says_is_refused_before_any_mo
     assert detected.pool.asked == []  # type: ignore[attr-defined]
 
 
-def test_an_origin_without_floors_derives_the_ids_it_always_has() -> None:
+def test_an_origin_without_floors_or_phrases_derives_the_ids_it_always_has() -> None:
     origin = ProposalOrigin(
         job_id=UUID(int=10),
         asset_id=UUID(int=11),
@@ -471,6 +471,15 @@ def test_an_origin_without_floors_derives_the_ids_it_always_has() -> None:
     assert proposal_id(origin, **made) != proposal_id(  # type: ignore[arg-type]
         origin.model_copy(update={"class_minimum_confidence": {"car": 0.8}}), **made
     )
+
+    def phrased(phrases: dict[str, str]) -> UUID:
+        return proposal_id(origin.model_copy(update={"phrases": phrases}), **made)  # type: ignore[arg-type]
+
+    assert phrased({"automobile": "car", "bus": "bus"}) == phrased(
+        {"bus": "bus", "automobile": "car"}
+    )
+    assert phrased({"automobile": "car"}) != phrased({"sedan": "car"})
+    assert phrased({"car": "car"}) != proposal_id(origin, **made)  # type: ignore[arg-type]
 
 
 def _reissued(proposed: ProposalSet, origin: ProposalOrigin) -> ProposalSet:

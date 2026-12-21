@@ -77,15 +77,13 @@ from visionset.server.models import (
     PreLabelConfirmationSet,
     ProgressCounts,
     ProposalAcceptanceOut,
-    ProposalAcceptRequest,
-    ProposalRequest,
-    ProposalSetOut,
     TrackProposalAcceptanceOut,
     TrackProposalAcceptRequest,
     TrackProposalRequest,
     TrackProposalSetOut,
 )
 from visionset.server.prelabel_models import JobPreLabelRequest
+from visionset.server.proposal_models import ProposalAcceptRequest, ProposalRequest, ProposalSetOut
 from visionset.server.routes._prelabel import pre_label_parameters
 from visionset.server.sequence_models import (
     SequenceAcceptRequest,
@@ -597,7 +595,7 @@ def accept_proposals(
     try:
         origin = body.origin.to_domain()
     except ValueError as exc:
-        raise ProposalMismatch(f"the origin names no known task or prompt: {exc}") from None
+        raise ProposalMismatch(f"the origin is not one that was proposed: {exc}") from None
     if origin.asset_id != asset_id:
         raise ProposalMismatch(
             f"these proposals were made for asset {origin.asset_id}, not asset {asset_id}"

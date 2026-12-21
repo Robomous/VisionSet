@@ -21,6 +21,7 @@ from visionset.inference import (
     STUB_MODEL_ID,
     STUB_MULTI_REVISION,
     STUB_TEXT_REVISION,
+    ProposalSet,
     ResolvedOffers,
     planned,
     pre_label,
@@ -718,6 +719,41 @@ def test_a_phrase_asks_for_its_class_and_the_proposal_keeps_the_phrase(
         ("person", "person"),
     ]
     assert proposed.plan.asked == ("car", "person")
+    assert proposed.origin.phrases == {"automobile": "car", "person": "person"}
+
+
+def test_the_phrases_asked_are_part_of_a_proposals_identity(
+    phrased: tuple[Fixture, UUID, UUID],
+) -> None:
+    fixture, words, _ = phrased
+
+    def asked(phrases: dict[str, str] | None) -> ProposalSet:
+        return propose(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            asset_id=fixture.assets[0],
+            connection_id=words,
+            phrases=phrases,
+            pool=ProviderPool(),
+        )
+
+    def person_ids(proposed: ProposalSet) -> set[UUID]:
+        return {one.id for one in proposed.proposals if one.label_class == "person"}
+
+    first, again = asked({"automobile": "car"}), asked({" automobile": "car"})
+    other, unphrased = asked({"sedan": "car"}), asked(None)
+
+    assert first.origin == again.origin
+    assert person_ids(first) == person_ids(again)
+    assert person_ids(first).isdisjoint(person_ids(other) | person_ids(unphrased))
+    assert unphrased.origin.phrases is None
+    dropped = first.origin.model_copy(update={"phrases": None})
+    with pytest.raises(ProposalMismatch):
+        ProposalService(fixture.workspace).accept(fixture.job_id, dropped, list(first.proposals))
+    accepted = ProposalService(fixture.workspace).accept(
+        fixture.job_id, first.origin, list(first.proposals)
+    )
+    assert {one.id for one in accepted.written} == {one.id for one in first.proposals}
 
 
 @pytest.fixture
@@ -1017,3 +1053,55 @@ def test_the_stages_are_part_of_a_proposals_identity(closed_set: Fixture) -> Non
     with pytest.raises(ProposalMismatch):
         ProposalService(closed_set.workspace).accept(closed_set.job_id, swapped, proposals)
     assert not closed_set.annotations_on(closed_set.assets[0])
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"phrases": {}},
+        {"phrases": {"automobile": "car"}, "prompt": ModelCapability.CLASS_LIST},
+        {
+            "phrases": {"automobile": "car"},
+            "components": (
+                OriginComponent(
+                    connection_id=UUID(int=1),
+                    component=InferenceComponent(
+                        role=ComponentRole.DETECTOR,
+                        model_id="acme/detector",
+                        model_revision="abc123",
+                        task=Task.DETECT,
+                        prompt=ModelCapability.TEXT_DETECT,
+                    ),
+                ),
+                OriginComponent(
+                    connection_id=UUID(int=1),
+                    component=InferenceComponent(
+                        role=ComponentRole.SEGMENTER,
+                        model_id="acme/detector",
+                        model_revision="abc123",
+                        task=Task.SEGMENT,
+                        prompt=ModelCapability.POINT_SUGGEST,
+                    ),
+                ),
+            ),
+        },
+    ],
+    ids=["empty", "not-text-detect", "pipeline"],
+)
+def test_an_origin_records_phrases_only_for_a_text_prompted_model(
+    update: dict[str, object],
+) -> None:
+    raw = {
+        "job_id": UUID(int=10),
+        "asset_id": UUID(int=11),
+        "content_hash": "a" * 64,
+        "schema_version": 2,
+        "connection_id": UUID(int=1),
+        "model_id": "acme/detector",
+        "model_revision": "abc123",
+        "model_ref": "acme/detector@abc123",
+        "prompt": ModelCapability.TEXT_DETECT,
+    }
+    assert ProposalOrigin.read(raw | {"phrases": {"automobile": "car"}}).phrases
+    with pytest.raises(ProposalMismatch):
+        ProposalOrigin.read(raw | update)

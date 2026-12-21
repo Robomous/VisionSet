@@ -12555,6 +12555,20 @@
             "title": "Model Revision",
             "type": "string"
           },
+          "phrases": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phrases"
+          },
           "prompt": {
             "title": "Prompt",
             "type": "string"

@@ -231,6 +231,7 @@ def propose(
         runtime=connection.recorded_runtime,
         minimum_confidence=floor,
         class_minimum_confidence=class_floors,
+        phrases=dict(asked) if phrases else None,
     )
     if answer is None:
         return ProposalSet(origin=origin, proposals=(), plan=plan)

@@ -729,6 +729,7 @@ class ProposalOrigin(TypedDict):
     components: list[OriginComponent]
     minimum_confidence: float | None
     class_minimum_confidence: dict[str, float] | None
+    phrases: dict[str, str] | None
 
 
 @closed

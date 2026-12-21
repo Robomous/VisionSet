@@ -7,10 +7,10 @@ part-way, writes nothing by construction.
 
 **The proposal carries its own proof.** Each id is derived from what the
 proposal says and from :class:`ProposalOrigin` — the job, the asset's content,
-the pinned schema version, the exact model revision and the score floors it was
-made against. An acceptance sends the proposals back with their origin, the id is
-derived again, and a proposal that was edited or made against another state does
-not match.
+the pinned schema version, the exact model revision, the score floors and the
+phrases it was made against. An acceptance sends the proposals back with their
+origin, the id is derived again, and a proposal that was edited or made against
+another state does not match.
 What the origin names is then compared with what is stored *now*, which is what
 refuses a stale proposal. The digest is not a signature: any client can already
 write a model-provenance label through the ordinary write, so it proves
@@ -88,6 +88,10 @@ class ProposalOrigin(BaseModel):
     #: Floors replacing the run-wide one for the classes named; ``None`` when the
     #: request set none.
     class_minimum_confidence: dict[str, Annotated[float, Field(ge=0.0, le=1.0)]] | None = None
+    #: Each phrase a ``text_detect`` model was asked, to the class it asks for, as
+    #: :func:`~visionset.kernel.domain.phrase_classes` resolved them; a class given no
+    #: phrase appears under its own name. ``None`` when the request gave no phrases.
+    phrases: dict[str, str] | None = None
 
     @property
     def run_floor(self) -> float | None:
@@ -119,6 +123,14 @@ class ProposalOrigin(BaseModel):
             return cls.model_validate(raw)
         except ValueError as exc:
             raise ProposalMismatch(f"the origin is not one that was proposed: {exc}") from None
+
+    @model_validator(mode="after")
+    def _phrases_ask_one_text_prompted_model(self) -> ProposalOrigin:
+        if self.phrases is not None and (
+            not self.phrases or self.prompt is not ModelCapability.TEXT_DETECT or self.components
+        ):
+            raise ValueError("phrases are recorded only for one model asked with text_detect")
+        return self
 
     @model_validator(mode="after")
     def _components_end_at_the_answering_model(self) -> ProposalOrigin:
@@ -167,9 +179,9 @@ def proposal_id(
     # Fields an older origin lacks stay out of the digest when unset, so its ids still derive.
     if not origin.components:
         del origin_content["components"]
-    for floors in ("minimum_confidence", "class_minimum_confidence"):
-        if origin_content[floors] is None:
-            del origin_content[floors]
+    for optional in ("minimum_confidence", "class_minimum_confidence", "phrases"):
+        if origin_content[optional] is None:
+            del origin_content[optional]
     canonical = json.dumps(
         {
             "origin": origin_content,
