@@ -51,7 +51,7 @@ def _pypi(
 
 
 TRANSFORMERS: Final = _pypi(
-    "transformers", "5.27.0", "Apache-2.0", "Apache 2.0 License", on=date(2026, 12, 13)
+    "transformers", "5.27.1", "Apache-2.0", "Apache 2.0 License", on=date(2026, 12, 20)
 )
 
 CUDA: Final = Evidence(
@@ -79,9 +79,10 @@ RUNTIME: Final[tuple[Evidence, ...]] = (
     TRANSFORMERS,
     _pypi(
         "torch",
-        "2.15.0",
+        "2.16.0",
         "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause "
         "AND BSL-1.0 AND ISC AND MIT AND Zlib",
+        on=date(2026, 12, 20),
     ),
     _pypi(
         "safetensors",
@@ -89,7 +90,7 @@ RUNTIME: Final[tuple[Evidence, ...]] = (
         "Apache-2.0",
         "License :: OSI Approved :: Apache Software License",
     ),
-    _pypi("huggingface-hub", "2.7.0", "Apache-2.0", on=date(2026, 12, 13)),
+    _pypi("huggingface-hub", "2.8.0", "Apache-2.0", on=date(2026, 12, 20)),
     PILLOW,
     NUMPY,
     CUDA,
