@@ -958,7 +958,9 @@ def served_for(
         UnsupportedPrompt: that connection's model answers places, not words.
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
-    declared = (pool or resident()).served(connection, workspace_root=workspace.root)
+    declared = (resident() if pool is None else pool).served(
+        connection, workspace_root=workspace.root
+    )
     words = compatible_offers(declared, WORDS)
     if not words:
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
@@ -983,7 +985,9 @@ def resolved_for(
         GeometryNotProduced: the selection names a shape the offers do not produce.
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
-    declared = (pool or resident()).served(connection, workspace_root=workspace.root)
+    declared = (resident() if pool is None else pool).served(
+        connection, workspace_root=workspace.root
+    )
     return resolve_offers(declared, selection, connection_name=connection.name)
 
 
@@ -1145,7 +1149,7 @@ class PreLabelTarget:
 
 def pool_of(pool: ProviderPool | None) -> ProviderPool:
     """``pool``, or the process's resident one, looked up when asked rather than at import."""
-    return pool or resident()
+    return resident() if pool is None else pool
 
 
 def prepare_connection(
