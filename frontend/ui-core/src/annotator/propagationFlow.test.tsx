@@ -7,7 +7,7 @@
 
 import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { useState, type JSX } from "react";
+import { useCallback, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { QueryClient } from "@tanstack/react-query";
@@ -15,8 +15,14 @@ import type { QueryClient } from "@tanstack/react-query";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
-import { ACCEPT_DROPPED } from "./SequencePropagation";
-import { IDLE_PROPAGATION, STALE_CHANGED, rejectedProposal, type SelectedSeed } from "./propagationModel";
+import { ACCEPT_DROPPED, REFRESHING } from "./SequencePropagation";
+import { frameEdited, REFRESH_HISTORY_PENDING, REFRESH_OVERTAKEN, REFRESH_PROPOSE_AGAIN, REFRESH_STALE, type HistoryScope } from "./propagationCorrection";
+import { PROPAGATION_PROSE, propagationDiscarded, propagationLaunched, seedKey, type SeedCandidate } from "./propagationModel";
+import { IDLE_PROPAGATION, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
+import { EDITED_DURING, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
+
+/** What a row says for the review's `seed_edited`, the reason this world gives every stale proposal. */
+const EDITED = staleSentence(["seed_edited"]);
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
@@ -26,6 +32,8 @@ const SOURCE = "55555555-5555-4555-8555-555555555555";
 const SAM = "77777777-7777-4777-8777-777777777777";
 const DETECTOR = "88888888-8888-4888-8888-888888888888";
 const RUN = "99999999-9999-4999-8999-999999999999";
+const RUN_2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const REFRESH = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 const OCCURRENCES = [0, 1, 2, 3, 4, 5].map((position) => ({ id: `occ-${position}`, source_id: SOURCE, position, timestamp: null, asset_id: `a${position}` }));
 
@@ -133,7 +141,7 @@ function proposalSet(positions: readonly number[]) {
 }
 
 function sequenceRun(state: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { id: RUN, state, done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, ...extra };
+  return { id: RUN, state, done: null, total: null, error_code: null, outcome: null, proposals: null, unanswered: 0, refresh: null, ...extra };
 }
 
 type Refusal = { status: number; body: { code: string; message: string } };
@@ -157,6 +165,19 @@ interface World {
   saveFails: boolean;
   /** While set, an acceptance is held until it settles. */
   acceptGate: Promise<void> | null;
+  /** Each stale proposal's reasons, where the review names others than `seed_edited`. */
+  reasons: Map<string, string[]>;
+  refreshRun: Record<string, unknown>;
+  refreshLost: boolean;
+  refuseRefresh: Refusal | null;
+  refreshCancel: Record<string, unknown>;
+  jobs: Record<string, unknown>[] | null;
+  /** While set, an acceptance answers the labels it wrote, kept in `labels` for the frames' reads. */
+  writesLabels: boolean;
+  labels: Map<string, Record<string, unknown>>;
+  refuseDelete: Refusal | null;
+  /** While set, a delete is held until it settles. */
+  deleteGate: Promise<void> | null;
 }
 
 let world: World;
@@ -166,7 +187,24 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-function answer(method: string, path: string, body: unknown): Response {
+/** What an acceptance stores for a proposal: a reviewed model label under the proposal's id. */
+function stored(one: ReturnType<typeof proposal>): Record<string, unknown> {
+  return {
+    id: one.id,
+    asset_id: one.asset_id,
+    label_class: "car",
+    schema_version: 1,
+    geometry: one.geometry,
+    attributes: one.attributes,
+    provenance: "model",
+    model_ref: ORIGIN.model_ref,
+    confidence: one.confidence,
+    job_id: JOB,
+    inference: null,
+  };
+}
+
+function answer(method: string, path: string, body: unknown, query: URLSearchParams = new URLSearchParams()): Response {
   if (path === `/sources/${SOURCE}/occurrences`) return json({ items: OCCURRENCES, total: OCCURRENCES.length });
   if (path === "/inference/connections") return json({ items: world.connections, total: world.connections.length });
   if (path === "/inference/providers") return json({ items: [], total: 0 });
@@ -174,8 +212,13 @@ function answer(method: string, path: string, body: unknown): Response {
     return world.refuseLaunch === null ? json(QUEUED, 202) : json(world.refuseLaunch.body, world.refuseLaunch.status);
   }
   if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${RUN}`) return json(world.run);
+  if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${RUN_2}`) {
+    const set = proposalSet([2, 3, 4]);
+    return json(sequenceRun("succeeded", { id: RUN_2, outcome: "completed", proposals: { ...set, proposals: set.proposals.map((one) => ({ ...one, id: `n${one.position}` })) } }));
+  }
   if (method === "POST" && path === `/background-jobs/${RUN}/cancel`) {
     world.run = world.onCancel;
+    world.jobs = world.jobs?.map((one) => (one["id"] === RUN ? { ...one, state: "cancelled" } : one)) ?? null;
     return json({ ...QUEUED, state: "running", cancel_requested: true });
   }
   if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/review`) {
@@ -184,6 +227,7 @@ function answer(method: string, path: string, body: unknown): Response {
       proposals: asked.proposals.map((one) => ({
         proposal: one,
         status: world.accepted.has(one.id) ? "accepted" : world.stale.has(one.id) ? "stale" : asked.rejected.includes(one.id) ? "rejected" : "pending",
+        reasons: !world.accepted.has(one.id) && world.stale.has(one.id) ? (world.reasons.get(one.id) ?? ["seed_edited"]) : [],
       })),
     });
   }
@@ -191,13 +235,44 @@ function answer(method: string, path: string, body: unknown): Response {
     if (world.refuseAccept !== null) return json(world.refuseAccept.body, world.refuseAccept.status);
     const asked = body as { proposals: { id: string }[] };
     const already = asked.proposals.filter((one) => world.accepted.has(one.id)).length;
+    const fresh = asked.proposals.filter((one) => !world.accepted.has(one.id));
     for (const one of asked.proposals) world.accepted.add(one.id);
-    return json({ written: [], already_accepted: already });
+    if (!world.writesLabels) return json({ written: [], already_accepted: already });
+    const written = fresh.map((one) => stored(one as ReturnType<typeof proposal>));
+    for (const row of written) world.labels.set(row["id"] as string, row);
+    return json({ written, already_accepted: already });
+  }
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/refresh`) {
+    return world.refuseRefresh === null ? json({ ...QUEUED, id: REFRESH, type: "annotation.sequence_refresh" }, 202) : json(world.refuseRefresh.body, world.refuseRefresh.status);
+  }
+  if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${REFRESH}`) {
+    return world.refreshLost ? json({ code: "NOT_FOUND", message: "No such job" }, 404) : json(world.refreshRun);
+  }
+  if (method === "POST" && path === `/background-jobs/${REFRESH}/cancel`) {
+    world.refreshRun = world.refreshCancel;
+    return json({ ...QUEUED, id: REFRESH, state: "running", cancel_requested: true });
+  }
+  if (method === "GET" && path === "/background-jobs") {
+    return world.jobs === null ? json({ code: "INTERNAL", message: "down" }, 500) : json({ items: world.jobs, total: world.jobs.length });
+  }
+  const frame = /^\/jobs\/[^/]+\/assets\/([^/]+)\/annotations$/.exec(path);
+  if (method === "GET" && frame !== null) {
+    const items = [...world.labels.values()].filter((one) => one["asset_id"] === frame[1]);
+    return json({ items, total: items.length });
+  }
+  if (method === "DELETE" && path === `/jobs/${JOB}/annotations`) {
+    if (world.refuseDelete !== null) return json(world.refuseDelete.body, world.refuseDelete.status);
+    for (const id of query.getAll("id")) {
+      world.labels.delete(id);
+      world.accepted.delete(id);
+    }
+    return new Response(null, { status: 204 });
   }
   return json({ code: "NOT_FOUND", message: `no ${path}` }, 404);
 }
 
 beforeEach(() => {
+  forget.mockClear();
   world = {
     run: sequenceRun("running", { done: 1, total: 4 }),
     connections: [connection(DETECTOR, "org/detector"), connection(SAM, "facebook/sam2.1-hiera-tiny")],
@@ -211,17 +286,29 @@ beforeEach(() => {
     deferredSaves: null,
     saveFails: false,
     acceptGate: null,
+    reasons: new Map(),
+    refreshRun: sequenceRun("running", { id: REFRESH, done: 0, total: 2 }),
+    refreshLost: false,
+    refuseRefresh: null,
+    refreshCancel: sequenceRun("cancelled", { id: REFRESH, outcome: "cancelled" }),
+    jobs: [],
+    writesLabels: false,
+    labels: new Map(),
+    refuseDelete: null,
+    deleteGate: null,
   };
   sent.length = 0;
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
-    const path = new URL(request.url).pathname;
-    const text = request.method === "GET" ? "" : await request.text();
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const text = request.method === "GET" || request.method === "DELETE" ? "" : await request.text();
     const body = text === "" ? null : (JSON.parse(text) as unknown);
     sent.push({ method: request.method, path, body });
     if (path.endsWith("/sequence-proposals/review") && world.reviewGate !== null) await world.reviewGate;
     if (path.endsWith("/sequence-proposals/accept") && world.acceptGate !== null) await world.acceptGate;
-    return answer(request.method, path, body);
+    if (request.method === "DELETE" && world.deleteGate !== null) await world.deleteGate;
+    return answer(request.method, path, body, url.searchParams);
   });
 });
 
@@ -229,6 +316,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const forget = vi.fn<(ids: readonly string[]) => void>();
 const openAsset = vi.fn((_index: number, then: () => void) => then());
 /** The page's save-first path: it records that it ran, then lets `then` run unless a save is held. */
 const saveThen = vi.fn((then: () => void, failed?: () => void) => {
@@ -248,19 +336,82 @@ const LAUNCHED: TrackRunSession = {
 
 const SELECTED_ON_5: SelectedSeed = { occurrence: OCCURRENCES[5]!, annotationId: "ann-5", labelClass: "car", geometry: "bbox" };
 
+/** The page's accept history, held beside the session as the page holds it. */
+const HERE: HistoryScope = { jobId: JOB, sourceIds: [SOURCE] };
+
+function WithHistory({
+  session,
+  onSession,
+  withheld,
+  scope,
+  onLeave,
+  children,
+}: {
+  readonly session: TrackRunSession;
+  readonly onSession: Dispatch<SetStateAction<TrackRunSession>>;
+  readonly withheld: string | null;
+  readonly scope: HistoryScope;
+  /** Step to another frame: the page's frame, and the history hook in it, mount again. */
+  readonly onLeave: () => void;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const onPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
+    (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
+    [onSession],
+  );
+  const handle = usePropagationHistory({ jobId: JOB, batchId: "batch", session: session.propagation, onSession: onPropagation, withheld, saveThen, forget, scope });
+  return (
+    <PropagationHistoryContext.Provider value={handle}>
+      <button type="button" data-testid="harness-key-undo" onClick={() => handle.undo("keys")} />
+      <button
+        type="button"
+        data-testid="harness-key-undo-twice"
+        onClick={() => {
+          handle.undo("keys");
+          handle.undo("keys");
+        }}
+      />
+      <button type="button" data-testid="harness-leave" onClick={onLeave} />
+      <button
+        type="button"
+        data-testid="harness-launch-another"
+        onClick={() =>
+          onPropagation((now) =>
+            propagationLaunched(now, { runId: RUN_2, jobId: JOB, sourceId: SOURCE, range: { start: 1, end: 5 }, direction: "forward", connectionName: "sam2.1-hiera-tiny" }),
+          )
+        }
+      />
+      <button type="button" data-testid="harness-discard" onClick={() => onPropagation(propagationDiscarded)} />
+      <button type="button" data-testid="harness-key-redo" onClick={() => handle.redo("keys")} />
+      <button type="button" data-testid="harness-frame-edit" onClick={() => onPropagation((now) => ({ ...now, history: frameEdited(now.history) }))} />
+      <p data-testid="harness-key-notice">{session.propagation.historyNotice?.text ?? ""}</p>
+      <p data-testid="harness-key-binds">{`${handle.keyUndo ? "undo" : ""}${handle.keyRedo ? "redo" : ""}`}</p>
+      {children}
+    </PropagationHistoryContext.Provider>
+  );
+}
+
 function Harness({
   initial = IDLE_TRACK_RUN,
   propagationWithheld = null,
   selecting = false,
+  history = false,
+  historyWithheld = null,
+  scope = HERE,
 }: {
   readonly initial?: TrackRunSession;
   readonly propagationWithheld?: string | null;
   /** Start on frame 5 with its saved box selected; the harness button steps to frame 1. */
   readonly selecting?: boolean;
+  /** Hold the page's accept history around the tools. */
+  readonly history?: boolean;
+  readonly historyWithheld?: string | null;
+  readonly scope?: HistoryScope;
 }): JSX.Element {
   const [session, setSession] = useState<TrackRunSession>(initial);
+  const [visit, setVisit] = useState(0);
   const [onSelection, setOnSelection] = useState(selecting);
-  return (
+  const tools = (
     <>
     <button type="button" data-testid="harness-step" onClick={() => setOnSelection(false)} />
     <button
@@ -287,6 +438,13 @@ function Harness({
       propagationWithheld={propagationWithheld}
     />
     </>
+  );
+  return history ? (
+    <WithHistory key={visit} session={session} onSession={setSession} withheld={historyWithheld} scope={scope} onLeave={() => setVisit((now) => now + 1)}>
+      {tools}
+    </WithHistory>
+  ) : (
+    tools
   );
 }
 
@@ -524,7 +682,7 @@ describe("reviewing what a propagation proposed", () => {
     await waitFor(() => expect(screen.getByTestId("propagation-proposal-p3").dataset["status"]).toBe("stale"));
     expect(screen.getByTestId("propagation-proposal-p3-select").getAttribute("data-disabled")).not.toBeNull();
     expect(screen.getByTestId("track-cell-occ-3").dataset["mark"]).toBe("stale");
-    expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(STALE_CHANGED);
+    expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(EDITED);
     expect(screen.queryByTestId("propagation-proposal-p2-stale")).toBeNull();
     await userEvent.click(screen.getByTestId("propagation-select-pending"));
     await userEvent.click(screen.getByTestId("propagation-accept"));
@@ -634,9 +792,9 @@ describe("a proposal's score and where it came from", () => {
       "from keyframe 1 · a nearer keyframe also answered | Model score 0.85 of 1 — a raw model score, not a probability; it is not calibrated.",
     );
     expect(described("Keep Frame 4, from keyframe 1")).toBe(
-      `from keyframe 1 | Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. | ${STALE_CHANGED}`,
+      `from keyframe 1 | Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. | ${EDITED}`,
     );
-    expect(screen.getByRole("checkbox", { name: "Keep Frame 4, from keyframe 1", description: `from keyframe 1 Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. ${STALE_CHANGED}` })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 4, from keyframe 1", description: `from keyframe 1 Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. ${EDITED}` })).toBeTruthy();
 
     const staleRow = screen.getByTestId("propagation-proposal-p4");
     expect(screen.queryByTestId("propagation-proposal-p4-low")).toBeNull();
@@ -871,7 +1029,7 @@ describe("reviewing in bulk", () => {
     expect((await screen.findByTestId("propagation-error")).textContent).toContain("Nothing was stored.");
     await waitFor(() => expect(status("p3")).toBe("stale"));
     expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Frame 3: stale — not sent; propagate again for it.");
-    expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(STALE_CHANGED);
+    expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(EDITED);
     world.refuseAccept = null;
     await userEvent.click(screen.getByTestId("propagation-accept"));
     await waitFor(() => expect(accepts()).toHaveLength(2));
@@ -894,5 +1052,478 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-accept"));
     expect((await screen.findByTestId("propagation-done")).textContent).toBe("Nothing new was stored — it was already accepted.");
     world.reviewGate = null;
+  });
+});
+
+const SEED_1: SeedCandidate = {
+  key: seedKey("occ-1", "ann-1"),
+  occurrenceId: "occ-1",
+  annotationId: "ann-1",
+  position: 1,
+  assetId: "a1",
+  labelClass: "car",
+  geometry: "bbox",
+  from: "track",
+  unusable: null,
+};
+
+/** The run launched from keyframe 1, which the form still has chosen. */
+const LAUNCHED_FROM_1: TrackRunSession = {
+  ...LAUNCHED,
+  propagation: {
+    ...LAUNCHED.propagation,
+    form: { ...LAUNCHED.propagation.form, seeds: new Map([[SEED_1.key, SEED_1]]) },
+    runs: [{ id: RUN, sourceId: SOURCE }],
+  },
+};
+
+const refreshes = () => writes().filter((one) => one.path.endsWith("/sequence-proposals/refresh"));
+const deletes = () => sent.filter((one) => one.method === "DELETE");
+async function correcting(
+  initial: TrackRunSession = LAUNCHED_FROM_1,
+  queryClient: QueryClient = harnessQueryClient(),
+  harness: { propagationWithheld?: string | null; history?: boolean } = {},
+): Promise<QueryClient> {
+  world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: proposalSet([2, 3, 4]) });
+  world.stale = new Set(["p3"]);
+  renderWithData(<Harness initial={initial} {...harness} />, { queryClient });
+  await screen.findByTestId("propagation-list");
+  await waitFor(() => expect(status("p3")).toBe("stale"));
+  return queryClient;
+}
+
+describe("after a correction", () => {
+  it("counts the invalidated suggestions with their frames and the review's reasons, in words, and writes nothing", async () => {
+    world.reasons.set("p2", ["seed_edited", "schema_changed"]);
+    world.reasons.set("p3", ["seed_edited", "a_reason_from_a_newer_server"]);
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: proposalSet([2, 3, 4]) });
+    world.stale = new Set(["p2", "p3"]);
+    renderWithData(<Harness initial={LAUNCHED_FROM_1} />);
+    expect((await screen.findByTestId("propagation-invalidated-count")).textContent).toBe("2 suggestions invalidated — frames 2–3.");
+    expect(within(screen.getByTestId("propagation-invalidated-reasons")).getAllByRole("listitem").map((one) => one.textContent)).toEqual([
+      "A keyframe was edited since the run.",
+      "The batch now pins another schema version.",
+      "Something the run relied on changed.",
+    ]);
+    expect(screen.getByTestId("propagation-proposal-p2-stale").textContent).toBe(
+      "Stale: a keyframe was edited since the run; the batch now pins another schema version.",
+    );
+    expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe("Stale: a keyframe was edited since the run; something the run relied on changed.");
+    expect(screen.getByRole("group", { name: "Invalidated suggestions" })).toBeTruthy();
+    expect(screen.getByTestId("propagation-refresh-note").textContent).toContain("From the run's keyframe 1 as they are now.");
+    expect(refreshes()).toEqual([]);
+  });
+
+  it("shows nothing invalidated while every suggestion stands", async () => {
+    await reviewing();
+    expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
+  });
+
+  it("repropagates only when asked, then carries the selection and the rejections to the refreshed suggestions", async () => {
+    const queryClient = await correcting();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
+    expect(refreshes()).toEqual([]);
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await waitFor(() => expect(refreshes()).toHaveLength(1));
+    expect(refreshes()[0]!.body).toEqual({ origin: ORIGIN, proposals: [proposal(2), proposal(3), proposal(4)], seeds: [{ occurrence_id: "occ-1", annotation_id: "ann-1" }] });
+    afterSave("/sequence-proposals/refresh");
+    expect((await screen.findByTestId("propagation-refresh-status")).textContent).toBe("Repropagating the affected frames — 0 of 2 frames answered…");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("propagation-refresh-cancel")));
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).toBe(REFRESHING);
+
+    const refreshed = { ...proposalSet([2, 3, 4]), proposals: [2, 3, 4].map((at) => ({ ...proposal(at), id: `q${at}` })) };
+    world.refreshRun = sequenceRun("succeeded", {
+      id: REFRESH,
+      done: 1,
+      total: 1,
+      outcome: "completed",
+      proposals: refreshed,
+      refresh: { affected: ["occ-3"], carried: [{ old_id: "p2", new_id: "q2" }, { old_id: "p4", new_id: "q4" }], superseded: ["p3"] },
+    });
+    await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe(
+      "Repropagated frame 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
+    );
+    await waitFor(() => expect(status("q3")).toBe("pending"));
+    expect(screen.queryByTestId("propagation-proposal-p2")).toBeNull();
+    expect(screen.getByTestId("propagation-proposal-q2-select").getAttribute("aria-checked")).toBe("true");
+    expect(status("q4")).toBe("rejected");
+    await waitFor(() => expect(reviews().at(-1)?.rejected).toEqual(["q4"]));
+    expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
+    expect(writes().filter((one) => one.path.endsWith("/accept"))).toEqual([]);
+  });
+
+  it("cancels a repropagation and keeps the suggestions shown", async () => {
+    await correcting();
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await userEvent.click(await screen.findByTestId("propagation-refresh-cancel"));
+    await waitFor(() => expect(writes().some((one) => one.path === `/background-jobs/${REFRESH}/cancel`)).toBe(true));
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe(
+      "Repropagation cancelled — the suggestions shown are kept as they were. Nothing was written.",
+    );
+    expect(status("p3")).toBe("stale");
+    expect(screen.getByTestId("propagation-repropagate")).toBeTruthy();
+  });
+
+  it("keeps the suggestions shown when a keyframe changed again while it ran, and says so", async () => {
+    const queryClient = await correcting();
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await screen.findByTestId("propagation-refresh-status");
+    world.refreshRun = sequenceRun("failed", { id: REFRESH, error_code: "PROPOSAL_STALE" });
+    await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(REFRESH_STALE);
+    expect(status("p2")).toBe("pending");
+  });
+
+  it("lets go of a repropagation it cannot read, keeps the suggestions and gives Accept back", async () => {
+    await correcting();
+    world.refreshLost = true;
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toMatch(
+      /^The repropagation could not be read — the suggestions shown are kept; it may still be running in Propagation jobs\./,
+    );
+    expect(screen.queryByTestId("propagation-refresh-status")).toBeNull();
+    expect(status("p3")).toBe("stale");
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).not.toBe(REFRESHING);
+  });
+
+  it("forgets a repropagation still running when the run is discarded", async () => {
+    const queryClient = await correcting();
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await screen.findByTestId("propagation-refresh-status");
+    await userEvent.click(screen.getByTestId("propagation-discard"));
+    world.refreshRun = sequenceRun("succeeded", { id: REFRESH, outcome: "completed", proposals: proposalSet([2]), refresh: { affected: [], carried: [], superseded: [] } });
+    await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("propagation-review")).toBeNull();
+    expect(screen.queryByTestId("propagation-done")).toBeNull();
+    expect(screen.queryByTestId("propagation-error")).toBeNull();
+  });
+
+  it("never lets a repropagation pressed before another run was launched replace that run's suggestions", async () => {
+    const queryClient = await correcting(LAUNCHED_FROM_1, harnessQueryClient(), { history: true });
+    world.deferredSaves = [];
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await userEvent.click(screen.getByTestId("harness-launch-another"));
+    world.deferredSaves.splice(0).forEach((then) => then());
+    await waitFor(() => expect(refreshes()).toHaveLength(1));
+    await waitFor(() => expect(status("n3")).toBe("pending"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-n2-select"));
+    world.refreshRun = sequenceRun("succeeded", {
+      id: REFRESH,
+      outcome: "completed",
+      proposals: { ...proposalSet([3]), proposals: [{ ...proposal(3), id: "q3" }] },
+      refresh: { affected: ["occ-3"], carried: [], superseded: ["p3"] },
+    });
+    await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(REFRESH_OVERTAKEN);
+    expect(screen.queryByTestId("propagation-proposal-q3")).toBeNull();
+    expect(status("n3")).toBe("pending");
+    expect(screen.getByTestId("propagation-proposal-n2-select").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("forgets a repropagation running when another run is launched, so the new run's review is not held by it", async () => {
+    const queryClient = await correcting(LAUNCHED_FROM_1, harnessQueryClient(), { history: true });
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await screen.findByTestId("propagation-refresh-status");
+    await userEvent.click(screen.getByTestId("harness-launch-another"));
+    await waitFor(() => expect(status("n3")).toBe("pending"));
+    expect(screen.queryByTestId("propagation-refresh-status")).toBeNull();
+    expect(screen.getByTestId("propagation-accept").getAttribute("data-reason")).not.toBe(REFRESHING);
+    world.refreshRun = sequenceRun("succeeded", {
+      id: REFRESH,
+      outcome: "completed",
+      proposals: { ...proposalSet([3]), proposals: [{ ...proposal(3), id: "q3" }] },
+      refresh: { affected: ["occ-3"], carried: [], superseded: ["p3"] },
+    });
+    await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
+    expect(screen.queryByTestId("propagation-proposal-q3")).toBeNull();
+    expect(status("n3")).toBe("pending");
+  });
+
+  it("shows nothing from a repropagation pressed before the run was discarded", async () => {
+    const queryClient = await correcting(LAUNCHED_FROM_1, harnessQueryClient(), { history: true });
+    world.deferredSaves = [];
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await userEvent.click(screen.getByTestId("harness-discard"));
+    world.deferredSaves.splice(0).forEach((then) => then());
+    await waitFor(() => expect(refreshes()).toHaveLength(1));
+    world.refreshRun = sequenceRun("succeeded", { id: REFRESH, outcome: "completed", proposals: proposalSet([3]), refresh: { affected: ["occ-3"], carried: [], superseded: [] } });
+    await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(REFRESH_OVERTAKEN);
+    expect(screen.queryByTestId("propagation-review")).toBeNull();
+  });
+
+  it("says a refused repropagation in words and changes nothing", async () => {
+    world.refuseRefresh = { status: 409, body: { code: "PROPOSAL_STALE", message: "stale" } };
+    await correcting();
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(`Nothing was repropagated. ${PROPAGATION_PROSE["PROPOSAL_STALE"]}`);
+    expect(status("p3")).toBe("stale");
+  });
+
+  it("sends the run's own keyframes, never a keyframe of another object ticked in the form, and says which", async () => {
+    const another: SeedCandidate = { ...SEED_1, key: seedKey("occ-5", "ann-5"), occurrenceId: "occ-5", annotationId: "ann-5", position: 5, assetId: "a5", from: "selection" };
+    await correcting({ ...LAUNCHED, propagation: { ...LAUNCHED.propagation, form: { ...LAUNCHED.propagation.form, seeds: new Map([[another.key, another]]) } } });
+    expect(screen.getByTestId("propagation-refresh-note").textContent).toContain("From the run's keyframe 1 as they are now.");
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await waitFor(() => expect(refreshes()).toHaveLength(1));
+    expect((refreshes()[0]!.body as { seeds: unknown }).seeds).toEqual([{ occurrence_id: "occ-1", annotation_id: "ann-1" }]);
+  });
+
+  it("withholds Repropagate when the schema or the model moved, and says to propose again", async () => {
+    world.reasons.set("p3", ["seed_edited", "model_changed"]);
+    await correcting();
+    const button = screen.getByTestId("propagation-repropagate");
+    expect(button.getAttribute("data-reason")).toBe(REFRESH_PROPOSE_AGAIN);
+    await userEvent.click(button);
+    expect(refreshes()).toEqual([]);
+  });
+
+  it("withholds Repropagate on the job's own declaration", async () => {
+    await correcting(LAUNCHED_FROM_1, harnessQueryClient(), { propagationWithheld: "This job is finished or its batch is not open for annotation." });
+    expect(screen.getByTestId("propagation-repropagate").getAttribute("data-reason")).toBe("This job is finished or its batch is not open for annotation.");
+  });
+});
+
+describe("the sequence's propagation jobs", () => {
+  const job = (id: string, type: string, state: string, result: Record<string, unknown> = {}) => ({ ...QUEUED, id, type, state, result, processed: 1, total: 3 });
+
+  it("lists this job's propagation and repropagation jobs with their state, and cancels an active one", async () => {
+    world.jobs = [
+      job(RUN, "annotation.sequence_proposal", "running"),
+      job("settled", "annotation.sequence_refresh", "cancelled", { sequence_refresh: { refresh: { proposals: { origin: ORIGIN } } } }),
+      job("another-job", "annotation.sequence_proposal", "succeeded", { sequence_proposals: { proposals: { origin: { ...ORIGIN, job_id: "other" } } } }),
+      job("an-ingest", "ingest", "running"),
+    ];
+    renderWithData(<Harness initial={LAUNCHED_FROM_1} />);
+    const list = await screen.findByRole("region", { name: "Propagation jobs" });
+    expect(within(list).getAllByRole("listitem").map((one) => one.textContent)).toEqual(["Propagation · running — 1 of 3 framesCancel", "Repropagation · cancelled"]);
+    await userEvent.click(within(list).getByRole("button", { name: "Cancel the propagation" }));
+    await waitFor(() => expect(writes().some((one) => one.path === `/background-jobs/${RUN}/cancel`)).toBe(true));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(`propagation-job-${RUN}`)));
+    expect(within(list).queryByRole("button", { name: "Cancel the propagation" })).toBeNull();
+  });
+
+  it("reads the list once and polls it only while a run this page started is active", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      world.jobs = [job("someone-elses", "annotation.sequence_proposal", "running")];
+      renderWithData(<Harness initial={LAUNCHED_FROM_1} />);
+      await waitFor(() => expect(sent.filter((one) => one.path === "/background-jobs")).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sent.filter((one) => one.path === "/background-jobs")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hides the list when the sequence has no such job", async () => {
+    renderWithData(<Harness initial={LAUNCHED_FROM_1} />);
+    await waitFor(() => expect(sent.some((one) => one.path === "/background-jobs")).toBe(true));
+    expect(screen.queryByTestId("propagation-jobs")).toBeNull();
+  });
+
+  it("says when the list cannot be read", async () => {
+    world.jobs = null;
+    renderWithData(<Harness initial={LAUNCHED_FROM_1} />);
+    expect((await screen.findByTestId("propagation-jobs-failed")).textContent).toContain("cannot be read right now");
+  });
+});
+
+describe("undoing an accept", () => {
+  async function accepted(extra: { historyWithheld?: string | null; scope?: HistoryScope } = {}): Promise<void> {
+    world.writesLabels = true;
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: proposalSet([2, 3, 4]) });
+    renderWithData(<Harness initial={LAUNCHED} history {...extra} />);
+    await screen.findByTestId("propagation-list");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Stored 3 labels.");
+  }
+
+  it("removes exactly the labels the accept stored through the delete path, after a save, and a redo stores them again", async () => {
+    await accepted();
+    expect(screen.getByTestId("propagation-undo-what").textContent).toBe("Removes the 3 labels on frames 2–4 the last accept stored.");
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("undo");
+    world.labels.set("unrelated", { ...stored(proposal(3)), id: "unrelated" });
+    sent.length = 0;
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Accept undone — removed 3 labels on frames 2–4. Redo stores them again.");
+    expect(deletes()).toHaveLength(1);
+    expect(sent.find((one) => one.method === "DELETE")!.path).toBe(`/jobs/${JOB}/annotations`);
+    expect([...world.labels.keys()]).toEqual(["unrelated"]);
+    const reads = sent.filter((one) => one.method === "GET" && one.path.endsWith("/annotations")).map((one) => one.path);
+    expect(reads.sort()).toEqual(["a2", "a3", "a4"].map((asset) => `/jobs/${JOB}/assets/${asset}/annotations`));
+    expect(sent.findIndex((one) => one.method === "SAVE")).toBeLessThan(sent.findIndex((one) => one.method === "DELETE"));
+    expect(forget).toHaveBeenLastCalledWith(["p2", "p3", "p4"]);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("propagation-redo-accept")));
+    expect(screen.getByTestId("propagation-redo-accept").textContent).toContain("⇧");
+    expect(screen.queryByTestId("propagation-undo-accept")).toBeNull();
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("redo");
+
+    await userEvent.click(screen.getByTestId("propagation-redo-accept"));
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Accept redone — Stored 3 labels.");
+    const accepts = writes().filter((one) => one.path.endsWith("/accept"));
+    expect(accepts.at(-1)!.body).toEqual({ origin: ORIGIN, proposals: [proposal(2), proposal(3), proposal(4)] });
+    expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4", "unrelated"]);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("propagation-undo-accept")));
+  });
+
+  it("refuses the whole undo when one accepted label was edited since, and removes nothing", async () => {
+    await accepted();
+    world.labels.set("p3", { ...world.labels.get("p3")!, geometry: { type: "bbox", x: 12, y: 10, width: 20, height: 20 } });
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(
+      "Undo refused — Frame 3's label was edited since the accept — nothing was removed, so the correction stays.",
+    );
+    expect(deletes()).toEqual([]);
+    expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
+    expect(screen.getByTestId("propagation-undo-accept")).toBeTruthy();
+  });
+
+  it("refuses the undo, and removes nothing, when a frame is edited while it runs, and the edit then covers the step", async () => {
+    await accepted();
+    world.deferredSaves = [];
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("");
+    await userEvent.click(screen.getByTestId("harness-frame-edit"));
+    world.deferredSaves.splice(0).forEach((then) => then());
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(`Undo refused — ${EDITED_DURING}`);
+    expect(deletes()).toEqual([]);
+    expect(forget).not.toHaveBeenCalled();
+    expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
+    expect(screen.getByTestId("propagation-undo-accept")).toBeTruthy();
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("");
+  });
+
+  it("refuses the undo, and removes nothing, when the frame is left before the labels are removed", async () => {
+    await accepted();
+    world.deferredSaves = [];
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    await userEvent.click(screen.getByTestId("harness-leave"));
+    world.deferredSaves.splice(0).forEach((then) => then());
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(`Undo refused — ${EDITED_DURING}`);
+    expect(deletes()).toEqual([]);
+    expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
+  });
+
+  it("sends one undo for two presses in the same moment", async () => {
+    await accepted();
+    world.deferredSaves = [];
+    const before = saveThen.mock.calls.length;
+    await userEvent.click(screen.getByTestId("harness-key-undo-twice"));
+    expect(saveThen.mock.calls.length).toBe(before + 1);
+    world.deferredSaves.splice(0).forEach((then) => then());
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+  });
+
+  it("reads back at most four frames at once", async () => {
+    world.writesLabels = true;
+    world.run = sequenceRun("succeeded", { done: 5, total: 5, outcome: "completed", proposals: proposalSet([0, 1, 2, 3, 4]) });
+    renderWithData(<Harness initial={LAUNCHED} history />);
+    await screen.findByTestId("propagation-list");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Stored 5 labels.");
+    let open = 0;
+    let most = 0;
+    const fetching = globalThis.fetch;
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const read = request.method === "GET" && /\/assets\/[^/]+\/annotations$/.test(new URL(request.url).pathname);
+      if (read) {
+        open += 1;
+        most = Math.max(most, open);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      try {
+        return await fetching(request);
+      } finally {
+        if (read) open -= 1;
+      }
+    });
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    expect((await screen.findByTestId("propagation-done")).textContent).toMatch(/^Accept undone — removed \d labels/);
+    expect(most).toBe(4);
+  });
+
+  it("holds Repropagate back while an undo is out", async () => {
+    world.stale = new Set(["p4"]);
+    world.writesLabels = true;
+    world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: proposalSet([2, 3, 4]) });
+    renderWithData(<Harness initial={LAUNCHED_FROM_1} history />);
+    await screen.findByTestId("propagation-list");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Stored 2 labels.");
+    expect(screen.getByTestId("propagation-repropagate").getAttribute("data-reason")).toBeNull();
+    world.deferredSaves = [];
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    expect(screen.getByTestId("propagation-repropagate").getAttribute("data-reason")).toBe(REFRESH_HISTORY_PENDING);
+    world.deferredSaves.splice(0).forEach((then) => then());
+    await screen.findByTestId("propagation-redo-accept");
+    expect(screen.getByTestId("propagation-repropagate").getAttribute("data-reason")).not.toBe(REFRESH_HISTORY_PENDING);
+  });
+
+  it("offers no undo of an accept made on another sequence, by button or key", async () => {
+    await accepted({ scope: { jobId: JOB, sourceIds: ["another-source"] } });
+    expect(screen.queryByTestId("propagation-undo-accept")).toBeNull();
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("");
+    sent.length = 0;
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
+    expect(screen.getByTestId("harness-key-notice").textContent).toBe("");
+  });
+
+  it("keeps the second press of the key on the undo in flight, so it never steps the frame's history", async () => {
+    await accepted();
+    world.deferredSaves = [];
+    const saveCallsBeforeUndo = saveThen.mock.calls.length;
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    world.deferredSaves.splice(0).forEach((then) => then());
+    expect((await screen.findByTestId("harness-key-notice")).textContent).toMatch(/^Accept undone/);
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(saveThen.mock.calls.length).toBe(saveCallsBeforeUndo + 1);
+  });
+
+  it("says a refused delete in words and keeps the step", async () => {
+    await accepted();
+    world.refuseDelete = { status: 409, body: { code: "BATCH_NOT_IN_ANNOTATION", message: "closed" } };
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toMatch(/^Undo refused — nothing was removed\. /);
+    expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
+    expect(screen.getByTestId("propagation-undo-accept")).toBeTruthy();
+  });
+
+  it("says a redo refused as stale and stores nothing", async () => {
+    await accepted();
+    await userEvent.click(screen.getByTestId("propagation-undo-accept"));
+    await screen.findByTestId("propagation-redo-accept");
+    world.refuseAccept = { status: 409, body: { code: "PROPOSAL_STALE", message: "stale" } };
+    await userEvent.click(screen.getByTestId("propagation-redo-accept"));
+    expect((await screen.findByTestId("propagation-error")).textContent).toBe(`Redo refused — nothing was stored. ${PROPAGATION_PROSE["PROPOSAL_STALE"]}`);
+    expect([...world.labels.keys()]).toEqual([]);
+  });
+
+  it("answers the keys' undo where the keys were pressed, and refuses it with the job's reason while writes are closed", async () => {
+    await accepted();
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept undone — removed 3 labels on frames 2–4. Redo stores them again."));
+    expect(screen.getByTestId("propagation-done").textContent).toBe("Stored 3 labels.");
+    await userEvent.click(screen.getByTestId("harness-key-redo"));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept redone — Stored 3 labels."));
+  });
+
+  it("withholds Undo accept, and refuses the keys, while the job takes no writes", async () => {
+    const reason = "This job is finished or its batch is not open for annotation.";
+    await accepted({ historyWithheld: reason });
+    expect(screen.getByTestId("propagation-undo-accept").getAttribute("data-reason")).toBe(reason);
+    expect(screen.getByTestId("harness-key-binds").textContent).toBe("");
+    sent.length = 0;
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    expect(screen.getByTestId("harness-key-notice").textContent).toBe(`Undo refused — nothing was removed. ${reason}`);
+    expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
   });
 });

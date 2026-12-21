@@ -100,7 +100,11 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: Raised from 3440 to 3456 KiB for region prompts and phrase mapping (#1755): the wheel measured
 #: 3529127 bytes, 6567 bytes over the old ceiling, from the region prompt, the exemplar proposal
 #: flow, the phrase mapping, their wire shapes and the regenerated client.
-MAX_WHEEL_BYTES = 3456 * 1024
+#: Raised from 3456 to 3472 KiB for repropagation and undoing an accepted propagation (#1763):
+#: the wheel measured 3551141 bytes, 12197 bytes over the old ceiling, from the sequence refresh
+#: run, its REST, CLI and MCP surfaces, the editor's correction and undo controls and the
+#: regenerated client, on top of the analytics score views (#1852).
+MAX_WHEEL_BYTES = 3472 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

@@ -11,9 +11,16 @@ import pytest
 from tests.inference.test_propagation import ImageOnly, World
 from tests.inference.test_sequence_labeling import asked, contract, ready, stop_after
 
-from visionset.inference import SequenceLabeling, keyframe_propose_request, record_sequence_run
+from visionset.inference import (
+    SequenceLabeling,
+    keyframe_propose_request,
+    keyframe_refresh_request,
+    record_refresh_run,
+    record_sequence_run,
+)
 from visionset.kernel.domain import (
     SEQUENCE_PROPOSAL_JOB_TYPE,
+    SEQUENCE_REFRESH_JOB_TYPE,
     BackgroundJob,
     BackgroundJobSpec,
     BackgroundJobState,
@@ -27,6 +34,7 @@ from visionset.kernel.errors import (
     InferenceConnectionNotSetUp,
     InvalidSequenceRange,
     InvalidSequenceRequest,
+    ProposalMismatch,
     ProposalStale,
     SequenceSessionUnsupported,
 )
@@ -234,3 +242,93 @@ def test_cancel_refuses_a_run_that_is_not_a_propose_run_of_the_job(world: World)
             labeling.cancel(job_id, run_id)
     found = world.workspace.job_queue.get(other.id)
     assert found is not None and not found.cancel_requested
+
+
+def _refresh_rows(world: World) -> list[BackgroundJob]:
+    return world.workspace.job_queue.list(types={SEQUENCE_REFRESH_JOB_TYPE})
+
+
+def _corrected_request(world: World) -> tuple[Any, Any]:
+    """A recorded propose run from position 0, then a keyframe added at position 3."""
+    first = _record(world, asked(world))
+    assert first.result is not None
+    proposed = first.result.proposals
+    added = world.seed(3)
+    seeds = [(s.occurrence_id, s.annotation_id) for s in (*proposed.origin.seeds, added)]
+    request = keyframe_refresh_request(
+        world.workspace,
+        job_id=world.job.id,
+        origin=proposed.origin,
+        proposals=proposed.proposals,
+        seeds=seeds,
+    )
+    return proposed, request
+
+
+def test_a_refresh_run_is_recorded_and_read_back_with_what_it_changed(world: World) -> None:
+    proposed, request = _corrected_request(world)
+    before = world.everything()
+    told: list[Any] = []
+
+    run = record_refresh_run(
+        world.workspace,
+        request,
+        pool=world.pool,  # type: ignore[arg-type]
+        on_recorded=told.append,
+    )
+
+    (row,) = _refresh_rows(world)
+    assert told == [row.id] == [run.id] and row.state is BackgroundJobState.SUCCEEDED
+    assert run.result is not None and run.refresh is not None
+    old = {p.position: p.id for p in proposed.proposals}
+    new = {p.position: p.id for p in run.result.proposals.proposals}
+    assert sorted(new) == [1, 2, 4, 5]
+    assert run.refresh.carried == {old[1]: new[1], old[2]: new[2]}
+    assert set(run.refresh.superseded) == {old[p] for p in (3, 4, 5)}
+    assert contract(world).run(world.job.id, run.id) == run
+    assert world.everything() == before
+
+
+def test_a_refused_refresh_records_no_run(world: World) -> None:
+    proposed, request = _corrected_request(world)
+    forged = request.model_copy(
+        update={"proposals": (proposed.proposals[0].model_copy(update={"confidence": 0.1}),)}
+    )
+
+    with pytest.raises(ProposalMismatch):
+        record_refresh_run(world.workspace, forged, pool=world.pool)  # type: ignore[arg-type]
+    with pytest.raises(InvalidSequenceRequest):
+        record_refresh_run(
+            world.workspace,
+            request.model_copy(update={"seeds": ()}),
+            pool=world.pool,  # type: ignore[arg-type]
+        )
+    assert _refresh_rows(world) == []
+
+
+def test_a_refresh_request_reads_its_seeds_in_the_origins_source(world: World) -> None:
+    proposed, request = _corrected_request(world)
+
+    assert contract(world).check_refresh(request) == request
+    with pytest.raises(AnnotationNotFound):
+        keyframe_refresh_request(
+            world.workspace,
+            job_id=world.job.id,
+            origin=proposed.origin,
+            proposals=proposed.proposals,
+            seeds=[(proposed.origin.seeds[0].occurrence_id, uuid4())],
+        )
+
+
+def test_a_queued_refresh_is_read_and_cancelled_as_a_propose_run_is(world: World) -> None:
+    _, request = _corrected_request(world)
+    labeling = SequenceLabeling(world.workspace)
+    row = world.workspace.job_queue.enqueue(
+        BackgroundJobSpec(type=SEQUENCE_REFRESH_JOB_TYPE, payload=request.model_dump(mode="json"))
+    )
+
+    queued = labeling.run(world.job.id, row.id)
+    assert (queued.state, queued.result, queued.refresh) == (BackgroundJobState.QUEUED, None, None)
+    assert labeling.cancel(world.job.id, row.id).state is BackgroundJobState.CANCELLED
+    with pytest.raises(BackgroundJobNotFound):
+        labeling.run(uuid4(), row.id)

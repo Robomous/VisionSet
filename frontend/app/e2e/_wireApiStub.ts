@@ -274,6 +274,37 @@ export interface TrackWorld {
   run?: TrackRunWorld;
   /** When set, that route refuses 409 with this code and message. */
   refuse?: Partial<Record<"accept" | "split" | "merge", { code: string; message: string }>>;
+  /** Propagation from keyframes: the launched run, its review and its repropagation; absent, none is served. */
+  propagation?: PropagationWorld;
+}
+
+export const PROPAGATION_RUN_ID = "99999999-9999-4999-8999-999999999999";
+export const PROPAGATION_REFRESH_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+export const READY_SAM2 = {
+  ...READY_SAM,
+  id: "66666666-6666-4666-8666-666666666666",
+  name: "sam2.1 tiny",
+  model_id: "facebook/sam2.1-hiera-tiny",
+  capabilities: ["point_suggest"],
+} satisfies Wire["ConnectionOut"];
+
+/**
+ * What the sequence-proposal routes answer, moved by the page's own requests:
+ * a launch and a refresh make their jobs appear, a cancel stops the refresh, and an
+ * acceptance writes the labels it names into the job's stored annotations.
+ */
+export interface PropagationWorld {
+  /** The launched run, answered as it stands. */
+  run: Wire["SequenceRunOut"];
+  /** The repropagation, answered as it stands once it is launched. */
+  refresh: Wire["SequenceRunOut"];
+  /** Proposal ids the review reads stale, with why. */
+  stale: Map<string, Wire["ProposalStaleReason"][]>;
+  launched?: boolean;
+  refreshLaunched?: boolean;
+  /** The job's stored annotations, shared with the annotation routes so a spec can edit one. */
+  labels?: Wire["AnnotationOut"][];
 }
 
 export const TRACK_RUN_ID = "88888888-8888-4888-8888-888888888888";
@@ -339,6 +370,7 @@ export async function serveApi(
   withDepth: readonly string[] = [],
 ): Promise<void> {
   const stored: Wire["AnnotationOut"][] = [...seeded];
+  if (tracks?.propagation !== undefined) tracks.propagation.labels = stored;
   /** How many ids the "kernel" has minted, so each is new. */
   let minted = 0;
   const batchBody = (): Wire["BatchOut"] => ({
@@ -593,7 +625,7 @@ export async function serveApi(
     }
     if (tracks !== undefined) {
       const classOf = (annotationId: string): string | undefined => stored.find((one) => one.id === annotationId)?.label_class;
-      const answered = trackRoute(tracks, request.method(), path, request.postData(), progress, classOf);
+      const answered = trackRoute(tracks, request.method(), path, request.postData(), progress, classOf, stored);
       if (answered !== null) return route.fulfill(answered);
     }
     if (path.endsWith("/content") || path.endsWith("/thumbnail")) {
@@ -649,6 +681,7 @@ function trackRoute(
   posted: string | null,
   progress: Map<string, Wire["AssetProgress"]>,
   classOf: (annotationId: string) => string | undefined,
+  labels: Wire["AnnotationOut"][],
 ): Fulfilment | null {
   const sourcePath = `/sources/${world.sourceId}`;
   if (path === `${sourcePath}/tracks` && method === "GET") {
@@ -709,6 +742,10 @@ function trackRoute(
     if (track === undefined || seen === null) return { status: 404, json: { code: "TRACK_NOT_FOUND", message: path } };
     track.observations = [...track.observations, seen].sort((a, b) => a.position - b.position);
     return { status: 201, json: track };
+  }
+  if (world.propagation !== undefined) {
+    const answered = propagationRoute(world.propagation, method, path, posted, labels);
+    if (answered !== null) return answered;
   }
   const run = world.run;
   if (run !== undefined) {
@@ -779,6 +816,97 @@ function trackRoute(
     if (track === undefined) return { status: 404, json: { code: "TRACK_NOT_FOUND", message: path } };
     track.observations = track.observations.filter((one) => one.occurrence_id !== unobserve[2]);
     return { status: 204, body: "" };
+  }
+  return null;
+}
+
+function sequenceJob(id: string, type: string, run: Wire["SequenceRunOut"]): Wire["BackgroundJobOut"] {
+  return {
+    id,
+    type,
+    state: run.state,
+    processed: run.done ?? 0,
+    total: run.total,
+    attempt: 1,
+    cancel_requested: false,
+    created_at: "2026-12-07T00:00:00Z",
+    started_at: run.state === "queued" ? null : "2026-12-07T00:00:01Z",
+    finished_at: run.state === "queued" || run.state === "running" ? null : "2026-12-07T00:00:05Z",
+    error: null,
+    error_code: null,
+    failures: [],
+    result: {},
+  };
+}
+
+/** The propagation routes, against `world`; null for a path that is not one of them. */
+function propagationRoute(
+  world: PropagationWorld,
+  method: string,
+  path: string,
+  posted: string | null,
+  labels: Wire["AnnotationOut"][],
+): Fulfilment | null {
+  const base = `/jobs/${JOB}/sequence-proposals`;
+  if (path === "/inference/connections" && method === "GET") {
+    return { json: { items: [READY_SAM2], total: 1 } satisfies Wire["ConnectionPage"] };
+  }
+  if (path === base && method === "POST") {
+    world.launched = true;
+    return { status: 202, json: sequenceJob(PROPAGATION_RUN_ID, "annotation.sequence_proposal", { ...world.run, state: "queued" }) };
+  }
+  if (path === `${base}/${PROPAGATION_RUN_ID}` && method === "GET") return { json: world.run };
+  if (path === `${base}/${PROPAGATION_REFRESH_ID}` && method === "GET") return { json: world.refresh };
+  if (path === `${base}/refresh` && method === "POST") {
+    world.refreshLaunched = true;
+    return { status: 202, json: sequenceJob(PROPAGATION_REFRESH_ID, "annotation.sequence_refresh", { ...world.refresh, state: "queued" }) };
+  }
+  if (path === `/background-jobs/${PROPAGATION_REFRESH_ID}/cancel` && method === "POST") {
+    world.refresh = { ...world.refresh, state: "cancelled", outcome: "cancelled" };
+    return { json: { ...sequenceJob(PROPAGATION_REFRESH_ID, "annotation.sequence_refresh", world.refresh), cancel_requested: true } };
+  }
+  if (path === "/background-jobs" && method === "GET") {
+    const items = [
+      ...(world.launched === true ? [sequenceJob(PROPAGATION_RUN_ID, "annotation.sequence_proposal", world.run)] : []),
+      ...(world.refreshLaunched === true ? [sequenceJob(PROPAGATION_REFRESH_ID, "annotation.sequence_refresh", world.refresh)] : []),
+    ];
+    return { json: { items, total: items.length } satisfies Wire["BackgroundJobPage"] };
+  }
+  if (path === `${base}/review` && method === "POST") {
+    const body = JSON.parse(posted ?? "{}") as Wire["SequenceReviewRequest"];
+    const states = body.proposals.map((proposal): Wire["SequenceProposalStateOut"] => {
+      const reasons = world.stale.get(proposal.id) ?? [];
+      const status: Wire["ProposalStatus"] = labels.some((one) => one.id === proposal.id)
+        ? "accepted"
+        : reasons.length > 0
+          ? "stale"
+          : (body.rejected ?? []).includes(proposal.id)
+            ? "rejected"
+            : "pending";
+      return { proposal, status, reasons: status === "stale" ? reasons : [] };
+    });
+    return { json: { proposals: states } satisfies Wire["SequenceReviewOut"] };
+  }
+  if (path === `${base}/accept` && method === "POST") {
+    const body = JSON.parse(posted ?? "{}") as Wire["SequenceAcceptRequest"];
+    const fresh = body.proposals.filter((one) => !labels.some((row) => row.id === one.id));
+    const written = fresh.map(
+      (one): Wire["AnnotationOut"] => ({
+        id: one.id,
+        asset_id: one.asset_id,
+        label_class: body.origin.label_class,
+        schema_version: body.origin.schema_version,
+        geometry: one.geometry,
+        attributes: one.attributes ?? {},
+        provenance: "model",
+        model_ref: body.origin.model_ref,
+        confidence: one.confidence,
+        job_id: JOB,
+        inference: null,
+      }),
+    );
+    labels.push(...written);
+    return { json: { written, already_accepted: body.proposals.length - fresh.length } satisfies Wire["ProposalAcceptanceOut"] };
   }
   return null;
 }

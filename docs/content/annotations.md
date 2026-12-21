@@ -996,12 +996,16 @@ list and its preview are the client's, and every status it shows is `review`'s.
 
 #### Recomputing after a correction
 
-`visionset.inference.refresh_propagation(workspace, job_id=, origin=, proposals=, seeds=)` (SDK
-only) reruns a propagation after a person edits, deletes or adds one of its keyframes, and writes
-nothing. `seeds` are the object's keyframes as read after the correction; `origin` and `proposals`
-are the run being corrected. It returns a `PropagationRefresh`: a proposal set against a new
-origin, the `affected` occurrences, `carried` (each kept proposal's old id mapped to its new one)
-and `superseded`.
+`visionset.inference.refresh_propagation(workspace, job_id=, origin=, proposals=, seeds=)` reruns
+a propagation after a person edits, deletes or adds one of its keyframes, and writes nothing.
+`seeds` are the object's keyframes as read after the correction; `origin` and `proposals` are the
+run being corrected. It returns a `PropagationRefresh`: a proposal set against a new origin, the
+`affected` occurrences, `carried` (each kept proposal's old id mapped to its new one) and
+`superseded`. Every surface asks it through `SequenceLabeling.refresh`
+([one contract](#one-contract-for-every-operation)): REST queues it, the CLI's `sequence refresh`
+and MCP's `refresh_sequence_proposals` run it inline, and each records an
+`annotation.sequence_refresh` run that `run(job_id, run_id)` reads with its `refresh` changes.
+A refresh is never started for the person: it runs only when a caller asks after a correction.
 
 - **Only the affected window reruns.** An occurrence is affected when the seeds reaching it, in
   rank order and at their revisions, differ before and after (`affected_occurrences`): an edited
@@ -1024,7 +1028,9 @@ and `superseded`.
   proposal whose occurrence it affects is refused by `accept` with `PROPOSAL_STALE` and reads
   `stale` in `review`; so does every proposal of the run not yet accepted once a seed is
   edited. Once a seed is deleted every proposal not yet accepted reads `stale`, and `accept` is
-  `ANNOTATION_NOT_FOUND`; an accepted proposal stays `accepted`. Every run,
+  `ANNOTATION_NOT_FOUND`; an accepted proposal stays `accepted`. A refresh is held to the same
+  rule: a correction made after it planned makes its proposals, carried ones included, `stale`,
+  so a refresh never overwrites a newer correction. Every run,
   `propose_propagation` included, checks the same between answers and cancels its session with
   `PROPOSAL_STALE`. The kernel cannot tell a second object of the class from a correction, so a
   new label of another object reads as one too; a refresh that leaves it out of `seeds` carries
@@ -1057,7 +1063,21 @@ writes all or none.
   A seed that changed by the time the run stops makes it `PROPOSAL_STALE`, cancelled or not.
   Nothing is confirmed except by `accept`.
 - **Review is a state view.** `review` returns each distinct proposal with its `pending`,
-  `accepted`, `rejected` or `stale` status, in input order.
+  `accepted`, `rejected` or `stale` status, in input order. A `stale` one lists the causes found in
+  `reasons`, an open vocabulary a client must tolerate: `seed_edited`, `seed_deleted`,
+  `seed_unjudged` (the seed's frame left the job, was skipped or is no longer judged),
+  `schema_changed`, `model_changed` (the connection is gone or its model, revision or driver
+  moved), `range_changed` (the range lost an end or a seed), `frame_changed` (the occurrence is
+  gone or its picture changed), `frame_settled` (the frame no longer takes a label), `overtaken`
+  (a label of the class confirmed since changes which seed reaches it) and `already_propagated`
+  (the frame holds a label propagated from one of the same seeds). Every other status has none.
+  The list is what was found, not every cause that holds: a seed names only the first of its
+  rules it fails, and `overtaken` is not worked out once `range_changed` holds.
+- **Undo restores a run.** A seed's revision is the content a person judged (class, schema
+  version, geometry, attributes), not an edit counter. A seed edited and then restored exactly,
+  as an editor's undo saves it, reads at its old revision again, and the proposals it made read
+  `pending` and are acceptable; a seed that differs in anything, however small, stays
+  `seed_edited`.
 - **Queued runs.** `check(request)` refuses a connection that is not set up to run here, then
   validates and plans a propose request as `propose` would, and runs nothing, for a caller that queues the run as an `annotation.sequence_proposal` job;
   `run(job_id, run_id)` reads that job's `SequenceRun`: state, progress, refusal code and result.
@@ -1065,7 +1085,9 @@ writes all or none.
   `visionset.inference.record_sequence_run(workspace, request)` runs a propose request inline on
   a row of the same type, written `running` after every refusal of `check`, so the CLI and MCP
   record what they run, and answers the `SequenceRun` it settled from the result it holds; `keyframe_propose_request` builds the request from
-  `(occurrence_id, annotation_id)` seeds as REST reads them.
+  `(occurrence_id, annotation_id)` seeds as REST reads them. `check_refresh`,
+  `record_refresh_run` and `keyframe_refresh_request` do the same for a refresh, on an
+  `annotation.sequence_refresh` row; `run` and `cancel` read and stop either kind.
 
 #### Example: propose, review and accept on the SDK
 

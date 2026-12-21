@@ -180,6 +180,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (tracks.get_track_proposals, READS),
     (tracks.accept_track_proposals, WRITES),
     (sequences.propose_sequence, WRITES),
+    (sequences.refresh_sequence_proposals, WRITES),
     (sequences.get_sequence_run, READS),
     (sequences.review_sequence_proposals, READS),
     (sequences.accept_sequence_proposals, WRITES),

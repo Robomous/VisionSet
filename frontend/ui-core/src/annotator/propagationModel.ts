@@ -21,7 +21,8 @@
 import { asApiError } from "../data/errors";
 import { isUsable, type Connection } from "../data/inferenceQueries";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
-import type { components } from "../generated/api";
+import type { components, KnownMembers } from "../generated/api";
+import type { AcceptHistory, KnownRun, PropagationRefreshLaunch } from "./propagationCorrection";
 import type { FrameOccurrence, Track } from "./trackQueries";
 import { byPosition, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
 
@@ -390,6 +391,14 @@ export interface PropagationSession {
   /** The proposals the last *Reject selected* rejected, so it can be undone at once. */
   readonly lastRejected: ReadonlySet<string>;
   readonly outcome: PropagationOutcome | null;
+  /** A repropagation asked for after a correction, until it settles. */
+  readonly refresh: PropagationRefreshLaunch | null;
+  /** Every run this page started, for the list of the sequence's jobs. */
+  readonly runs: readonly KnownRun[];
+  /** Accept as an editor step: what an undo removes and a redo stores again. */
+  readonly history: AcceptHistory;
+  /** What the last undo or redo of an accept did, said where the keys were pressed. */
+  readonly historyNotice: PropagationOutcome | null;
 }
 
 export const IDLE_PROPAGATION: PropagationSession = {
@@ -403,15 +412,30 @@ export const IDLE_PROPAGATION: PropagationSession = {
   rejected: NONE,
   lastRejected: NONE,
   outcome: null,
+  refresh: null,
+  runs: [],
+  history: { done: [], undone: [], pending: null, editedDuring: false },
+  historyNotice: null,
 };
 
 export function propagationLaunched(session: PropagationSession, launch: PropagationLaunch): PropagationSession {
-  return { ...session, launch, launchRefusal: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, outcome: null };
+  return {
+    ...session,
+    launch,
+    launchRefusal: null,
+    cancelAsked: false,
+    selected: NONE,
+    rejected: NONE,
+    lastRejected: NONE,
+    outcome: null,
+    refresh: null,
+    runs: [...session.runs, { id: launch.runId, sourceId: launch.sourceId }],
+  };
 }
 
-/** Forget the run. Nothing was written, so nothing is undone. */
+/** Forget the run. Nothing was written, so nothing is undone; an accept already stored keeps its undo. */
 export function propagationDiscarded(session: PropagationSession): PropagationSession {
-  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, outcome: null };
+  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, outcome: null, refresh: null };
 }
 
 export function toggledSeed(session: PropagationSession, seed: SeedCandidate): PropagationSession {
@@ -854,21 +878,48 @@ export function previewSummary(preview: AcceptancePreview): string {
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** Each stale reason the kernel names, in words; an unknown one falls back to `UNKNOWN_STALE_REASON`. */
+export const STALE_REASON_WORDS: Readonly<Record<string, string>> = ({
+  seed_edited: "a keyframe was edited since the run",
+  seed_deleted: "a keyframe was deleted",
+  seed_unjudged: "a keyframe's frame left the job, was skipped or is no longer judged",
+  schema_changed: "the batch now pins another schema version",
+  model_changed: "the run's connection is gone or runs another model or revision",
+  range_changed: "the run's range lost an end or a keyframe",
+  frame_changed: "this frame is gone or its picture changed",
+  frame_settled: "this frame no longer takes a label",
+  overtaken: "a label of the class confirmed since changes which keyframe reaches this frame",
+  already_propagated: "this frame already holds a label propagated from these keyframes",
+} satisfies Record<KnownMembers["ProposalStaleReason"], string>);
+
+export const UNKNOWN_STALE_REASON = "something the run relied on changed";
+
+export function staleReasonWords(reason: string): string {
+  return Object.prototype.hasOwnProperty.call(STALE_REASON_WORDS, reason) ? STALE_REASON_WORDS[reason]! : UNKNOWN_STALE_REASON;
+}
+
+/** A stale proposal's reasons in one sentence, each said once in the order sent. */
+export function staleSentence(reasons: readonly string[]): string {
+  const words = [...new Set(reasons.map(staleReasonWords))];
+  return `Stale: ${words.join("; ")}.`;
+}
+
 export const STALE_BESIDE_ACCEPTED = "Stale: another proposal for this picture was accepted, so this one stays a suggestion.";
 export const STALE_CHANGED = `Stale: ${STALE_CAUSES} — propagate again for it.`;
 
 /**
- * Why a proposal reads stale, from what the review already says. The kernel
- * names no reason; one fact the client can see is sufficient on its own: a
- * picture already holding a label propagated from these keyframes takes no
- * other. Anything else is one of the changes its review lists, said as such.
+ * Why a proposal reads stale: the review's own reasons, in words. A review that
+ * names none falls back to what the client can see — another proposal for the
+ * picture accepted — and otherwise to every change the kernel checks.
  */
 export function staleReason(
   proposal: PropagationProposal,
   proposals: readonly PropagationProposal[],
   statuses: ReadonlyMap<string, ProposalStatus>,
+  reasons: readonly string[] = [],
 ): string | null {
   if (statuses.get(proposal.id) !== "stale") return null;
+  if (reasons.length > 0) return staleSentence(reasons);
   const beside = proposals.some((one) => one.id !== proposal.id && one.asset_id === proposal.asset_id && statuses.get(one.id) === "accepted");
   return beside ? STALE_BESIDE_ACCEPTED : STALE_CHANGED;
 }

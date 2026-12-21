@@ -337,14 +337,14 @@ def test_a_sequence_surface_with_no_scenario_fails(live: check.Live) -> None:
 
 def test_a_new_sequence_entry_must_join_a_sequence_operation(live: check.Live) -> None:
     added = {
-        ("cli", "sequence refresh"),
-        ("mcp", "refresh_sequence"),
+        ("cli", "sequence merge"),
+        ("mcp", "merge_sequence"),
         ("sdk", "SequenceLabeling.merge"),
     }
     out = _sequence(replace(live, sequence=live.sequence | added))
     assert out == [
-        "sequence entry cli 'sequence refresh' belongs to no sequence operation",
-        "sequence entry mcp 'refresh_sequence' belongs to no sequence operation",
+        "sequence entry cli 'sequence merge' belongs to no sequence operation",
+        "sequence entry mcp 'merge_sequence' belongs to no sequence operation",
         "sequence entry sdk 'SequenceLabeling.merge' belongs to no sequence operation",
     ]
 
@@ -361,11 +361,11 @@ def test_a_sequence_entry_absorbed_by_another_row_still_fails(live: check.Live) 
 
 
 def test_a_vanished_sequence_sdk_member_is_stale(live: check.Live) -> None:
-    gone = {("sdk", "SequenceLabeling.cancel"), ("sdk", "SequenceLabeling.refresh")}
+    gone = {("sdk", "SequenceLabeling.cancel"), ("sdk", "SequenceLabeling.check_refresh")}
     out = _sequence(replace(live, sequence=live.sequence - gone))
     assert out == [
         "sequence operation cancel_sequence_run: sdk offers no 'SequenceLabeling.cancel' any more",
-        "sequence sdk-only SequenceLabeling.refresh: no such public method any more",
+        "sequence sdk-only SequenceLabeling.check_refresh: no such public method any more",
     ]
 
 

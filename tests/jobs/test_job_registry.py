@@ -27,6 +27,7 @@ SHIPPED = {
     "video.ingest",
     "annotation.track_proposal",
     "annotation.sequence_proposal",
+    "annotation.sequence_refresh",
 }
 
 

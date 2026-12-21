@@ -1,15 +1,16 @@
 # usage: from visionset.inference import keyframe_propose_request, record_sequence_run
-"""A sequence propose run executed inline, recorded as the row REST would have queued.
+"""A sequence propose or refresh run executed inline, recorded as the row REST would have queued.
 
-REST queues an ``annotation.sequence_proposal`` row for its dispatcher. A caller with
-no dispatcher (the CLI, an MCP server over stdio) runs the same
-:meth:`~visionset.inference.propagation.SequenceLabeling.propose` here, on a row it
+REST queues an ``annotation.sequence_proposal`` or ``annotation.sequence_refresh`` row
+for its dispatcher. A caller with no dispatcher (the CLI, an MCP server over stdio)
+runs the same :meth:`~visionset.inference.propagation.SequenceLabeling.propose` or
+:meth:`~visionset.inference.propagation.SequenceLabeling.refresh` here, on a row it
 writes ``running`` with its process named in ``worker``, as :func:`record_tracking_run`
 does. The run therefore has an id :meth:`SequenceLabeling.run` reads back and
 :meth:`SequenceLabeling.cancel` stops, from this process or another one.
 
-Every refusal of :meth:`SequenceLabeling.check` comes before the row is written, so a
-refused request leaves no row. A cancel request on the row, or the caller's own
+Every refusal of :meth:`SequenceLabeling.check` (or ``check_refresh``) comes before the
+row is written, so a refused request leaves no row. A cancel request on the row, or the caller's own
 ``should_stop``, ends the run ``cancelled`` with the answered frames' proposals kept
 in its result; a failure settles it ``failed`` with its error code and propagates.
 Nothing is written to the dataset in any case.
@@ -19,9 +20,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
+
+from pydantic import JsonValue
 
 from visionset.inference.prelabel_run import INLINE_WORKER
 from visionset.inference.propagation import SequenceLabeling
@@ -32,13 +36,21 @@ from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressRep
 from visionset.kernel.domain import (
     SEQUENCE_PROPOSAL_JOB_TYPE,
     SEQUENCE_PROPOSALS_RESULT_KEY,
+    SEQUENCE_REFRESH_JOB_TYPE,
+    SEQUENCE_REFRESH_RESULT_KEY,
     BackgroundJob,
     BackgroundJobOutcome,
     BackgroundJobState,
+    Keyframe,
     PropagationDirection,
+    PropagationOrigin,
+    PropagationProposal,
     ProposeSequenceRequest,
+    RefreshSequenceRequest,
     SequenceOutcome,
     SequenceProgress,
+    SequenceProposalResult,
+    SequenceRefreshChanges,
     SequenceRun,
     sequence_request,
 )
@@ -71,22 +83,60 @@ def keyframe_propose_request(
         InvalidSequenceRange: the range starts after its end.
     """
     ready_connection(workspace, connection_id)
-    keyframes = KeyframeService(workspace)
-    resolved = [
-        keyframes.resolve(job_id, occurrence_id, annotation_id, source_id=source_id)
-        for occurrence_id, annotation_id in seeds
-    ]
     return sequence_request(
         ProposeSequenceRequest,
         {
             "job_id": job_id,
             "connection_id": connection_id,
-            "seeds": resolved,
+            "seeds": _resolved(workspace, job_id, source_id, seeds),
             "sequence": {"source_id": source_id, "start": start, "end": end},
             "direction": direction,
             "runtime": runtime,
         },
     )
+
+
+def keyframe_refresh_request(
+    workspace: WorkspaceService,
+    *,
+    job_id: UUID,
+    origin: PropagationOrigin,
+    proposals: Sequence[PropagationProposal],
+    seeds: Sequence[tuple[UUID, UUID]],
+) -> RefreshSequenceRequest:
+    """The refresh request of ``origin``'s ``proposals`` for ``seeds``, read now.
+
+    ``seeds`` are the object's keyframes after the correction, each an
+    ``(occurrence_id, annotation_id)`` pair read against the origin's source, after
+    the origin's connection is asked whether it can run here.
+
+    Raises:
+        Every refusal of :func:`ready_connection`, then of ``KeyframeService.resolve``.
+        InvalidSequenceRequest: the request is not a valid ``RefreshSequenceRequest``.
+    """
+    ready_connection(workspace, origin.connection_id)
+    return sequence_request(
+        RefreshSequenceRequest,
+        {
+            "job_id": job_id,
+            "origin": origin,
+            "proposals": tuple(proposals),
+            "seeds": _resolved(workspace, job_id, origin.sequence.source_id, seeds),
+        },
+    )
+
+
+def _resolved(
+    workspace: WorkspaceService,
+    job_id: UUID,
+    source_id: UUID,
+    seeds: Sequence[tuple[UUID, UUID]],
+) -> list[Keyframe]:
+    keyframes = KeyframeService(workspace)
+    return [
+        keyframes.resolve(job_id, occurrence_id, annotation_id, source_id=source_id)
+        for occurrence_id, annotation_id in seeds
+    ]
 
 
 def record_sequence_run(
@@ -113,11 +163,85 @@ def record_sequence_run(
     """
     labeling = SequenceLabeling(workspace, pool=pool)
     asked = labeling.check(request)
+
+    def work(progress: Callable[[SequenceProgress], None], stop: Callable[[], bool]) -> _Settled:
+        result = labeling.propose(asked, on_progress=progress, should_stop=stop)
+        return _Settled(
+            result, None, {SEQUENCE_PROPOSALS_RESULT_KEY: result.model_dump(mode="json")}
+        )
+
+    return _record(
+        workspace,
+        SEQUENCE_PROPOSAL_JOB_TYPE,
+        asked.model_dump(mode="json"),
+        work,
+        on_recorded=on_recorded,
+        on_progress=on_progress,
+        should_stop=should_stop,
+    )
+
+
+def record_refresh_run(
+    workspace: WorkspaceService,
+    request: RefreshSequenceRequest | Mapping[str, Any],
+    *,
+    pool: ProviderPool | None = None,
+    on_recorded: Callable[[UUID], None] | None = None,
+    on_progress: Callable[[SequenceProgress], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> SequenceRun:
+    """:func:`record_sequence_run` for a refresh: its row, then what the rerun proposed.
+
+    Raises:
+        Every refusal of ``SequenceLabeling.check_refresh``, before the row is written;
+        every other refusal of ``SequenceLabeling.refresh``, and anything raised by
+        ``on_recorded``, ``on_progress`` or ``should_stop``, after the row is settled
+        ``failed``.
+    """
+    labeling = SequenceLabeling(workspace, pool=pool)
+    asked = labeling.check_refresh(request)
+
+    def work(progress: Callable[[SequenceProgress], None], stop: Callable[[], bool]) -> _Settled:
+        result = labeling.refresh(asked, on_progress=progress, should_stop=stop)
+        return _Settled(
+            result.proposed(),
+            result.changes(),
+            {SEQUENCE_REFRESH_RESULT_KEY: result.model_dump(mode="json")},
+        )
+
+    return _record(
+        workspace,
+        SEQUENCE_REFRESH_JOB_TYPE,
+        asked.model_dump(mode="json"),
+        work,
+        on_recorded=on_recorded,
+        on_progress=on_progress,
+        should_stop=should_stop,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Settled:
+    result: SequenceProposalResult
+    changes: SequenceRefreshChanges | None
+    document: dict[str, JsonValue]
+
+
+def _record(
+    workspace: WorkspaceService,
+    job_type: str,
+    payload: dict[str, Any],
+    work: Callable[[Callable[[SequenceProgress], None], Callable[[], bool]], _Settled],
+    *,
+    on_recorded: Callable[[UUID], None] | None,
+    on_progress: Callable[[SequenceProgress], None] | None,
+    should_stop: Callable[[], bool] | None,
+) -> SequenceRun:
     queue = workspace.job_queue
     row = queue.add_live(
         BackgroundJob(
-            type=SEQUENCE_PROPOSAL_JOB_TYPE,
-            payload=asked.model_dump(mode="json"),
+            type=job_type,
+            payload=payload,
             state=BackgroundJobState.RUNNING,
             # Not idempotent: a server's start-up sweep must settle a dead process's
             # row rather than re-run work nobody is waiting for.
@@ -150,7 +274,7 @@ def record_sequence_run(
         def stop() -> bool:
             return live.is_cancelled() or (should_stop is not None and should_stop())
 
-        result = labeling.propose(asked, on_progress=progress, should_stop=stop)
+        settled = work(progress, stop)
     except BaseException as exc:
         settle(
             BackgroundJobOutcome(
@@ -164,13 +288,13 @@ def record_sequence_run(
         raise
     state = (
         BackgroundJobState.CANCELLED
-        if result.outcome is SequenceOutcome.CANCELLED
+        if settled.result.outcome is SequenceOutcome.CANCELLED
         else BackgroundJobState.SUCCEEDED
     )
     settle(
         BackgroundJobOutcome(
             state=state,
-            result={SEQUENCE_PROPOSALS_RESULT_KEY: result.model_dump(mode="json")},
+            result=settled.document,
             processed=live.reported_processed,
             total=live.reported_total,
         )
@@ -184,5 +308,6 @@ def record_sequence_run(
             if total is None
             else SequenceProgress(done=min(live.reported_processed, total), total=total)
         ),
-        result=result,
+        result=settled.result,
+        refresh=settled.changes,
     )

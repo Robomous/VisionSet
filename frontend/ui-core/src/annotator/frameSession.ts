@@ -213,6 +213,35 @@ export class FrameSession {
   }
 
   /**
+   * Rows deleted on a path other than this page's save — an acceptance undone.
+   * Dropped from the record and from the frame on screen. When `quiet` the frame
+   * is rebuilt from the record, as `receive` would; otherwise it is rebuilt from
+   * its own documents without those rows, as `repin` does, so other unsaved work
+   * stays and the next plan neither patches a row that is gone nor creates it
+   * again. Either way the history goes, since its entries may name those rows.
+   */
+  forget(ids: readonly string[], quiet: boolean): void {
+    const gone = new Set(ids);
+    if (!this.state.server.some((one) => gone.has(one.id))) return;
+    const server = this.state.server.filter((one) => !gone.has(one.id));
+    const { asset } = this.state.store.document;
+    if (quiet) {
+      this.set({ ...storesOf(asset, this.schema, server), server, minted: new Map() });
+      return;
+    }
+    const kept = (annotations: ReadonlyMap<string, unknown> | undefined): unknown[] =>
+      [...(annotations?.entries() ?? [])].flatMap(([id, one]) => (gone.has(id) ? [] : [one]));
+    this.set({
+      ...this.state,
+      store: storeOf(asset, this.schema, kept(this.state.store.document.annotations)),
+      scanStore: scanStoreOf(asset, this.schema, kept(this.state.scanStore?.document.annotations)),
+      maskStore: maskStoreOf(asset, this.schema, kept(this.state.maskStore?.document.annotations)),
+      poseStore: poseStoreOf(asset, this.schema, kept(this.state.poseStore?.document.annotations)),
+      server,
+    });
+  }
+
+  /**
    * The annotation query answered.
    *
    * Taken in only when `quiet` — no unsaved work, no save out, nothing in
