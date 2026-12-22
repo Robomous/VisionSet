@@ -104,7 +104,10 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: the wheel measured 3551141 bytes, 12197 bytes over the old ceiling, from the sequence refresh
 #: run, its REST, CLI and MCP surfaces, the editor's correction and undo controls and the
 #: regenerated client, on top of the analytics score views (#1852).
-MAX_WHEEL_BYTES = 3472 * 1024
+#: Raised from 3472 to 3646 KiB ahead of the 0.3.0 release preparation (#2018): the wheel
+#: measured 3555049 bytes, 208317 more than at the last re-base and 279 under the old ceiling.
+#: This is a re-base to 5% headroom: 178455 bytes.
+MAX_WHEEL_BYTES = 3646 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
