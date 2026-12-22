@@ -83,7 +83,7 @@ class PublisherTest(unittest.TestCase):
         project = PYPROJECT["project"]
         self.assertEqual(metadata.publisher, project["authors"][0]["name"])
         self.assertEqual(metadata.license, project["license"])
-        self.assertEqual(metadata.repository, project["urls"]["Homepage"])
+        self.assertEqual(metadata.repository, project["urls"]["Repository"])
         self.assertEqual(DISTRIBUTION, project["name"])
         self.assertIn(CONSOLE_SCRIPT, project["scripts"])
         self.assertEqual(REQUIRES_PYTHON, project["requires-python"])

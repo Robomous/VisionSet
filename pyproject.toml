@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "visionset"
 dynamic = ["version"]
-description = "Open-source, local-first tool for creating, curating, and versioning computer-vision training datasets — with a Physical AI roadmap."
+description = "Open-source image annotation tool for computer vision. Auto-label images locally, version datasets, and export to COCO, YOLO, Pascal VOC and other formats."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -14,7 +14,23 @@ license = "Apache-2.0"
 # MPL-2.0. See THIRD-PARTY-NOTICES.md.
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [{ name = "Robomous" }]
-keywords = ["computer-vision", "datasets", "annotation", "labeling", "physical-ai"]
+keywords = [
+    "computer-vision",
+    "datasets",
+    "annotation",
+    "labeling",
+    "image-annotation",
+    "auto-labeling",
+    "dataset-management",
+    "dataset-versioning",
+    "object-detection",
+    "segmentation",
+    "yolo",
+    "coco",
+    "pascal-voc",
+    "mcp",
+    "physical-ai",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -125,8 +141,11 @@ onnx = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Robomous/VisionSet"
+Homepage = "https://www.visionset.org/"
+Documentation = "https://docs.visionset.org/"
+Repository = "https://github.com/Robomous/VisionSet"
 Issues = "https://github.com/Robomous/VisionSet/issues"
+Changelog = "https://github.com/Robomous/VisionSet/blob/main/CHANGELOG.md"
 
 [project.scripts]
 visionset = "visionset.cli.main:app"
