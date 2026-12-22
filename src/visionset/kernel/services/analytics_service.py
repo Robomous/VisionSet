@@ -97,6 +97,7 @@ from visionset.kernel.services._scope_evidence import (
     ScopeEvidence,
     check_cursor,
     needs_folds,
+    occurrences_by_asset,
     read_cursor,
     refuse_reserved,
 )
@@ -485,10 +486,10 @@ class AnalyticsService:
             As :meth:`resolve_selection`, but for the window.
         """
         _nesting(token)
-        _, chosen = self._selected(token, {})
+        scope, chosen = self._selected(token, {})
         return tuple(
             sorted(
-                self._occurrences(chosen),
+                self._occurrences(self._project_of(scope), chosen),
                 key=lambda ref: (str(ref.asset_id), str(ref.occurrence_id or "")),
             )
         )
@@ -743,22 +744,13 @@ class AnalyticsService:
     def _vectors(self, project_id: UUID) -> _StoredVectors:
         return _StoredVectors(self._workspace, self._embeddings, project_id)
 
-    def _occurrences(self, chosen: set[UUID]) -> list[OccurrenceRef]:
-        found: dict[UUID, list[UUID | None]] = {}
+    def _occurrences(self, project_id: UUID, chosen: set[UUID]) -> list[OccurrenceRef]:
         with self._workspace.unit_of_work() as uow:
-            sources = {
-                asset.source_id
-                for asset in (uow.assets.get(asset_id) for asset_id in chosen)
-                if asset is not None and asset.source_id is not None
-            }
-            for source_id in sources:
-                for occurrence in uow.frame_occurrences.list(source_id):
-                    if occurrence.asset_id in chosen:
-                        found.setdefault(occurrence.asset_id, []).append(occurrence.id)
+            found = occurrences_by_asset(uow, project_id, chosen)
         return [
             OccurrenceRef(asset_id=asset_id, occurrence_id=occurrence_id)
             for asset_id in chosen
-            for occurrence_id in found.get(asset_id, [None])
+            for occurrence_id in found.get(asset_id) or (None,)
         ]
 
 
