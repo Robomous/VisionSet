@@ -207,7 +207,10 @@ There is no WebGL path. WebNN is out of scope.
 Sequence models, whose graphs carry memory from frame to frame, are not part of the model layer.
 Whether published SAM 2.1 and EdgeTAM video exports run on this pinned ONNX Runtime Web, on
 which provider, and what is still unproven is recorded in
-[Temporal ONNX graphs in the browser](temporal-onnx-browser-evaluation.md).
+[Temporal ONNX graphs in the browser](temporal-onnx-browser-evaluation.md). The repository has its
+own SAM 2.1 Hiera-Tiny export with a parity check, in
+[`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/); this package does not
+load it.
 
 ## Failure has a vocabulary
 
