@@ -176,7 +176,8 @@ def propose_sequence(
     runtime refusals) for a connection that cannot run here, INVALID_SEQUENCE_REQUEST
     (no seed, a seed twice), INVALID_SEQUENCE_RANGE, SEQUENCE_LIMIT_EXCEEDED, SOURCE_NOT_SEQUENCE,
     KEYFRAME_SOURCE_MISMATCH, KEYFRAME_CLASS_MISMATCH, ASSET_NOT_JUDGED for a seed nobody
-    judged, PROPOSAL_STALE for another `runtime`. A model with no sequence session is
+    judged, PROMPT_POINT_OUT_OF_BOUNDS for a seed box with no area on its frame,
+    PROPOSAL_STALE for another `runtime`. A model with no sequence session is
     SEQUENCE_SESSION_UNSUPPORTED.
 
     To read statuses pass `proposals.origin` and some `proposals.proposals` unchanged
