@@ -35,6 +35,7 @@ from visionset.kernel.domain import (
     ProposalOrigin,
     RegionExtraction,
     example_bank_revision,
+    proposal_id,
     region_crop,
 )
 from visionset.kernel.errors import EmbeddingInvalid, EmbeddingNotFound, WorkspaceCorrupt
@@ -503,6 +504,53 @@ def test_a_suggested_proposal_is_accepted_through_the_existing_acceptance(rig: S
     )
 
 
+@pytest.mark.parametrize(
+    "floors",
+    [
+        {"minimum_confidence": 0.8},
+        {"minimum_confidence": 0.35},
+        {"minimum_confidence": 0.1, "class_minimum_confidence": {"sign": 0.8}},
+    ],
+)
+def test_a_suggestion_is_held_to_its_own_floor_and_not_the_detectors(
+    rig: Suggest, floors: dict
+) -> None:
+    embedder = _embedder()
+    bank = rig.banked(embedder)
+    origin = ProposalOrigin.model_validate(rig.origin.model_dump() | floors)
+    result = rig.suggest(bank, [_box(6.0)], embedder, min_score=0.5, origin=origin)
+
+    (stored,) = ProposalService(rig.workspace).accept(rig.job_id, origin, result.proposals).written
+
+    (read,) = _labels(rig)
+    assert read == stored
+    assert read.confidence == pytest.approx(0.707107, abs=1e-6)
+    assert read.inference.minimum_confidence == 0.5
+    assert read.derivation.algorithm == SUGGESTION_AGGREGATION
+    assert read.derivation.parameters == {"min_score": 0.5}
+
+
+def test_a_suggestion_cannot_pass_as_the_detectors_score_or_move_its_floor(rig: Suggest) -> None:
+    embedder = _embedder()
+    bank = rig.banked(embedder)
+    (proposal,) = rig.suggest(bank, [_box(6.0)], embedder, min_score=0.5).proposals
+    moved = proposal.scoring.model_copy(update={"min_score": 0.1})
+    below = proposal.scoring.model_copy(update={"min_score": 0.9})
+    content = {name: getattr(proposal, name) for name in ("label_class", "confidence", "geometry")}
+    edited = [
+        proposal.model_copy(update={"scoring": None}),
+        proposal.model_copy(update={"scoring": moved}),
+        proposal.model_copy(
+            update={"scoring": below, "id": proposal_id(rig.origin, **content, scoring=below)}
+        ),
+    ]
+
+    for one in edited:
+        with pytest.raises(ProposalMismatch):
+            ProposalService(rig.workspace).accept(rig.job_id, rig.origin, [one])
+    assert _labels(rig) == []
+
+
 def test_a_forged_bank_carrying_the_real_revision_is_refused(rig: Suggest) -> None:
     embedder = _embedder()
     bank = rig.banked(embedder)
@@ -626,6 +674,11 @@ def test_a_positive_whose_blob_is_gone_is_corrupt(rig: Suggest) -> None:
 
     with pytest.raises(WorkspaceCorrupt):
         rig.suggest(bank, [_box(5.0)], embedder)
+
+
+def _labels(rig: Suggest):
+    with rig.workspace.unit_of_work() as uow:
+        return uow.annotations.list(rig.target.id)
 
 
 def _stored(rig: Suggest, asset: Asset):

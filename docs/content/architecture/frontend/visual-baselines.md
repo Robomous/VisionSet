@@ -39,7 +39,7 @@ locale, the timezone and `deviceScaleFactor`; the container pins the browser.
 image              mcr.microsoft.com/playwright:v1.65.1-noble
 os                 Ubuntu 24.04 LTS
 node               v26.13.1 (the image's; it runs the runner and vite, not the renderer)
-pnpm               12.4.1 (package.json's packageManager)
+pnpm               12.10.1 (package.json's packageManager)
 playwright         1.65.1
 chromium           159.0.8154.6
 deviceScaleFactor  1
@@ -71,7 +71,7 @@ look for the images; the container commands below set it.
 docker run --rm -e CI=true -e VISIONSET_VISUAL=1 \
   -v "$PWD:/repo" -w /repo \
   mcr.microsoft.com/playwright:v1.65.1-noble \
-  bash -lc 'npm install -g pnpm@12.4.1 && pnpm install --frozen-lockfile \
+  bash -lc 'npm install -g pnpm@12.10.1 && pnpm install --frozen-lockfile \
     && pnpm --filter @visionset/annotator --filter @visionset/media --filter @visionset/browser-inference build \
     && pnpm --filter @visionset/ui-core build \
     && cd frontend/app && CI=1 pnpm exec playwright test --project=visual'
@@ -99,7 +99,7 @@ rest byte-identical:
 docker run --rm -e CI=true -e VISIONSET_VISUAL=1 \
   -v "$PWD:/repo" -w /repo \
   mcr.microsoft.com/playwright:v1.65.1-noble \
-  bash -lc 'npm install -g pnpm@12.4.1 && pnpm install --frozen-lockfile \
+  bash -lc 'npm install -g pnpm@12.10.1 && pnpm install --frozen-lockfile \
     && pnpm --filter @visionset/annotator --filter @visionset/media --filter @visionset/browser-inference build \
     && pnpm --filter @visionset/ui-core build \
     && cd frontend/app && CI=1 pnpm exec playwright test --project=visual --update-snapshots'
