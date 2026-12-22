@@ -528,7 +528,9 @@ is a cut on the model's uncalibrated score, not a probability, and clearing it a
 a pre-label is still `pre_labeled`, and a proposal was stored only because it was accepted. `null`
 is not recorded, as for every earlier label, a label accepted from an origin made before floors
 were recorded, and every label a tracking run wrote
-([by class](batches.md#confidence-floors-by-class)).
+([by class](batches.md#confidence-floors-by-class)). For a label accepted from an
+[example suggestion](#suggesting-objects-from-class-examples) it is the suggestion's `min_score`, on
+the same similarity scale as the label's `confidence`, never the detector's floor.
 
 **A composite label records every stage.** When a pipeline made the label - a detector's box
 prompting a segmenter, say - the record carries `components`: the stages in the order they ran,
@@ -571,7 +573,7 @@ one:
 
 | `kind` | Written by | `occurrence_id` | `seeds` | `algorithm` and `parameters` |
 | --- | --- | --- | --- | --- |
-| `model_proposal` | `ProposalService.accept` | `null` | none | none |
+| `model_proposal` | `ProposalService.accept` | `null` | none | none; for an example suggestion, `max_positive_cosine_less_negative_excess` and its `min_score` |
 | `track_proposal` | `TrackService.accept_proposals` | the box's occurrence | none | the run's rule (`greedy_iou_v1`), its association parameters, `mode` and `minimum_confidence` |
 | `interpolation` | `InterpolationService.accept` | the label's occurrence | both keyframes | `linear_v1`, the `timing` and the label's `fraction` |
 | `propagation` | `PropagationService.accept` | the label's occurrence | every seed of the run | `nearest_seed_v1`, the `direction` and the proposal's `rank` |
@@ -1559,10 +1561,14 @@ written: the answer is values, and a suggestion becomes a label only through `Pr
 - **Shape only.** A candidate is filtered by its shape against the pinned class. Keypoint count,
   skeleton and attributes are not checked, so accepting a suggestion may still be refused.
 - **Provenance.** An accepted suggestion is an ordinary model label whose `confidence` is the bank
-  score and whose origin is the detector's; the bank revision and the embedding model are in the
-  suggestion record only, not on the label. Accepting both the detector's own proposal and the
-  suggestion for the same geometry writes the box twice, since the confidence is part of the id; the
-  caller picks one.
+  score and whose origin is the detector's. The origin's floors cut the detector's own scores, so
+  they are not applied to it: each suggestion carries `scoring` (the score's rule and `min_score`),
+  which is part of its id. `accept` holds it to that `min_score`, and the label records it as
+  `inference.minimum_confidence` and in its `derivation` with the rule's name. The bank revision and
+  the embedding model are in the suggestion record only, not on the label. Accepting both the
+  detector's own proposal and the suggestion for the same geometry writes the box twice, since the confidence is part of the id; the
+  caller picks one. So does a `reviewed` acceptance of one suggestion made again under another
+  `min_score`, as for a detector's proposal made again under another floor.
 - **The record** (`ExampleSuggestions`) holds the aggregation name, `min_score`, the bank revision,
   the model identity, the extraction hash, the counts (candidates, each discard, embedded, below
   `min_score`, kept, positives and negatives compared) and, per suggestion, the best positive's

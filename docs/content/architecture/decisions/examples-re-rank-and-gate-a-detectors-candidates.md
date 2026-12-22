@@ -31,9 +31,14 @@ objects might be, but not whether they are the kind this project means. The exam
   re-read in one read snapshot, and the stored bank is the one scored. A vector of another dimension
   than the bank's is `EXAMPLE_MODEL_MISMATCH`. Beyond the dimension the provider is trusted to be the
   declared model, as `EmbeddingService` already trusts it.
-- **Provenance.** An accepted suggestion's label `confidence` is the bank score; the bank revision
-  and model stay in the suggestion record. Accepting both the detector's proposal and the suggestion
-  for one geometry writes it twice (the confidence is in the id), so the caller picks one.
+- **Two scales, never compared.** The origin's floors are cuts on the detector's score. A suggestion
+  names its own rule and `min_score` in `Proposal.scoring`, part of its id, and accepting it checks
+  that floor and not the detector's.
+- **Provenance.** An accepted suggestion's label `confidence` is the bank score. The label's
+  `derivation` names the rule and `min_score`, and `inference.minimum_confidence` is that
+  `min_score`; the bank revision and model stay in the suggestion record. Accepting both the
+  detector's proposal and the suggestion for one geometry writes it twice (the confidence is in the id), so the caller picks one; the same
+  holds for one suggestion made under two values of `min_score`.
   Candidates are filtered by shape only: keypoints, skeleton and attributes are not checked.
 - **Cost.** Banked negatives with a region are re-embedded on every call; nothing is cached.
 - **Bounded.** At most `MAXIMUM_SUGGESTION_CANDIDATES` (100) per call; more is refused.
