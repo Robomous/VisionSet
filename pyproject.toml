@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "visionset"
 dynamic = ["version"]
-description = "Open-source, local-first AI-assisted image annotation and dataset management for computer vision. Version datasets, automate workflows, and export to YOLO and COCO."
+description = "Open-source image annotation tool for computer vision. Auto-label images locally, version datasets, and export to over 20 formats including COCO, YOLO, VOC and CVAT."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
