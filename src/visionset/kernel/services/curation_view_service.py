@@ -8,7 +8,8 @@ Writing a revision is the only way its result changes: ``run`` reruns a query re
 evidence now, component by component, and reports each ``fresh``, ``stale`` or ``missing``:
 
 - ``scope``: the scope's evidence revision, the one an analytics selection token is bound to
-  (a dataset's digest of its members and labels, a release's own id);
+  (a dataset's digest of its members, labels and frame occurrences, a release's own id), and for
+  a release whose members have occurrences also a digest of those;
 - ``algorithm``: a digest of what the kind judges by beyond its spec - versions, the review
   thresholds, the analytics curation digest;
 - ``vectors``, for a spec naming a model: the vector-index identity of the scope's current
@@ -110,7 +111,11 @@ from visionset.kernel.services._analytics_curation import (
     curation_algorithm,
     reads_vectors,
 )
-from visionset.kernel.services._scope_evidence import project_evidence
+from visionset.kernel.services._scope_evidence import (
+    Evidence,
+    occurrences_by_asset,
+    project_evidence,
+)
 from visionset.kernel.services.analytics_service import CATALOGUE, AnalyticsService
 from visionset.kernel.services.quality_service import QualityService
 from visionset.kernel.services.vector_index_service import current_embeddings
@@ -466,7 +471,7 @@ class CurationViewService:
 
     def _recorded(self, project_id: UUID, spec: CurationViewSpec) -> dict[str, str]:
         evidence = project_evidence(self._workspace, project_id, spec.scope)
-        recorded = {_SCOPE: evidence.revision, _ALGORITHM: algorithm_identity(spec)}
+        recorded = {_SCOPE: self._scope_value(spec, evidence), _ALGORITHM: algorithm_identity(spec)}
         if spec.embedding_model is not None:
             recorded[_VECTORS] = self._vectors(
                 project_id, spec, [one.asset_id for one in evidence.members]
@@ -481,13 +486,26 @@ class CurationViewService:
         except (DatasetNotFound, ReleaseNotFound):
             pass
         else:
-            current[_SCOPE] = evidence.revision
+            current[_SCOPE] = self._scope_value(spec, evidence)
             members = [one.asset_id for one in evidence.members]
         if spec.embedding_model is not None:
             current[_VECTORS] = (
                 None if members is None else self._vectors(project_id, spec, members)
             )
         return current
+
+    def _scope_value(self, spec: CurationViewSpec, evidence: Evidence) -> str:
+        """A release never changes, but a later clip can add occurrences of its members."""
+        if spec.scope.kind is not AnalyticsScopeKind.RELEASE:
+            return evidence.revision
+        with self._workspace.unit_of_work() as uow:
+            found = occurrences_by_asset(
+                uow, evidence.project_id, {one.asset_id for one in evidence.members}
+            )
+        if not found:
+            return evidence.revision
+        ids = sorted(str(one) for held in found.values() for one in held)
+        return f"{evidence.revision}+{hashlib.sha256(json.dumps(ids).encode()).hexdigest()}"
 
     def _vectors(self, project_id: UUID, spec: CurationViewSpec, members: Sequence[UUID]) -> str:
         assert spec.embedding_model is not None

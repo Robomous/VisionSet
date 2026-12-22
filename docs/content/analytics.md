@@ -465,8 +465,9 @@ minted, after measuring.
 ## Evidence revisions and selection tokens
 
 A release's evidence revision is its own id, because a release never changes. A dataset's is a
-digest of its members, their content hashes, recorded sizes and modalities, and their labels, so
-it moves whenever the trunk does. A query that compared stored vectors appends `+` and a digest
+digest of its members, their content hashes, recorded sizes and modalities, their labels and their
+frame occurrences, so it moves whenever the trunk does, or a clip or scan sequence is imported that
+shows a member. A query that compared stored vectors appends `+` and a digest
 of which vectors were current, so storing or replacing one moves the revision even of a release;
 a query that read no vector keeps the plain revision.
 It covers each label's provenance, its confidence and whether a person judged it, so a

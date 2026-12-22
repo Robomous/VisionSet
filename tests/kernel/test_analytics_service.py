@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from tests.fixtures.media import write_image
 from tests.fixtures.store_reads import executed_statements
 from tests.kernel.test_annotation_conformance import _CLASSES, ANNOTATED, Fixture, _valid
+from tests.kernel.test_scan_tracks import World as ScanWorld
+from tests.kernel.test_scan_tracks import _cuboid
 from tests.kernel.test_track_service import World
 
 from visionset.kernel import (
@@ -50,8 +52,10 @@ from visionset.kernel.domain.embedding import MAX_EMBEDDING_FIELD_LENGTH
 from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.services import (
     AnalyticsService,
+    BatchService,
     DatasetService,
     IngestService,
+    JobService,
     ProjectService,
     ReleaseService,
     SourceService,
@@ -418,6 +422,77 @@ def test_a_selection_keeps_each_frame_occurrence_of_a_deduplicated_asset(tmp_pat
     (frozen,) = service.query(_query(AnalyticsScopeKind.RELEASE, release.id)).buckets
     page = service.resolve_selection(frozen.selection.token)
     assert [(ref.asset_id, ref.occurrence_id) for ref in page.items] == expected
+    world.workspace.close()
+
+
+def _rows(service: AnalyticsService, query: AnalyticsQuery) -> list[tuple[UUID, UUID | None]]:
+    (car,) = service.query(query).buckets
+    page = service.resolve_selection(car.selection.token)
+    return [(ref.asset_id, ref.occurrence_id) for ref in page.items]
+
+
+def test_a_frame_two_clips_share_keeps_every_occurrence_whatever_else_is_selected(
+    tmp_path: Path,
+) -> None:
+    world = World(tmp_path)
+    first, second = world.clip((0,)), world.clip((0, 1))
+    shared, own = first.at(0).asset_id, second.at(1).asset_id
+    (job,) = world.working(first.batch_id)
+    world.box(job, shared)
+    world.jobs.complete(job.id)
+    world.batches.complete(first.batch_id)
+    DatasetService(world.workspace).promote(first.batch_id)
+    dataset_id = ProjectService(world.workspace).get_dataset(world.project.id).id
+    service = AnalyticsService(world.workspace)
+    query = _query(AnalyticsScopeKind.DATASET, dataset_id)
+    both = {(shared, first.at(0).id), (shared, second.at(0).id)}
+
+    alone = _rows(service, query)
+    assert len(alone) == 2 and set(alone) == both
+
+    (job,) = world.working(second.batch_id)
+    world.box(job, own)
+    world.jobs.complete(job.id)
+    world.batches.complete(second.batch_id)
+    DatasetService(world.workspace).promote(second.batch_id)
+    together = _rows(service, query)
+    assert len(together) == 3 and set(together) == both | {(own, second.at(1).id)}
+    world.workspace.close()
+
+
+def test_an_imported_scan_sequence_resolves_to_every_occurrence(tmp_path: Path) -> None:
+    world = ScanWorld(tmp_path)
+    run = world.scans([("s0", 0, [_cuboid(0.0)]), ("s1", 0, []), ("s2", 2, [_cuboid(2.0)])])
+    assert run.batch_id is not None
+    job = world.working(run.batch_id)
+    JobService(world.workspace).complete(job.id)
+    BatchService(world.workspace).complete(run.batch_id)
+    DatasetService(world.workspace).promote(run.batch_id)
+    dataset_id = ProjectService(world.workspace).get_dataset(world.project.id).id
+    occurrences = world.sources.occurrences(world.sequence().id)
+
+    rows = _rows(AnalyticsService(world.workspace), _query(AnalyticsScopeKind.DATASET, dataset_id))
+
+    assert len(rows) == 3 and set(rows) == {(o.asset_id, o.id) for o in occurrences}
+    world.workspace.close()
+
+
+def test_a_clip_reusing_a_frame_makes_a_dataset_selection_token_stale(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    clip = world.clip((0,))
+    (job,) = world.working(clip.batch_id)
+    world.box(job, clip.at(0).asset_id)
+    world.jobs.complete(job.id)
+    world.batches.complete(clip.batch_id)
+    DatasetService(world.workspace).promote(clip.batch_id)
+    dataset_id = ProjectService(world.workspace).get_dataset(world.project.id).id
+    service = AnalyticsService(world.workspace)
+    (car,) = service.query(_query(AnalyticsScopeKind.DATASET, dataset_id)).buckets
+
+    world.clip((0, 1))
+
+    with pytest.raises(AnalyticsSelectionStale):
+        service.resolve_selection(car.selection.token)
     world.workspace.close()
 
 

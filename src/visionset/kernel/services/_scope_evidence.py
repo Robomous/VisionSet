@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
@@ -113,11 +114,13 @@ class ScopeEvidence:
 
     def _dataset(self, dataset_id: UUID) -> Evidence:
         members: list[Member] = []
-        lines: list[tuple[str, str, list[int | str | None], list[_Line]]] = []
+        lines: list[tuple[str, str, list[int | str | None], list[_Line], list[str]]] = []
         jobs: dict[UUID, AnnotationJob | None] = {}
         with self._workspace.unit_of_work() as uow:
             dataset = self._datasets.require_dataset(uow, dataset_id)
-            for asset in assets_of(uow, dataset):
+            assets = list(assets_of(uow, dataset))
+            occurrences = occurrences_by_asset(uow, dataset.project_id, {a.id for a in assets})
+            for asset in assets:
                 found = uow.annotations.list(asset.id)
                 labels = tuple(
                     Label(
@@ -155,6 +158,7 @@ class ScopeEvidence:
                             ),
                             key=lambda line: line[0],
                         ),
+                        sorted(map(str, occurrences.get(asset.id, []))),
                     )
                 )
         document = {"dataset": str(dataset.id), "members": sorted(lines, key=lambda line: line[0])}
@@ -205,6 +209,21 @@ class ScopeEvidence:
             schema_version=manifest.schema_version,
             classes=tuple(sorted(one.name for one in manifest.classes)),
         )
+
+
+def occurrences_by_asset(
+    uow: UnitOfWork, project_id: UUID, asset_ids: Collection[UUID]
+) -> dict[UUID, list[UUID]]:
+    """The frame occurrences of each of ``asset_ids`` that any sequence shows.
+
+    Read once per source, since ``occurrences_of`` would be a query per asset.
+    """
+    found: dict[UUID, list[UUID]] = {}
+    for source in uow.sources.list(project_id):
+        for occurrence in uow.frame_occurrences.list(source.id):
+            if occurrence.asset_id in asset_ids:
+                found.setdefault(occurrence.asset_id, []).append(occurrence.id)
+    return found
 
 
 def project_evidence(

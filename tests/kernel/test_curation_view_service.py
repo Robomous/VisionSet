@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 from tests.fixtures.curation import MODEL, VECTORS, CurationWorld, curation_world
+from tests.kernel.test_track_service import World
 
 from visionset.kernel import (
     CurationItemNotFound,
@@ -35,6 +36,7 @@ from visionset.kernel.domain import (
     CurationFreshness,
     CurationItemStatus,
     CurationViewMode,
+    CurationViewSpec,
     NearDuplicateQuery,
     SplitLeakageQuery,
     SubsetParameters,
@@ -332,6 +334,42 @@ def test_a_label_added_or_removed_makes_the_scope_stale(
     assert restored.freshness is CurationFreshness.FRESH
     assert _statuses(after_remove)["scope"] is CurationFreshness.STALE
     assert after_remove.revision == before.revision
+
+
+@pytest.mark.parametrize("kind", ["dataset", "release"])
+def test_a_clip_reusing_a_frame_makes_a_view_stale_until_it_is_run_again(
+    tmp_path: Path, kind: str
+) -> None:
+    clips = World(tmp_path)
+    clip = clips.clip((0,))
+    (job,) = clips.working(clip.batch_id)
+    clips.box(job, clip.at(0).asset_id)
+    clips.jobs.complete(job.id)
+    clips.batches.complete(clip.batch_id)
+    DatasetService(clips.workspace).promote(clip.batch_id)
+    scope_id = ProjectService(clips.workspace).get_dataset(clips.project.id).id
+    if kind == "release":
+        scope_id = ReleaseService(clips.workspace).publish(scope_id, "v1").id
+    views = CurationViewService(clips.workspace)
+    spec = {
+        "kind": "analytics_selection",
+        "scope": {"kind": kind, "id": str(scope_id)},
+        "parameters": {"metric": "class_counts", "bucket": "car"},
+    }
+    views.create(clips.project.id, "cars", CurationViewSpec.model_validate(spec))
+    views.run(clips.project.id, "cars")
+    before = views.show(clips.project.id, "cars")
+
+    later = clips.clip((0, 1))
+    after = views.show(clips.project.id, "cars")
+    views.run(clips.project.id, "cars")
+    rerun = views.show(clips.project.id, "cars")
+
+    assert before.freshness is CurationFreshness.FRESH
+    assert _statuses(after) == {"scope": "stale", "algorithm": "fresh"}
+    assert rerun.freshness is CurationFreshness.FRESH
+    assert {one.occurrence_id for one in rerun.items} == {clip.at(0).id, later.at(0).id}
+    clips.workspace.close()
 
 
 def test_a_stored_vector_makes_a_vector_view_stale_and_nothing_else(
