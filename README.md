@@ -27,7 +27,7 @@ and MCP server all run on one Python SDK and ship in a single `pip` package.
 A quick 1-minute demo of the 0.2.0 release: an AI agent takes raw street footage through
 auto-labeling, click-assisted review and a versioned release, exported for YOLO26 training.
 
-[![Play the VisionSet 0.2.0 quick demo on YouTube](https://raw.githubusercontent.com/Robomous/VisionSet/main/docs/public/screenshots/demo-video-0.2.0.jpg)](https://youtu.be/NkKd8r91XZo)
+[![Play the VisionSet 0.2.0 quick demo on YouTube](https://raw.githubusercontent.com/Robomous/VisionSet/6c35d0f78f2ca8bf8ebb3a0b23f425f83e027951/docs/public/screenshots/demo-video-0.2.0.jpg)](https://youtu.be/NkKd8r91XZo)
 
 **[▶ Watch the demo on YouTube](https://youtu.be/NkKd8r91XZo)**
 
