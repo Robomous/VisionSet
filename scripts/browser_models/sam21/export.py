@@ -10,7 +10,7 @@ build rather than warning:
   3. build the model on the CPU, through upstream's own strict, `weights_only` loader
   4. export each module in `wrapper.py` with the TorchScript tracer at opset 17
   5. assert every graph's names, dtypes, shapes, opset and size ceiling, then run each one under
-     ONNX Runtime at two sizes of its dynamic axes
+     ONNX Runtime, at two or more sizes where it has dynamic axes
   6. write LICENSE, PROVENANCE.md and build-report.json beside the graphs
 
 The output directory is replaced as a whole and only once every assertion has passed.
@@ -92,7 +92,7 @@ class Graph:
     inputs: tuple[Tensor, ...]
     outputs: tuple[Tensor, ...]
     # The sizes the runtime check binds the dynamic axes to; the first is also the traced one.
-    sizes: tuple[dict[str, int], ...] = field(default=({}, {}))
+    sizes: tuple[dict[str, int], ...] = field(default=({},))
 
     @property
     def filename(self) -> str:

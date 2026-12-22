@@ -37,8 +37,8 @@ The checkpoint URL names no revision, so the hash is the pin. Size and hash are 
 ## Graphs
 
 Batch is 1. Everything is `float32` except `memory_slots`, which is `int64`. The named axes are
-dynamic and at least 1; every other axis is fixed. `export.py` asserts all of it, runs each graph
-at two or more sizes, and refuses a graph over its size ceiling.
+dynamic and at least 1; every other axis is fixed. `export.py` asserts all of it, runs every graph
+once and the two with dynamic axes at two or more sizes, and refuses a graph over its size ceiling.
 
 | Graph | Inputs | Outputs |
 | --- | --- | --- |
@@ -80,7 +80,9 @@ attention.
 ## Parity
 
 `parity.py` tracks a 12-frame synthetic clip (`fixture.py`) from five seeds: a mask, a box, one
-point, a positive with a negative point, and a mask tracked backward. A failed gate prints
+point, a positive with a negative point, and a mask tracked backward. A sixth case, seeded by one
+point, tracks an object that is gone from frames 4 to 7 and then returns, which takes the graphs
+through a negative object score. A failed gate prints
 `GATE FAILURE`, records `"status": "fail"`, removes `reference.json` and exits 1.
 
 **Per graph**, ONNX Runtime against the eager module on the same inputs, largest absolute
@@ -102,14 +104,18 @@ its own memory:
 | `low_res_mask` logits | 0.05 |
 | `object_pointer`, `object_score_logits`, `memory_features` | 5e-3, 1e-2, 1e-2 |
 | Lowest frame IoU | at least 0.99 |
-| Empty masks | none |
+| Smallest mask where the object is present | 1,000 px of the 256 x 256 mask |
+| Frames with a negative object score | the ones the clip hides the object in, on both sides |
 
-The logit gate is the strict one: a bank with its spatial axes swapped can still score an IoU
+The mask floor is there for the IoU gate: at 1,000 px, 0.99 allows about ten differing pixels, and a
+click that caught only a small part of the object would leave one or two. The logit gate is still
+the strict one: a bank with its spatial axes swapped can still score an IoU
 above 0.99 on this clip while its logits move by more than 20.
 
 ### Not covered
 
 - WebGPU, or any browser. Python ONNX Runtime on the CPU is the only runtime measured here.
-- Tracking quality on real footage. The clip is synthetic and its object is never hidden.
+- Tracking quality on real footage. The clip is synthetic, and its object is there or gone, never partly
+  hidden.
 - Several seeded frames, corrections on a tracked frame, or more than 11 pointers in the bank.
 - `SAM2VideoPredictor`'s bfloat16 memories and its CUDA hole filling. The reference is float32.

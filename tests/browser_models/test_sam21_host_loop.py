@@ -14,7 +14,9 @@ from scripts.browser_models.sam21 import export, fixture, host_loop, parity  # n
 
 
 def test_the_clip_is_the_one_the_tolerances_were_measured_on() -> None:
-    assert len(fixture.clip()) == fixture.NUM_FRAMES
+    present, leaving = fixture.clips()
+    assert len(present) == len(leaving) == fixture.NUM_FRAMES
+    assert [i for i, frame in enumerate(leaving) if not frame.mask.any()] == [4, 5, 6, 7]
 
 
 def test_the_bank_grows_with_the_frames_that_exist() -> None:
@@ -66,7 +68,9 @@ def _passing_comparison() -> dict[str, Any]:
     return {
         "max_abs_diff": dict.fromkeys(parity.SEQUENCE_TOLERANCES, 0.0),
         "lowest_frame_iou": 1.0,
-        "fewest_lit_pixels": 10,
+        "fewest_lit_pixels": parity.MASK_PIXELS_MINIMUM,
+        "absent_frames_upstream": [],
+        "absent_frames": [],
     }
 
 
@@ -80,8 +84,28 @@ def test_every_sequence_gate_can_fail() -> None:
             (failure,) = parity.sequence_gate_failures("case", comparison)
             assert output in failure
 
-    for key, bad in (("lowest_frame_iou", 0.989), ("fewest_lit_pixels", 0)):
+    for key, bad in (
+        ("lowest_frame_iou", 0.989),
+        ("fewest_lit_pixels", parity.MASK_PIXELS_MINIMUM - 1),
+        ("absent_frames_upstream", [4]),
+        ("absent_frames", [4]),
+    ):
         assert len(parity.sequence_gate_failures("case", _passing_comparison() | {key: bad})) == 1
+
+
+def test_an_absent_object_is_compared_by_score_and_not_by_overlap() -> None:
+    def result(score: float) -> host_loop.FrameResult:
+        mask = np.full((1, 1, 256, 256), 1.0 if score > 0 else -1024.0, np.float32)
+        return host_loop.FrameResult(mask, np.zeros(1), np.array([[score]]), np.zeros(1))
+
+    leaves = {0: result(5.0), 1: result(-5.0)}
+    comparison = parity.compare_sequences(leaves, leaves)
+    assert parity.sequence_gate_failures("case", comparison, [1]) == []
+    assert len(parity.sequence_gate_failures("case", comparison)) == 2
+
+    stays = {0: result(5.0), 1: result(5.0)}
+    failures = parity.sequence_gate_failures("case", parity.compare_sequences(leaves, stays), [1])
+    assert any("absent_frames []" in failure for failure in failures)
 
 
 def test_every_graph_output_is_gated_and_a_missing_one_fails() -> None:

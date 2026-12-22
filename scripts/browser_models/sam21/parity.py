@@ -23,7 +23,7 @@ import hashlib
 import json
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -65,6 +65,8 @@ SEQUENCE_TOLERANCES: dict[str, float] = {
     "memory_features": 1e-2,
 }
 FRAME_IOU_MINIMUM = 0.99
+# At this size the IoU gate allows about ten differing pixels; far below it, one or two.
+MASK_PIXELS_MINIMUM = 1000
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,7 @@ class Case:
     seed: Seed
     seed_frame: int
     reverse: bool = False
+    leaves: bool = False  # the object is gone from `fixture.ABSENT_FRAMES`
 
 
 def build_cases(clip: list[fixture.Frame]) -> tuple[Case, ...]:
@@ -89,6 +92,7 @@ def build_cases(clip: list[fixture.Frame]) -> tuple[Case, ...]:
             0,
         ),
         Case("mask, backward", Seed(mask=last), len(clip) - 1, reverse=True),
+        Case("object leaves and returns", Seed(points=((200, 350),), labels=(1,)), 0, leaves=True),
     )
 
 
@@ -105,12 +109,19 @@ def mask_iou(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.logical_and(a_lit, b_lit).sum() / union) if union else 0.0
 
 
+def absent_frames(results: dict[int, FrameResult]) -> list[int]:
+    return [f for f, result in results.items() if not result.object_score_logits[0, 0] > 0]
+
+
 def compare_sequences(
     expected: dict[int, FrameResult], actual: dict[int, FrameResult]
 ) -> dict[str, Any]:
     if list(expected) != list(actual):
         raise AssertionError(f"frames differ: {list(expected)} and {list(actual)}")
     pairs = [(expected[frame], actual[frame]) for frame in expected]
+    absent = absent_frames(expected), absent_frames(actual)
+    # An absent object has logits to compare but no mask to overlap.
+    present = [pair for frame, pair in zip(expected, pairs, strict=True) if frame not in absent[0]]
     return {
         "frames": len(pairs),
         "max_abs_diff": {
@@ -120,11 +131,15 @@ def compare_sequences(
             )
             for name in SEQUENCE_TOLERANCES
         },
-        "lowest_frame_iou": min(mask_iou(e.low_res_mask, a.low_res_mask) for e, a in pairs),
+        "lowest_frame_iou": min(
+            (mask_iou(e.low_res_mask, a.low_res_mask) for e, a in present), default=0.0
+        ),
         "differing_pixels": sum(
             int(((e.low_res_mask > 0) != (a.low_res_mask > 0)).sum()) for e, a in pairs
         ),
-        "fewest_lit_pixels": min(int((a.low_res_mask > 0).sum()) for _, a in pairs),
+        "fewest_lit_pixels": min((int((a.low_res_mask > 0).sum()) for _, a in present), default=0),
+        "absent_frames_upstream": absent[0],
+        "absent_frames": absent[1],
     }
 
 
@@ -143,7 +158,9 @@ def graph_gate_failures(worst: dict[str, dict[str, float]]) -> list[str]:
     return failures
 
 
-def sequence_gate_failures(name: str, comparison: dict[str, Any]) -> list[str]:
+def sequence_gate_failures(
+    name: str, comparison: dict[str, Any], expected_absent: Sequence[int] = ()
+) -> list[str]:
     failures = []
     for output, tolerance in SEQUENCE_TOLERANCES.items():
         diff = comparison["max_abs_diff"][output]
@@ -153,8 +170,12 @@ def sequence_gate_failures(name: str, comparison: dict[str, Any]) -> list[str]:
         failures.append(
             f"{name}: lowest frame IoU {comparison['lowest_frame_iou']:.6f} < {FRAME_IOU_MINIMUM}"
         )
-    if comparison["fewest_lit_pixels"] == 0:
-        failures.append(f"{name}: a frame's mask is empty")
+    lit = comparison["fewest_lit_pixels"]
+    if not lit >= MASK_PIXELS_MINIMUM:
+        failures.append(f"{name}: a mask has {lit} pixels, under {MASK_PIXELS_MINIMUM}")
+    for side in ("absent_frames_upstream", "absent_frames"):
+        if comparison[side] != list(expected_absent):
+            failures.append(f"{name}: {side} {comparison[side]}, expected {list(expected_absent)}")
     return failures
 
 
@@ -165,24 +186,25 @@ def _to_numpy(value: Any) -> np.ndarray:
 class UpstreamTracker:
     """`track_step` driven the way `SAM2VideoPredictor` drives it, in float32."""
 
-    def __init__(self, model: Any, pixels: list[np.ndarray]) -> None:
-        import torch
-
+    def __init__(self, model: Any) -> None:
         self.model = model
-        self.num_frames = len(pixels)
-        with torch.no_grad():
-            self.features = [
-                model._prepare_backbone_features(model.forward_image(torch.from_numpy(p)))[1:]
-                for p in pixels
-            ]
+        self._features: dict[int, Any] = {}
 
-    def track(self, case: Case) -> dict[int, FrameResult]:
+    def _encode(self, pixels: np.ndarray) -> Any:
+        import torch
+
+        if id(pixels) not in self._features:
+            backbone = self.model.forward_image(torch.from_numpy(pixels))
+            self._features[id(pixels)] = self.model._prepare_backbone_features(backbone)[1:]
+        return self._features[id(pixels)]
+
+    def track(self, case: Case, pixels: list[np.ndarray]) -> dict[int, FrameResult]:
         import torch
 
         with torch.no_grad():
-            return self._track(case)
+            return self._track(case, pixels)
 
-    def _track(self, case: Case) -> dict[int, FrameResult]:
+    def _track(self, case: Case, pixels: list[np.ndarray]) -> dict[int, FrameResult]:
         import torch
         import torch.nn.functional as F
 
@@ -191,8 +213,8 @@ class UpstreamTracker:
             "non_cond_frame_outputs": {},
         }
         results = {}
-        for frame in host_loop.tracking_order(case.seed_frame, self.num_frames, case.reverse):
-            features, positions, sizes = self.features[frame]
+        for frame in host_loop.tracking_order(case.seed_frame, len(pixels), case.reverse):
+            features, positions, sizes = self._encode(pixels[frame])
             seeded = frame == case.seed_frame
             points = mask = None
             if seeded and case.seed.mask is not None:
@@ -212,7 +234,7 @@ class UpstreamTracker:
                 points,
                 mask,
                 history,
-                self.num_frames,
+                len(pixels),
                 track_in_reverse=case.reverse,
                 run_mem_encoder=not seeded,
             )
@@ -294,9 +316,14 @@ def run_parity(artifacts_dir: Path, log: Callable[[str], None] = print) -> dict[
     model_dir = artifacts_dir / export_module.MODEL_ID
     _, checkpoint_path = export_module.ensure_sources(artifacts_dir)
 
-    clip = fixture.clip()
+    clip, leaving = fixture.clips()
     pixels = [host_loop.preprocess(frame.image) for frame in clip]
-    upstream = UpstreamTracker(export_module.build_model(checkpoint_path), pixels)
+    # Every array lives as long as this call, so both runners may key what they encode by identity.
+    leaving_pixels = [
+        shared if frame is original else host_loop.preprocess(frame.image)
+        for shared, original, frame in zip(pixels, clip, leaving, strict=True)
+    ]
+    upstream = UpstreamTracker(export_module.build_model(checkpoint_path))
     run = GraphRunner(
         model_dir, export_module.build_modules(export_module.build_model(checkpoint_path))
     )
@@ -304,15 +331,20 @@ def run_parity(artifacts_dir: Path, log: Callable[[str], None] = print) -> dict[
     cases, reference_cases, failures = [], [], []
     for case in build_cases(clip):
         start = time.time()
-        actual = host_loop.track(run, pixels, case.seed, case.seed_frame, case.reverse)
-        comparison = compare_sequences(upstream.track(case), actual)
-        failures += sequence_gate_failures(case.name, comparison)
+        frames = leaving_pixels if case.leaves else pixels
+        actual = host_loop.track(run, frames, case.seed, case.seed_frame, case.reverse)
+        comparison = compare_sequences(upstream.track(case, frames), actual)
+        failures += sequence_gate_failures(
+            case.name, comparison, fixture.ABSENT_FRAMES if case.leaves else ()
+        )
         cases.append({"name": case.name, **comparison})
         reference_cases.append({"name": case.name, "frames": _reference_frames(actual)})
         diffs = " ".join(f"{k}={v:.1e}" for k, v in comparison["max_abs_diff"].items())
         log(
             f"[{case.name}] {diffs} | lowest frame IoU={comparison['lowest_frame_iou']:.6f} "
-            f"differing px={comparison['differing_pixels']} ({time.time() - start:.0f}s)"
+            f"differing px={comparison['differing_pixels']} smallest mask="
+            f"{comparison['fewest_lit_pixels']} absent={comparison['absent_frames']} "
+            f"({time.time() - start:.0f}s)"
         )
 
     for graph, outputs in run.worst.items():
@@ -365,6 +397,7 @@ def write_results(model_dir: Path, result: dict[str, Any]) -> str:
             "graph_max_abs_diff": GRAPH_TOLERANCES,
             "sequence_max_abs_diff": SEQUENCE_TOLERANCES,
             "frame_iou_minimum": FRAME_IOU_MINIMUM,
+            "mask_pixels_minimum": MASK_PIXELS_MINIMUM,
         },
         "gate_failures": result["gate_failures"],
         "graphs": result["graphs"],
