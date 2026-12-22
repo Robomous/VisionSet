@@ -8,8 +8,8 @@ there is no default threshold, and the caller names ``min_score``.
 
 The result is values only. A suggested proposal is an ordinary
 :class:`~visionset.kernel.domain.proposals.Proposal` whose ``confidence`` is the score and
-whose id is derived against the origin the caller supplied, so accepting it is the existing
-acceptance and nothing here is stored.
+whose ``scoring`` names the rule and ``min_score``. Its id is derived against the origin the
+caller supplied, so accepting it is the existing acceptance and nothing here is stored.
 """
 
 from __future__ import annotations

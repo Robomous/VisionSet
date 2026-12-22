@@ -966,6 +966,7 @@ from visionset.kernel.domain.proposals import (
     AcceptIntent,
     Proposal,
     ProposalOrigin,
+    SimilarityScoring,
     proposal_id,
     proposal_matches,
 )
@@ -2507,6 +2508,7 @@ __all__ = [
     "Proposal",
     "OriginComponent",
     "ProposalOrigin",
+    "SimilarityScoring",
     "IMAGE_INPUT",
     "ROLE_PORTS",
     "RUNNABLE_PIPELINES",

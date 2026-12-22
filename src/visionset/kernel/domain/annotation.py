@@ -126,6 +126,8 @@ class InferenceProvenance(BaseModel):
     #: The score floor this label cleared when a pre-label run or a proposal
     #: acceptance wrote it: the floor of its class if the request set one, else the
     #: run's own. A cut on an uncalibrated model score, never a probability.
+    #: On the scale of the label's ``confidence``: for one ranked by reviewed
+    #: examples it is the least similarity kept, and ``derivation`` names the rule.
     #: ``None`` when not recorded.
     minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     #: The stages of a composite pipeline, in the order they ran, the last being
