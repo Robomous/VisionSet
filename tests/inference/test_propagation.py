@@ -1143,6 +1143,14 @@ def test_a_second_object_stays_apart_from_a_dropped_keyframes_labels(long: World
     long.service.accept(long.job.id, again.proposals.origin, [seven])
 
 
+def test_an_origin_sent_back_without_its_earlier_seeds_is_refused(long: World) -> None:
+    _, refreshed, _ = dropped_keyframe(long, replaced=True)
+    forgetful = refreshed.origin.model_copy(update={"earlier_seeds": ()})
+
+    with pytest.raises(ProposalMismatch):
+        long.service.review(long.job.id, forgetful, refreshed.proposals)
+
+
 def test_an_origin_without_earlier_seeds_keeps_the_ids_it_had(long: World) -> None:
     proposed = long.propose([long.seed(1)], FORWARD, end=3)
     one = proposed.proposals[0]
