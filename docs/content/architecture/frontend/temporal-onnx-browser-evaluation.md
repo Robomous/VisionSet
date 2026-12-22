@@ -47,8 +47,8 @@ attention graph and a decoder only, no memory encoder), `auiphc/sam2.1-tiny-vide
 `square-zero-labs` graphs again plus int8 variants), `diarizeapp/`, `obraia/` and `jax-image-tools/`
 SAM 2.1 Tiny repositories, the `diffusionstudio` small, base-plus and large fp16 exports, and
 `onnx-community/sam3-tracker-ONNX` (a 1.9 GB fp32 encoder, over the size this evaluation downloads).
-Larger SAM 2.1 variants were not evaluated. Exporting SAM 2.1 ourselves was not needed, because
-a Tiny export already exists, and is an [open step](#open-steps) for ownership rather than for evidence.
+Larger SAM 2.1 variants were not evaluated. Every graph measured on this page is a third party's:
+the repository's [own SAM 2.1 Tiny export](#open-steps) came later and has not been run in a browser.
 
 The `square-zero-labs` repository's README describes the tracking loop an application must write
 around its graphs: a memory bank of fixed shape (up to 7 frame memories, the conditioning memory,
@@ -256,16 +256,22 @@ in three at the first run. No wrong numbers were returned in any failing case.
 - **ONNX Runtime Web other than 1.29.0.** Including 1.30 or later.
 - **Provenance and licence of the weights.** Repository tags say Apache-2.0 or MIT. No export was
   rebuilt from its upstream checkpoint or compared against it by this evaluation, and none was
-  admitted.
+  admitted. The [repository's own export](#open-steps) is compared with its upstream, and is not
+  admitted either.
 - **Larger models.** Small, base-plus and large SAM 2.1, and SAM 3 trackers.
 
 ## Open steps
 
-1. **Own the export.** A reproducible export of SAM 2.1 Hiera-Tiny (or EdgeTAM) from the pinned
-   upstream checkpoint with a parity check against the eager model, in the way
-   [`scripts/browser_models/efficientsam/`](../../../../scripts/browser_models/efficientsam/) does
-   for EfficientSAM-Ti. A third-party export is evidence that a graph is possible, not something to
-   download from a catalog. Not started, because a Tiny export exists and was small enough to test.
+1. **Own the export.** Done for SAM 2.1 Hiera-Tiny:
+   [`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/) exports it from the
+   pinned upstream checkpoint, and its parity check fails unless the graphs match upstream over a
+   12-frame synthetic clip, on ONNX Runtime Python on the CPU. The README there is the graph contract. It differs from the
+   graphs measured above: the memory bank has a variable length and holds only the memories that
+   exist, as upstream's does, where the third-party export takes a fixed one padded by
+   duplication; a seed can be a mask as well as points; and the pointer encoding is inside
+   `memory_attention`. No browser has run these graphs, and how WebGPU copes with an attention
+   input that grows over the first frames is unmeasured. Nothing loads or publishes them: where
+   191 MB of graphs would be hosted, and what download is acceptable, is still open.
 2. **Quality against the server path.** Run a real clip through a JavaScript port of the bank
    assembly and compare masks with the admitted server-side driver, using the same generated
    fixture and gates as [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation).
