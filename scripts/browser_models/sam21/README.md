@@ -13,7 +13,7 @@ uv run python scripts/browser_models/sam21/parity.py
 Output goes to `frontend/browser-inference/model-artifacts/sam2.1-hiera-tiny/`, which is
 git-ignored. `--artifacts-dir` moves it, to another ignored location only. The upstream checkout
 and the checkpoint are cached beside it and verified again on every run. Everything runs on the
-CPU.
+CPU; the parity check, and the test that repeats it, take about six minutes on a desktop one.
 
 | File | Holds |
 | --- | --- |
