@@ -1004,10 +1004,12 @@ a propagation after a person edits, deletes or adds one of its keyframes, and wr
 run being corrected. A label accepted from this run and edited since is a keyframe of the same
 object, and the kernel adds it whether or not `seeds` names it, while it keeps the run's class, sits
 on a judged frame and was not one of the run's `known` labels; when it cannot seed, or takes the
-seeds past the limit, the refresh is refused and nothing is carried. It returns a
-`PropagationRefresh`: a proposal set against a new origin, the
-`affected` occurrences, `carried` (each kept proposal's old id mapped to its new one) and
-`superseded`. Every surface asks it through `SequenceLabeling.refresh`
+seeds past the limit, the refresh is refused and nothing is carried. A keyframe deleted, replaced or
+left out of `seeds` is recorded in the new origin's `earlier_seeds`, so a label accepted from it is
+still this object's in every later refresh: editing it is a correction, and a suggestion on its
+frame reads `already_propagated`. It returns a `PropagationRefresh`: a proposal set against a new
+origin, the `affected` occurrences, `carried` (each kept proposal's old id mapped to its new one)
+and `superseded`. Every surface asks it through `SequenceLabeling.refresh`
 ([one contract](#one-contract-for-every-operation)): REST queues it, the CLI's `sequence refresh`
 and MCP's `refresh_sequence_proposals` run it inline, and each records an
 `annotation.sequence_refresh` run that `run(job_id, run_id)` reads with its `refresh` changes.

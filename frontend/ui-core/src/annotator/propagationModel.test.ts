@@ -271,6 +271,7 @@ const SET = {
     runtime: "transformers",
     algorithm: "nearest_seed_v1",
     known: [],
+    earlier_seeds: [],
   },
   proposals: [proposal("p4", 4), proposal("p5", 5), proposal("p5b", 5, 1), proposal("p7", 7)],
   skipped: [],

@@ -63,6 +63,7 @@ class SequenceOrigin(TypedDict):
     runtime: str | None
     algorithm: str
     known: list[str]
+    earlier_seeds: list[str]
 
 
 @closed
@@ -166,6 +167,7 @@ def origin(value: PropagationOrigin) -> SequenceOrigin:
         "runtime": value.runtime,
         "algorithm": value.algorithm,
         "known": [str(one) for one in value.known],
+        "earlier_seeds": [str(one) for one in value.earlier_seeds],
     }
 
 

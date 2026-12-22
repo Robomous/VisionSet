@@ -119,6 +119,7 @@ const ORIGIN = {
   runtime: "transformers",
   algorithm: "nearest_seed_v1",
   known: [],
+  earlier_seeds: [],
 };
 
 function proposal(position: number) {

@@ -934,7 +934,7 @@ export const checkPropagationDirection: Check<Schemas["PropagationDirection"]> =
   /*#__PURE__*/ oneOf(["forward", "backward", "bidirectional"] as const);
 
 export const checkPropagationOriginBody: Check<Schemas["PropagationOriginBody"]> =
-  /*#__PURE__*/ object({ "algorithm": [true, isString], "connection_id": [true, isString], "direction": [true, checkPropagationDirection], "end": [true, isInteger], "job_id": [true, isString], "known": [true, arrayOf(isString)], "label_class": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "runtime": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "seeds": [true, arrayOf(checkKeyframeBody)], "source_id": [true, isString], "start": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "algorithm": [true, isString], "connection_id": [true, isString], "direction": [true, checkPropagationDirection], "earlier_seeds": [false, arrayOf(isString)], "end": [true, isInteger], "job_id": [true, isString], "known": [true, arrayOf(isString)], "label_class": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "runtime": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "seeds": [true, arrayOf(checkKeyframeBody)], "source_id": [true, isString], "start": [true, isInteger] } as const);
 
 export const checkSkippedOccurrenceOut: Check<Schemas["SkippedOccurrenceOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "occurrence_id": [true, isString], "position": [true, isInteger], "progress": [true, either([checkAssetProgress, isNull] as const)] } as const);

@@ -97,6 +97,7 @@ class SequenceOriginInput(BaseModel):
     runtime: str | None
     algorithm: str
     known: list[UUID]
+    earlier_seeds: list[UUID] = Field(default_factory=list)
 
 
 class SequenceProposalInput(BaseModel):

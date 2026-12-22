@@ -151,6 +151,8 @@ class PropagationPlan:
     skipped: tuple[SkippedOccurrence, ...]
     #: Confirmed labels of the class in the range that are not seeds, ascending.
     known: tuple[UUID, ...] = ()
+    #: The corrected runs' keyframes that are no longer seeds, ascending.
+    earlier_seeds: tuple[UUID, ...] = ()
 
     @property
     def running_seeds(self) -> tuple[Keyframe, ...]:
@@ -272,10 +274,10 @@ class PropagationService:
             frames = _window(occurrences, ordered, reach)
             assets = _assets(uow, frames)
             label_class = ordered[0].label_class
-            known = sorted(
-                {one.annotation_id for one in _others(uow, job, occurrences, label_class, ordered)},
-                key=str,
-            )
+            seed_ids = {seed.annotation_id for seed in ordered}
+            earlier = (correcting.lineage if correcting else frozenset()) - seed_ids
+            others = _others(uow, job, occurrences, label_class, ordered, earlier)
+            known = sorted({one.annotation_id for one in others}, key=str)
         schema = self._annotations.pinned_schema(batch)
         admits = next(
             (frozenset(one.geometries) for one in schema.classes if one.name == label_class),
@@ -304,6 +306,7 @@ class PropagationService:
             sizes=sizes,
             skipped=tuple(sorted(skipped.values(), key=lambda one: one.position)),
             known=tuple(known),
+            earlier_seeds=tuple(sorted(earlier, key=str)),
         )
 
     @staticmethod
@@ -324,6 +327,7 @@ class PropagationService:
             model_ref=model_ref,
             runtime=connection.recorded_runtime,
             known=plan.known,
+            earlier_seeds=plan.earlier_seeds,
         )
 
     @staticmethod
@@ -424,6 +428,7 @@ class PropagationService:
                     plan.label_class,
                     plan.seeds,
                     plan.known,
+                    plan.earlier_seeds,
                 )
             except (*_SEED_GONE, InvalidSequenceRange):
                 return True
@@ -563,7 +568,7 @@ class PropagationService:
         still current: every seed's label at the revision named, the batch's pinned
         version, the connection's model, revision and recorded driver, each
         occurrence and its asset's content, a frame progress that takes a label, and
-        no label already propagated onto the asset from any of the same seeds. Each
+        no label already propagated onto the asset from any of the same or earlier seeds. Each
         is written through ``add`` under its proposal id with ``provenance="model"``,
         its inference record and its derivation (every seed, the occurrence, the
         algorithm, the direction and the rank), so its asset lands ``annotated``.
@@ -583,7 +588,7 @@ class PropagationService:
             ProposalStale: a seed's label, the pinned version, the connection, an
                 occurrence, an asset's content or a frame's progress moved, the
                 range no longer holds the seeds, or the asset already holds a label
-                propagated from one of these seeds.
+                propagated from one of these seeds or an earlier one.
             FrameOccurrenceNotFound: a seed's occurrence is gone.
             AnnotationNotFound: a seed's annotation is gone.
             AnnotationNotAtOccurrence: a seed's annotation sits on another asset.
@@ -949,8 +954,8 @@ def _require_proposal_current(
         )
     else:
         message = (
-            f"asset {proposal.asset_id} already holds a label propagated from one of "
-            "these seeds; this answer stays a suggestion"
+            f"asset {proposal.asset_id} already holds a label propagated from a "
+            "keyframe of this object; this answer stays a suggestion"
         )
     raise ProposalStale(message)
 
@@ -978,14 +983,13 @@ def _proposal_stale_reasons(
         reasons.append(ProposalStaleReason.FRAME_SETTLED)
     if proposal.occurrence_id in overtaken:
         reasons.append(ProposalStaleReason.OVERTAKEN)
-    seeds = {seed.annotation_id for seed in origin.seeds}
     for label in uow.annotations.list(proposal.asset_id):
         record = label.derivation
         if (
             label.id != proposal.id
             and record is not None
             and record.kind is DerivationKind.PROPAGATION
-            and seeds & {seed.annotation_id for seed in record.seeds}
+            and origin.lineage & {seed.annotation_id for seed in record.seeds}
         ):
             reasons.append(ProposalStaleReason.ALREADY_PROPAGATED)
             break
@@ -1082,13 +1086,15 @@ def _others(
     occurrences: Sequence[FrameOccurrence],
     label_class: str,
     seeds: Sequence[Keyframe],
+    earlier_seeds: Collection[UUID],
 ) -> list[Keyframe]:
     """Confirmed labels of ``label_class`` at ``occurrences`` that are not ``seeds``.
 
-    A label propagated from one of the seeds and not edited since is the run's own
-    answer, not a correction, and is left out.
+    A label propagated from one of the seeds, or an earlier one, and not edited since is
+    the object's own answer, not a correction, and is left out.
     """
     seed_ids = {seed.annotation_id for seed in seeds}
+    lineage = seed_ids.union(earlier_seeds)
     labels: dict[UUID, list[Annotation]] = {}
     found: list[Keyframe] = []
     for occurrence in occurrences:
@@ -1105,7 +1111,7 @@ def _others(
             if (
                 record is not None
                 and record.kind is DerivationKind.PROPAGATION
-                and seed_ids & {seed.annotation_id for seed in record.seeds}
+                and lineage & {seed.annotation_id for seed in record.seeds}
                 and not edited_since_derived(label)
             ):
                 continue
@@ -1132,14 +1138,13 @@ def _corrections(
     origin: PropagationOrigin,
     seeds: Sequence[Keyframe],
 ) -> list[Keyframe]:
-    """The labels accepted from ``origin``'s seeds and edited since, one keyframe each.
+    """The labels accepted from ``origin``'s lineage and edited since, one keyframe each.
 
     One in ``origin.known`` or already among ``seeds`` is left out; one that was
     already a seed of ``origin`` is not, so leaving it out of ``seeds`` cannot drop it.
     """
-    origin_ids = {seed.annotation_id for seed in origin.seeds}
     found: dict[UUID, Keyframe] = {}
-    for one in _others(uow, job, occurrences, origin.label_class, seeds):
+    for one in _others(uow, job, occurrences, origin.label_class, seeds, origin.earlier_seeds):
         if one.annotation_id in origin.known:
             continue
         label = annotations.require_annotation(uow, one.annotation_id)
@@ -1147,7 +1152,7 @@ def _corrections(
         if (
             record is None
             or record.kind is not DerivationKind.PROPAGATION
-            or not origin_ids & {seed.annotation_id for seed in record.seeds}
+            or not origin.lineage & {seed.annotation_id for seed in record.seeds}
             or not edited_since_derived(label)
         ):
             continue
@@ -1164,6 +1169,7 @@ def _overtaken(
     label_class: str,
     seeds: Sequence[Keyframe],
     known: Collection[UUID],
+    earlier_seeds: Collection[UUID],
 ) -> set[UUID]:
     """The occurrences whose reach a label confirmed since ``known`` was read changes.
 
@@ -1174,7 +1180,7 @@ def _overtaken(
     job = JobService.with_progress(uow, job, {one.asset_id for one in occurrences})
     added = [
         one
-        for one in _others(uow, job, occurrences, label_class, seeds)
+        for one in _others(uow, job, occurrences, label_class, seeds, earlier_seeds)
         if one.annotation_id not in known
     ]
     if not added:
@@ -1191,6 +1197,7 @@ def _origin_overtaken(uow: UnitOfWork, job: AnnotationJob, origin: PropagationOr
         origin.label_class,
         origin.seeds,
         set(origin.known),
+        origin.earlier_seeds,
     )
 
 
