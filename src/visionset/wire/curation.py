@@ -78,6 +78,13 @@ class CurationSpec(TypedDict):
 
 
 @closed
+class CurationCoverage(TypedDict):
+    vectors: int
+    unembedded: int
+    saturated: int
+
+
+@closed
 class CurationRevision(TypedDict):
     id: str
     view_id: str
@@ -87,6 +94,7 @@ class CurationRevision(TypedDict):
     spec_digest: str
     evidence: dict[str, str] | None
     result_digest: str | None
+    coverage: CurationCoverage | None
     items: int
     created_at: str
 
@@ -169,8 +177,9 @@ class CurationSpecInput(BaseModel):
     )
     embedding_model: AnalyticsEmbeddingModel | None = Field(
         default=None,
-        description="`curated`, the workspace's curated model. A kind that needs vectors "
-        "reads it whether or not this is given.",
+        description="`curated`, the workspace's curated model. `subset_preview` and "
+        "`near_duplicates` read it whether or not this is given; `split_leakage` needs it "
+        "given unless `evidence` leaves out `near_duplicate`.",
     )
 
     def to_spec(
@@ -249,6 +258,13 @@ def revision(value: domain.CurationViewRevision) -> CurationRevision:
         "spec_digest": value.spec_digest,
         "evidence": None if value.evidence is None else dict(value.evidence),
         "result_digest": value.result_digest,
+        "coverage": None
+        if value.coverage is None
+        else {
+            "vectors": value.coverage.vectors,
+            "unembedded": value.coverage.unembedded,
+            "saturated": value.coverage.saturated,
+        },
         "items": value.items,
         "created_at": moment(value.created_at),
     }

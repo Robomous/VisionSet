@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
-from tests.fixtures.curation import MODEL, CurationWorld, curation_world
+from tests.fixtures.curation import MODEL, VECTORS, CurationWorld, curation_world
 
 from visionset.kernel import (
     CurationItemNotFound,
@@ -22,6 +22,7 @@ from visionset.kernel import (
     CurationViewNotFound,
     CurationViewSpecInvalid,
     DatasetNotFound,
+    EmbeddingInvalid,
     InvalidName,
     InvalidSubsetParameters,
     ProjectNotFound,
@@ -30,6 +31,7 @@ from visionset.kernel import (
 )
 from visionset.kernel.domain import (
     AnalyticsQuery,
+    CurationCoverage,
     CurationFreshness,
     CurationItemStatus,
     CurationViewMode,
@@ -46,6 +48,7 @@ from visionset.kernel.services import (
     QualityService,
     ReleaseService,
     curation_view_service,
+    quality_service,
 )
 from visionset.kernel.services import _analytics_review as review
 
@@ -363,6 +366,16 @@ def test_a_changed_threshold_is_stale_where_the_algorithm_judges_by_it(
     assert detail.items and detail.revision.items == 4
 
 
+def test_a_comparison_stored_before_unanswered_ones_were_refused_reads_as_stale(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    with pytest.MonkeyPatch.context() as before:
+        before.setattr(curation_view_service, "_COVERAGE_VERSION", 0)
+        views.create(world.project.id, "dups", world.spec("near_duplicates"), mode=FROZEN)
+
+    assert _statuses(views.show(world.project.id, "dups"))["algorithm"] is CurationFreshness.STALE
+
+
 def test_a_revised_threshold_is_a_new_revision_with_no_evidence_yet(
     world: CurationWorld, views: CurationViewService
 ) -> None:
@@ -494,7 +507,8 @@ def test_a_view_over_a_release_leaves_the_release_and_its_manifest_as_they_were(
     with world.workspace.blob_store.get(before.manifest_hash) as stream:
         manifest = stream.read()
 
-    views.create(world.project.id, "leaks", world.spec("split_leakage", release=True), mode=FROZEN)
+    leaks = world.spec("split_leakage", release=True, embedding_model=MODEL)
+    views.create(world.project.id, "leaks", leaks, mode=FROZEN)
     views.create(world.project.id, "dups", world.spec("near_duplicates", release=True))
     views.run(world.project.id, "dups")
     for item in views.show(world.project.id, "leaks").items:
@@ -540,7 +554,11 @@ def test_a_spec_cannot_name_another_projects_dataset_or_release(
     with pytest.raises(DatasetNotFound):
         views.create(world.project.id, "theirs", other.spec("review_queue"))
     with pytest.raises(ReleaseNotFound):
-        views.create(world.project.id, "theirs", other.spec("split_leakage", release=True))
+        views.create(
+            world.project.id,
+            "theirs",
+            other.spec("split_leakage", release=True, embedding_model=MODEL),
+        )
     views.create(world.project.id, "mine", world.spec("review_queue"))
     with pytest.raises(DatasetNotFound):
         views.revise(world.project.id, "mine", other.spec("review_queue"))
@@ -716,6 +734,158 @@ def test_a_computation_that_cannot_answer_is_refused_and_stores_nothing(
         )
     assert views.show(world.project.id, "splits").view.revisions == 1
     assert [one.name for one in views.list(world.project.id)] == ["splits"]
+
+
+BY_VECTOR: list[tuple[str, dict[str, Any]]] = [
+    ("near_duplicates", {}),
+    ("split_leakage", {}),
+    ("analytics_selection", {"parameters": {"metric": "split_leakage"}}),
+    ("analytics_selection", {"parameters": {"metric": "diversity", "group_by": "similarity"}}),
+    ("analytics_selection", {"parameters": {"metric": "embedding_score_distribution"}}),
+]
+
+
+@pytest.mark.parametrize(("kind", "fields"), BY_VECTOR)
+def test_a_comparison_with_no_vectors_is_refused_and_stores_nothing(
+    world: CurationWorld, views: CurationViewService, kind: str, fields: dict[str, Any]
+) -> None:
+    other = MODEL.model_copy(update={"revision": "b" * 64})
+    spec = world.spec(kind, release=True, embedding_model=other, **fields)
+    views.create(world.project.id, "asked", spec)
+
+    for compute in (views.run, views.freeze):
+        with pytest.raises(CurationViewSpecInvalid, match=r"not compared \(no_vectors\)"):
+            compute(world.project.id, "asked")
+    with pytest.raises(CurationViewSpecInvalid, match="no_vectors"):
+        views.create(world.project.id, "frozen", spec, mode=FROZEN)
+    assert [(one.name, one.revisions) for one in views.list(world.project.id)] == [("asked", 1)]
+
+
+def test_an_analytics_selection_that_ignores_vectors_needs_none(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    other = MODEL.model_copy(update={"revision": "b" * 64})
+    for name, model in (("exact", None), ("ignored", other)):
+        metric = "split_leakage" if model is None else "class_counts"
+        spec = world.spec(
+            "analytics_selection",
+            release=True,
+            embedding_model=model,
+            parameters={"metric": metric},
+        )
+        stored = views.create(world.project.id, name, spec, mode=FROZEN)
+        assert stored.revision.coverage is None
+
+
+def test_a_near_duplicate_comparison_over_the_vector_limit_is_refused(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(quality_service, "NEAR_DUPLICATE_MAX_VECTORS", 5)
+
+    with pytest.raises(EmbeddingInvalid, match="at most 5 vectors"):
+        views.create(world.project.id, "dups", world.spec("near_duplicates"), mode=FROZEN)
+    assert views.list(world.project.id) == []
+
+
+def test_a_vector_no_comparison_can_use_counts_as_absent(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    world.provider.vectors = {
+        **world.provider.vectors,
+        world.assets["U"].id: (0.0,) * len(VECTORS["U"]),
+    }
+    world.embed("U")
+    spec = world.spec("subset_preview", parameters={"budget": 3})
+
+    stored = views.create(world.project.id, "zero", spec, mode=FROZEN)
+    assert stored.revision.coverage == CurationCoverage(vectors=6, unembedded=1)
+
+
+def test_a_split_leakage_comparison_over_the_vector_limit_is_refused(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(quality_service, "NEAR_DUPLICATE_MAX_VECTORS", 5)
+    spec = world.spec("split_leakage", release=True, embedding_model=MODEL)
+
+    with pytest.raises(CurationViewSpecInvalid, match="too_many_vectors.*`evidence`"):
+        views.create(world.project.id, "leaks", spec, mode=FROZEN)
+    assert views.list(world.project.id) == []
+
+    structural = {"evidence": ["exact_identity", "shared_sequence"]}
+    kept = views.create(
+        world.project.id,
+        "leaks",
+        world.spec("split_leakage", release=True, embedding_model=MODEL, parameters=structural),
+        mode=FROZEN,
+    )
+    assert kept.revision.coverage is None
+
+
+def test_split_leakage_by_near_duplicate_needs_a_model_and_the_other_kinds_do_not(
+    world: CurationWorld, views: CurationViewService
+) -> None:
+    for evidence in (None, ["near_duplicate"]):
+        parameters = {} if evidence is None else {"evidence": evidence}
+        with pytest.raises(CurationViewSpecInvalid, match="exact_identity, shared_sequence"):
+            views.create(
+                world.project.id,
+                "leaks",
+                world.spec("split_leakage", release=True, parameters=parameters),
+            )
+    assert views.list(world.project.id) == []
+
+    structural = {"evidence": ["exact_identity", "shared_sequence"]}
+    kept = views.create(
+        world.project.id,
+        "leaks",
+        world.spec("split_leakage", release=True, parameters=structural),
+        mode=FROZEN,
+    )
+    assert (kept.revision.items, kept.revision.coverage) == (0, None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields"),
+    [
+        ("near_duplicates", {}),
+        ("split_leakage", {"release": True, "embedding_model": MODEL}),
+        ("subset_preview", {"parameters": {"budget": 3}}),
+        (
+            "analytics_selection",
+            {
+                "embedding_model": MODEL,
+                "parameters": {"metric": "diversity", "group_by": "similarity"},
+            },
+        ),
+    ],
+)
+def test_a_vector_view_keeps_how_many_assets_it_could_not_compare(
+    world: CurationWorld, views: CurationViewService, kind: str, fields: dict[str, Any]
+) -> None:
+    views.create(world.project.id, "partial", world.spec(kind, **fields), mode=FROZEN)
+    world.embed("U")
+
+    shown = views.show(world.project.id, "partial").revision.coverage
+    assert shown == CurationCoverage(vectors=6, unembedded=1)
+    assert views.freeze(world.project.id, "partial").revision.coverage == CurationCoverage(
+        vectors=7, unembedded=0
+    )
+
+
+@pytest.mark.parametrize("kind", ["near_duplicates", "split_leakage"])
+def test_a_comparison_that_filled_its_candidates_says_so(
+    world: CurationWorld, views: CurationViewService, kind: str
+) -> None:
+    spec = world.spec(
+        kind,
+        release=True,
+        embedding_model=MODEL,
+        parameters={"candidates": 1},
+        thresholds={"similarity": 0.5},
+    )
+    coverage = views.create(world.project.id, "tight", spec, mode=FROZEN).revision.coverage
+
+    assert coverage is not None and coverage.saturated > 0
 
 
 def test_a_result_over_the_item_bound_is_refused_not_truncated(

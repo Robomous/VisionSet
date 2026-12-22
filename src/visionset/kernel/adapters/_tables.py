@@ -1257,6 +1257,7 @@ class CurationViewRevisionRow(Base):
     result_digest: Mapped[str | None] = mapped_column(String, nullable=True)
     items: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
+    coverage: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
 
 
 class CurationViewItemRow(Base):

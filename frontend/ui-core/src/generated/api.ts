@@ -7385,6 +7385,21 @@ export interface components {
             runtime: components["schemas"]["RuntimeDecisionOut"];
             weights_cache: components["schemas"]["WeightsCacheOut"] | null;
         };
+        /**
+         * CurationCoverageOut
+         * @description How much of its scope a vector comparison read.
+         *
+         *     The result says nothing about the `unembedded` assets or regions, which hold no vector to
+         *     compare. `saturated` vectors may have more pairs than were found.
+         */
+        CurationCoverageOut: {
+            /** Saturated */
+            saturated: number;
+            /** Unembedded */
+            unembedded: number;
+            /** Vectors */
+            vectors: number;
+        };
         /** CurationEvidenceCheckOut */
         CurationEvidenceCheckOut: {
             /** Component */
@@ -7449,8 +7464,12 @@ export interface components {
         /**
          * CurationRevisionOut
          * @description One immutable revision. `evidence` is null until it is computed.
+         *
+         *     `coverage` is null when the result does not depend on comparing vectors, or did not record
+         *     how many were.
          */
         CurationRevisionOut: {
+            coverage: components["schemas"]["CurationCoverageOut"] | null;
             /**
              * Created At
              * Format: date-time
@@ -7491,7 +7510,8 @@ export interface components {
          * CurationSpecBody
          * @description What a view computes and over what; omitted fields take the kind's defaults.
          *
-         *     A vector kind reads the `curated` model whether or not it is named. Each kind's
+         *     `subset_preview` and `near_duplicates` read the `curated` model whether or not it is named;
+         *     `split_leakage` needs it named unless `evidence` leaves out `near_duplicate`. Each kind's
          *     fields: `docs/content/curation.md`.
          */
         CurationSpecBody: {

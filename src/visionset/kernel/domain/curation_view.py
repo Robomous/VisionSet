@@ -160,11 +160,28 @@ class CurationView(BaseModel):
     revisions: int = Field(default=0, ge=0)
 
 
+class CurationCoverage(BaseModel):
+    """How much of its scope a vector comparison read.
+
+    ``vectors`` counts the vectors compared and ``unembedded`` the scope's subjects holding none
+    that could be, about which the result says nothing. ``saturated`` counts the vectors whose
+    last retrieved candidate still cleared the threshold, so more pairs may exist than were found.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    vectors: int = Field(ge=1)
+    unembedded: int = Field(ge=0)
+    saturated: int = Field(default=0, ge=0)
+
+
 class CurationViewRevision(BaseModel):
     """One immutable revision of a view.
 
     ``evidence`` maps each evidence component to the digest it had when the result was
-    computed; it and ``result_digest`` are ``None`` for a query revision never run.
+    computed; it and ``result_digest`` are ``None`` for a query revision never run. ``coverage``
+    is ``None`` then too, for a result that does not depend on comparing vectors, and for one
+    stored before coverage was recorded.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -177,6 +194,7 @@ class CurationViewRevision(BaseModel):
     spec_digest: str
     evidence: dict[str, str] | None = None
     result_digest: str | None = None
+    coverage: CurationCoverage | None = None
     items: int = Field(default=0, ge=0)
     created_at: datetime
 
@@ -521,6 +539,13 @@ def split_leakage_query(spec: CurationViewSpec) -> SplitLeakageQuery:
     )
 
 
+def asks_near_duplicates(spec: CurationViewSpec) -> bool:
+    """Whether the result of ``spec`` claims to hold the near duplicates of its scope."""
+    if spec.kind is CurationViewKind.SPLIT_LEAKAGE:
+        return SplitLeakageEvidence.NEAR_DUPLICATE in split_leakage_query(spec).evidence
+    return spec.kind is CurationViewKind.NEAR_DUPLICATES
+
+
 def _merged(what: str, given: Mapping[str, Any], defaults: Mapping[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(given) - set(defaults))
     if unknown:
@@ -594,6 +619,16 @@ def _canonical_near(spec: CurationViewSpec) -> dict[str, CurationParameter]:
 
 def _canonical_leakage(spec: CurationViewSpec) -> dict[str, CurationParameter]:
     query = split_leakage_query(spec)
+    if asks_near_duplicates(spec) and spec.embedding_model is None:
+        others = ", ".join(
+            one.value
+            for one in SplitLeakageEvidence
+            if one is not SplitLeakageEvidence.NEAR_DUPLICATE
+        )
+        raise ValueError(
+            "near_duplicate evidence compares stored vectors, so name an embedding_model or set "
+            f"evidence to the kinds that need none: {others}"
+        )
     return {
         "candidates": query.candidates,
         "limit": query.limit,

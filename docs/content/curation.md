@@ -21,7 +21,7 @@ progress, a batch, a job, a dataset or a release. The decision record is
 | `weights` | The review queue's weight per reason. |
 | `seed` | The subset preview's seed. |
 | `parameters` | The kind's own parameters. |
-| `embedding_model` | The model whose stored vectors are read. Over REST, the CLI and MCP this is the workspace's `curated` model; a kind that needs vectors reads it whether or not it is named. |
+| `embedding_model` | The model whose stored vectors are read. Over REST, the CLI and MCP this is the workspace's `curated` model; `subset_preview` and `near_duplicates` read it whether or not it is named. |
 
 A spec read back carries the model it read as an object (`model_id`, `revision`,
 `preprocessing_hash`), which no surface accepts as input: to send a read spec again, give
@@ -42,7 +42,7 @@ saving that spec again gives the same `spec_digest`.
 | `review_queue` | dataset | no | The analytics review queue, re-ranked by weight |
 | `subset_preview` | dataset | yes | The picks of a [diverse subset preview](quality.md) |
 | `near_duplicates` | dataset or release | yes | The members of every exact and [near-duplicate](quality.md#near-duplicates) group |
-| `split_leakage` | release | when it asks to | Pairs of a release's assets that cross folds |
+| `split_leakage` | release | when its `evidence` holds `near_duplicate`, or a model is named | Pairs of a release's assets that cross folds |
 
 The `review_queue` kind saves the [analytics review queue](analytics.md#review-queue). It is not
 the [review queue of quality reports](quality.md#review-queues), which ranks candidates a caller
@@ -61,8 +61,10 @@ Each kind's parameters, with their defaults:
 A review-queue item's score is its weight times the queue's own signal (2 plus the IoU of a
 duplicate, 2 minus the confidence of a low-confidence label, 1 minus the confidence of an
 unreviewed model label), rounded to four places. A weight is 0 to 100; 0 drops the reason, and
-dropping all three is refused. The region rule applies to `subject` `region` only, so an asset
-view that changes it is refused.
+dropping all three is refused. `near_duplicate` evidence compares stored vectors, so a
+`split_leakage` view that asks for it, as the default does, needs an `embedding_model`; without
+one, set `evidence` to `exact_identity`, `shared_sequence` or both. The region rule applies to
+`subject` `region` only, so an asset view that changes it is refused.
 
 ## Revisions, modes and items
 
@@ -84,7 +86,17 @@ A revision holds at most 10,000 items; a larger result is refused with
 that lists fewer groups or pairs than it found: raise its `limit` parameter (at most 200) or its
 `similarity` threshold. A computation that cannot answer, such as an unavailable analytics
 metric, an analytics `bucket` the answer does not hold, or a subset preview with nothing to
-choose from, is refused the same way and stores nothing.
+choose from, is refused the same way and stores nothing. So is a view whose result
+depends on comparing stored vectors when the scope holds no current one of the model, or more
+than one comparison takes. The refusal names which; a `near_duplicates` view over the limit
+answers the computation's own `EMBEDDING_INVALID`.
+
+A revision whose result depends on comparing vectors records its `coverage`: `vectors` compared,
+`unembedded` assets or regions with no vector to compare, about which the result says nothing,
+and `saturated` vectors that filled their `candidates`, so more pairs may exist than it lists.
+Read an empty result with it: nothing was found among the vectors compared, and a view that
+compared one of seven assets says little. It is null for a revision not computed, for a result
+that does not depend on vectors and for one stored before coverage was recorded.
 
 ## Evidence and freshness
 
@@ -93,7 +105,7 @@ When a revision is computed it records what it was computed from:
 | Component | Recorded value |
 | --- | --- |
 | `scope` | The scope's evidence revision: a digest of a dataset's members and their labels, or a release's id |
-| `algorithm` | A digest of the algorithm and its version, and for a review queue the queue's thresholds |
+| `algorithm` | A digest of the algorithm and its version, and for a review queue the queue's thresholds. A result that compared vectors, other than a subset preview, stored before unanswered comparisons were refused reads `stale` here: run it again |
 | `vectors` | For a kind that reads vectors, the identity of the current stored vectors of the scope |
 
 The evidence is read before and after the computation, and a run whose evidence moved in

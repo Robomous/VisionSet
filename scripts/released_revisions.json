@@ -11,6 +11,10 @@
     "5e1b7c0d9a42": {
       "file": "5e1b7c0d9a42_add_inference_minimum_confidence.py",
       "sha256": "45cc7bf80909bf2e978d79157a6c2a18a9cc17f1cc5e15492000e27bcb8596eb"
+    },
+    "9c3f5a27e6d1": {
+      "file": "9c3f5a27e6d1_curation_view_coverage.py",
+      "sha256": "b80187cd8c10e9b35d50d23a658b0bfd145d1fbaeac577d8ac3bf708d84a8520"
     }
   }
 }
