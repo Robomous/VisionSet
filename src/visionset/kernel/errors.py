@@ -2322,9 +2322,9 @@ class ProposalMismatch(VisionSetError):
 class TrackingModeUnsupported(VisionSetError):
     """A tracking mode was asked for that this build names but does not run.
 
-    Prompted mask propagation is the one today: no admitted driver carries a mask
-    from frame to frame. Refused before any model loads; the remedy is
-    ``detection_association``.
+    Prompted mask propagation is the one today: tracking opens no sequence session.
+    Refused before any model loads; the remedy is ``detection_association``, or
+    keyframe propagation to carry a reviewed box or mask through frames.
     """
 
 

@@ -5,8 +5,8 @@
 Nothing here is an offer, and no family's offers change: detection-based
 association asks an ordinary ``(detect, *, bbox)`` offer once per frame and links
 the boxes afterwards, deterministically and without a model. Prompted mask
-propagation would need a model that carries its own memory from frame to frame,
-which no admitted driver serves, so it is named and refused rather than implied.
+propagation is not a mode this workflow runs, so it is named and refused; carrying
+a reviewed box or mask forward with a model's own memory is keyframe propagation.
 
 **A run proposes; only a person's acceptance writes.** A track proposal is a
 value, like a single-image ``Proposal``: its frames' annotation ids and its own
