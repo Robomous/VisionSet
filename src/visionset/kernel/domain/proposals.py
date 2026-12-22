@@ -146,6 +146,19 @@ class ProposalOrigin(BaseModel):
         return self
 
 
+class SimilarityScoring(BaseModel):
+    """The rule behind a ``confidence`` that is a similarity, and the least score it kept.
+
+    Such a score is not on the proposing model's scale, so the origin's floors do not
+    apply to it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    algorithm: str = Field(min_length=1, max_length=64)
+    min_score: float = Field(ge=0.0, le=1.0)
+
+
 class Proposal(BaseModel):
     """One region a model proposed, mapped onto a class of the pinned schema."""
 
@@ -164,6 +177,15 @@ class Proposal(BaseModel):
     #: is the detector's claim about the class. Informational, outside the id;
     #: ``None`` for a single model.
     mask_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    #: What ``confidence`` measures when it is not the model's own score, and part of
+    #: the id; ``None`` when it is.
+    scoring: SimilarityScoring | None = None
+
+    def floor_in(self, origin: ProposalOrigin) -> float | None:
+        """The floor ``confidence`` cleared, on its own scale; ``None`` when not recorded."""
+        if self.scoring is not None:
+            return self.scoring.min_score
+        return origin.floor_of(self.label_class)
 
 
 def proposal_id(
@@ -173,6 +195,7 @@ def proposal_id(
     confidence: float,
     geometry: Geometry,
     task: Task | None = None,
+    scoring: SimilarityScoring | None = None,
 ) -> UUID:
     """The id a proposal with this content, made against this origin, has."""
     origin_content = origin.model_dump(mode="json")
@@ -182,17 +205,16 @@ def proposal_id(
     for optional in ("minimum_confidence", "class_minimum_confidence", "phrases"):
         if origin_content[optional] is None:
             del origin_content[optional]
-    canonical = json.dumps(
-        {
-            "origin": origin_content,
-            "label_class": label_class,
-            "confidence": confidence,
-            "geometry": geometry.model_dump(mode="json"),
-            "task": None if task is None else task.value,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+    content = {
+        "origin": origin_content,
+        "label_class": label_class,
+        "confidence": confidence,
+        "geometry": geometry.model_dump(mode="json"),
+        "task": None if task is None else task.value,
+    }
+    if scoring is not None:
+        content["scoring"] = scoring.model_dump(mode="json")
+    canonical = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return uuid5(PROPOSAL_NAMESPACE, canonical)
 
 
@@ -204,4 +226,5 @@ def proposal_matches(origin: ProposalOrigin, proposal: Proposal) -> bool:
         confidence=proposal.confidence,
         geometry=proposal.geometry,
         task=proposal.task,
+        scoring=proposal.scoring,
     )

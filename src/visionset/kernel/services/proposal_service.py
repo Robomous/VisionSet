@@ -70,8 +70,9 @@ class ProposalService:
         Each label records how it was made — the origin's model and revision,
         prompt kind and runtime, the proposal's task, and the score floor it
         cleared (its class's floor, else the run's) — and the proposal it was
-        accepted from, in the same write. Clearing a floor accepts nothing: only
-        this call stores a proposal.
+        accepted from, in the same write. A proposal scored by similarity is held to
+        the floor its own ``scoring`` names instead, and its label records that rule.
+        Clearing a floor accepts nothing: only this call stores a proposal.
 
         ``intent`` says who stands behind it. ``reviewed`` writes through
         ``add`` and the asset lands ``annotated``, beside whatever is already on
@@ -82,7 +83,7 @@ class ProposalService:
         Raises:
             ProposalMismatch: no proposal was selected, ``origin`` names another
                 job, or a proposal is not, unchanged, one proposed against it, or
-                scores below the floor its origin records for its class.
+                scores below the floor recorded for it.
             JobNotFound: no such job in this workspace.
             WorkspaceCorrupt: the job's task group is gone, or the open batch
                 has no pinned schema version.
@@ -143,11 +144,11 @@ def _require_recognised(job_id: UUID, origin: ProposalOrigin, proposals: list[Pr
                 f"proposal {proposal.id} is not one that was proposed against this origin; "
                 "accept proposals unchanged and edit the labels afterwards, or propose again"
             )
-        floor = origin.floor_of(proposal.label_class)
+        floor = proposal.floor_in(origin)
         if floor is not None and proposal.confidence < floor:
             raise ProposalMismatch(
                 f"proposal {proposal.id} scores {proposal.confidence}, below the floor of "
-                f"{floor} its origin records for class {proposal.label_class!r}, so it was "
+                f"{floor} recorded for class {proposal.label_class!r}, so it was "
                 "not proposed against this origin; propose again"
             )
 
@@ -225,8 +226,15 @@ def _annotation(origin: ProposalOrigin, proposal: Proposal) -> Annotation:
             task=proposal.task,
             prompt=origin.prompt,
             runtime=origin.runtime,
-            minimum_confidence=origin.floor_of(proposal.label_class),
+            minimum_confidence=proposal.floor_in(origin),
             components=tuple(stage.component for stage in origin.components),
         ),
     )
-    return derived(label, kind=DerivationKind.MODEL_PROPOSAL, proposal_id=proposal.id)
+    scoring = proposal.scoring
+    return derived(
+        label,
+        kind=DerivationKind.MODEL_PROPOSAL,
+        proposal_id=proposal.id,
+        algorithm=None if scoring is None else scoring.algorithm,
+        parameters=None if scoring is None else {"min_score": scoring.min_score},
+    )

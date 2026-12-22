@@ -42,6 +42,7 @@ from visionset.kernel.domain import (
     RegionCrop,
     RegionExtraction,
     RegionTarget,
+    SimilarityScoring,
     SuggestionCounts,
     SuggestionEvidence,
     example_bank_revision,
@@ -102,7 +103,8 @@ class ExampleSuggestionService:
 
         ``origin`` is the one the detector's candidates were made against; it names the
         asset and the schema version, and suggested proposals take their ids from it, so
-        they are accepted with :meth:`ProposalService.accept` unchanged. ``bank`` is a
+        they are accepted with :meth:`ProposalService.accept` unchanged; the origin's
+        floors cut the detector's scores and are not applied to a similarity. ``bank`` is a
         snapshot of the class; ``model`` and ``extraction`` are the ones its positives were
         embedded with. Candidates a class does not admit, that lie outside the asset, or
         that have no pixels to crop are discarded and counted, as are repeats of one
@@ -214,6 +216,7 @@ class ExampleSuggestionService:
 
         ranked: list[tuple[float, _Candidate, ExampleSuggestion]] = []
         below = 0
+        scoring = SimilarityScoring(algorithm=SUGGESTION_AGGREGATION, min_score=min_score)
         for candidate in usable:
             score, best, positive_similarity, negative_similarity = _score(
                 candidate_vectors[candidate.digest], positive_vectors, negative_vectors
@@ -227,10 +230,12 @@ class ExampleSuggestionService:
                     label_class=bank.label_class,
                     confidence=score,
                     geometry=candidate.geometry,
+                    scoring=scoring,
                 ),
                 label_class=bank.label_class,
                 confidence=score,
                 geometry=candidate.geometry,
+                scoring=scoring,
             )
             evidence = SuggestionEvidence(
                 proposal_id=proposal.id,
