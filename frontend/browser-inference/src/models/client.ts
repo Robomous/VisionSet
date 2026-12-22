@@ -3,6 +3,7 @@ import { createOperationCore, type RuntimeConfiguration } from "../operations.js
 import type { WorkerChannel } from "../protocol.js";
 import type { PromptableModelDefinition } from "./definition.js";
 import { EFFICIENT_SAM_TI_DEFINITION } from "./efficientSam.js";
+import { requireEmbeddingCacheBytes, requireEmbeddingKey } from "./embeddingCache.js";
 import type { PreparedImage, PromptableSegmentationRuntime, RawSegmentation } from "./promptable.js";
 
 /**
@@ -25,7 +26,9 @@ export function createModelClient(
   configuration: RuntimeConfiguration,
   artifacts: { readonly encoder: Uint8Array; readonly decoder: Uint8Array },
   definition: PromptableModelDefinition = EFFICIENT_SAM_TI_DEFINITION,
+  embeddingCacheBytes?: number,
 ): PromptableSegmentationRuntime {
+  const cacheBytes = requireEmbeddingCacheBytes(embeddingCacheBytes);
   const core = createOperationCore(channel, configuration);
   const generations = new WeakMap<PreparedImage, number>();
 
@@ -41,6 +44,7 @@ export function createModelClient(
       modelId: definition.id,
       encoder: artifacts.encoder,
       decoder: artifacts.decoder,
+      embeddingCacheBytes: cacheBytes,
     }),
     { transfer: [artifacts.encoder.buffer, artifacts.decoder.buffer] },
   );
@@ -53,11 +57,24 @@ export function createModelClient(
       // Validated here, synchronously and before any `await`: a malformed image costs
       // a throw, never a round trip to the worker.
       definition.requireUsableImage(image);
+      const key = options?.key;
+      if (key !== undefined) requireEmbeddingKey(key);
       await loaded;
       const answer = await core.request<{ generation: number; width: number; height: number }>(
-        (id) => ({ kind: "model-prepare", id, width: image.width, height: image.height, rgb: image.rgb }),
+        (id) => ({
+          kind: "model-prepare",
+          id,
+          width: image.width,
+          height: image.height,
+          rgb: image.rgb,
+          ...(key === undefined
+            ? {}
+            : { key: { assetDigest: key.assetDigest, preprocessing: key.preprocessing } }),
+        }),
         { signal: options?.signal },
       );
+      // A fresh object per call even when the worker reused an embedding: the handle is
+      // the caller's occurrence, and two occurrences must stay distinguishable.
       const prepared: PreparedImage = { width: answer.width, height: answer.height };
       generations.set(prepared, answer.generation);
       return prepared;

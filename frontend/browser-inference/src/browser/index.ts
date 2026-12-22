@@ -15,8 +15,10 @@ import {
 import { createRuntimeClient, type BrowserInferenceRuntime, type InferenceRuntimeOptions } from "../client.js";
 import { InferenceRuntimeError } from "../errors.js";
 import { createModelClient } from "../models/client.js";
+import type { PromptableModelDefinition } from "../models/definition.js";
 import { EFFICIENTVIT_SAM_L0_DEFINITION } from "../models/efficientVitSam.js";
 import { EFFICIENT_SAM_TI_DEFINITION } from "../models/efficientSam.js";
+import { requireEmbeddingCacheBytes } from "../models/embeddingCache.js";
 import { MOBILE_SAM_DEFINITION } from "../models/mobileSam.js";
 import type { PromptableSegmentationRuntime } from "../models/promptable.js";
 import type { RuntimeConfiguration } from "../operations.js";
@@ -132,6 +134,27 @@ export interface PromptableRuntimeOptions extends InferenceRuntimeOptions {
   readonly encoder: Uint8Array;
   /** The decoder graph's bytes. Transferred to the worker, and unusable afterwards. */
   readonly decoder: Uint8Array;
+  /**
+   * How many bytes of keyed image embeddings the worker may retain, least recently used
+   * evicted first. Default `0`: one embedding at a time, each prepare releasing the last.
+   * A non-negative safe integer, or the factory throws `RangeError` before any worker starts.
+   */
+  readonly embeddingCacheBytes?: number;
+}
+
+function startPromptable(
+  options: PromptableRuntimeOptions,
+  definition: PromptableModelDefinition,
+): PromptableSegmentationRuntime {
+  const embeddingCacheBytes = requireEmbeddingCacheBytes(options.embeddingCacheBytes);
+  const { channel, configuration } = startWorker(options);
+  return createModelClient(
+    channel,
+    configuration,
+    { encoder: options.encoder, decoder: options.decoder },
+    definition,
+    embeddingCacheBytes,
+  );
 }
 
 /** @deprecated Use {@link PromptableRuntimeOptions} -- kept as an alias so existing
@@ -149,13 +172,7 @@ export type EfficientSamRuntimeOptions = PromptableRuntimeOptions;
 export function createEfficientSamRuntime(
   options: PromptableRuntimeOptions,
 ): PromptableSegmentationRuntime {
-  const { channel, configuration } = startWorker(options);
-  return createModelClient(
-    channel,
-    configuration,
-    { encoder: options.encoder, decoder: options.decoder },
-    EFFICIENT_SAM_TI_DEFINITION,
-  );
+  return startPromptable(options, EFFICIENT_SAM_TI_DEFINITION);
 }
 
 /**
@@ -165,13 +182,7 @@ export function createEfficientSamRuntime(
 export function createMobileSamRuntime(
   options: PromptableRuntimeOptions,
 ): PromptableSegmentationRuntime {
-  const { channel, configuration } = startWorker(options);
-  return createModelClient(
-    channel,
-    configuration,
-    { encoder: options.encoder, decoder: options.decoder },
-    MOBILE_SAM_DEFINITION,
-  );
+  return startPromptable(options, MOBILE_SAM_DEFINITION);
 }
 
 /**
@@ -180,11 +191,5 @@ export function createMobileSamRuntime(
 export function createEfficientVitSamRuntime(
   options: PromptableRuntimeOptions,
 ): PromptableSegmentationRuntime {
-  const { channel, configuration } = startWorker(options);
-  return createModelClient(
-    channel,
-    configuration,
-    { encoder: options.encoder, decoder: options.decoder },
-    EFFICIENTVIT_SAM_L0_DEFINITION,
-  );
+  return startPromptable(options, EFFICIENTVIT_SAM_L0_DEFINITION);
 }

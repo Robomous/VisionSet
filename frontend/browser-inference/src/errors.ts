@@ -21,8 +21,8 @@
  * takes six points, and a seventh click that silently did nothing is worse than a refusal)
  * and an image with an unusable width, height or byte count, which is not a prompt but fails
  * for the same reason: it cannot be expressed to this model, so it is refused rather than
- * guessed at. `image-superseded` is the other half of holding exactly one embedding: a handle
- * for an image the worker has replaced names nothing, and answering it with the current
+ * guessed at. `image-superseded` is the other half of holding a bounded set of embeddings: a
+ * handle for an image the worker has replaced or evicted names nothing, and answering it with the current
  * image's mask would be a wrong answer rather than an error.
  */
 export type InferenceRuntimeErrorCode =

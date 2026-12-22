@@ -598,6 +598,39 @@ describe("the model operations join the same bookkeeping", () => {
     expect(ortBehaviour.disposals).toBe(1);
   });
 
+  it("keeps a reused embedding when the prepare that hit it is cancelled", async () => {
+    const worker = await openWorker();
+    worker.dispatch({ kind: "configure", id: 1, providers: ["wasm"], wasmThreads: 1 });
+    await worker.replyTo(1);
+    worker.dispatch({
+      kind: "model-load", modelId: "efficient-sam-ti",
+      id: 2,
+      encoder: Uint8Array.from([1]),
+      decoder: Uint8Array.from([2]),
+      embeddingCacheBytes: 1024,
+    });
+    await worker.replyTo(2);
+
+    const key = { assetDigest: "sha256:abc", preprocessing: "rgb" };
+    const rgb = Uint8Array.from([1, 2, 3]);
+    const prompt: PointPrompt = { positive: [[0, 0]], negative: [] };
+    worker.dispatch({ kind: "model-prepare", id: 3, width: 1, height: 1, rgb, key });
+    const first = (await worker.replyTo(3)) as Extract<FromWorker, { kind: "prepared" }>;
+    expect(first.kind).toBe("prepared");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // A hit runs no session, so there is no hook to cancel from. One microtask lets the
+    // idle queue start this prepare and suspend it on the host's answer; the cancel then
+    // lands after the prepare has run and before the worker replies.
+    worker.dispatch({ kind: "model-prepare", id: 4, width: 1, height: 1, rgb, key });
+    await Promise.resolve();
+    worker.dispatch({ kind: "cancel", id: 4 });
+
+    worker.dispatch({ kind: "model-suggest", id: 5, generation: first.generation, prompt });
+    expect((await worker.replyTo(5)).kind).toBe("segmentation");
+    expect(worker.messages.some((message) => message.id === 4)).toBe(false);
+  });
+
   it("omits detail rather than sending an empty string when a model error carries no cause", async () => {
     const worker = await openWorker();
     worker.dispatch({ kind: "configure", id: 1, providers: ["wasm"], wasmThreads: 1 });

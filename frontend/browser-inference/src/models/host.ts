@@ -1,8 +1,21 @@
 import { InferenceRuntimeError } from "../errors.js";
 import type { PromptableModelDefinition } from "./definition.js";
 import { EFFICIENT_SAM_TI_DEFINITION } from "./efficientSam.js";
-import type { PixelImage, PointPrompt, RawSegmentation } from "./promptable.js";
+import {
+  createEmbeddingCache,
+  requireEmbeddingCacheBytes,
+  requireEmbeddingKey,
+} from "./embeddingCache.js";
+import type { EmbeddingKey, PixelImage, PointPrompt, RawSegmentation } from "./promptable.js";
 import type { ModelSession, ModelSessionFactory, ModelTensor } from "./session.js";
+
+export interface PreparedEmbedding {
+  readonly generation: number;
+  readonly width: number;
+  readonly height: number;
+  /** True when a keyed prepare was answered from the cache without running the encoder. */
+  readonly reused: boolean;
+}
 
 /**
  * Runs a promptable-segmentation model's two graphs against a session an unknown
@@ -16,25 +29,25 @@ import type { ModelSession, ModelSessionFactory, ModelTensor } from "./session.j
  */
 export interface ModelHost {
   load(encoder: Uint8Array, decoder: Uint8Array): Promise<void>;
-  prepare(image: PixelImage): Promise<{ generation: number; width: number; height: number }>;
+  prepare(image: PixelImage, key?: EmbeddingKey): Promise<PreparedEmbedding>;
   suggest(generation: number, prompt: PointPrompt): Promise<RawSegmentation>;
   /**
-   * Drops the held embedding, if any, without touching the loaded graphs. For a caller
-   * who asked for a `prepare()` and stopped listening before it answered: the embedding
-   * it produced is still installed in this host's one slot, and this is how that slot is
-   * emptied again without a second `prepare()` or a full `release()`.
+   * Drops one held embedding, if still held, without touching the loaded graphs. For a
+   * caller who asked for a `prepare()` and stopped listening before it answered: the
+   * embedding it produced is installed in the cache, and nobody else can name it.
    */
-  forget(): void;
+  forget(generation: number): void;
   release(): Promise<void>;
 }
 
 export function createModelHost(
   factory: ModelSessionFactory,
   definition: PromptableModelDefinition = EFFICIENT_SAM_TI_DEFINITION,
+  options: { readonly embeddingCacheBytes?: number } = {},
 ): ModelHost {
   let encoder: ModelSession | null = null;
   let decoder: ModelSession | null = null;
-  let prepared: { generation: number; width: number; height: number; embedding: ModelTensor } | null = null;
+  const cache = createEmbeddingCache(requireEmbeddingCacheBytes(options.embeddingCacheBytes));
   let nextGeneration = 1;
 
   function loaded(): { encoder: ModelSession; decoder: ModelSession } {
@@ -42,11 +55,6 @@ export function createModelHost(
       throw new InferenceRuntimeError("graph-load-failed", "The model's graphs are not loaded.");
     }
     return { encoder, decoder };
-  }
-
-  function forget(): void {
-    prepared?.embedding.dispose?.();
-    prepared = null;
   }
 
   // Shared by `load` (a second call must not leak the first pair of sessions or
@@ -57,7 +65,7 @@ export function createModelHost(
   // not skip the decoder's, or the decoder session leaks right alongside the error —
   // the same shape as `worker.ts`'s own best-effort release loops.
   async function releaseLoaded(): Promise<void> {
-    forget();
+    cache.clear();
     try {
       await encoder?.release();
     } catch {
@@ -79,9 +87,23 @@ export function createModelHost(
       decoder = await factory.create(decoderBytes);
     },
 
-    async prepare(image) {
+    async prepare(image, key) {
       const sessions = loaded();
       definition.requireUsableImage(image);
+      if (key !== undefined) {
+        requireEmbeddingKey(key);
+        const hit = cache.lookup(key);
+        if (hit !== undefined) {
+          if (hit.width !== image.width || hit.height !== image.height) {
+            throw new InferenceRuntimeError(
+              "prompt-rejected",
+              `This embedding key names a ${hit.width}x${hit.height} image, not ` +
+                `${image.width}x${image.height}.`,
+            );
+          }
+          return { generation: hit.generation, width: hit.width, height: hit.height, reused: true };
+        }
+      }
       const { data, dims } = definition.encoderInput(image);
       const answer = await sessions.encoder.run({
         [definition.encoderInputName]: { type: "float32", data, dims },
@@ -93,21 +115,16 @@ export function createModelHost(
           `The encoder answered without ${definition.encoderOutputName}.`,
         );
       }
-      // Replace only once the new one exists: a failed encode leaves the previous
-      // image usable rather than leaving the runtime with nothing prepared.
-      forget();
-      prepared = {
-        generation: nextGeneration++,
-        width: image.width,
-        height: image.height,
-        embedding,
-      };
-      return { generation: prepared.generation, width: prepared.width, height: prepared.height };
+      // Inserted only once the new one exists: a failed encode evicts nothing.
+      const entry = { generation: nextGeneration++, width: image.width, height: image.height, embedding };
+      cache.insert(entry, key);
+      return { generation: entry.generation, width: entry.width, height: entry.height, reused: false };
     },
 
     async suggest(generation, prompt) {
       const sessions = loaded();
-      if (prepared === null || prepared.generation !== generation) {
+      const prepared = cache.get(generation);
+      if (prepared === undefined) {
         throw new InferenceRuntimeError("image-superseded");
       }
       const { width, height, embedding } = prepared;
@@ -185,7 +202,7 @@ export function createModelHost(
       }
     },
 
-    forget,
+    forget: (generation) => cache.drop(generation),
 
     async release() {
       await releaseLoaded();

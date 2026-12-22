@@ -4,7 +4,8 @@ Status: **accepted** ([#872](https://github.com/Robomous/VisionSet/issues/872)).
 
 The tensor EfficientSAM-Ti's encoder produces for a prepared image lives in
 `@visionset/browser-inference`'s worker and nowhere else. It is never returned to the caller,
-never accepted from one, and the worker never holds more than one at a time.
+never accepted from one, and by default the worker holds one at a time; a host may give it a byte
+budget for more (see [Amended for multi-frame work](#amended-for-multi-frame-work)).
 
 ## What the two graphs actually cost
 
@@ -78,13 +79,28 @@ prompt instead of guessing at a label it cannot represent.
 
 - returning an image embedding to the main thread, or accepting one from it;
 - re-running the encoder for a prompt against an image already prepared;
-- holding more than one prepared image, until a measurement says a window pays for itself;
+- holding more embeddings than the host's stated byte budget, or more than one without a budget;
 - answering a prompt against a superseded handle with the current image's mask;
 - trimming a prompt to fit the model's point limit instead of refusing it;
 - sending a negative point to a model that defines no negative label, on the grounds that the
   field exists;
 - presenting EfficientSAM-Ti as a complete replacement for the server's `point_suggest`
   interaction while it answers only the positive half of it.
+
+## Amended for multi-frame work
+
+[#1743](https://github.com/Robomous/VisionSet/issues/1743), part of browser sequence inference,
+supplied the workflow the section above was waiting for: stepping back and forth across the frames
+of a sequence, where each return to a frame would otherwise pay the encoder again. The worker now
+keeps a bounded, least-recently-used cache of embeddings, keyed by asset digest and preprocessing
+and scoped to the loaded graph pair. Its rules are in
+[the package page](../frontend/browser-inference.md#a-bounded-embedding-cache).
+
+The concern above still holds, so the cache is opt-in. A host states the byte budget it is willing
+to retain when it creates the runtime; without one the worker keeps one embedding, exactly as
+before. No new measurement of retained memory was taken for this change: the 4 MiB per embedding
+is arithmetic, and the budget, not this page, is what limits it. A handle against an evicted
+embedding fails with `image-superseded` for the same reason a superseded one does.
 
 ## What would have to change to revisit it
 

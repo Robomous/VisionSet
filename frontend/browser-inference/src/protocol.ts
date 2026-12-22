@@ -1,6 +1,6 @@
 import type { ExecutionProvider } from "./capabilities.js";
 import type { InferenceRuntimeErrorCode } from "./errors.js";
-import type { PointPrompt } from "./models/promptable.js";
+import type { EmbeddingKey, PointPrompt } from "./models/promptable.js";
 
 /**
  * Correlates one worker request with its one reply, and nothing else.
@@ -75,6 +75,8 @@ export type ToWorker =
       readonly modelId: string;
       readonly encoder: Uint8Array;
       readonly decoder: Uint8Array;
+      /** The embedding cache's byte budget; absent means `0`, one embedding at a time. */
+      readonly embeddingCacheBytes?: number;
     }
   | {
       // The pixel bytes cross this boundary; the embedding they produce never does. The
@@ -85,6 +87,8 @@ export type ToWorker =
       readonly width: number;
       readonly height: number;
       readonly rgb: Uint8Array;
+      /** Absent: the embedding is never shared with another prepare. */
+      readonly key?: EmbeddingKey;
     }
   | {
       readonly kind: "model-suggest";

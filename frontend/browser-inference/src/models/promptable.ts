@@ -32,11 +32,24 @@ export interface PointPrompt {
 }
 
 /**
+ * What makes two prepared images the same embedding: the asset's content digest and the
+ * caller's name for how its pixels were derived (decode, resize, orientation). Both are
+ * the caller's assertion; the runtime checks only that a hit has the same size.
+ *
+ * Occurrence identity (which frame, batch or sequence position this asset is) is not part
+ * of it and never reaches the worker: each `prepareImage` call returns its own handle.
+ */
+export interface EmbeddingKey {
+  readonly assetDigest: string;
+  readonly preprocessing: string;
+}
+
+/**
  * A handle to an image embedding the runtime is holding, not the image itself.
  *
- * The runtime holds exactly one embedding at a time; preparing another image invalidates
- * this one, and a `suggest` call against a superseded handle is refused rather than
- * silently answered with the wrong image's mask.
+ * Handles are per call. Two handles prepared under one `EmbeddingKey` share one embedding,
+ * and both stop answering when it is evicted. A `suggest` against an evicted or replaced
+ * handle is refused rather than silently answered with the wrong image's mask.
  */
 export interface PreparedImage {
   readonly width: number;
@@ -58,7 +71,10 @@ export interface RawSegmentation {
 /** The contract a promptable-segmentation model implements, independent of ONNX Runtime. */
 export interface PromptableSegmentationRuntime {
   ready(): Promise<readonly ExecutionProvider[]>;
-  prepareImage(image: PixelImage, options?: { readonly signal?: AbortSignal }): Promise<PreparedImage>;
+  prepareImage(
+    image: PixelImage,
+    options?: { readonly signal?: AbortSignal; readonly key?: EmbeddingKey },
+  ): Promise<PreparedImage>;
   suggest(
     image: PreparedImage,
     prompt: PointPrompt,

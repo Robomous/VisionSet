@@ -23,7 +23,7 @@ import { EFFICIENT_SAM_TI_DEFINITION } from "../models/efficientSam.js";
 import { createModelHost } from "../models/host.js";
 import { MOBILE_SAM_DEFINITION } from "../models/mobileSam.js";
 import type { ModelHost } from "../models/host.js";
-import type { PointPrompt } from "../models/promptable.js";
+import type { EmbeddingKey, PointPrompt } from "../models/promptable.js";
 import type {
   FromWorker,
   GraphId,
@@ -86,7 +86,7 @@ const cancelled = new Set<OperationId>();
  * Together they are the invariant: `cancelled` holds markers only for operations this
  * worker still owns, and an operation that has left owns nothing here. A model operation
  * is not a special case of this: it is queued the same way, for the same reason —
- * `host.ts` assigns its `prepared` slot after an `await`, so an unserialised `release`
+ * `host.ts` inserts into its embedding cache after an `await`, so an unserialised `release`
  * racing an in-flight `prepare` could orphan the encoder's embedding.
  */
 const known = new Set<OperationId>();
@@ -257,6 +257,7 @@ async function modelLoad(
   modelId: string,
   encoder: Uint8Array,
   decoder: Uint8Array,
+  embeddingCacheBytes: number | undefined,
 ): Promise<void> {
   try {
     if (cancelled.delete(id)) return;
@@ -275,7 +276,7 @@ async function modelLoad(
     // managed to create before it threw.
     let created: ModelHost | null = null;
     try {
-      created = createModelHost(ortSessions(providers), definition);
+      created = createModelHost(ortSessions(providers), definition, { embeddingCacheBytes });
       await created.load(encoder, decoder);
       if (cancelled.delete(id)) {
         await created.release();
@@ -310,17 +311,17 @@ async function modelPrepare(
   width: number,
   height: number,
   rgb: Uint8Array,
+  key: EmbeddingKey | undefined,
 ): Promise<void> {
   try {
     if (cancelled.delete(id)) return;
     try {
       const active = requireHost();
-      const answer = await active.prepare({ width, height, rgb });
+      const answer = await active.prepare({ width, height, rgb }, key);
       if (cancelled.delete(id)) {
-        // The embedding this produced is already installed in the host's one slot. The
-        // caller was settled as cancelled on the main thread and will never learn this
-        // generation, so nothing here should go on holding a ~4 MB tensor for it.
-        active.forget();
+        // A fresh embedding is already in the cache and its caller will never learn the
+        // generation, so it is dropped. A reused one belongs to other handles and stays.
+        if (!answer.reused) active.forget(answer.generation);
         return;
       }
       reply({
@@ -415,11 +416,15 @@ self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
       return;
     case "model-load":
       known.add(message.id);
-      queue = queue.then(() => modelLoad(message.id, message.modelId, message.encoder, message.decoder));
+      queue = queue.then(() =>
+        modelLoad(message.id, message.modelId, message.encoder, message.decoder, message.embeddingCacheBytes),
+      );
       return;
     case "model-prepare":
       known.add(message.id);
-      queue = queue.then(() => modelPrepare(message.id, message.width, message.height, message.rgb));
+      queue = queue.then(() =>
+        modelPrepare(message.id, message.width, message.height, message.rgb, message.key),
+      );
       return;
     case "model-suggest":
       known.add(message.id);
