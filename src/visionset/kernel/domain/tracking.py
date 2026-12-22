@@ -105,9 +105,9 @@ SUPPORTED_TRACKING_MODES: Final[frozenset[TrackingMode]] = frozenset(
 
 _UNSUPPORTED_WHY: Final[Mapping[TrackingMode, str]] = {
     TrackingMode.MASK_PROPAGATION: (
-        "no admitted driver propagates a prompted mask through a sequence: the SAM 2.1 "
-        "checkpoints are served through the single-image point-prompt path only, and no "
-        "admitted runner opens a sequence session; use detection_association"
+        "tracking links a detector's boxes and opens no sequence session; to carry a reviewed "
+        "box or mask through frames, use keyframe propagation (sequence proposals) with an "
+        "admitted SAM 2.1 checkpoint, or track with detection_association"
     ),
 }
 
