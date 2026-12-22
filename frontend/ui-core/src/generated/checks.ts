@@ -327,6 +327,9 @@ export const checkCurationFreshness: Check<Schemas["CurationFreshness"]> =
 export const checkCurationEvidenceCheckOut: Check<Schemas["CurationEvidenceCheckOut"]> =
   /*#__PURE__*/ object({ "component": [true, isString], "current": [true, either([isString, isNull] as const)], "status": [true, checkCurationFreshness], "stored": [true, either([isString, isNull] as const)] } as const);
 
+export const checkCurationCoverageOut: Check<Schemas["CurationCoverageOut"]> =
+  /*#__PURE__*/ object({ "saturated": [true, isInteger], "unembedded": [true, isInteger], "vectors": [true, isInteger] } as const);
+
 export const checkAnalyticsFiltersBody: Check<Schemas["AnalyticsFiltersBody"]> =
   /*#__PURE__*/ object({ "classes": [true, arrayOf(isString)], "geometry_kinds": [true, arrayOf(checkGeometryType)], "splits": [true, arrayOf(oneOf(["train", "val", "test"] as const))] } as const);
 
@@ -346,7 +349,7 @@ export const checkCurationViewMode: Check<Schemas["CurationViewMode"]> =
   /*#__PURE__*/ oneOf(["query", "frozen"] as const);
 
 export const checkCurationRevisionOut: Check<Schemas["CurationRevisionOut"]> =
-  /*#__PURE__*/ object({ "created_at": [true, isString], "evidence": [true, either([mapOf(isString), isNull] as const)], "id": [true, isString], "items": [true, isInteger], "mode": [true, checkCurationViewMode], "number": [true, isInteger], "result_digest": [true, either([isString, isNull] as const)], "spec": [true, checkCurationSpecOut], "spec_digest": [true, isString], "view_id": [true, isString] } as const);
+  /*#__PURE__*/ object({ "coverage": [true, either([checkCurationCoverageOut, isNull] as const)], "created_at": [true, isString], "evidence": [true, either([mapOf(isString), isNull] as const)], "id": [true, isString], "items": [true, isInteger], "mode": [true, checkCurationViewMode], "number": [true, isInteger], "result_digest": [true, either([isString, isNull] as const)], "spec": [true, checkCurationSpecOut], "spec_digest": [true, isString], "view_id": [true, isString] } as const);
 
 export const checkCurationViewOut: Check<Schemas["CurationViewOut"]> =
   /*#__PURE__*/ object({ "created_at": [true, isString], "id": [true, isString], "name": [true, isString], "project_id": [true, isString], "revisions": [true, isInteger], "updated_at": [true, isString] } as const);

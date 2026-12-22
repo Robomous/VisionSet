@@ -15,10 +15,12 @@ from uuid import uuid4
 import pytest
 from pydantic import BaseModel, TypeAdapter
 
+from visionset.cli import curation as cli_curation
 from visionset.kernel.domain import (
     AnalyticsFilters,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    CurationCoverage,
     CurationEvidenceCheck,
     CurationFreshness,
     CurationItem,
@@ -60,6 +62,7 @@ REVISION = CurationViewRevision(
     spec_digest="a" * 64,
     evidence={"scope": "s", "algorithm": "b" * 64, "vectors": "c" * 64},
     result_digest="d" * 64,
+    coverage=CurationCoverage(vectors=6, unembedded=1, saturated=2),
     items=1,
     created_at=AT,
 )
@@ -91,7 +94,9 @@ DETAIL = CurationViewDetail(
     items=(ITEM,),
     total=1,
 )
-UNRUN = REVISION.model_copy(update={"evidence": None, "result_digest": None, "items": 0})
+UNRUN = REVISION.model_copy(
+    update={"evidence": None, "result_digest": None, "coverage": None, "items": 0}
+)
 
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel], Any, Any]] = [
     (
@@ -170,3 +175,9 @@ def test_the_input_spec_fills_the_curated_model_only_where_it_is_read() -> None:
     assert given.to_spec(CurationViewKind.REVIEW_QUEUE, scope, model).embedding_model is None
     asked = wire_curation.CurationSpecInput.model_validate({"embedding_model": "curated"})
     assert asked.to_spec(CurationViewKind.SPLIT_LEAKAGE, scope, model).embedding_model == model
+
+
+def test_the_table_says_what_was_not_compared(capsys: pytest.CaptureFixture[str]) -> None:
+    cli_curation._print_detail(DETAIL)
+
+    assert "coverage: 6 vector(s) compared, 1 without one, 2 at the" in capsys.readouterr().out

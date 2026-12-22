@@ -16,6 +16,7 @@ from tests.mcp._flow import call_destructive as mcp_call_destructive
 from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces._surfaces import Outcome, _envelope, ok, plain, refused
 from tests.surfaces._world import PROJECT, World
+from tests.surfaces.families.embeddings import FakeEmbedder
 
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
@@ -25,8 +26,9 @@ from visionset.kernel.domain import (
     CurationViewKind,
     CurationViewMode,
     CurationViewSpec,
+    EmbeddingSubject,
 )
-from visionset.kernel.services import CurationViewService, WorkspaceService
+from visionset.kernel.services import CurationViewService, EmbeddingService, WorkspaceService
 from visionset.wire import curation as wire_curation
 from visionset.wire.curation import CurationSpecInput
 
@@ -54,6 +56,16 @@ def _build(
     return given.to_spec(
         CurationViewKind(kind), _scope(world, release), workspace_embedder(ws).model
     )
+
+
+def _with_curated_vectors(world: World) -> None:
+    with WorkspaceService.open(world.root) as ws:
+        EmbeddingService(ws).embed(
+            world.project_id,
+            [EmbeddingSubject.of_asset(one) for one in world.assets],
+            workspace_embedder(ws).model,
+            FakeEmbedder(),
+        )
 
 
 def _view(name: str, kind: str, spec: dict[str, Any], *, mode: str = "query") -> Any:
@@ -594,6 +606,34 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"name": "sel", "kind": "analytics_selection", "spec": {"parameters": {"nope": 1}}},
         ALL,
         refusal="CURATION_VIEW_SPEC_INVALID",
+    ),
+    Scenario(
+        "curation-create-leakage-without-a-model",
+        "released",
+        "curation_create",
+        {"name": "leaks", "kind": "split_leakage", "release": True},
+        ALL,
+        refusal="CURATION_VIEW_SPEC_INVALID",
+    ),
+    Scenario(
+        "curation-create-near-duplicates-never-compared",
+        "released",
+        "curation_create",
+        {"name": "dups", "kind": "near_duplicates", "mode": "frozen"},
+        ALL,
+        refusal="CURATION_VIEW_SPEC_INVALID",
+    ),
+    Scenario(
+        "curation-create-frozen-near-duplicates",
+        "released",
+        "curation_create",
+        {"name": "dups", "kind": "near_duplicates", "mode": "frozen"},
+        ALL,
+        prepare=_with_curated_vectors,
+        expected={
+            "answered.revision.coverage.vectors": 3,
+            "answered.revision.coverage.unembedded": 0,
+        },
     ),
     Scenario(
         "curation-list",

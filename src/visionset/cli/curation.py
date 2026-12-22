@@ -25,6 +25,7 @@ from visionset.kernel.domain import (
     CURATION_VIEW_DEFAULT_LIMIT,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    CurationCoverage,
     CurationItemStatus,
     CurationViewDetail,
     CurationViewKind,
@@ -116,6 +117,16 @@ def _print_state(found: CurationViewState) -> None:
     )
     if revision.evidence is None:
         typer.echo("not computed: `curation view run` computes it")
+    _print_coverage(revision.coverage)
+
+
+def _print_coverage(coverage: CurationCoverage | None) -> None:
+    if coverage is None:
+        return
+    line = f"coverage: {coverage.vectors} vector(s) compared, {coverage.unembedded} without one"
+    if coverage.saturated:
+        line += f", {coverage.saturated} at the candidate limit, so more pairs may exist"
+    typer.echo(line)
 
 
 @view_app.command("create")
@@ -202,6 +213,7 @@ def _print_detail(found: CurationViewDetail) -> None:
     )
     for check in found.evidence:
         typer.echo(f"{check.component}: {check.status.value}")
+    _print_coverage(revision.coverage)
     counts = ", ".join(f"{count} {status.value}" for status, count in found.counts.items())
     typer.echo(f"items: {revision.items} ({counts})")
     table(

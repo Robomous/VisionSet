@@ -11,7 +11,7 @@ from tests.fixtures.baseline_chain import baseline_chain
 from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_chain, upgrade
 from visionset.kernel.adapters.revisions import FORMATS
 
-BASELINE, FLOOR = FORMATS[0], FORMATS[2]
+BASELINE, FLOOR, HEAD = FORMATS[0], FORMATS[2], FORMATS[-1]
 
 
 def _upgrade(path: Path, chain: RevisionChain) -> None:
@@ -61,10 +61,10 @@ def test_a_baseline_file_gains_a_nullable_column_and_keeps_every_row(tmp_path: P
             "SELECT id, model_id, minimum_confidence FROM inference_provenance"
         ).fetchall() == [("a8a2f4ecad695b2cb109084e4537e6de", "acme/detector", None)]
         assert connection.execute("SELECT version_num FROM alembic_version").fetchall() == [
-            (FLOOR[0],)
+            (HEAD[0],)
         ]
         assert connection.execute("SELECT format_version FROM _visionset_meta").fetchall() == [
-            (FLOOR[1],)
+            (HEAD[1],)
         ]
     finally:
         connection.close()

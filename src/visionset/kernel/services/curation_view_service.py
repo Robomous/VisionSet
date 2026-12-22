@@ -30,6 +30,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 from uuid import UUID
@@ -43,9 +44,12 @@ from visionset.kernel.domain import (
     CURATION_VIEW_SPEC_VERSION,
     EMBEDDING_EVIDENCE_VERSION,
     EMBEDDING_SUBSET_VERSION,
+    AnalyticsGroupBy,
     AnalyticsMetric,
+    AnalyticsQuery,
     AnalyticsScopeKind,
     AnalyticsStatus,
+    CurationCoverage,
     CurationItem,
     CurationItemStatus,
     CurationView,
@@ -55,10 +59,12 @@ from visionset.kernel.domain import (
     CurationViewRevision,
     CurationViewSpec,
     CurationViewState,
+    NearDuplicateStatus,
     OccurrenceRef,
     Project,
     SubsetStatus,
     analytics_query,
+    asks_near_duplicates,
     compare_evidence,
     near_duplicate_query,
     normalize_curation_spec,
@@ -73,6 +79,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.domain.near_duplicates import (
     NEAR_DUPLICATE_MAX_LIMIT,
+    NEAR_DUPLICATE_MAX_VECTORS,
     NEAR_DUPLICATE_REPORT_VERSION,
 )
 from visionset.kernel.domain.split_leakage import SPLIT_LEAKAGE_REPORT_VERSION
@@ -98,7 +105,11 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import UnitOfWork
 from visionset.kernel.services import _analytics_review as review
-from visionset.kernel.services._analytics_curation import compares_vectors, curation_algorithm
+from visionset.kernel.services._analytics_curation import (
+    compares_vectors,
+    curation_algorithm,
+    reads_vectors,
+)
 from visionset.kernel.services._scope_evidence import project_evidence
 from visionset.kernel.services.analytics_service import CATALOGUE, AnalyticsService
 from visionset.kernel.services.quality_service import QualityService
@@ -112,7 +123,19 @@ _ALGORITHM: Final = "algorithm"
 _VECTORS: Final = "vectors"
 _NONE: Final = "-"
 
-Runner = Callable[[UUID, CurationViewSpec], list[CurationItem]]
+_COVERAGE_VERSION: Final = 1
+"""Folded into the identity of a vector comparison that could once be stored unanswered, so a
+result stored then reads as stale instead of as an answer."""
+
+Found = tuple[list[CurationItem], CurationCoverage | None]
+Runner = Callable[[UUID, CurationViewSpec], Found]
+
+
+@dataclass(frozen=True, slots=True)
+class _Computed:
+    items: list[CurationItem]
+    evidence: dict[str, str]
+    coverage: CurationCoverage | None
 
 
 class _Window(BaseModel):
@@ -371,7 +394,7 @@ class CurationViewService:
         head: int,
         mode: CurationViewMode,
         spec: CurationViewSpec,
-        computed: tuple[list[CurationItem], dict[str, str]] | None,
+        computed: _Computed | None,
     ) -> CurationViewState:
         now = datetime.now(UTC)
         moved = StaleWrite(
@@ -400,19 +423,17 @@ class CurationViewService:
         number: int,
         mode: CurationViewMode,
         spec: CurationViewSpec,
-        computed: tuple[list[CurationItem], dict[str, str]] | None,
+        computed: _Computed | None,
         now: datetime,
     ) -> CurationViewRevision:
         items: list[CurationItem] = []
-        evidence = None
         if computed is not None:
-            found, evidence = computed
             held = uow.curation_views.statuses(view.id)
             items = [
                 one.model_copy(update={"status": held[one.key][0], "status_at": held[one.key][1]})
                 if one.key in held
                 else one
-                for one in found
+                for one in computed.items
             ]
         revision = CurationViewRevision(
             view_id=view.id,
@@ -420,18 +441,17 @@ class CurationViewService:
             mode=mode,
             spec=spec,
             spec_digest=spec_digest(spec),
-            evidence=evidence,
+            evidence=None if computed is None else computed.evidence,
             result_digest=None if computed is None else result_digest(items),
+            coverage=None if computed is None else computed.coverage,
             items=len(items),
             created_at=now,
         )
         return uow.curation_views.add_revision(revision, items, at=now)
 
-    def _compute(
-        self, project_id: UUID, spec: CurationViewSpec
-    ) -> tuple[list[CurationItem], dict[str, str]]:
+    def _compute(self, project_id: UUID, spec: CurationViewSpec) -> _Computed:
         recorded = self._recorded(project_id, spec)
-        found = self._runners[spec.kind](project_id, spec)
+        found, coverage = self._runners[spec.kind](project_id, spec)
         if self._recorded(project_id, spec) != recorded:
             raise StaleWrite(
                 f"the evidence of curation view scope {spec.scope.id} changed while the view "
@@ -442,7 +462,7 @@ class CurationViewService:
                 f"the view would hold {len(found)} items, more than the "
                 f"{CURATION_VIEW_MAX_ITEMS} a revision stores; narrow its filters or limits"
             )
-        return sorted_items(_unique(found), spec.sort), recorded
+        return _Computed(sorted_items(_unique(found), spec.sort), recorded, coverage)
 
     def _recorded(self, project_id: UUID, spec: CurationViewSpec) -> dict[str, str]:
         evidence = project_evidence(self._workspace, project_id, spec.scope)
@@ -476,10 +496,18 @@ class CurationViewService:
         rows = current_embeddings(self._workspace, project_id, index, members)
         return held_identity(index, (held_as(row) for row in rows.values()))
 
-    def _selection(self, project_id: UUID, spec: CurationViewSpec) -> list[CurationItem]:
+    def _selection(self, project_id: UUID, spec: CurationViewSpec) -> Found:
         result = self._analytics.query_unpaged(analytics_query(spec))
         _require_available(result.status, result.reason)
         bucket = spec.parameters["bucket"]
+        coverage = None
+        if _selects_by_vector(spec):
+            counts = result.coverage
+            if counts is None or counts.measured == 0:
+                raise _uncompared(NearDuplicateStatus.NO_VECTORS)
+            coverage = CurationCoverage(
+                vectors=counts.measured, unembedded=counts.missing + counts.stale
+            )
         if bucket is None:
             token = None if result.selection is None else result.selection.token
         else:
@@ -499,13 +527,13 @@ class CurationViewService:
                 occurrence_id=ref.occurrence_id,
             )
             for index, ref in enumerate(refs)
-        ]
+        ], coverage
 
-    def _review_queue(self, project_id: UUID, spec: CurationViewSpec) -> list[CurationItem]:
+    def _review_queue(self, project_id: UUID, spec: CurationViewSpec) -> Found:
         result = self._analytics.query_unpaged(analytics_query(spec))
         _require_available(result.status, result.reason)
         if not result.buckets or result.selection is None:
-            return []
+            return [], None
         at: dict[UUID, list[OccurrenceRef]] = {}
         for ref in self._analytics.occurrences(result.selection.token):
             at.setdefault(ref.asset_id, []).append(ref)
@@ -533,9 +561,9 @@ class CurationViewService:
             )
             for score, annotation, reason, asset_id in entries
             for ref in at.get(asset_id, [OccurrenceRef(asset_id=asset_id, occurrence_id=None)])
-        ]
+        ], None
 
-    def _subset(self, project_id: UUID, spec: CurationViewSpec) -> list[CurationItem]:
+    def _subset(self, project_id: UUID, spec: CurationViewSpec) -> Found:
         assert spec.embedding_model is not None
         kind, extraction = subject_of(spec)
         report = self._quality.preview_embedding_subset(
@@ -561,13 +589,15 @@ class CurationViewService:
                 score=pick.distance,
             )
             for pick in report.picks
-        ]
+        ], CurationCoverage(vectors=report.compared, unembedded=report.missing + report.unusable)
 
-    def _near_duplicates(self, project_id: UUID, spec: CurationViewSpec) -> list[CurationItem]:
+    def _near_duplicates(self, project_id: UUID, spec: CurationViewSpec) -> Found:
         assert spec.embedding_model is not None
         report = self._quality.assess_near_duplicates(
             project_id, near_duplicate_query(spec), spec.embedding_model
         )
+        if report.vectors == 0:
+            raise _uncompared(NearDuplicateStatus.NO_VECTORS)
         if len(report.exact) < report.exact_total or len(report.groups) < report.groups_total:
             raise CurationViewSpecInvalid(
                 f"the near-duplicate report found {report.exact_total} exact and "
@@ -600,12 +630,24 @@ class CurationViewService:
             for number, group in enumerate(report.groups, start=1)
             for one in group.members
         ]
-        return exact + near
+        return exact + near, CurationCoverage(
+            vectors=report.vectors, unembedded=report.unembedded, saturated=report.saturated
+        )
 
-    def _split_leakage(self, project_id: UUID, spec: CurationViewSpec) -> list[CurationItem]:
+    def _split_leakage(self, project_id: UUID, spec: CurationViewSpec) -> Found:
         report = self._quality.assess_split_leakage(
             project_id, split_leakage_query(spec), spec.embedding_model
         )
+        coverage = None
+        if asks_near_duplicates(spec):
+            if report.near_duplicate_status is not NearDuplicateStatus.COMPUTED:
+                raise _uncompared(
+                    report.near_duplicate_status,
+                    ", or leave `near_duplicate` out of the `evidence` parameter",
+                )
+            coverage = CurationCoverage(
+                vectors=report.vectors, unembedded=report.unembedded, saturated=report.saturated
+            )
         if len(report.findings) < report.findings_total:
             raise CurationViewSpecInvalid(
                 f"the split-leakage report found {report.findings_total} pairs, more than its "
@@ -622,7 +664,7 @@ class CurationViewService:
                 score=finding.similarity,
             )
             for finding in report.findings
-        ]
+        ], coverage
 
     def _require_project(self, uow: UnitOfWork, project_id: UUID) -> Project:
         project = uow.projects.get(project_id)
@@ -670,8 +712,7 @@ def algorithm_identity(spec: CurationViewSpec) -> str:
     document: dict[str, Any] = {"kind": spec.kind.value, "spec": CURATION_VIEW_SPEC_VERSION}
     if spec.kind in (CurationViewKind.ANALYTICS_SELECTION, CurationViewKind.REVIEW_QUEUE):
         query = analytics_query(spec)
-        info = next(one for one in CATALOGUE if one.name is query.metric)
-        group_by = query.group_by or (info.group_by[0] if info.group_by else None)
+        group_by = _grouping(query)
         model = query.embedding_model if compares_vectors(group_by) else None
         document["curation"] = curation_algorithm(group_by, model)
         if query.metric in review.MEASURES:
@@ -688,8 +729,23 @@ def algorithm_identity(spec: CurationViewSpec) -> str:
     else:
         document["split_leakage"] = SPLIT_LEAKAGE_REPORT_VERSION
         document["index"] = VECTOR_INDEX_VERSION
+    if asks_near_duplicates(spec) or _selects_by_vector(spec):
+        document["coverage"] = _COVERAGE_VERSION
     body = json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(body).hexdigest()
+
+
+def _grouping(query: AnalyticsQuery) -> AnalyticsGroupBy | None:
+    info = next(one for one in CATALOGUE if one.name is query.metric)
+    return query.group_by or (info.group_by[0] if info.group_by else None)
+
+
+def _selects_by_vector(spec: CurationViewSpec) -> bool:
+    """Whether an analytics selection holds what a comparison of stored vectors found."""
+    if spec.kind is not CurationViewKind.ANALYTICS_SELECTION or spec.embedding_model is None:
+        return False
+    bucket = spec.parameters["bucket"]
+    return reads_vectors(_grouping(analytics_query(spec)), None if bucket is None else str(bucket))
 
 
 def _require_answerable(spec: CurationViewSpec) -> None:
@@ -709,6 +765,20 @@ def _require_answerable(spec: CurationViewSpec) -> None:
 def _require_available(status: AnalyticsStatus, reason: str | None) -> None:
     if status is not AnalyticsStatus.AVAILABLE:
         raise CurationViewSpecInvalid(f"the analytics answer is {status}: {reason}")
+
+
+def _uncompared(status: NearDuplicateStatus, otherwise: str = "") -> CurationViewSpecInvalid:
+    remedy = {
+        NearDuplicateStatus.MODEL_ABSENT: "name an `embedding_model`",
+        NearDuplicateStatus.NO_VECTORS: "the scope holds no current vector of the model; embed it",
+        NearDuplicateStatus.TOO_MANY_VECTORS: (
+            f"at most {NEAR_DUPLICATE_MAX_VECTORS} vectors are compared at once; view a smaller "
+            "scope"
+        ),
+    }[status]
+    return CurationViewSpecInvalid(
+        f"stored vectors were not compared ({status}): {remedy}{otherwise}"
+    )
 
 
 def _unique(items: Sequence[CurationItem]) -> list[CurationItem]:

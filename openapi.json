@@ -4666,6 +4666,30 @@
         "title": "CuratedModelOut",
         "type": "object"
       },
+      "CurationCoverageOut": {
+        "description": "How much of its scope a vector comparison read.\n\nThe result says nothing about the `unembedded` assets or regions, which hold no vector to\ncompare. `saturated` vectors may have more pairs than were found.",
+        "properties": {
+          "saturated": {
+            "title": "Saturated",
+            "type": "integer"
+          },
+          "unembedded": {
+            "title": "Unembedded",
+            "type": "integer"
+          },
+          "vectors": {
+            "title": "Vectors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vectors",
+          "unembedded",
+          "saturated"
+        ],
+        "title": "CurationCoverageOut",
+        "type": "object"
+      },
       "CurationEvidenceCheckOut": {
         "properties": {
           "component": {
@@ -4865,8 +4889,18 @@
         "type": "object"
       },
       "CurationRevisionOut": {
-        "description": "One immutable revision. `evidence` is null until it is computed.",
+        "description": "One immutable revision. `evidence` is null until it is computed.\n\n`coverage` is null when the result does not depend on comparing vectors, or did not record\nhow many were.",
         "properties": {
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurationCoverageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -4935,6 +4969,7 @@
           "spec_digest",
           "evidence",
           "result_digest",
+          "coverage",
           "items",
           "created_at"
         ],
@@ -4952,7 +4987,7 @@
       },
       "CurationSpecBody": {
         "additionalProperties": false,
-        "description": "What a view computes and over what; omitted fields take the kind's defaults.\n\nA vector kind reads the `curated` model whether or not it is named. Each kind's\nfields: `docs/content/curation.md`.",
+        "description": "What a view computes and over what; omitted fields take the kind's defaults.\n\n`subset_preview` and `near_duplicates` read the `curated` model whether or not it is named;\n`split_leakage` needs it named unless `evidence` leaves out `near_duplicate`. Each kind's\nfields: `docs/content/curation.md`.",
         "properties": {
           "embedding_model": {
             "anyOf": [

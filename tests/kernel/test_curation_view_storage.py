@@ -104,7 +104,7 @@ def test_the_tables_enforce_one_name_per_project_and_cascade_from_the_project(
         )
         connection.execute(
             "INSERT INTO curation_view_revision VALUES (?, ?, 1, 'query', '{}', 'd', NULL, NULL,"
-            " 1, ?)",
+            " 1, ?, NULL)",
             (revision, view, now),
         )
         connection.execute(

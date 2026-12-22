@@ -1167,6 +1167,7 @@ def curation_revision_to_row(entity: CurationViewRevision) -> t.CurationViewRevi
         spec_digest=entity.spec_digest,
         evidence=None if entity.evidence is None else dict(entity.evidence),
         result_digest=entity.result_digest,
+        coverage=None if entity.coverage is None else entity.coverage.model_dump(),
         items=entity.items,
         created_at=entity.created_at.isoformat(),
     )
@@ -1182,6 +1183,7 @@ def curation_revision_to_domain(row: Any) -> CurationViewRevision:
         spec_digest=row.spec_digest,
         evidence=row.evidence,
         result_digest=row.result_digest,
+        coverage=row.coverage,
         items=row.items,
         created_at=datetime.fromisoformat(row.created_at),
     )
