@@ -39,15 +39,15 @@ Embedding uniqueness and representativeness are scored on the same surfaces and 
 uncalibrated defaults, a seed-dependent clustering and no grouping by split or sequence; see
 [embedding uniqueness and representativeness](quality.md#embedding-uniqueness-and-representativeness).
 The embedding projection is PCA only (no nonlinear method such as UMAP, pending a dependency
-decision), samples above 500 vectors, is offered on the SDK, CLI and MCP and not over REST, and is
-a picture whose 2D distances are never a similarity; see
+decision), samples above 500 vectors, is offered on the SDK, CLI and MCP and not over REST or in the browser
+(#1994), and is a picture whose 2D distances are never a similarity; see
 [embedding projection](quality.md#embedding-projection).
 The diverse-subset preview shares those bounds, recommends and never applies, and offers class
 constraints on region vectors only, with no split or sequence constraint; see
 [embedding subsets](quality.md#embedding-subsets).
 Suspect annotations are weighed from predictions the caller passes in and from duplicate labels;
-nothing stores predictions, no model runs to produce them, embedding-based suspicion is unavailable
-until dataset embeddings exist, and only boxes are measured; see
+nothing stores predictions, no model runs to produce them, no finding reads the stored dataset
+embeddings, so none is embedding-based, and only boxes are measured; see
 [suspect annotations](quality.md#suspect-annotations). Their scores weigh a model's uncalibrated
 confidence, and their ranking quality is
 [measured on a synthetic fixture](quality.md#measured-on-a-synthetic-fixture) only, never on a
@@ -60,10 +60,15 @@ Review queues rank only the candidates the caller passes in, take at most 20 ent
 suspect or missing report, have no browser view, and write nothing; their
 precision, coverage and simulated correction effort are
 [measured on a synthetic review pool](quality.md#measured-on-a-synthetic-review-pool) only.
+Similarity search, text search, the near-duplicate report and saved curation views are on the SDK,
+REST, the CLI and MCP and have no browser screen. The near-duplicate report compares at most 1,000
+stored vectors; see [similarity search](quality.md#similarity-search),
+[near-duplicate limits](quality.md#near-duplicate-limits) and [curation views](curation.md).
 Which sequence and curation capabilities each surface carries, and which are experimental or
 unavailable, is the [support tiers](surfaces.md#support-tiers) table.
-Dataset analytics have no browser view, read the whole dataset or release on every call, decode
-at most 1,000 images and compare at most 500 embedding vectors per query; see the
+Dataset analytics read the whole dataset or release on every call, decode at most 1,000 images and
+compare at most 500 embedding vectors per query. The browser's Analytics view does not compare two
+selections or releases (#1854); see the
 [analytics bounds](surfaces.md#analytics-bounds).
 
 ## Labels
@@ -172,9 +177,10 @@ at most 1,000 images and compare at most 500 embedding vectors per query; see th
   CurveLanes, BDD100K, OpenLane) has read an export.
 - **Video tracking carries 2D boxes in `mot`.** Mask tracking (MOTS) is not supported, and no
   CLEAR-MOT or IDF1 figure is claimed for an export.
-- **Automatic tracking is detection association only.** Prompted mask propagation is refused with
-  `TRACKING_MODE_UNSUPPORTED`, and point-cloud sequences are refused with `UNSUPPORTED_MEDIA`.
-  Proposals are previewed on the timeline, not drawn on the canvas, and a stored observation shows
+- **Automatic tracking is detection association only.** The `mask_propagation` tracking mode is
+  refused with `TRACKING_MODE_UNSUPPORTED`; carrying a reviewed box or mask through frames is
+  [keyframe propagation](annotations.md#propagating-from-keyframes), a separate operation. Point-cloud
+  sequences are refused with `UNSUPPORTED_MEDIA`. Proposals are previewed on the timeline, not drawn on the canvas, and a stored observation shows
   no confidence of its own (its annotation carries one). Track writes in the editor are server
   writes outside the annotation undo stack. Tracking availability follows the page's per-frame
   viewing rule because the wire declares no tracking capability. Real-model evidence is D-FINE
@@ -349,13 +355,11 @@ only. See [platforms and runtimes](support-matrix.md#platforms-and-runtimes).
 
 ## Possible future work
 
-Outside the 0.2.0 scope, and not committed to any release:
+Outside the current scope, and not committed to any release:
 
 - ROS 2 and MCAP
 - synchronized multisensor data
 - LeRobot, RLDS and VLA formats
-- similarity search and curation over dataset embeddings, which are computed and stored today
-  ([support tiers](surfaces.md#support-tiers))
 - advanced 3D segmentation
 
 Each is absent today. Listing one here says only that it is not supported.
