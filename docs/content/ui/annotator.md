@@ -690,8 +690,10 @@ the label each named, which the server reads as it is now — plus any keyframe 
 that is an observation of the run's own track (the followed track, when it holds one of the run's
 keyframes), to `POST .../sequence-proposals/refresh`, which writes nothing. Unchecking a keyframe in
 the form never drops one of the run's, and a keyframe of another object of the same class is never
-sent; the group's note names exactly what is sent (*From the run's keyframe 1 and keyframe 4 added
-from its track as they are now*). It is withheld, with the reason, on the same job declaration as
+sent; the group's note names what is sent (*From the run's keyframe 1 and keyframe 4 added
+from its track as they are now, plus any label accepted from it that you edited since*). The server
+adds each such edited label as a keyframe of the same object, so the refreshed run's own keyframes
+include it. It is withheld, with the reason, on the same job declaration as
 *Propagate*, while a run or an acceptance is in progress, while an accept is being undone or redone,
 and while another repropagation works; when a stale cause is another schema version or the run's
 model, which a repropagation cannot answer, it is withheld and says to propose again. While it works the group says

@@ -248,8 +248,8 @@ describe("a repropagation", () => {
     ]);
     const anotherTrack = { observations: [observation(4, "ann-4"), observation(5, "other-car")] };
     expect(refreshSeeds(ORIGIN, anotherTrack, listed, all)).toEqual([own]);
-    expect(refreshSeedWords(refreshSeeds(ORIGIN, runTrack, listed, all))).toBe("From the run's keyframe 1 and keyframes 4, 6 added from its track as they are now.");
-    expect(refreshSeedWords([own as never])).toBe("From the run's keyframe 1 as they are now.");
+    expect(refreshSeedWords(refreshSeeds(ORIGIN, runTrack, listed, all))).toBe("From the run's keyframe 1 and keyframes 4, 6 added from its track as they are now, plus any label accepted from it that you edited since.");
+    expect(refreshSeedWords([own as never])).toBe("From the run's keyframe 1 as they are now, plus any label accepted from it that you edited since.");
   });
 });
 
