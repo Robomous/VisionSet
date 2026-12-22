@@ -13,7 +13,8 @@ no longer holds is ``stale``; one the caller holds as rejected is ``rejected``;
 the rest are ``pending``.
 
 ``plan_refresh`` reads a correction to a run's keyframes - a seed edited, deleted
-or added - and narrows a new plan to the occurrences it affects; ``refreshed``
+or added, or a label accepted from the run and edited since, which it adds as a
+seed - and narrows a new plan to the occurrences it affects; ``refreshed``
 reruns nothing and is pure: it ranks the new answers and carries every other
 proposal under the new origin. ``superseded`` is what a run polls so it stops once
 a seed it was planned against moves.
@@ -221,6 +222,16 @@ class PropagationService:
             ProposalStale: a seed's label changed since it was read.
             KeyframeClassMismatch: the seeds are of two classes.
         """
+        return self._plan(job_id, seeds, sequence, direction)
+
+    def _plan(
+        self,
+        job_id: UUID,
+        seeds: Sequence[Keyframe],
+        sequence: SequenceRange,
+        direction: PropagationDirection,
+        correcting: PropagationOrigin | None = None,
+    ) -> PropagationPlan:
         ordered = _require_seed_list(seeds)
         with self._workspace.unit_of_work() as uow:
             uow.read_snapshot()
@@ -229,6 +240,14 @@ class PropagationService:
             self._jobs.require_open_job(job)
             schema_version = _pinned(batch)
             occurrences = _range(uow, batch.project_id, sequence)
+            # Same snapshot as `known`, or a correction landing between two reads is swallowed.
+            # A moved class or version is refused by `plan_refresh`, ahead of any correction.
+            if correcting is not None and (schema_version, ordered[0].label_class) == (
+                correcting.schema_version,
+                correcting.label_class,
+            ):
+                added = _corrections(uow, self._annotations, job, occurrences, correcting, ordered)
+                ordered = _require_seed_list([*ordered, *added])
             labels = _seed_labels(uow, self._annotations, job, batch.project_id, sequence, ordered)
             for seed in ordered:
                 if seed.occurrence_id not in {one.id for one in occurrences}:
@@ -411,6 +430,8 @@ class PropagationService:
 
         ``seeds`` are the object's keyframes now, as :class:`KeyframeService` read
         them after the correction, carried over the origin's range and direction.
+        A label of the class accepted from the run, edited since and still on a
+        judged frame is added to them, named or not.
         The affected occurrences are those whose ranked seeds differ from the
         origin's; each seed's reach is narrowed to them, so a session is asked only
         from a seed that reaches one to the farthest it reaches. Of ``proposals``,
@@ -428,7 +449,7 @@ class PropagationService:
         """
         distinct = _distinct(proposals)
         _require_recognised(job_id, origin, distinct)
-        plan = self.plan(job_id, seeds, origin.sequence, origin.direction)
+        plan = self._plan(job_id, seeds, origin.sequence, origin.direction, correcting=origin)
         if plan.label_class != origin.label_class:
             raise KeyframeClassMismatch(
                 f"the seeds are {plan.label_class!r} and the run was {origin.label_class!r}; "
@@ -1083,6 +1104,38 @@ def _others(
                 )
             )
     return found
+
+
+def _corrections(
+    uow: UnitOfWork,
+    annotations: AnnotationService,
+    job: AnnotationJob,
+    occurrences: Sequence[FrameOccurrence],
+    origin: PropagationOrigin,
+    seeds: Sequence[Keyframe],
+) -> list[Keyframe]:
+    """The labels accepted from ``origin``'s seeds and edited since, one keyframe each.
+
+    One in ``origin.known`` or already among ``seeds`` is left out; one that was
+    already a seed of ``origin`` is not, so leaving it out of ``seeds`` cannot drop it.
+    """
+    origin_ids = {seed.annotation_id for seed in origin.seeds}
+    found: dict[UUID, Keyframe] = {}
+    for one in _others(uow, job, occurrences, origin.label_class, seeds):
+        if one.annotation_id in origin.known:
+            continue
+        label = annotations.require_annotation(uow, one.annotation_id)
+        record = label.derivation
+        if (
+            record is None
+            or record.kind is not DerivationKind.PROPAGATION
+            or not origin_ids & {seed.annotation_id for seed in record.seeds}
+            or not edited_since_derived(label)
+        ):
+            continue
+        if one.annotation_id not in found or one.occurrence_id == record.occurrence_id:
+            found[one.annotation_id] = one
+    return list(found.values())
 
 
 def _overtaken(

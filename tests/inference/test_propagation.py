@@ -173,13 +173,18 @@ class Pool:
 
 
 class World:
-    def __init__(self, tmp_path: Path, frames: Sequence[int] = range(6)) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        frames: Sequence[int] = range(6),
+        car: tuple[GeometryType, ...] = (GeometryType.BBOX,),
+    ) -> None:
         self.workspace = WorkspaceService.init(tmp_path / "ws")
         self.project = ProjectService(self.workspace).create("clips")
         SchemaService(self.workspace).create_version(
             self.project.id,
             [
-                LabelClass(name="car", geometries=(GeometryType.BBOX,)),
+                LabelClass(name="car", geometries=car),
                 LabelClass(name="van", geometries=(GeometryType.BBOX,)),
                 LabelClass(name="blob", geometries=(GeometryType.POLYGON,)),
             ],
@@ -951,6 +956,93 @@ def test_a_label_of_the_class_present_when_proposing_is_not_a_correction(long: W
     assert other in long.stored(6)
 
 
+def accepted_then_edited(
+    world: World,
+    proposed: PropagationProposalSet,
+    positions: Sequence[int],
+    geometry: Geometry = MOVED_BOX,
+) -> Annotation:
+    """Accept the proposals at ``positions``, then edit the label on the last of them."""
+    by_position = {p.position: p for p in proposed.proposals}
+    world.service.accept(world.job.id, proposed.origin, [by_position[p] for p in positions])
+    (label,) = [a for a in world.stored(positions[-1]) if a.id == by_position[positions[-1]].id]
+    (edited,) = world.annotations.update(
+        world.job.id, [label.model_copy(update={"geometry": geometry})]
+    )
+    return edited
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_an_accepted_label_edited_since_is_a_keyframe_of_the_refresh(
+    long: World, named: bool
+) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=7)
+    edited = accepted_then_edited(long, proposed, (2, 3, 4))
+    correction = long.keyframes.resolve(long.job.id, long.at(4).id, edited.id)
+    before = [long.stored(p) for p in (2, 3, 4)]
+    seeds = [*proposed.origin.seeds, *([correction] if named else [])]
+
+    refreshed = refresh(long, proposed, seeds)
+
+    origin = refreshed.proposals.origin
+    assert origin.seeds == (*proposed.origin.seeds, correction)
+    assert edited.id not in origin.known
+    assert at_positions(long, refreshed.affected) == [4, 5, 6, 7]
+    assert placed(refreshed.proposals) == [(5, 0, 4), (6, 0, 4), (7, 0, 4)]
+    assert refreshed.carried == {}
+    verdicts = long.service.review(long.job.id, origin, refreshed.proposals.proposals)
+    assert [v.status for v in verdicts] == [ProposalStatus.PENDING] * 3
+    long.service.accept(long.job.id, origin, refreshed.proposals.proposals)
+    assert [long.stored(p) for p in (2, 3, 4)] == before
+
+
+def test_a_later_correction_of_a_refreshed_run_reruns_beyond_it(long: World) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=7)
+    first = accepted_then_edited(long, proposed, (2, 3, 4))
+    once = refresh(long, proposed, proposed.origin.seeds).proposals
+    second = accepted_then_edited(long, once, (5,))
+
+    twice = refresh(long, once, proposed.origin.seeds)
+
+    assert [s.annotation_id for s in twice.proposals.origin.seeds][1:] == [first.id, second.id]
+    assert at_positions(long, twice.affected) == [5, 6, 7]
+    assert placed(twice.proposals) == [(6, 0, 5), (7, 0, 5)]
+
+
+def test_an_edited_correction_is_a_keyframe_and_a_second_object_is_not(long: World) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=7)
+    edited = accepted_then_edited(long, proposed, (2, 3, 4))
+    other = long.label(6, BboxGeometry(x=9.0, y=1.0, width=2.0, height=2.0))
+
+    refreshed = refresh(long, proposed, proposed.origin.seeds)
+
+    origin = refreshed.proposals.origin
+    assert [s.annotation_id for s in origin.seeds][1:] == [edited.id]
+    assert origin.known == (other.id,)
+
+
+def test_a_correction_that_cannot_seed_refuses_the_refresh(tmp_path: Path) -> None:
+    world = World(tmp_path, car=(GeometryType.BBOX, GeometryType.POLYGON))
+    proposed = world.propose([world.seed(1)], FORWARD)
+    triangle = PolygonGeometry(points=((2.0, 2.0), (6.0, 2.0), (4.0, 6.0)))
+    accepted_then_edited(world, proposed, (2, 3), triangle)
+    world.pool.built = 0
+
+    with pytest.raises(InvalidSequenceRequest):
+        refresh(world, proposed, proposed.origin.seeds)
+
+    assert world.pool.built == 0
+    later = [p for p in proposed.proposals if p.position > 3]
+    verdicts = world.service.review(world.job.id, proposed.origin, later)
+    assert [v.status for v in verdicts] == [ProposalStatus.STALE] * len(later)
+    with pytest.raises(KeyframeClassMismatch):
+        refresh(world, proposed, [world.seed(0, cls="van")])
+    repinned(world, car=(GeometryType.BBOX, GeometryType.POLYGON))
+    with pytest.raises(ProposalStale):
+        refresh(world, proposed, proposed.origin.seeds)
+    world.workspace.close()
+
+
 def test_a_run_overtaken_midway_by_an_added_keyframe_is_cancelled(world: World) -> None:
     seed = world.seed(0)
     asked = 0
@@ -1212,11 +1304,11 @@ def dropped_occurrence(world: World, position: int) -> None:
         uow.frame_occurrences.delete(world.at(position).id)
 
 
-def repinned(world: World) -> None:
+def repinned(world: World, car: tuple[GeometryType, ...] = (GeometryType.BBOX,)) -> None:
     SchemaService(world.workspace).create_version(
         world.project.id,
         [
-            LabelClass(name="car", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="car", geometries=car),
             LabelClass(name="van", geometries=(GeometryType.BBOX,)),
             LabelClass(name="blob", geometries=(GeometryType.POLYGON,)),
             LabelClass(name="bus", geometries=(GeometryType.BBOX,)),

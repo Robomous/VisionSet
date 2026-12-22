@@ -999,7 +999,11 @@ list and its preview are the client's, and every status it shows is `review`'s.
 `visionset.inference.refresh_propagation(workspace, job_id=, origin=, proposals=, seeds=)` reruns
 a propagation after a person edits, deletes or adds one of its keyframes, and writes nothing.
 `seeds` are the object's keyframes as read after the correction; `origin` and `proposals` are the
-run being corrected. It returns a `PropagationRefresh`: a proposal set against a new origin, the
+run being corrected. A label accepted from this run and edited since is a keyframe of the same
+object, and the kernel adds it whether or not `seeds` names it, while it keeps the run's class, sits
+on a judged frame and was not one of the run's `known` labels; when it cannot seed, or takes the
+seeds past the limit, the refresh is refused and nothing is carried. It returns a
+`PropagationRefresh`: a proposal set against a new origin, the
 `affected` occurrences, `carried` (each kept proposal's old id mapped to its new one) and
 `superseded`. Every surface asks it through `SequenceLabeling.refresh`
 ([one contract](#one-contract-for-every-operation)): REST queues it, the CLI's `sequence refresh`
@@ -1032,9 +1036,9 @@ A refresh is never started for the person: it runs only when a caller asks after
   rule: a correction made after it planned makes its proposals, carried ones included, `stale`,
   so a refresh never overwrites a newer correction. Every run,
   `propose_propagation` included, checks the same between answers and cancels its session with
-  `PROPOSAL_STALE`. The kernel cannot tell a second object of the class from a correction, so a
-  new label of another object reads as one too; a refresh that leaves it out of `seeds` carries
-  the proposals under an origin that knows it.
+  `PROPOSAL_STALE`. The kernel cannot tell a second object of the class from a correction when
+  the label was not accepted from the run, so a new label of another object reads as one too; a
+  refresh that leaves it out of `seeds` carries the proposals under an origin that knows it.
 
 #### One contract for every operation
 

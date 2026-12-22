@@ -23,6 +23,7 @@ import { EDITED_DURING, PropagationHistoryContext, usePropagationHistory } from 
 
 /** What a row says for the review's `seed_edited`, the reason this world gives every stale proposal. */
 const EDITED = staleSentence(["seed_edited"]);
+const REFRESH_NOTE = "From the run's keyframe 1 as they are now, plus any label accepted from it that you edited since.";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
@@ -1110,7 +1111,7 @@ describe("after a correction", () => {
     );
     expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe("Stale: a keyframe was edited since the run; something the run relied on changed.");
     expect(screen.getByRole("group", { name: "Invalidated suggestions" })).toBeTruthy();
-    expect(screen.getByTestId("propagation-refresh-note").textContent).toContain("From the run's keyframe 1 as they are now.");
+    expect(screen.getByTestId("propagation-refresh-note").textContent).toContain(REFRESH_NOTE);
     expect(refreshes()).toEqual([]);
   });
 
@@ -1152,6 +1153,41 @@ describe("after a correction", () => {
     await waitFor(() => expect(reviews().at(-1)?.rejected).toEqual(["q4"]));
     expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
     expect(writes().filter((one) => one.path.endsWith("/accept"))).toEqual([]);
+  });
+
+  it("names an edited accepted label's rule, sends only the run's seeds, and takes the answer that made it a keyframe", async () => {
+    const queryClient = harnessQueryClient();
+    await reviewing(queryClient);
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await waitFor(() => expect(status("p2")).toBe("accepted"));
+    world.reasons = new Map([["p3", ["overtaken"]], ["p4", ["overtaken"]]]);
+    world.stale = new Set(["p3", "p4"]);
+    await queryClient.invalidateQueries({ queryKey: ["jobs", JOB, "sequence-review"] });
+    await waitFor(() => expect(status("p4")).toBe("stale"));
+    expect(screen.getByTestId("propagation-refresh-note").textContent).toContain(REFRESH_NOTE);
+
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await waitFor(() => expect(refreshes()).toHaveLength(1));
+    expect((refreshes()[0]!.body as { seeds: unknown }).seeds).toEqual([{ occurrence_id: "occ-1", annotation_id: "ann-1" }]);
+
+    const corrected = { ...ORIGIN.seeds[0]!, occurrence_id: "occ-2", position: 2, asset_id: "a2", annotation_id: "p2", revision: "r2" };
+    world.stale = new Set();
+    world.refreshRun = sequenceRun("succeeded", {
+      id: REFRESH,
+      outcome: "completed",
+      proposals: { ...proposalSet([3, 4]), origin: { ...ORIGIN, seeds: [...ORIGIN.seeds, corrected] }, proposals: [3, 4].map((at) => ({ ...proposal(at), id: `q${at}`, seed_annotation_id: "p2", seed_occurrence_id: "occ-2" })) },
+      refresh: { affected: ["occ-3", "occ-4"], carried: [], superseded: ["p3", "p4"] },
+    });
+    await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
+    expect((await screen.findByTestId("propagation-done")).textContent).toContain("Repropagated frames 3–4 — 2 new suggestions");
+    await waitFor(() => expect(status("q3")).toBe("pending"));
+    expect(screen.queryByTestId("propagation-proposal-p3")).toBeNull();
+    expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
+
+    world.stale = new Set(["q4"]);
+    await queryClient.invalidateQueries({ queryKey: ["jobs", JOB, "sequence-review"] });
+    expect((await screen.findByTestId("propagation-refresh-note")).textContent).toContain("From the run's keyframes 1, 2 as they are now");
   });
 
   it("cancels a repropagation and keeps the suggestions shown", async () => {
@@ -1266,7 +1302,7 @@ describe("after a correction", () => {
   it("sends the run's own keyframes, never a keyframe of another object ticked in the form, and says which", async () => {
     const another: SeedCandidate = { ...SEED_1, key: seedKey("occ-5", "ann-5"), occurrenceId: "occ-5", annotationId: "ann-5", position: 5, assetId: "a5", from: "selection" };
     await correcting({ ...LAUNCHED, propagation: { ...LAUNCHED.propagation, form: { ...LAUNCHED.propagation.form, seeds: new Map([[another.key, another]]) } } });
-    expect(screen.getByTestId("propagation-refresh-note").textContent).toContain("From the run's keyframe 1 as they are now.");
+    expect(screen.getByTestId("propagation-refresh-note").textContent).toContain(REFRESH_NOTE);
     await userEvent.click(screen.getByTestId("propagation-repropagate"));
     await waitFor(() => expect(refreshes()).toHaveLength(1));
     expect((refreshes()[0]!.body as { seeds: unknown }).seeds).toEqual([{ occurrence_id: "occ-1", annotation_id: "ann-1" }]);

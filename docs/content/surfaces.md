@@ -131,7 +131,8 @@ transaction boundary is the SDK's, and the routes add transport and status mappi
   vocabulary), and a seed restored exactly to what the run read makes its proposals `pending`
   again.
 - **Refresh after a correction.** `POST /jobs/{id}/sequence-proposals/refresh` takes the run's
-  `origin` and `proposals` unchanged and `seeds`, every keyframe of the object as it is now. It is
+  `origin` and `proposals` unchanged and `seeds`, every keyframe of the object as it is now (a label
+  accepted from the run and edited since is added even when `seeds` leaves it out). It is
   validated and planned before anything is queued, with the propose route's refusals plus
   `PROPOSAL_MISMATCH` and `PROPOSAL_STALE` (the pinned version or the connection's model moved),
   and answers 202 with an `annotation.sequence_refresh` job. Only the occurrences whose ranked

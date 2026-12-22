@@ -99,7 +99,8 @@ export interface RefreshSeed {
  * the kernel reads each as it is now; then any keyframe chosen in the form that
  * is an observation of the run's own track — the followed track, when it holds
  * one of the run's seeds. The form never removes one of the run's, and a
- * keyframe of another object of the same class is never sent.
+ * keyframe of another object of the same class is never sent. A label accepted
+ * from the run and edited since is added by the kernel, so it is not listed.
  */
 export function refreshSeeds(
   origin: PropagationOrigin,
@@ -133,7 +134,7 @@ export function refreshSeedWords(seeds: readonly RefreshSeed[]): string {
   const list = (positions: readonly number[]) => `${positions.length === 1 ? "keyframe" : "keyframes"} ${positions.join(", ")}`;
   const head = own.length === 0 ? "" : `the run's ${list(own)}`;
   const more = added.length === 0 ? "" : `${head === "" ? "" : " and "}${list(added)} added from its track`;
-  return `From ${head}${more} as they are now.`;
+  return `From ${head}${more} as they are now, plus any label accepted from it that you edited since.`;
 }
 
 export const REFRESH_PROPOSE_AGAIN =
