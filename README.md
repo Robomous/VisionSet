@@ -5,7 +5,7 @@
   <img src="https://raw.githubusercontent.com/Robomous/VisionSet/main/docs/src/assets/visionset-logo.svg" alt="VisionSet" width="360">
 </picture>
 
-### Create, curate and version computer-vision datasets, on your own machine.
+### AI-assisted image annotation and reproducible computer vision datasets.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Robomous/VisionSet/ci.yml?branch=main&logo=github&label=CI)](https://github.com/Robomous/VisionSet/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/visionset.svg?logo=pypi&logoColor=white)](https://pypi.org/project/visionset/)
@@ -13,19 +13,23 @@
 [![Downloads](https://img.shields.io/pypi/dm/visionset.svg)](https://pypistats.org/packages/visionset)
 [![License](https://img.shields.io/pypi/l/visionset.svg)](https://github.com/Robomous/VisionSet/blob/main/LICENSE)
 
-[Website](https://www.visionset.org/) · [Quick start](#quick-start) · [Documentation](https://github.com/Robomous/VisionSet/blob/main/docs/content/README.md) · [Tutorial](https://github.com/Robomous/VisionSet/blob/main/docs/content/tutorial.md) · [PyPI](https://pypi.org/project/visionset/)
+[Website](https://www.visionset.org/) · [Quick start](#quick-start) · [AI agents](#use-visionset-from-your-coding-agent) · [Documentation](https://github.com/Robomous/VisionSet/blob/main/docs/content/README.md) · [Tutorial](https://github.com/Robomous/VisionSet/blob/main/docs/content/tutorial.md) · [PyPI](https://pypi.org/project/visionset/)
 
 </div>
 
-**VisionSet** is an open-source tool by [Robomous](https://robomous.ai) for building training
-datasets for computer vision. Bring in images, video frames or point-cloud scans, label and review
-them, and publish versioned releases you can export for training. The browser app, REST API, CLI
-and MCP server all run on one Python SDK and ship in a single `pip` package.
+VisionSet is an open-source, local-first toolkit for building training datasets for computer
+vision. Automatically label images with AI models, review and refine annotations, publish versioned
+datasets, and export to formats such as YOLO and COCO. Run the workflow on your own machine without
+requiring a cloud account.
+
+VisionSet is built by [Robomous](https://robomous.ai) and ships as a single `pip` package.
 
 ## Demo
 
-A quick 1-minute demo of the 0.2.0 release: an AI agent takes raw street footage through
-auto-labeling, click-assisted review and a versioned release, exported for YOLO26 training.
+A 1-minute demo of the 0.2.0 release, in which an AI agent drives the workflow:
+
+**raw street footage → auto-labeling → click-assisted review → versioned release → export for
+YOLO26 training**
 
 [![Play the VisionSet 0.2.0 quick demo on YouTube](https://raw.githubusercontent.com/Robomous/VisionSet/6c35d0f78f2ca8bf8ebb3a0b23f425f83e027951/docs/public/screenshots/demo-video-0.2.0.jpg)](https://youtu.be/NkKd8r91XZo)
 
@@ -33,16 +37,20 @@ auto-labeling, click-assisted review and a versioned release, exported for YOLO2
 
 ## Why VisionSet
 
-- **Local-first.** A workspace is a directory on your machine: SQLite for metadata and a folder
-  for the media. No account and no cloud service required.
-- **One SDK, every surface.** The browser, REST, CLI and MCP are thin clients of the same Python
-  SDK, so they share the same rules.
-- **Releases you can trust.** Every label records the schema version it was validated against,
-  and a published release is frozen in an immutable, hash-verified manifest.
-- **Exports that tell you what they lose.** A compatibility report lists the annotations or
-  assets a format would drop before any file is written.
-- **Ready for coding agents.** An MCP server and agent plugins let an assistant drive the whole
-  workflow, while a person reviews the labels in the browser.
+1. **Label images with AI assistance.** Pre-label a whole batch or ask for suggestions while you
+   annotate, using supported models such as Grounding DINO (boxes from your class prompts) and
+   SAM 2 (boxes or polygons from your clicks). Pre-labels are proposals for you to review.
+2. **Keep your data local.** A workspace is a directory on your machine: SQLite for metadata and a
+   folder for the media. Local inference needs no cloud account; model weights are downloaded only
+   when you ask, and [not every platform can run a local model](https://github.com/Robomous/VisionSet/blob/main/docs/content/install.md#running-a-model-on-this-machine).
+3. **Prepare complete training datasets.** Import media, annotate, review, curate and export in one
+   workflow.
+4. **Build reproducible datasets.** Releases are immutable and hash-verified, every label records
+   the schema version it was validated against, and seeded splits are deterministic.
+5. **Export without silent information loss.** A compatibility report lists the annotations or
+   assets a format would drop before any file is written.
+6. **Automate with Python and AI agents.** A Python SDK, CLI, REST API, MCP server and
+   [coding-agent plugins](#use-visionset-from-your-coding-agent).
 
 ## Quick start
 
@@ -64,14 +72,40 @@ exists (no weights are downloaded until you ask); the 0.1.0 release needs
 `python -m pip install "visionset[local-inference]"` to add it. See
 [running a model on this machine](https://github.com/Robomous/VisionSet/blob/main/docs/content/install.md#running-a-model-on-this-machine).
 
+## Use VisionSet from your coding agent
+
+The [agent plugin](https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md) gives Claude Code, Codex CLI and Gemini CLI the
+VisionSet MCP server and a set of workflow skills. Run `visionset init` first.
+
+| Agent | Install |
+| --- | --- |
+| Claude Code | `claude plugin marketplace add Robomous/VisionSet`<br>`claude plugin install visionset@visionset` |
+| Codex CLI | `codex plugin marketplace add Robomous/VisionSet`<br>`codex plugin add visionset@visionset` |
+| Gemini CLI | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<version>` |
+
+For example, to go from raw images to labels awaiting your review, ask:
+
+> Use VisionSet to start a YOLO detection dataset from the raw images in `/path/to/images`. Label
+> cars, trucks and pedestrians. Pre-label the batch with Grounding DINO, then stop so I can review.
+> Do not confirm, promote or release anything.
+
+The agent creates the project and class schema, ingests the images, approves the batch, sets up a
+model connection (asking before it downloads weights) and runs pre-labeling. You then correct and
+accept the labels in the browser (`visionset server`, then `/app`). After that, ask it to finish
+the batch, publish a release, check the export for losses and write the YOLO files.
+
+Human review is what the workflow skills ask of the agent, not a lock: MCP also has tools that
+confirm pre-labels and publish releases, so say where it should stop. Platform support varies; see
+the [plugin guide](https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md) and the [support matrix](https://github.com/Robomous/VisionSet/blob/main/docs/content/support-matrix.md).
+
 ## Features
 
 | | |
 | --- | --- |
+| **AI-assisted labeling** | [Batch pre-labeling](https://github.com/Robomous/VisionSet/blob/main/docs/content/inference.md) of unlabeled images for human review, and interactive click suggestions in the browser and REST API, from a local or HTTP model connection. Accepted suggestions record which model made them. |
+| **Annotate** | Boxes, oriented boxes, polygons, polylines, masks, keypoints and class tags on images and video frames; 3D cuboids and paths on point clouds. See [geometries](https://github.com/Robomous/VisionSet/blob/main/docs/content/annotations.md). |
 | **Ingest** | Folders of images, PCD and PLY scans, and video frames imported in the browser or decoded with an installed FFmpeg. Identical media is stored once. |
 | **Import labels** | Bring in an existing dataset as an approved batch with provenance, ready to review. See [supported formats](https://github.com/Robomous/VisionSet/blob/main/docs/content/import.md#formats). |
-| **Annotate** | Boxes, oriented boxes, polygons, polylines, masks, keypoints and class tags on images and video frames; 3D cuboids and paths on point clouds. See [geometries](https://github.com/Robomous/VisionSet/blob/main/docs/content/annotations.md). |
-| **Auto-label** | Connect a model for [interactive suggestions or batch pre-labeling](https://github.com/Robomous/VisionSet/blob/main/docs/content/inference.md); accepted suggestions record which model made them. |
 | **Version and split** | Publish immutable releases with seeded train/validation/test splits that keep identical assets together. See [releases](https://github.com/Robomous/VisionSet/blob/main/docs/content/releases.md). |
 | **Pre-process** | Resize images and create augmented training variants with a [recipe](https://github.com/Robomous/VisionSet/blob/main/docs/content/preprocessing.md). |
 | **Export** | COCO, YOLO, Pascal VOC, CVAT, KITTI and more, or a [training target](https://github.com/Robomous/VisionSet/blob/main/docs/content/releases.md#export-targets) such as YOLO11. |
@@ -114,21 +148,6 @@ visionset export --project road-signs --release v1.0 --target yolo11 --out ../ro
 
 See the [tool reference](https://github.com/Robomous/VisionSet/blob/main/docs/content/mcp-tools.md) and the
 [end-to-end walkthrough](https://github.com/Robomous/VisionSet/blob/main/docs/content/mcp-walkthrough.md).
-
-### Use VisionSet from your coding agent
-
-The [agent plugin](https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md) gives Claude Code, Codex CLI and Gemini CLI the
-VisionSet MCP server and a set of workflow skills. Run `visionset init` first.
-
-| Agent | Install |
-| --- | --- |
-| Claude Code | `claude plugin marketplace add Robomous/VisionSet`<br>`claude plugin install visionset@visionset` |
-| Codex CLI | `codex plugin marketplace add Robomous/VisionSet`<br>`codex plugin add visionset@visionset` |
-| Gemini CLI | `gemini extensions install https://github.com/Robomous/VisionSet --ref v<version>` |
-
-Then ask in plain language, for example: *"Use VisionSet to make a YOLO dataset of vehicles from
-the frames in `/path/to/frames`, pre-label them, and tell me when they are ready to review."*
-Platform notes and the other supported clients are in the [plugin guide](https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md).
 
 ## Project status
 
