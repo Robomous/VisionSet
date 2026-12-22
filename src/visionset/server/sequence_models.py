@@ -103,6 +103,8 @@ class PropagationOriginBody(BaseModel):
     algorithm: str
     #: Confirmed labels of the class in the range that are not seeds.
     known: list[UUID]
+    #: Keyframes of the runs this one refreshes that no longer seed it, by annotation id.
+    earlier_seeds: list[UUID] = Field(default_factory=list)
 
     @classmethod
     def of(cls, origin: PropagationOrigin) -> Self:

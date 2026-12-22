@@ -10866,6 +10866,8 @@ export interface components {
              */
             connection_id: string;
             direction: components["schemas"]["PropagationDirection"];
+            /** Earlier Seeds */
+            earlier_seeds?: string[];
             /** End */
             end: number;
             /**

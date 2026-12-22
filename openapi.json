@@ -12106,6 +12106,14 @@
           "direction": {
             "$ref": "#/components/schemas/PropagationDirection"
           },
+          "earlier_seeds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Earlier Seeds",
+            "type": "array"
+          },
           "end": {
             "minimum": 0.0,
             "title": "End",

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Iterator, Sequence
 from io import BytesIO
 from pathlib import Path
 from types import TracebackType
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from tests.fixtures.tracks import SIZE, _import_clip
@@ -30,6 +31,7 @@ from visionset.kernel import (
     SequenceSessionUnsupported,
 )
 from visionset.kernel.domain import (
+    PROPAGATION_NAMESPACE,
     Annotation,
     AnnotationJob,
     AssetPrediction,
@@ -1058,6 +1060,106 @@ def test_a_later_correction_of_a_refreshed_run_reruns_beyond_it(long: World) -> 
     assert [s.annotation_id for s in twice.proposals.origin.seeds][1:] == [first.id, second.id]
     assert at_positions(long, twice.affected) == [5, 6, 7]
     assert placed(twice.proposals) == [(6, 0, 5), (7, 0, 5)]
+
+
+def dropped_keyframe(
+    world: World, replaced: bool
+) -> tuple[Keyframe, PropagationProposalSet, list[PropagationProposal]]:
+    """A run from frame 1 accepted at 2 to 4, then refreshed without that keyframe.
+
+    Its keyframe is deleted and redrawn, or stays and is left out for one on frame 0.
+    """
+    first = world.seed(1)
+    proposed = world.propose([first], FORWARD, end=7)
+    accepted = [p for p in proposed.proposals if p.position in (2, 3, 4)]
+    world.service.accept(world.job.id, proposed.origin, accepted)
+    if replaced:
+        world.annotations.delete(world.job.id, [first.annotation_id])
+    seed = world.seed(1 if replaced else 0, MOVED_BOX)
+    refreshed = refresh(world, proposed, [seed]).proposals
+    assert refreshed.origin.seeds == (seed,)
+    assert refreshed.origin.earlier_seeds == (first.annotation_id,)
+    return first, refreshed, accepted
+
+
+@pytest.mark.parametrize("replaced", [True, False])
+def test_labels_of_a_dropped_keyframe_are_still_this_objects(long: World, replaced: bool) -> None:
+    first, refreshed, accepted = dropped_keyframe(long, replaced)
+    origin = refreshed.origin
+
+    assert origin.known == (() if replaced else (first.annotation_id,))
+    held = [p for p in refreshed.proposals if p.position in (2, 3, 4)]
+    reasons = reasons_at(long, origin, refreshed.proposals)
+    assert {p: r for p, r in reasons.items() if p > 1} == {
+        **dict.fromkeys((2, 3, 4), ("already_propagated",)),
+        **dict.fromkeys((5, 6, 7), ()),
+    }
+    for one in held:
+        with pytest.raises(ProposalStale):
+            long.service.accept(long.job.id, origin, [one])
+    assert [[a.id for a in long.stored(p.position)] for p in accepted] == [[p.id] for p in accepted]
+
+
+@pytest.mark.parametrize("replaced", [True, False])
+def test_correcting_a_label_of_a_dropped_keyframe_reruns_beyond_it(
+    long: World, replaced: bool
+) -> None:
+    first, refreshed, _ = dropped_keyframe(long, replaced)
+    (label,) = long.stored(4)
+    long.annotations.update(long.job.id, [label.model_copy(update={"geometry": SEED_BOX})])
+
+    reasons = reasons_at(long, refreshed.origin, refreshed.proposals)
+    assert [reasons[p] for p in (5, 6, 7)] == [("overtaken",)] * 3
+    twice = refresh(long, refreshed, refreshed.origin.seeds)
+
+    origin = twice.proposals.origin
+    assert [s.annotation_id for s in origin.seeds][1:] == [label.id]
+    assert origin.earlier_seeds == (first.annotation_id,)
+    assert at_positions(long, twice.affected) == [4, 5, 6, 7]
+    assert [p for p in placed(twice.proposals) if p[0] > 4] == [(5, 0, 4), (6, 0, 4), (7, 0, 4)]
+    beyond = [p for p in twice.proposals.proposals if p.position > 4]
+    long.service.accept(long.job.id, origin, beyond)
+
+
+def test_a_keyframe_named_again_is_a_seed_and_no_longer_an_earlier_one(long: World) -> None:
+    first, refreshed, _ = dropped_keyframe(long, replaced=False)
+
+    again = refresh(long, refreshed, [first, *refreshed.origin.seeds]).proposals.origin
+
+    assert again.earlier_seeds == ()
+    assert first in again.seeds
+
+
+def test_a_second_object_stays_apart_from_a_dropped_keyframes_labels(long: World) -> None:
+    _, refreshed, _ = dropped_keyframe(long, replaced=True)
+    other = long.label(6, BboxGeometry(x=9.0, y=1.0, width=2.0, height=2.0))
+
+    reasons = reasons_at(long, refreshed.origin, refreshed.proposals)
+    assert (reasons[5], reasons[6], reasons[7]) == ((), ("overtaken",), ("overtaken",))
+    again = refresh(long, refreshed, refreshed.origin.seeds)
+
+    assert again.affected == () and again.proposals.origin.known == (other.id,)
+    seven = next(p for p in again.proposals.proposals if p.position == 7)
+    long.service.accept(long.job.id, again.proposals.origin, [seven])
+
+
+def test_an_origin_sent_back_without_its_earlier_seeds_is_refused(long: World) -> None:
+    _, refreshed, _ = dropped_keyframe(long, replaced=True)
+    forgetful = refreshed.origin.model_copy(update={"earlier_seeds": ()})
+
+    with pytest.raises(ProposalMismatch):
+        long.service.review(long.job.id, forgetful, refreshed.proposals)
+
+
+def test_an_origin_without_earlier_seeds_keeps_the_ids_it_had(long: World) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=3)
+    one = proposed.proposals[0]
+    fields = one.model_dump(mode="json", exclude={"id"})
+    origin = proposed.origin.model_dump(mode="json")
+    del origin["earlier_seeds"]
+    canonical = json.dumps({"origin": origin, **fields}, sort_keys=True, separators=(",", ":"))
+
+    assert one.id == uuid5(PROPAGATION_NAMESPACE, canonical)
 
 
 def test_an_edited_correction_is_a_keyframe_and_a_second_object_is_not(long: World) -> None:

@@ -77,6 +77,14 @@ class PropagationOrigin(BaseModel):
     #: Confirmed labels of the class in the range that were not seeds when the run was
     #: planned, ascending; one confirmed since that changes a seed's reach makes it stale.
     known: tuple[UUID, ...] = ()
+    #: Keyframes of the runs this one refreshes that no longer seed it, by annotation id,
+    #: ascending; a label propagated from one is still this object's.
+    earlier_seeds: tuple[UUID, ...] = ()
+
+    @property
+    def lineage(self) -> frozenset[UUID]:
+        """Every keyframe, current or earlier, a label of this object can be derived from."""
+        return frozenset({*(seed.annotation_id for seed in self.seeds), *self.earlier_seeds})
 
 
 class PropagationProposal(BaseModel):
@@ -229,10 +237,15 @@ def propagation_proposal_id(
     geometry: Geometry,
     attributes: Mapping[str, AttributeValue],
 ) -> UUID:
-    """The id a propagated proposal with this content, made against this origin, has."""
+    """The id a propagated proposal with this content, made against this origin, has.
+
+    An origin with no earlier seeds gives the ids it gave before they were recorded.
+    """
     canonical = json.dumps(
         {
-            "origin": origin.model_dump(mode="json"),
+            "origin": origin.model_dump(
+                mode="json", exclude=None if origin.earlier_seeds else {"earlier_seeds"}
+            ),
             "occurrence_id": str(occurrence_id),
             "position": position,
             "asset_id": str(asset_id),

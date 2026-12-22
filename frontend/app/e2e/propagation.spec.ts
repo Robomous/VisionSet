@@ -61,6 +61,7 @@ const ORIGIN: Wire["PropagationOriginBody"] = {
   end: 4,
   job_id: JOB,
   known: [],
+  earlier_seeds: [],
   label_class: "vehicle",
   model_id: READY_SAM2.model_id,
   model_ref: `${READY_SAM2.model_id}@main`,
