@@ -13,7 +13,7 @@
 [![Downloads](https://img.shields.io/pypi/dm/visionset.svg)](https://pypistats.org/packages/visionset)
 [![License](https://img.shields.io/pypi/l/visionset.svg)](https://github.com/Robomous/VisionSet/blob/main/LICENSE)
 
-[Website](https://www.visionset.org/) · [Quick start](#quick-start) · [Formats](#supported-dataset-formats) · [AI agents](#use-visionset-from-your-coding-agent) · [Documentation](https://github.com/Robomous/VisionSet/blob/main/docs/content/README.md) · [Tutorial](https://github.com/Robomous/VisionSet/blob/main/docs/content/tutorial.md) · [PyPI](https://pypi.org/project/visionset/)
+[Website](https://www.visionset.org/) · [Quick start](#quick-start) · [Formats](#dataset-formats) · [AI agents](#use-visionset-from-your-coding-agent) · [Documentation](https://github.com/Robomous/VisionSet/blob/main/docs/content/README.md) · [Tutorial](https://github.com/Robomous/VisionSet/blob/main/docs/content/tutorial.md) · [PyPI](https://pypi.org/project/visionset/)
 
 </div>
 
@@ -22,8 +22,9 @@ on your own computer, and you don't need a cloud account. A model can draw the f
 to correct in the browser. When the dataset is ready, you publish a fixed version and export it for
 your training framework. VisionSet does not train models itself.
 
-VisionSet 0.2.0 exports to 26 dataset formats, including COCO, Pascal VOC, CVAT, TFRecord, KITTI for
-3D boxes, and YOLO (v3 to v10, 11, 12 and 26). See the [full list](#supported-dataset-formats).
+Export to COCO, YOLO or Pascal VOC for detection, or to the format your task's benchmarks use, such as
+DOTA for oriented boxes, MOTChallenge for tracking and KITTI for 3D boxes. See
+[dataset formats](#dataset-formats) for the choice by task.
 
 VisionSet is built by [Robomous](https://robomous.ai) and installs as a single `pip` package.
 
@@ -31,8 +32,8 @@ VisionSet is built by [Robomous](https://robomous.ai) and installs as a single `
 
 In this one-minute video, an AI agent takes raw street footage through VisionSet 0.2.0. A model
 pre-labels the frames, the labels are corrected with click suggestions, and the dataset is published
-as a release. The video exports for YOLO26. The same release can also be exported to COCO, Pascal
-VOC and any other format that supports its labels.
+as a release. The example ends with a YOLO26 export; [other formats](#dataset-formats) work the same
+way.
 
 [![Play the VisionSet 0.2.0 quick demo on YouTube](https://raw.githubusercontent.com/Robomous/VisionSet/6c35d0f78f2ca8bf8ebb3a0b23f425f83e027951/docs/public/screenshots/demo-video-0.2.0.jpg)](https://youtu.be/NkKd8r91XZo)
 
@@ -111,32 +112,31 @@ the [plugin guide](https://github.com/Robomous/VisionSet/blob/main/agent-plugins
 | **Import labels** | Import an existing labeled dataset from the CLI, Python or MCP, and review its labels before adding them to your dataset. See [supported formats](https://github.com/Robomous/VisionSet/blob/main/docs/content/import.md#formats). |
 | **Dataset versioning** | Publish immutable releases with seeded train/validation/test splits. Duplicate files stay in one split, and video frames can be grouped by sequence. See [releases](https://github.com/Robomous/VisionSet/blob/main/docs/content/releases.md). |
 | **Pre-process** | Resize images and create augmented training variants with a [recipe](https://github.com/Robomous/VisionSet/blob/main/docs/content/preprocessing.md). |
-| **Export** | Write a release in any of 26 [dataset formats](#supported-dataset-formats), or pick the model you plan to train and let VisionSet choose the format. See [export targets](https://github.com/Robomous/VisionSet/blob/main/docs/content/releases.md#export-targets). |
+| **Export** | Write a release as COCO, YOLO, Pascal VOC or another of the [supported formats](#dataset-formats), after checking what the format would lose. You can also name the model you plan to train and let VisionSet choose the format. |
 
-## Supported dataset formats
+## Dataset formats
 
-VisionSet 0.2.0 has 26 export formats, listed here by task. YOLO counts as three of them because
-YOLO versions use different file layouts, and YOLO OBB is a fourth.
+Choose the format your training code or benchmark already reads.
 
-| Computer vision task | Export formats |
+| Task | Export formats |
 | --- | --- |
-| Object detection | COCO, YOLO, Pascal VOC, CVAT, LabelMe, Create ML, Open Images, TFRecord |
-| Oriented object detection | YOLO OBB, DOTA, CVAT |
-| Segmentation | COCO, COCO panoptic, YOLO, CVAT, LabelMe, PNG masks |
-| Keypoints and pose | COCO, YOLO |
-| Image classification | Class folders, CSV, YOLO, CVAT |
-| Object tracking | MOTChallenge, CVAT video, OpenLane 2D (lanes) |
-| Lane detection | TuSimple, CULane, CurveLanes, BDD100K, OpenLane 2D |
+| Object detection | COCO JSON, YOLO, Pascal VOC XML |
+| Instance segmentation | COCO JSON, YOLO |
+| Semantic segmentation | PNG masks with one class index per pixel |
+| Keypoints and pose | COCO keypoints, YOLO pose |
+| Oriented object detection | YOLO OBB, DOTA |
+| Image classification | One folder per class, as torchvision's `ImageFolder` reads |
+| Multi-object tracking | MOTChallenge |
+| Lane detection | TuSimple, CULane |
 | 3D object detection | KITTI |
-| Depth | TIFF depth maps, KITTI depth |
 
-For object detection, YOLO exports cover YOLOv3 to YOLOv10, YOLO11, YOLO12 and YOLO26. Segmentation
-is available for v5, v8, v9, 11, 12 and 26, classification for v5, v8, 11, 12 and 26, and pose and
-oriented boxes for v8, 11, 12 and 26. Run `visionset format list` to see the formats in your
-installation and `visionset target list` to see the models you can export for.
+YOLO exports cover YOLOv3 to YOLOv10, YOLO11, YOLO12 and YOLO26. Some versions support detection only,
+so check the [export targets](https://github.com/Robomous/VisionSet/blob/main/docs/content/releases.md#export-targets) for the tasks each one accepts. That page
+also lists the less common formats, including those used to move labels to other annotation tools.
 
-Most of these formats can be imported too, and so can nuScenes. The [import guide](https://github.com/Robomous/VisionSet/blob/main/docs/content/import.md#formats)
-says what each one reads. TuSimple, CULane, CurveLanes and BDD100K lanes are export only.
+Every format in the table except TuSimple and CULane can be imported as well. The
+[import guide](https://github.com/Robomous/VisionSet/blob/main/docs/content/import.md#formats) describes the folder layout each one needs, and the
+[support matrix](https://github.com/Robomous/VisionSet/blob/main/docs/content/support-matrix.md) says how each task has been tested.
 
 ## Browser, CLI, REST API, MCP and Python
 
