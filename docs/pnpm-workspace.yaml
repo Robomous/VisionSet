@@ -48,4 +48,4 @@ overrides:
   dompurify: 3.5.0
   lodash-es: 4.18.1
   katex: 0.18.2
-  postcss-selector-parser: 7.1.6
+  postcss-selector-parser: 7.1.8
