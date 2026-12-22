@@ -739,12 +739,13 @@ def propose_sequence_job(
     session, and `PROPOSAL_STALE` when a seed changes while it runs.
 
     Refused before anything runs: 422 `INVALID_SEQUENCE_REQUEST` (no seed, a seed twice,
-    a seed neither box nor mask), `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`,
-    `SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`,
-    `ANNOTATION_NOT_AT_OCCURRENCE`; 404 `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`,
-    `ANNOTATION_NOT_FOUND`, `ASSET_NOT_IN_JOB`, `INFERENCE_CONNECTION_NOT_FOUND`;
-    409 `PROPOSAL_STALE` (the connection records another driver than `runtime`),
-    `KEYFRAME_CLASS_MISMATCH`, `ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,
+    a seed neither box nor mask), `PROMPT_POINT_OUT_OF_BOUNDS` (a seed box with no area on
+    its frame), `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`, `SOURCE_NOT_SEQUENCE`,
+    `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`, `ANNOTATION_NOT_AT_OCCURRENCE`; 404
+    `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`,
+    `ASSET_NOT_IN_JOB`, `INFERENCE_CONNECTION_NOT_FOUND`; 409 `PROPOSAL_STALE` (the
+    connection records another driver than `runtime`), `KEYFRAME_CLASS_MISMATCH`,
+    `ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,
     `INFERENCE_CONNECTION_NOT_SET_UP`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.
     """
     ready_connection(workspace, body.connection_id)
@@ -792,6 +793,7 @@ def refresh_sequence_proposals(
     cancellation and `PROPOSAL_STALE` are as for propose.
 
     Refused before anything queues: 422 `PROPOSAL_MISMATCH`, `INVALID_SEQUENCE_REQUEST`,
+    `PROMPT_POINT_OUT_OF_BOUNDS` (a seed box with no area on its frame),
     `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`, `SOURCE_NOT_SEQUENCE`,
     `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`, `ANNOTATION_NOT_AT_OCCURRENCE`; 404
     `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`,
