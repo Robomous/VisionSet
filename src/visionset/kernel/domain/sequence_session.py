@@ -124,7 +124,9 @@ class SequenceRequest(BaseModel):
                     f"object {seed.object_id} is seeded twice on {seed.occurrence_id}"
                 )
             placed.add((seed.object_id, seed.occurrence_id))
-            _require_seed_on_frame(seed, seeded_on)
+            require_seed_on_frame(
+                seed.occurrence_id, seed.geometry, width=seeded_on.width, height=seeded_on.height
+            )
         return self
 
     @property
@@ -133,21 +135,26 @@ class SequenceRequest(BaseModel):
         return frozenset(seed.object_id for seed in self.seeds)
 
 
-def _require_seed_on_frame(seed: SequenceSeed, frame: SequenceFrame) -> None:
-    geometry = seed.geometry
-    width, height = frame.width, frame.height
+def require_seed_on_frame(
+    occurrence_id: UUID, geometry: SeedGeometry, *, width: int, height: int
+) -> None:
+    """Refuse a box reaching past its frame, or a mask of another size.
+
+    Raises:
+        PromptPointOutOfBounds: the seed is not on its frame.
+    """
     if isinstance(geometry, MaskGeometry):
         if geometry.size != (height, width):
             raise PromptPointOutOfBounds(
-                f"seed mask is {geometry.size[1]} by {geometry.size[0]}, "
+                f"seed mask on {occurrence_id} is {geometry.size[1]} by {geometry.size[0]}, "
                 f"and its frame is {width} by {height}"
             )
         return
     right, bottom = geometry.x + geometry.width, geometry.y + geometry.height
     if not (0.0 <= geometry.x <= right <= width and 0.0 <= geometry.y <= bottom <= height):
         raise PromptPointOutOfBounds(
-            f"seed box ({geometry.x:g}, {geometry.y:g})-({right:g}, {bottom:g}) is not on its "
-            f"frame, which is {width} by {height}"
+            f"seed box ({geometry.x:g}, {geometry.y:g})-({right:g}, {bottom:g}) on {occurrence_id} "
+            f"is not on its frame, which is {width} by {height}"
         )
 
 

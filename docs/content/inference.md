@@ -2596,7 +2596,7 @@ workspace, compared without regard to case, so `local` and `Local` cannot name t
 | `INFERENCE_CONNECTION_INVALID` | 422 | The parameters do not describe a usable connection of that kind - including an endpoint host or credential variable the [host policy](#which-hosts-an-endpoint-may-be) refuses, or a malformed operator policy variable |
 | `INVALID_NAME` | 422 | The name is blank once stripped |
 | `UNSUPPORTED_PROMPT` | 422 | The model does not answer that way of asking |
-| `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A suggest point falls outside the asset; the message names the coordinate and the size |
+| `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A suggest point falls outside the asset, or a propagation keyframe box has no area on its frame; the message names the coordinate and the size |
 | `LOCAL_INFERENCE_UNAVAILABLE` | 500 | A supported platform whose inference runtime is not installed; the message carries the reinstall command |
 | `UNSUPPORTED_PLATFORM` · `UNSUPPORTED_RUNTIME_VERSION` · `BROKEN_RUNTIME_DEPENDENCY` · `INFERENCE_SECURITY_RESTRICTED` · `INFERENCE_DEVICE_UNAVAILABLE` | 500 | The runtime assessment refused before any download, load or job; see [Running a model here](#checked-before-anything-costs). Each carries structured details |
 | `INFERENCE_CONNECTION_NOT_RUNNABLE` | 500 | Nothing installed here runs that connection - a model family no installed driver serves; a recorded provider that is not installed here; or one that does not serve the family the downloaded config declares. The message names what is served or installed instead |

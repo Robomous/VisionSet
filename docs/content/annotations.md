@@ -958,8 +958,9 @@ open one; no other model does.
   proposal. Rank `0` goes to the nearest seed by position, then the earlier seed, then the lower
   annotation id (`nearest_seed_v1`); the rest keep rank `1` and up as suggestions. The same seeds,
   range, direction and answers give the same proposals and ids in any input order.
-- **Seed geometry is kept.** A seed is a box or a whole-frame mask and is passed to the session
-  unchanged; the proposal carries the seed's class and attributes. An answer in a geometry the
+- **A seed box is clipped to its frame.** A seed is a box or a whole-frame mask. The session is given
+  a mask unchanged, and of a box only the part on its frame, so an object entering or leaving the
+  picture can seed a run; the stored label keeps its box as drawn. The proposal carries the seed's class and attributes. An answer in a geometry the
   pinned class does not admit, or off the frame, is counted in `discarded`.
 - **Only frames a person may still label.** As for interpolation, an occurrence whose asset is
   `unannotated` or `annotated` gets a proposal beside whatever is there; any other progress is
@@ -968,7 +969,8 @@ open one; no other model does.
   mask (`INVALID_SEQUENCE_REQUEST`); more than 32 seeds (`SEQUENCE_LIMIT_EXCEEDED`); seeds of two
   classes (`KEYFRAME_CLASS_MISMATCH`) or another source (`KEYFRAME_SOURCE_MISMATCH`); a seed outside
   the range, an end that is not a held position or a range of more than 300 occurrences
-  (`INVALID_SEQUENCE_RANGE`); a seed edited since it was read (`PROPOSAL_STALE`); and the job,
+  (`INVALID_SEQUENCE_RANGE`); a seed box with no area on its frame, such as one that only touches
+  the edge (`PROMPT_POINT_OUT_OF_BOUNDS`); a seed edited since it was read (`PROPOSAL_STALE`); and the job,
   batch and source refusals a tracking run has. When no seed reaches a frame, no runner is built.
 
 The origin names the job, range, direction, pinned version, class, every seed (occurrence,

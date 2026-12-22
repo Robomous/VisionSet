@@ -172,7 +172,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `PRE_LABEL_RUN_SUPERSEDED` | 409 | This pre-labeling run's row was settled under it, so it may write nothing more. | The run's row was settled while it ran, so it wrote nothing more; what it entered stays. Read `get_job` and tell the operator before starting a new run. |  |
 | `PROJECT_NAME_TAKEN` | 409 | Another project in this workspace already uses that name. |  |  |
 | `PROJECT_NOT_FOUND` | 404 | No project with that id lives in this workspace. |  |  |
-| `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A prompt point names a place that is not on the asset. |  |  |
+| `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A prompt point or a sequence seed names a place that is not on the asset. |  |  |
 | `PROPOSAL_MISMATCH` | 422 | A proposal sent for acceptance is not one that was proposed. |  |  |
 | `PROPOSAL_STALE` | 409 | What a proposal was made against has changed since it was made. |  |  |
 | `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` | 409 | A release's active schema does not describe its candidate annotations. | Reconcile the annotations or publish a schema that describes them, then publish the release again. |  |

@@ -110,7 +110,7 @@ def test_an_object_seeded_twice_on_one_frame_is_refused() -> None:
 def test_a_seed_box_past_its_frame_is_refused() -> None:
     frames = (frame(0),)
     box = BboxGeometry(x=WIDTH - 1, y=0, width=2, height=1)
-    with pytest.raises(PromptPointOutOfBounds, match="not on its frame"):
+    with pytest.raises(PromptPointOutOfBounds, match="is not on its frame"):
         SequenceRequest(frames=frames, seeds=(seed(frames[0], geometry=box),))
 
 
