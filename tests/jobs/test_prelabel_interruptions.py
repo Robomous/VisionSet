@@ -279,6 +279,91 @@ def test_a_failed_run_still_holds_a_relaunch_to_its_inputs(world: Fixture) -> No
     assert [len(ids) for ids in label_ids(world).values()] == [1] * ASSETS
 
 
+@pytest.mark.parametrize("whole", ["job", "batch"])
+def test_resuming_a_range_frees_the_job_for_other_ranges_and_the_whole_job(
+    world: Fixture, whole: str
+) -> None:
+    stopped: list[bool] = []
+    first = PreLabelParameters(
+        connection_id=world.connection.id, asset_range=PreLabelRange(start=0, count=2)
+    )
+    the_nth_forward_pass(world, 1, lambda: stopped.append(True))
+    launch = prepare_job_launch(world.workspace, world.job_id, first, pool=world.pool)
+    cancelled = run_launch(
+        world.workspace, launch, should_stop=lambda: bool(stopped), pool=world.pool
+    )
+    assert cancelled.items[0].status.value == "cancelled"
+    assert [len(ids) for ids in label_ids(world).values()] == [1, 0, 0, 0]
+    before = label_ids(world)[world.assets[0]]
+    world.pool.on_asset = None
+
+    launch = prepare_job_launch(world.workspace, world.job_id, first, pool=world.pool)
+    assert run_launch(world.workspace, launch, pool=world.pool).failure is None
+    assert JobService(world.workspace).interrupted_pre_label_run(world.job_id) is None
+    assert label_ids(world)[world.assets[0]] == before
+
+    second = PreLabelParameters(
+        connection_id=world.connection.id, asset_range=PreLabelRange(start=2, count=2)
+    )
+    launch = prepare_job_launch(world.workspace, world.job_id, second, pool=world.pool)
+    assert run_launch(world.workspace, launch, pool=world.pool).failure is None
+    if whole == "job":
+        assert (
+            pre_label_recorded(
+                world.workspace,
+                job_id=world.job_id,
+                connection_id=world.connection.id,
+                pool=world.pool,
+            ).assets_considered
+            == 0
+        )
+    else:
+        (ran,) = pre_label_selection(
+            world.workspace, [world.batch], connection_id=world.connection.id, pool=world.pool
+        )
+        assert ran.outcome.assets_considered == 0
+    assert [len(ids) for ids in label_ids(world).values()] == [1] * ASSETS
+
+
+def test_failure_before_first_write_allows_new_inputs(world: Fixture) -> None:
+    failed = enqueue(world)
+    the_nth_forward_pass(world, 1, lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    runner_of(world).drain()
+    assert settled(world, failed).state is BackgroundJobState.FAILED
+    assert [len(ids) for ids in label_ids(world).values()] == [0] * ASSETS
+    world.pool.on_asset = None
+
+    outcome = pre_label_recorded(
+        world.workspace,
+        job_id=world.job_id,
+        connection_id=world.connection.id,
+        minimum_confidence=0.5,
+        pool=world.pool,
+    )
+    assert outcome.annotations_written == ASSETS
+
+
+def test_cancellation_after_an_empty_prediction_allows_new_inputs(world: Fixture) -> None:
+    stopped: list[bool] = []
+    world.pool.regions = ()
+    the_nth_forward_pass(world, 1, lambda: stopped.append(True))
+    launch = prepare_job_launch(
+        world.workspace, world.job_id, PreLabelParameters(world.connection.id), pool=world.pool
+    )
+    report = run_launch(world.workspace, launch, should_stop=lambda: bool(stopped), pool=world.pool)
+    assert report.items[0].status.value == "cancelled"
+    assert report.items[0].outcome is not None
+    assert report.items[0].outcome.annotations_written == 0
+    assert JobService(world.workspace).interrupted_pre_label_run(world.job_id) is None
+
+
+def test_a_crash_before_any_write_does_not_hold_the_job_to_its_inputs(world: Fixture) -> None:
+    dead = a_crash_after(world, 0)
+    world.workspace.job_queue.sweep_orphans(reason=ORPHAN_REASON)
+    assert settled(world, dead).state is BackgroundJobState.FAILED
+    assert JobService(world.workspace).interrupted_pre_label_run(world.job_id) is None
+
+
 def test_a_windowed_replacing_success_does_not_clear_a_whole_job_run_left_part_way(
     world: Fixture,
 ) -> None:

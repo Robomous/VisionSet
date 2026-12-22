@@ -566,12 +566,14 @@ its first forward pass every run records what it is made against on its own row'
 `fingerprint`: the pinned schema version, the connection, its model and revision, the run-wide
 and per-class floors, the resolved tasks, prompt kind and shapes, the label policy, whether it
 replaces, the range, and a digest of the assets in the window with their content hashes. A
-failure keeps it on the row and so does a crash. The run a new one resumes is the job's newest
-run that recorded a fingerprint and did not succeed (or whose process is provably gone), unless a
-whole-job run succeeded since; a run over a window never stands in for an unresolved whole-job
-run before it, and a windowed success resolves nothing. A run whose fingerprint differs from that
-run's is refused `PRE_LABEL_INPUTS_STALE` (409) naming what changed, at launch and again when a
-re-queued row starts, before anything is written, so one job never holds two runs' answers mixed.
+failure keeps it on the row and so does a crash. The first committed label change records that
+fact on the row in the same transaction; a run known to have written nothing does not hold later
+runs to its inputs. Older interrupted rows without that evidence still hold their inputs. A
+whole-job success resolves earlier interruptions, and a windowed success resolves earlier
+interruptions only with the same fingerprint. An unresolved whole-job run remains the reference;
+otherwise the newest unresolved window is. A run whose fingerprint differs from that run's is
+refused `PRE_LABEL_INPUTS_STALE` (409) naming what changed, at launch and again when a re-queued
+row starts, before anything is written, so an interrupted run is never resumed with mixed inputs.
 Ask as that run was asked to finish it, or ask with `replace_model_labels`, which supersedes its
 unreviewed labels and is exempt. Nothing a person judged is touched either way.
 

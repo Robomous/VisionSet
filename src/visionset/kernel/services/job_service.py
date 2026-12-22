@@ -70,6 +70,7 @@ from visionset.kernel.domain import (
     normalize_name,
     require_move,
 )
+from visionset.kernel.domain.pre_label_resume import PRE_LABEL_WRITES_KEY
 from visionset.kernel.error_codes import PRE_LABEL_RUN_ABANDONED
 from visionset.kernel.errors import (
     AssetNotInJob,
@@ -203,12 +204,14 @@ class JobService:
 
         Read newest first over the runs that recorded their inputs: a settled run
         that did not succeed, or a ``running`` one whose process is provably gone.
-        A run refused before its first forward pass records none and is passed
-        over. Only a whole-job run that succeeded resolves what came before it. A
-        run over a window never stands in for an unresolved whole-job run before
-        it, which stays the reference; failing that, the newest such run is.
+        Runs that wrote no labels, as proven by their receipt, are passed over.
+        A successful whole-job run resolves what came before it; a successful
+        window resolves only earlier runs with the exact same fingerprint. An
+        unresolved whole-job run stays the reference, otherwise the newest
+        unresolved window does.
         """
         latest: tuple[UUID, PreLabelFingerprint] | None = None
+        resolved_windows: list[PreLabelFingerprint] = []
         for row in self._workspace.job_queue.list(types={PRE_LABEL_JOB_TYPE}):
             if row.payload.get(ANNOTATION_JOB_KEY) != str(job_id):
                 continue
@@ -221,6 +224,16 @@ class JobService:
             if row.state is BackgroundJobState.SUCCEEDED:
                 if whole:
                     break
+                resolved_windows.append(fingerprint)
+                continue
+            if (
+                row.result.get(PRE_LABEL_WRITES_KEY) is False
+                or (
+                    row.result.get("annotations_written") == 0
+                    and row.result.get("annotations_replaced") == 0
+                )
+                or fingerprint in resolved_windows
+            ):
                 continue
             if whole:
                 return row.id, fingerprint
