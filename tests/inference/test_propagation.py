@@ -10,7 +10,7 @@ from types import TracebackType
 from uuid import UUID, uuid4
 
 import pytest
-from tests.fixtures.tracks import _import_clip
+from tests.fixtures.tracks import SIZE, _import_clip
 
 from visionset.inference import propose_propagation, refresh_propagation
 from visionset.kernel import (
@@ -23,6 +23,7 @@ from visionset.kernel import (
     JobFinished,
     KeyframeClassMismatch,
     KeyframeSourceMismatch,
+    PromptPointOutOfBounds,
     ProposalMismatch,
     ProposalStale,
     SequenceLimitExceeded,
@@ -387,6 +388,7 @@ def test_an_object_the_model_lost_is_proposed_nowhere(world: World) -> None:
         ("outside", InvalidSequenceRange),
         ("end", InvalidSequenceRange),
         ("too_many", SequenceLimitExceeded),
+        ("off_frame", PromptPointOutOfBounds),
     ],
 )
 def test_invalid_inputs_are_refused_before_a_runner_is_built(
@@ -407,6 +409,9 @@ def test_invalid_inputs_are_refused_before_a_runner_is_built(
         seeds = [world.seed(0)]
     elif case == "end":
         seeds, end = [world.seed(2)], 9
+    elif case == "off_frame":
+        touching = BboxGeometry(x=SIZE[0], y=2.0, width=3.0, height=3.0)
+        seeds = [world.seed(1), world.seed(2, touching)]
     else:
         one = world.seed(2)
         seeds = [one.model_copy(update={"annotation_id": uuid4()}) for _ in range(33)]
@@ -414,6 +419,40 @@ def test_invalid_inputs_are_refused_before_a_runner_is_built(
     with pytest.raises(refusal):
         world.propose(seeds, BOTH, start=start, end=end)
     assert world.pool.built == 0
+
+
+CROSSING = [
+    ((-0.4, 2.0, 5.0, 5.0), (0.0, 2.0, 4.6, 5.0)),
+    ((2.0, -0.4, 5.0, 5.0), (2.0, 0.0, 5.0, 4.6)),
+    ((SIZE[0] - 4.6, 2.0, 5.0, 5.0), (SIZE[0] - 4.6, 2.0, 4.6, 5.0)),
+    ((2.0, SIZE[1] - 4.6, 5.0, 5.0), (2.0, SIZE[1] - 4.6, 5.0, 4.6)),
+    ((-3.0, -3.0, 100.0, 100.0), (0.0, 0.0, *SIZE)),
+]
+
+
+def _box(values: tuple[float, ...]) -> BboxGeometry:
+    x, y, width, height = values
+    return BboxGeometry(x=x, y=y, width=width, height=height)
+
+
+def _edges(geometry: object) -> tuple[float, ...]:
+    assert isinstance(geometry, BboxGeometry)
+    return geometry.x, geometry.y, geometry.width, geometry.height
+
+
+@pytest.mark.parametrize(("drawn", "prompt"), CROSSING)
+def test_a_seed_box_crossing_an_edge_is_clipped_for_the_session_only(
+    world: World, drawn: tuple[float, ...], prompt: tuple[float, ...]
+) -> None:
+    seed = world.seed(1, _box(drawn))
+    before = world.everything()
+
+    world.propose([seed], FORWARD)
+
+    (request,) = world.pool.requests
+    assert _edges(request.seeds[0].geometry) == pytest.approx(prompt)
+    assert world.everything() == before
+    assert before[1][0].geometry == _box(drawn)
 
 
 def test_a_seed_of_another_source_is_refused(world: World) -> None:
@@ -994,6 +1033,18 @@ def test_an_accepted_label_edited_since_is_a_keyframe_of_the_refresh(
     assert [v.status for v in verdicts] == [ProposalStatus.PENDING] * 3
     long.service.accept(long.job.id, origin, refreshed.proposals.proposals)
     assert [long.stored(p) for p in (2, 3, 4)] == before
+
+
+def test_a_correction_crossing_the_edge_seeds_the_refresh(long: World) -> None:
+    proposed = long.propose([long.seed(1)], FORWARD, end=7)
+    drawn = BboxGeometry(x=-0.4, y=2.0, width=5.0, height=5.0)
+    edited = accepted_then_edited(long, proposed, (2, 3), drawn)
+
+    refresh(long, proposed, proposed.origin.seeds)
+
+    ((sent,),) = [r.seeds for r in long.pool.requests]
+    assert _edges(sent.geometry) == pytest.approx((0.0, 2.0, 4.6, 5.0))
+    assert [a.geometry for a in long.stored(3) if a.id == edited.id] == [drawn]
 
 
 def test_a_later_correction_of_a_refreshed_run_reruns_beyond_it(long: World) -> None:

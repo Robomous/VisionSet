@@ -49,7 +49,7 @@ from uuid import UUID
 
 from PIL import Image, UnidentifiedImageError
 
-from visionset.inference.pipeline import clipped_to_asset, pipeline_stage
+from visionset.inference.pipeline import pipeline_stage
 from visionset.inference.pipeline_specs import KEYPOINTS_ONLY, validate_pipeline
 from visionset.inference.prelabel import (
     PreLabelClassGeometry,
@@ -92,6 +92,7 @@ from visionset.kernel.domain import (
     require_boxes_on_asset,
     require_image,
 )
+from visionset.kernel.domain.geometry import clipped_to_asset
 from visionset.kernel.errors import (
     AssetNotInJob,
     KeypointSkeletonMismatch,

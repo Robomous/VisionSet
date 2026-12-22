@@ -61,7 +61,7 @@ from visionset.kernel.domain import (
     require_boxes_on_asset,
     require_image,
 )
-from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.domain.geometry import clipped_to_asset
 from visionset.kernel.errors import (
     AssetNotInJob,
     PipelineConnectionReused,
@@ -387,21 +387,6 @@ def run_segmentation_pipeline(
         regions_out_of_bounds=out_of_bounds,
         instances_unsegmented=unsegmented,
     )
-
-
-def clipped_to_asset(
-    box: BboxGeometry, *, width: int | None, height: int | None
-) -> BboxGeometry | None:
-    """The part of the box on the asset, or ``None`` when no area of it is."""
-    if not geometry_intersects_asset(box, width=width, height=height):
-        return None
-    if width is None or height is None:
-        return box
-    left, top = max(0.0, box.x), max(0.0, box.y)
-    right, bottom = min(float(width), box.x + box.width), min(float(height), box.y + box.height)
-    if right <= left or bottom <= top:
-        return None
-    return BboxGeometry(x=left, y=top, width=right - left, height=bottom - top)
 
 
 def _fits(segment: SegmentedMask, *, width: int | None, height: int | None) -> bool:

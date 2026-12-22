@@ -691,6 +691,21 @@ def geometry_intersects_asset(geometry: Geometry, *, width: int | None, height: 
             assert_never(geometry)
 
 
+def clipped_to_asset(
+    box: BboxGeometry, *, width: int | None, height: int | None
+) -> BboxGeometry | None:
+    """The part of the box on the asset, or ``None`` when no area of it is."""
+    if width is None or height is None:
+        return box
+    left, top = max(0.0, box.x), max(0.0, box.y)
+    right, bottom = min(float(width), box.x + box.width), min(float(height), box.y + box.height)
+    if right <= left or bottom <= top:
+        return None
+    if (left, top, right, bottom) == (box.x, box.y, box.x + box.width, box.y + box.height):
+        return box
+    return BboxGeometry(x=left, y=top, width=right - left, height=bottom - top)
+
+
 def _bbox_intersects_frame(geometry: BboxGeometry, frame: _Frame) -> bool:
     return (
         geometry.x <= frame.width

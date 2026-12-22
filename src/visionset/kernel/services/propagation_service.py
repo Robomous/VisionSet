@@ -77,7 +77,8 @@ from visionset.kernel.domain import (
     seed_object_id,
     seed_order,
 )
-from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.domain.geometry import clipped_to_asset, geometry_intersects_asset
+from visionset.kernel.domain.sequence_session import require_seed_on_frame
 from visionset.kernel.errors import (
     AnnotationNotAtOccurrence,
     AnnotationNotFound,
@@ -137,7 +138,7 @@ class PropagationPlan:
     seeds: tuple[Keyframe, ...]
     #: Each seed's annotation, by :func:`seed_object_id`.
     seed_labels: Mapping[UUID, Annotation]
-    #: Each seed's box or mask, by :func:`seed_object_id`.
+    #: Each seed's mask, or its box clipped to its frame, by :func:`seed_object_id`.
     seed_geometries: Mapping[UUID, SeedGeometry]
     admits: frozenset[GeometryType]
     #: The contiguous occurrences the session is asked about; empty when nothing can be proposed.
@@ -221,6 +222,8 @@ class PropagationService:
             AssetNotWritable: a seed's asset was skipped.
             ProposalStale: a seed's label changed since it was read.
             KeyframeClassMismatch: the seeds are of two classes.
+            PromptPointOutOfBounds: a seed that reaches an occurrence is a box with
+                no area on its frame, or a mask of another size.
         """
         return self._plan(job_id, seeds, sequence, direction)
 
@@ -278,6 +281,13 @@ class PropagationService:
             (frozenset(one.geometries) for one in schema.classes if one.name == label_class),
             frozenset(),
         )
+        sizes = {key: _size(asset) for key, asset in assets.items()}
+        geometries = {key: _seed_geometry(label) for key, label in labels.items()}
+        for seed in ordered:
+            key = seed_object_id(seed)
+            if reach[key]:
+                size = sizes[labels[key].asset_id]
+                geometries[key] = _on_frame(seed.occurrence_id, geometries[key], size)
         return PropagationPlan(
             job_id=job.id,
             sequence=sequence,
@@ -286,12 +296,12 @@ class PropagationService:
             label_class=label_class,
             seeds=ordered,
             seed_labels=labels,
-            seed_geometries={key: _seed_geometry(label) for key, label in labels.items()},
+            seed_geometries=geometries,
             admits=admits,
             frames=frames,
             reach=reach,
             assets=assets,
-            sizes={key: _size(asset) for key, asset in assets.items()},
+            sizes=sizes,
             skipped=tuple(sorted(skipped.values(), key=lambda one: one.position)),
             known=tuple(known),
         )
@@ -833,6 +843,14 @@ def _seed_geometry(label: Annotation) -> SeedGeometry:
         raise InvalidSequenceRequest(
             f"a {geometry.type.value} keyframe cannot seed a propagation; only a box or a mask does"
         )
+    return geometry
+
+
+def _on_frame(occurrence_id: UUID, geometry: SeedGeometry, size: tuple[int, int]) -> SeedGeometry:
+    width, height = size
+    if isinstance(geometry, BboxGeometry):
+        geometry = clipped_to_asset(geometry, width=width, height=height) or geometry
+    require_seed_on_frame(occurrence_id, geometry, width=width, height=height)
     return geometry
 
 

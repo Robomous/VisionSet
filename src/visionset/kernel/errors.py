@@ -1867,7 +1867,7 @@ class UnsupportedPrompt(VisionSetError):
 
 
 class PromptPointOutOfBounds(VisionSetError):
-    """A prompt point names a place that is not on the asset.
+    """A prompt point or a sequence seed names a place that is not on the asset.
 
     Prompt coordinates are in the asset's own pixel frame, so a point past its
     width or height is a question about nothing. A segmenter handed one does not
