@@ -36,6 +36,7 @@ interface Stored {
   freshness: "fresh" | "stale" | "missing";
   computed: boolean;
   items: Json[];
+  coverage?: Json;
 }
 
 let views: Stored[] = [];
@@ -78,7 +79,7 @@ const revisionOut = (one: Stored): Json => ({
   spec_digest: "d",
   evidence: one.computed ? { scope: "a", algorithm: "b" } : null,
   result_digest: one.computed ? "r" : null,
-  coverage: null,
+  coverage: one.coverage ?? null,
   items: one.computed ? one.items.length : 0,
   created_at: WHEN,
 });
@@ -413,6 +414,18 @@ describe("a view's result", () => {
     expect(screen.getByTestId("saved-view-freeze").textContent).toBe("Freeze again");
     await press("saved-view-freeze");
     await said(/^Froze lanes: 2 items, kept as revision 4\.$/);
+  });
+
+  it("says a current result is current, and what its comparison left out", async () => {
+    views = [stored("whole", { coverage: { vectors: 7, unembedded: 0, saturated: 0 } }), stored("partial", { coverage: { vectors: 6, unembedded: 2, saturated: 1 } })];
+    await openView("whole");
+    expect(screen.getByTestId("saved-view-freshness").textContent).toMatch(/Current/);
+    expect(screen.getByTestId("saved-view-coverage").textContent).toMatch(/7 vectors compared\.$/);
+    await press("saved-views-back");
+    await press("saved-view-partial");
+    expect((await screen.findByTestId("saved-view-coverage")).textContent).toMatch(
+      /6 vectors compared\. 2 had none to compare, so this says nothing about them\. 1 vector may have more matches than were found\.$/,
+    );
   });
 
   it("says stale and missing evidence by their parts and runs nothing", async () => {

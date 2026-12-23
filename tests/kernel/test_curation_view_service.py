@@ -32,12 +32,14 @@ from visionset.kernel import (
 )
 from visionset.kernel.domain import (
     AnalyticsQuery,
+    Annotation,
     CurationCoverage,
     CurationFreshness,
     CurationItemStatus,
     CurationViewMode,
     CurationViewSpec,
     NearDuplicateQuery,
+    PolygonGeometry,
     SplitLeakageQuery,
     SubsetParameters,
     canonical_bytes,
@@ -164,6 +166,64 @@ def test_an_analytics_selection_holds_the_occurrences_its_bucket_resolves_to(
     ]
     assert state.revision.items == len(expected) == 7
     assert [one.position for one in detail.items] == list(range(7))
+
+
+def _other_label(world: CurationWorld, name: str) -> None:
+    with world.workspace.unit_of_work() as uow:
+        uow.annotations.add(
+            Annotation(
+                asset_id=world.assets[name].id,
+                label_class="other",
+                schema_version=1,
+                geometry=PolygonGeometry(points=[(1.0, 1.0), (5.0, 1.0), (5.0, 5.0)]),
+                provenance="human",
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"classes": ["other"]}, ["A", "D"]),
+        ({"geometry_kinds": ["polygon"]}, ["A", "D"]),
+        ({"classes": ["thing"], "geometry_kinds": ["polygon"]}, []),
+    ],
+)
+def test_a_saved_filter_is_kept_and_applied_when_the_view_runs(
+    world: CurationWorld,
+    views: CurationViewService,
+    filters: dict[str, list[str]],
+    expected: list[str],
+) -> None:
+    _other_label(world, "A")
+    _other_label(world, "D")
+    spec = world.spec("analytics_selection", filters=filters, parameters={"metric": "class_counts"})
+    views.create(world.project.id, "narrow", spec)
+    views.run(world.project.id, "narrow")
+
+    detail = CurationViewService(world.workspace).show(world.project.id, "narrow", limit=500)
+    stored = detail.revision.spec.filters.model_dump(mode="json")
+    assert {name: value for name, value in stored.items() if value} == filters
+    assert sorted(world.name(item.asset_id) for item in detail.items) == expected
+
+
+@pytest.mark.parametrize("split", ["train", "val", "test"])
+def test_a_saved_split_filter_holds_only_that_folds_images(
+    world: CurationWorld, views: CurationViewService, split: str
+) -> None:
+    spec = world.spec(
+        "analytics_selection",
+        release=True,
+        filters={"splits": [split]},
+        parameters={"metric": "class_counts", "bucket": "thing"},
+    )
+    views.create(world.project.id, "fold", spec)
+    views.run(world.project.id, "fold")
+
+    held = {item.asset_id for item in views.show(world.project.id, "fold", limit=500).items}
+    fold = set(getattr(ReleaseService(world.workspace).assignment(world.release.id), split))
+    assert held == fold
+    assert 0 < len(fold) < len(world.assets)
 
 
 def test_a_review_queue_ranks_by_weighted_score_and_names_each_label(
