@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  boxSeed, carry, frameMask, maskSeed, pointSeed, preprocess, resizeBilinear, selectMemories,
+  boxSeed, carry, frameLogits, frameMask, maskSeed, pointSeed, preprocess, resizeBilinear, selectMemories,
   selectPointers,
 } from "../../scripts/browser_models/sam21/host_loop.mjs";
 
@@ -77,6 +77,15 @@ test("seeds are scaled to the model's frame, and one that names no object is ref
   assert.throws(() => maskSeed([0, 0], { width: 2, height: 1 }), /empty/);
   assert.throws(() => pointSeed([], [], size), /at least one/);
   assert.throws(() => pointSeed([[1, 2]], [1, 0], size), /one label per point/);
+});
+
+// Expected values from torch.nn.functional.interpolate(mode="bilinear"), straight to the frame.
+test("logits reach the frame in one step, not through 1024 px", () => {
+  const lowRes = Float32Array.from({ length: 256 * 256 }, (_, i) => ((i * 7919) % 101) - 50);
+  const lifted = frameLogits(lowRes, { width: 5, height: 1 });
+  [-40.89999, 7.999817, 16.5, -5.300125, -17.00055].forEach((value, i) => {
+    assert.ok(Math.abs(lifted[i] - value) < 1e-3, `${i}: ${lifted[i]}`);
+  });
 });
 
 test("a mask is lifted to the frame and cut at zero", () => {

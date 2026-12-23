@@ -39,7 +39,8 @@ const taps = (size, target, antialias) => {
 
 /**
  * One plane, resized bilinearly. `round` rounds after each pass, columns before rows, which is
- * what the server's processor does to 8-bit pixels: rounding once moves a fifth of them by one.
+ * what the server's processor does to 8-bit pixels. Enlarging matched it exactly where measured;
+ * shrinking can be one level off, because its weights are fixed-point and these are not.
  */
 export const resizeBilinear = (plane, size, target, { antialias = true, round = false } = {}) => {
   const settle = round ? (value) => Math.floor(value + 0.5) : (value) => value;
@@ -105,13 +106,12 @@ export const pointSeed = (points, labels, size) => {
 /** A box is its two corners, labelled 2 and 3. */
 export const boxSeed = ([x0, y0, x1, y1], size) => pointSeed([[x0, y0], [x1, y1]], [2, 3], size);
 
-/** Mask logits lifted to the frame through 1024 px, as the server does, then cut at 0. */
-export const frameMask = (lowRes, size) => {
-  const low = { width: LOW_RES_SIZE, height: LOW_RES_SIZE };
-  const high = resizeBilinear(lowRes, low, SQUARE, { antialias: false });
-  const lifted = resizeBilinear(high, SQUARE, size, { antialias: false });
-  return Uint8Array.from(lifted, (value) => (value > 0 ? 1 : 0));
-};
+/** Mask logits resized to the frame in one step, as the server's processor does. */
+export const frameLogits = (lowRes, size) =>
+  resizeBilinear(lowRes, { width: LOW_RES_SIZE, height: LOW_RES_SIZE }, size, { antialias: false });
+
+export const frameMask = (lowRes, size) =>
+  Uint8Array.from(frameLogits(lowRes, size), (value) => (value > 0 ? 1 : 0));
 
 /**
  * The frames whose memory is attended to, and the slot of each: the seeded frame in slot 0, a

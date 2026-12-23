@@ -47,10 +47,33 @@ def test_two_empty_masks_agree_and_one_does_not(truth: Any) -> None:
     ours["occluder"]["square@8"][0] = empty
     scores = quality.compare(ours, server, truth)["occluder"]["square@8"]
     assert (scores["server_agreement"][0], scores["server_mask_iou"][0]) == (0.0, 0.0)
+    assert scores["both_empty_frames"] == []
 
     server["occluder"]["square@8"][0] = empty
     scores = quality.compare(ours, server, truth)["occluder"]["square@8"]
     assert (scores["server_agreement"][0], scores["server_mask_iou"][0]) == (1.0, 1.0)
+    assert scores["both_empty_frames"] == [0]
+
+
+def test_the_summary_also_averages_without_the_frames_both_left_empty(truth: Any) -> None:
+    ours, server = _perfect(truth), _perfect(truth)
+    name = "square@8"
+    empty = np.zeros_like(ours["occluder"][name][0])
+    ours["occluder"][name][0] = server["occluder"][name][0] = empty
+    ours["occluder"][name][1] = empty
+    one = quality.summary(quality.compare(ours, server, truth))["occluder"][name]
+    assert one["both_empty_frames"] == 1
+    assert one["server_agreement"]["mean"] == pytest.approx(15 / 16, abs=1e-4)
+    assert one["server_agreement_not_empty"]["mean"] == pytest.approx(14 / 15, abs=1e-4)
+
+
+def test_a_mask_that_is_not_its_own_logits_lifted_is_counted() -> None:
+    size = (admission.HEIGHT, admission.WIDTH)
+    logits = {"motion": {"square@8": [np.full((256, 256), 3.0, np.float32), None]}}
+    lit = {"motion": {"square@8": [np.ones(size, bool), None]}}
+    assert quality.lift_differing_pixels(lit, logits) == 0
+    lit["motion"]["square@8"][0][0, :5] = False
+    assert quality.lift_differing_pixels(lit, logits) == 5
 
 
 def test_a_box_seed_is_judged_as_boxes_and_its_mask_recorded(truth: Any) -> None:

@@ -4,7 +4,8 @@ The clip, the seeds and the gates are the ones `facebook/sam2.1-hiera-tiny` was 
 mask propagation, imported from `scripts/verify_real_propagation.py`. The reference is the shipped
 driver, `LocalSam2VideoProvider`, on that checkpoint. The browser side is `host_loop.mjs` around
 the graphs `export.py` wrote, in Chrome, twice per provider with sessions and embeddings of its own
-each time. WebGPU needs a visible window: closing it ends the run.
+each time, on one page and one ONNX Runtime instance. WebGPU needs a visible window: closing it
+ends the run.
 
 A provider is a `go` when all of these hold and a `no-go` otherwise, or `incomplete` when the
 browser went away before it reported, which says nothing about the graphs:
@@ -93,6 +94,7 @@ def compare(run: Masks, server: Masks, truth: Mapping[str, Mapping[str, Any]]) -
                 "server_agreement": [],
                 "server_mask_iou": [],
             }
+            both_empty = []
             for at, mask in enumerate(ours):
                 reference = server[scenario][name][at]
                 if reference is None:
@@ -101,12 +103,19 @@ def compare(run: Masks, server: Masks, truth: Mapping[str, Mapping[str, Any]]) -
                     for values in scores.values():
                         values.append(None)
                     continue
+                if not mask.any() and not reference.any():
+                    both_empty.append(at)
                 answer = answer_of(mask, kind)
                 visible = truth[scenario][shape][at]
                 scores["truth_iou"].append(admission.iou(answer, visible))
                 scores["server_agreement"].append(admission.agreement(answer, reference))
                 scores["server_mask_iou"].append(mask_iou(mask, reference))
-            found[scenario][name] = {"seed_frame": seed_frame, "judged_as": kind, **scores}
+            found[scenario][name] = {
+                "seed_frame": seed_frame,
+                "judged_as": kind,
+                "both_empty_frames": both_empty,
+                **scores,
+            }
     return found
 
 
@@ -169,15 +178,28 @@ def gate_failures(
 
 
 def summary(comparison: dict[str, Any]) -> dict[str, Any]:
+    """Means and lowest frames, and agreement again without the frames both left empty."""
+
     def of(values: list[float | None]) -> dict[str, float | None]:
-        if None in values:
+        if None in values or not values:
             return {"mean": None, "lowest": None}
         return {"mean": round(float(np.mean(values)), 4), "lowest": round(float(np.min(values)), 4)}
 
     return {
         scenario: {
             name: {
-                key: of(one[key]) for key in ("truth_iou", "server_agreement", "server_mask_iou")
+                **{
+                    key: of(one[key])
+                    for key in ("truth_iou", "server_agreement", "server_mask_iou")
+                },
+                "both_empty_frames": len(one["both_empty_frames"]),
+                "server_agreement_not_empty": of(
+                    [
+                        v
+                        for at, v in enumerate(one["server_agreement"])
+                        if at not in one["both_empty_frames"]
+                    ]
+                ),
             }
             for name, one in objects.items()
         }
@@ -333,6 +355,24 @@ def read_run(folder: Path) -> tuple[Masks, dict[str, dict[str, list[np.ndarray |
     return masks, logits
 
 
+def lift_differing_pixels(masks: Masks, logits: Masks) -> int:
+    """How many mask pixels differ from the page's own logits lifted as the driver lifts them."""
+    import torch
+
+    total = 0
+    size = (admission.HEIGHT, admission.WIDTH)
+    for scenario, objects in masks.items():
+        for name, frames in objects.items():
+            for mask, low in zip(frames, logits[scenario][name], strict=True):
+                if mask is None or low is None:
+                    continue
+                lifted = torch.nn.functional.interpolate(
+                    torch.from_numpy(low.copy())[None, None], size, mode="bilinear"
+                )
+                total += int((mask != (lifted[0, 0] > 0).numpy()).sum())
+    return total
+
+
 def latency(steps: list[dict[str, Any]]) -> dict[str, Any]:
     """Median milliseconds per graph, and memory attention's by the size of the bank."""
     graphs: dict[str, list[float]] = {}
@@ -400,6 +440,7 @@ def measure(
         "per_frame": comparisons,
         "pixels_differing_between_runs": differing,
         "non_finite_values": non_finite,
+        "lift_differing_pixels": lift_differing_pixels(*runs[0]),
         "latency": [latency(one["steps"]) for one in page["runs"]],
         "create_ms": [one["createMs"] for one in page["runs"]],
         "steps": [one["steps"] for one in page["runs"]],
