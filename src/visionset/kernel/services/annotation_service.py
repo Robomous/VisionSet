@@ -121,7 +121,6 @@ from visionset.kernel.errors import (
     AssetNotWritable,
     DuplicateClassificationTag,
     InvalidAnnotation,
-    PreLabelRunSuperseded,
     StaleWrite,
     TrackClassMismatch,
     TrackGeometryMismatch,
@@ -388,16 +387,14 @@ class AnnotationService:
             if fence is not None and (stored or outgoing):
                 # A crash cannot leave committed labels with a false no-write receipt.
                 run = uow.jobs.get(fence.job_id)
-                if (
-                    run is not None
-                    and run.result.get(PRE_LABEL_WRITES_KEY) is False
-                    and not uow.record_job_result(
+                if run is not None and run.result.get(PRE_LABEL_WRITES_KEY) is False:
+                    # `require_live_run` took the row's write lock above, so the row
+                    # cannot have been settled since and this cannot be refused.
+                    uow.record_job_result(
                         fence.job_id,
                         {**run.result, PRE_LABEL_WRITES_KEY: True},
                         worker=fence.worker,
                     )
-                ):
-                    raise PreLabelRunSuperseded(f"pre-label run {fence.job_id} lost its claim")
 
         if stored or not outgoing:
             self.announce(job.id, batch.id, AnnotationOperation.ADD, stored)
