@@ -6,11 +6,13 @@ import pytest
 from pydantic import ValidationError
 
 from visionset.kernel.domain import (
+    BROWSER_RUNTIME,
     PROMOTABLE_PROGRESS,
     SETTLED_PROGRESS,
     WRITABLE_PROGRESS,
     Annotation,
     AssetProgress,
+    BrowserSuggestionSource,
     ConnectionType,
     GeometryType,
     InferenceConnection,
@@ -19,9 +21,11 @@ from visionset.kernel.domain import (
     ServedCapability,
     SuggestionSource,
     Task,
+    browser_inference,
     progress_after_annotating,
     suggestion_inference,
 )
+from visionset.kernel.errors import InvalidAnnotation
 from visionset.kernel.services.release_service import _manifest_annotation
 
 
@@ -285,3 +289,32 @@ def test_a_whole_float_parameter_is_the_same_record_as_the_int() -> None:
 
     assert record(1.0) == record(1)
     assert record(1.0).components[0].parameters == {"limit": 1}
+
+
+@pytest.mark.parametrize(
+    ("model_ref", "model_id", "revision"),
+    [("acme/sam@abc", "acme/sam", "abc"), ("acme@hub/sam@abc", "acme@hub/sam", "abc")],
+)
+def test_a_browser_claim_splits_model_ref_at_its_last_at_sign(
+    model_ref: str, model_id: str, revision: str
+) -> None:
+    record = browser_inference(
+        _make(provenance="model", model_ref=model_ref),
+        BrowserSuggestionSource(prompt=ModelCapability.POINT_SUGGEST),
+    )
+
+    assert record == InferenceProvenance(
+        model_id=model_id,
+        model_revision=revision,
+        prompt=ModelCapability.POINT_SUGGEST,
+        runtime=BROWSER_RUNTIME,
+    )
+
+
+@pytest.mark.parametrize("model_ref", ["acme/sam", "acme/sam@", "@abc"])
+def test_a_browser_claim_needs_a_model_and_a_revision(model_ref: str) -> None:
+    with pytest.raises(InvalidAnnotation, match="model_id@revision"):
+        browser_inference(
+            _make(provenance="model", model_ref=model_ref),
+            BrowserSuggestionSource(prompt=ModelCapability.POINT_SUGGEST),
+        )

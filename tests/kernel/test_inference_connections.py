@@ -576,6 +576,11 @@ def test_a_blank_provider_is_refused_because_it_says_what_absent_already_says() 
         InferenceConnection(**LOCAL, name="local", provider_id="   ")
 
 
+def test_the_browser_runtime_is_not_a_driver_a_connection_can_name() -> None:
+    with pytest.raises(ValidationError, match="reserved"):
+        InferenceConnection(**LOCAL, name="local", provider_id="browser")
+
+
 def test_pointing_at_another_model_forgets_the_driver_unless_the_edit_names_one(
     connections,  # noqa: ANN001
 ) -> None:

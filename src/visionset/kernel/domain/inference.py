@@ -50,6 +50,7 @@ from visionset.kernel.domain.admission import (
     depth_admission,
     strictest,
 )
+from visionset.kernel.domain.annotation import BROWSER_RUNTIME
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState, Liveness
 from visionset.kernel.domain.offers import (
@@ -1504,6 +1505,8 @@ class InferenceConnection(BaseModel):
                 "provider_id is a driver's own id or nothing at all; "
                 "a blank string says the same as no value and hides that it does"
             )
+        if value == BROWSER_RUNTIME:
+            raise ValueError(f"provider_id {BROWSER_RUNTIME!r} is reserved: no driver takes it")
         return value
 
     @field_validator("credential_env")

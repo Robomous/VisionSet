@@ -43,6 +43,9 @@ answer either hides a working capability or offers a control that cannot be hono
 - any write to the server recording what a browser has or can do;
 - reading `setup_state` as an answer about anything other than the server.
 
+Recording on a label that its model ran in a browser is a fact about that label, and says nothing
+about what any browser has or can do.
+
 ## What holds instead
 
 The capability is declared by the host at runtime, not by a row - see

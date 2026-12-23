@@ -880,7 +880,8 @@ UTF-8 JSON array of annotations from a file, or from stdin when `FILE` is `-` (a
 refused); `NaN` and `Infinity` are refused; the items are the ones
 MCP's `add_annotations` and `update_annotations` take (`asset_id`, `label_class`, `geometry`,
 `attributes`, `provenance`, `model_ref`, `confidence`, and on a new model label an optional
-`suggested_by` naming the connection that suggested it - see
+`suggested_by` naming the connection that suggested it, or `suggested_in_browser` for a model run
+in the client's browser - see
 [annotations.md](annotations.md#provenance-is-the-models-own-rule-not-the-services); an update item
 is addressed by `id` and replaces the annotation whole, except that `provenance` must equal the
 stored one and `model_ref` and `confidence` are kept from it - left out, or sent equal, never

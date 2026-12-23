@@ -98,6 +98,7 @@ from visionset.kernel.domain import (
     BatchState,
     BboxGeometry,
     BlockingAsset,
+    BrowserSuggestionSource,
     BySegments,
     BySize,
     Calibration,
@@ -140,6 +141,7 @@ from visionset.kernel.domain import (
     LabelClass,
     LabelKind,
     LabelPolicy,
+    LabelSource,
     Liveness,
     LossPolicy,
     MaskGeometry,
@@ -239,6 +241,7 @@ from visionset.kernel.domain import (
     check_vertex_visibility,
     draw_values,
     job_actions,
+    label_source,
     optional_visibility_field,
     require_one_batch_target,
 )
@@ -2978,6 +2981,27 @@ class SuggestedByBody(BaseModel):
         )
 
 
+class SuggestedInBrowserBody(BaseModel):
+    """A claim that a label's model ran in the client's browser; the server cannot verify it.
+
+    The label records `model_ref`, split at its last `@`, as model and revision,
+    with runtime `browser`. The prompt's contents are never sent or stored.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: A `ModelCapability` member.
+    prompt: str
+    #: A `Task` member, or null to record none.
+    task: str | None = None
+
+    def to_domain(self) -> BrowserSuggestionSource:
+        return BrowserSuggestionSource(
+            prompt=ModelCapability(self.prompt),
+            task=None if self.task is None else Task(self.task),
+        )
+
+
 class AnnotationCreate(BaseModel):
     """One annotation to store, judged against the version its batch pinned."""
 
@@ -2991,9 +3015,12 @@ class AnnotationCreate(BaseModel):
     model_ref: str | None = None
     confidence: float | None = None
     #: A model's label only: the connection that suggested it. The stored label
-    #: then carries `inference`, read from that connection. Absent: `inference`
-    #: is null.
+    #: then carries `inference`, read from that connection. With neither this nor
+    #: `suggested_in_browser`, `inference` is null.
     suggested_by: SuggestedByBody | None = None
+    #: A model's label only, never with `suggested_by`: the client says the model
+    #: ran in its browser.
+    suggested_in_browser: SuggestedInBrowserBody | None = None
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
@@ -3007,8 +3034,11 @@ class AnnotationCreate(BaseModel):
         self.source()
         return self
 
-    def source(self) -> SuggestionSource | None:
-        return None if self.suggested_by is None else self.suggested_by.to_domain()
+    def source(self) -> LabelSource | None:
+        return label_source(
+            None if self.suggested_by is None else self.suggested_by.to_domain(),
+            None if self.suggested_in_browser is None else self.suggested_in_browser.to_domain(),
+        )
 
     def to_domain(self) -> Annotation:
         return Annotation(
@@ -3068,7 +3098,8 @@ class InferenceProvenanceOut(BaseModel):
     #: A `ModelCapability` member: the kind of prompt the model was asked with.
     #: The prompt's contents are not recorded.
     prompt: str | None
-    #: The inference driver that ran the model, e.g. `sam`, `grounding-dino` or `http`.
+    #: The inference driver that ran the model, e.g. `sam`, `grounding-dino` or `http`;
+    #: `browser` is the writing client's unverified claim that it ran there.
     runtime: str | None
     #: The floor the label cleared, an uncalibrated score cut; null if not recorded.
     minimum_confidence: float | None = None
