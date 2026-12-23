@@ -208,8 +208,8 @@ function Reasons({ data }: { readonly data: AnalyticsComparison }): JSX.Element 
       </AlertTitle>
       <AlertDescription>
         <ul className="flex flex-col gap-1.5">
-          {data.incompatibilities.map(reasonOf).map((one, index) => (
-            <li key={`${one.field}:${index}`} data-testid={`compare-reason-${one.field}`}>
+          {data.incompatibilities.map(reasonOf).map((one) => (
+            <li key={`${one.field}:${one.values ?? ""}`} data-testid={`compare-reason-${one.field}`}>
               <span className="text-foreground">{one.prose}</span>
               {one.values !== null && <span className="block text-xs break-words">{one.values}</span>}
             </li>

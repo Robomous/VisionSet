@@ -5,7 +5,7 @@
  * comparison; the view decides none of it.
  */
 
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +30,7 @@ let compare: (body: Json) => Answer | Promise<Answer> = () => ({ status: 200, bo
 const compared: Json[] = [];
 const resolved: string[] = [];
 let queries = 0;
+let client: ReturnType<typeof visionSetQueryClient>;
 
 function release(id: string, tag: string, day: number, split: Json | null = null): Json {
   return {
@@ -144,7 +145,8 @@ afterEach(() => {
 });
 
 async function open(version?: string): Promise<void> {
-  renderWithData(<DatasetScreen projectId={PROJECT} />, { queryClient: visionSetQueryClient() });
+  client = visionSetQueryClient();
+  renderWithData(<DatasetScreen projectId={PROJECT} />, { queryClient: client });
   if (version !== undefined) await userEvent.click(await screen.findByTestId(`version-${version}`));
   await userEvent.click(await screen.findByTestId("dataset-view-analytics"));
   await screen.findByTestId("analytics-chart");
@@ -306,6 +308,22 @@ describe("the assets behind a value", () => {
     await waitFor(() => expect(resolved.at(-1)).toBe("ov-base"));
     expect(text("gallery-title")).toBe("Only in the baseline");
     await userEvent.keyboard("{Escape}");
+    expect(text("gallery-title")).toBe("Everything counted, proposed");
+  });
+
+  it("holds the selection by its bucket when the dataset changes: its new token, or nothing once the bucket is gone", async () => {
+    await comparing();
+    await userEvent.click(screen.getAllByTestId("compare-press-proposed")[0] as HTMLElement);
+    await waitFor(() => expect(resolved.at(-1)).toBe("prop-vehicle"));
+    const reread = async (buckets: Json[]): Promise<void> => {
+      compare = () => ({ status: 200, body: comparison({ proposed: side("again", buckets) }) });
+      await act(() => client.invalidateQueries({ queryKey: ["datasets", DATASET] }));
+    };
+    await reread([bucket("vehicle", 8, "prop-vehicle-2", 4)]);
+    await waitFor(() => expect(resolved.at(-1)).toBe("prop-vehicle-2"));
+    expect(text("analytics-selection-status")).toBe("vehicle, proposed: 4 assets selected");
+    await reread([]);
+    await waitFor(() => expect(resolved.at(-1)).toBe("again-all"));
     expect(text("gallery-title")).toBe("Everything counted, proposed");
   });
 
