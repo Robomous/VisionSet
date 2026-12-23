@@ -7,11 +7,12 @@
 import { ChevronRight } from "lucide-react";
 import type { JSX } from "react";
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@robomous/ui-core";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from "@robomous/ui-core";
 
 import { DescriptionRow } from "../../../patterns/DataDisplay";
 import type { AnalyticsResult } from "../../analyticsQueries";
 import { groupLabel, metricLabel, scoreDefinition, scoreThresholds, valueText } from "./analyticsWords";
+import { FOCUS_OUTLINE } from "./focusOutline";
 
 export function ScoreAbout({ result }: { readonly result: AnalyticsResult }): JSX.Element | null {
   const definition = scoreDefinition(result.metric, result.group_by);
@@ -23,7 +24,7 @@ export function ScoreAbout({ result }: { readonly result: AnalyticsResult }): JS
   return (
     <Collapsible data-testid="analytics-about" className="text-xs">
       <CollapsibleTrigger
-        className="group flex max-w-full items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+        className={cn("group flex max-w-full items-center gap-1 rounded-sm text-left", FOCUS_OUTLINE)}
         data-testid="analytics-about-toggle"
       >
         <ChevronRight aria-hidden="true" className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />

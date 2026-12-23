@@ -11,6 +11,7 @@ import { formatCount } from "../../lib/format";
 import { assetNoun } from "../../lib/assetNoun";
 import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label } from "@robomous/ui-core";
 import { classBlockers, describeClassCount, refusalProse, unreviewedWork, type UnreviewedWork } from "../../data/refusals";
+import { focusQuietly } from "../../patterns/iconFocus";
 import { trunkAssetLabel } from "../datasetAsset";
 import { usePublishRelease, useRemoveDatasetAsset, type DatasetAsset } from "../queries";
 
@@ -44,11 +45,14 @@ const HAS_UNREVIEWED_WORK = "RELEASE_HAS_UNREVIEWED_WORK";
 export function RemoveAssetDialog({
   datasetId,
   asset,
+  returnFocus,
   onClose,
   onRemoved,
 }: {
   readonly datasetId: string;
   readonly asset: Pick<DatasetAsset, "id" | "modality" | "frame_index" | "content_hash">;
+  /** Where the focus goes as it closes: its opener, or what stands after a removal took that away. */
+  readonly returnFocus: () => HTMLElement | null;
   readonly onClose: () => void;
   readonly onRemoved: () => void;
 }): JSX.Element {
@@ -57,7 +61,14 @@ export function RemoveAssetDialog({
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent data-testid="remove-asset-dialog">
+      <DialogContent
+        data-testid="remove-asset-dialog"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const back = returnFocus();
+          if (back !== null) focusQuietly(back);
+        }}
+      >
         <DialogTitle>Remove {trunkAssetLabel(asset)} from the dataset?</DialogTitle>
         <DialogDescription data-testid="remove-asset-consequence">
           This takes the {noun} out of the dataset. Nothing is deleted: the {noun}, its annotations

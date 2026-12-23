@@ -67,10 +67,10 @@ export function SavedViewItems({ projectId, detail, busy, filter, offset, onFilt
           <span className="mr-auto text-xs text-muted-foreground tabular-nums">
             {formatCount(offset + 1)}&ndash;{formatCount(shownTo)} of {formatCount(detail.total)}
           </span>
-          <Button variant="outline" size="sm" data-testid="saved-view-previous" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - VIEW_ITEMS_PAGE))}>
+          <Button variant="outline" size="sm" data-testid="saved-view-previous" className="aria-disabled:opacity-50" aria-disabled={offset === 0 || undefined} onClick={() => offset > 0 && onPage(Math.max(0, offset - VIEW_ITEMS_PAGE))}>
             Previous
           </Button>
-          <Button variant="outline" size="sm" data-testid="saved-view-next" disabled={shownTo >= detail.total} onClick={() => onPage(offset + VIEW_ITEMS_PAGE)}>
+          <Button variant="outline" size="sm" data-testid="saved-view-next" className="aria-disabled:opacity-50" aria-disabled={shownTo >= detail.total || undefined} onClick={() => shownTo < detail.total && onPage(offset + VIEW_ITEMS_PAGE)}>
             Next
           </Button>
         </div>

@@ -1,7 +1,7 @@
 /** The occurrences beside the chart, as tiles: a tile picked marks what holds it, the bar under them removes it, and the head sends all of them to correction. */
 
 import { Trash2, X } from "lucide-react";
-import { useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { Button, cn } from "@robomous/ui-core";
 
@@ -15,6 +15,8 @@ import { useProjectAsset, useSelectionOccurrences, type AnalyticsResult, type Oc
 import { RemoveAssetDialog } from "../dialogs";
 import { metricLabel } from "./analyticsWords";
 import { CorrectSelection } from "./CorrectSelection";
+import { FOCUS_OUTLINE, PAST_THE_RING } from "./focusOutline";
+import { LeavingButton } from "./LeavingButton";
 import { GALLERY_PAGE, occurrenceKey, sameOccurrence, type AnalyticsAction, type AnalyticsViewState } from "./analyticsState";
 
 /** What every gallery is handed, whatever names its occurrences. */
@@ -57,6 +59,7 @@ export function Gallery({
   const [paging, setPaging] = useState({ token, offset: 0 });
   const offset = paging.token === token ? paging.offset : 0;
   const page = useSelectionOccurrences(token, GALLERY_PAGE, offset);
+  const heading = useRef<HTMLHeadingElement>(null);
   const title = state.bucket?.label ?? (comparing ? "Everything counted, proposed" : "Everything counted");
 
   const total = page.data?.total ?? 0;
@@ -74,8 +77,8 @@ export function Gallery({
   );
 
   return (
-    <GalleryFrame {...host} title={title} action={action} count={counted ? `${formatCount(total)} ${total === 1 ? "occurrence" : "occurrences"}` : null} total={total} offset={offset} onPage={(next) => setPaging({ token, offset: next })}>
-      <GalleryBody projectId={projectId} token={token} page={page} title={title} state={state} dispatch={dispatch} onMeasureAgain={onMeasureAgain} />
+    <GalleryFrame {...host} heading={heading} title={title} action={action} count={counted ? `${formatCount(total)} ${total === 1 ? "occurrence" : "occurrences"}` : null} total={total} offset={offset} onPage={(next) => setPaging({ token, offset: next })}>
+      <GalleryBody projectId={projectId} token={token} page={page} title={title} state={state} dispatch={dispatch} heading={heading} onMeasureAgain={onMeasureAgain} />
     </GalleryFrame>
   );
 }
@@ -87,6 +90,7 @@ export function GalleryFrame({
   state,
   dispatch,
   onRemoved,
+  heading,
   title,
   action,
   count,
@@ -95,6 +99,8 @@ export function GalleryFrame({
   onPage,
   children,
 }: Omit<GalleryHost, "onOpenBatch"> & {
+  /** The gallery's name, which takes the focus of a control that leaves. */
+  readonly heading: RefObject<HTMLHeadingElement | null>;
   readonly title: string;
   /** What can be done with everything the gallery holds. */
   readonly action: ReactNode;
@@ -105,10 +111,11 @@ export function GalleryFrame({
   readonly onPage: (offset: number) => void;
   readonly children: ReactNode;
 }): JSX.Element {
+  const body = useRef<HTMLDivElement>(null);
   return (
     <>
       <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
-        <h3 className="min-w-0 truncate text-sm font-semibold tracking-tight" data-testid="gallery-title">
+        <h3 ref={heading} tabIndex={-1} className={cn("min-w-0 truncate rounded-sm text-sm font-semibold tracking-tight", FOCUS_OUTLINE)} data-testid="gallery-title">
           {title}
         </h3>
         {count !== null && (
@@ -121,9 +128,20 @@ export function GalleryFrame({
           <GalleryPager offset={offset} total={total} onPage={onPage} />
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">{children}</div>
+      <div ref={body} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+        {children}
+      </div>
       {state.picked !== null && (
-        <Picked projectId={projectId} datasetId={datasetId} working={working} occurrence={state.picked} onClear={() => dispatch({ type: "pick", occurrence: null })} onRemoved={onRemoved} />
+        <Picked
+          projectId={projectId}
+          datasetId={datasetId}
+          working={working}
+          occurrence={state.picked}
+          heading={heading}
+          tile={() => body.current?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? null}
+          onClear={() => dispatch({ type: "pick", occurrence: null })}
+          onRemoved={onRemoved}
+        />
       )}
     </>
   );
@@ -136,10 +154,10 @@ function GalleryPager({ offset, total, onPage }: { readonly offset: number; read
       <span className="text-xs text-muted-foreground tabular-nums">
         {offset + 1}&ndash;{Math.min(offset + GALLERY_PAGE, total)} of {formatCount(total)}
       </span>
-      <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - GALLERY_PAGE))}>
+      <Button variant="outline" size="sm" className="aria-disabled:opacity-50" aria-disabled={offset === 0 || undefined} onClick={() => offset > 0 && onPage(Math.max(0, offset - GALLERY_PAGE))}>
         Previous
       </Button>
-      <Button variant="outline" size="sm" disabled={offset + GALLERY_PAGE >= total} onClick={() => onPage(offset + GALLERY_PAGE)}>
+      <Button variant="outline" size="sm" className="aria-disabled:opacity-50" aria-disabled={offset + GALLERY_PAGE >= total || undefined} onClick={() => offset + GALLERY_PAGE < total && onPage(offset + GALLERY_PAGE)}>
         Next
       </Button>
     </div>
@@ -153,6 +171,7 @@ function GalleryBody({
   title,
   state,
   dispatch,
+  heading,
   onMeasureAgain,
 }: {
   readonly projectId: string;
@@ -161,6 +180,7 @@ function GalleryBody({
   readonly title: string;
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
+  readonly heading: RefObject<HTMLHeadingElement | null>;
   readonly onMeasureAgain: () => void;
 }): JSX.Element {
   if (token === null) {
@@ -170,9 +190,9 @@ function GalleryBody({
     return (
       <div className="flex flex-col items-start gap-2 text-sm" data-testid="gallery-stale">
         <p className="text-pretty">{refusalProse(page.error)}</p>
-        <Button variant="outline" size="sm" onClick={onMeasureAgain} data-testid="gallery-measure-again">
+        <LeavingButton variant="outline" size="sm" fallback={() => heading.current} onClick={onMeasureAgain} data-testid="gallery-measure-again">
           Measure again
-        </Button>
+        </LeavingButton>
       </div>
     );
   }
@@ -271,8 +291,9 @@ function GalleryTile({
       onClick={onPick}
       onKeyDown={onKeyDown}
       className={cn(
-        "vs-image-outline relative block aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-md bg-stage outline-none transition-transform duration-100 ease-out focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] motion-reduce:transition-none",
-        picked && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+        "vs-image-outline relative block aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-md bg-stage transition-transform duration-100 ease-out active:scale-[0.98] motion-reduce:transition-none",
+        FOCUS_OUTLINE,
+        picked && ["ring-2 ring-foreground ring-offset-2 ring-offset-background", PAST_THE_RING],
       )}
     >
       {asset.data !== undefined && <AssetThumbnail projectId={projectId} assetId={occurrence.asset_id} thumbnailHash={asset.data.thumbnail_hash} alt="" className="size-full object-cover" />}
@@ -288,6 +309,8 @@ function Picked({
   datasetId,
   working,
   occurrence,
+  heading,
+  tile,
   onClear,
   onRemoved,
 }: {
@@ -295,11 +318,15 @@ function Picked({
   readonly datasetId: string | undefined;
   readonly working: boolean;
   readonly occurrence: OccurrenceRef;
+  readonly heading: RefObject<HTMLHeadingElement | null>;
+  /** The gallery tile Tab reaches, if any is shown. */
+  readonly tile: () => HTMLElement | null;
   readonly onClear: () => void;
   readonly onRemoved: (label: string) => void;
 }): JSX.Element {
   const asset = useProjectAsset(projectId, occurrence.asset_id);
   const [removing, setRemoving] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const label = asset.data === undefined ? "Asset" : trunkAssetLabel(asset.data);
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-t border-border/70 bg-muted/40 px-4 text-sm md:px-6" data-testid="analytics-picked">
@@ -308,16 +335,16 @@ function Picked({
         <span className="font-mono">{label}</span>
       </span>
       {working && datasetId !== undefined && asset.data !== undefined && (
-        <Button variant="ghost" size="sm" data-testid="analytics-remove" onClick={() => setRemoving(true)}>
+        <Button ref={opener} variant="ghost" size="sm" data-testid="analytics-remove" onClick={() => setRemoving(true)}>
           <Trash2 data-icon="inline-start" aria-hidden="true" className="size-3.5" />
           Remove from dataset
         </Button>
       )}
-      <Button variant="ghost" size="icon-sm" aria-label="Clear the picked asset" data-testid="analytics-unpick" onClick={onClear}>
+      <LeavingButton variant="ghost" size="icon-sm" aria-label="Clear the picked asset" data-testid="analytics-unpick" fallback={() => tile() ?? heading.current} onClick={onClear}>
         <X aria-hidden="true" className="size-3.5" />
-      </Button>
+      </LeavingButton>
       {removing && datasetId !== undefined && asset.data !== undefined && (
-        <RemoveAssetDialog datasetId={datasetId} asset={asset.data} onClose={() => setRemoving(false)} onRemoved={() => onRemoved(label)} />
+        <RemoveAssetDialog datasetId={datasetId} asset={asset.data} returnFocus={() => opener.current ?? heading.current} onClose={() => setRemoving(false)} onRemoved={() => onRemoved(label)} />
       )}
     </div>
   );

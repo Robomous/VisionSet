@@ -474,7 +474,7 @@ describe("reviewing the items", () => {
     expect(document.activeElement).toBe(screen.getByTestId("saved-view-next"));
     await press("saved-view-next");
     expect(await screen.findByTestId("saved-item-k48")).toBeTruthy();
-    expect(screen.getByTestId<HTMLButtonElement>("saved-view-next").disabled).toBe(true);
+    expect(screen.getByTestId("saved-view-next").getAttribute("aria-disabled")).toBe("true");
   });
 });
 

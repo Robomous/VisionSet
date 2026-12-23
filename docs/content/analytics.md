@@ -553,7 +553,8 @@ An answer with a `histogram` is drawn as one instead (`ScoreHistogram.tsx`): a c
 numeric order, each holding its lower edge but not its upper one and the last holding both, the
 bin edges on the axis at a precision that keeps neighbouring edges distinct, and a dashed line where a `provenance.thresholds` value on
 that score's own axis falls (*Blurry below 25*, *Outlier above 1.5*), with a legend saying so in
-words; the columns are the same listbox. `split_leakage` by `split_pair` is a fold-by-fold table
+words; the columns are the same listbox, and a line under them reads out the value and assets of the
+focused column, or of the selected one. `split_leakage` by `split_pair` is a fold-by-fold table
 (`SplitPairMatrix.tsx`), one for identical bytes and one for near-duplicate vectors when a model
 compared them, each counted pair a cell that selects its bucket and an unlisted pair a 0, over the folds the
 release's split recipe holds; keys that
