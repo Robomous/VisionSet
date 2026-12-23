@@ -1056,30 +1056,23 @@ describe("the schema editor", () => {
 
   it("prevents repeated confirmation while its second preview is pending", async () => {
     projectWithSchema();
-    // The removal's own preview, then the rail's settled one and Save's — in
-    // whichever order the debounce and the click fall, and one more on a slow
-    // machine — and then the preview the confirmation sends again, held open.
-    let previews = 0;
-    let confirming = false;
-    let resolveSecondPreview: ((answer: Exclude<HandlerAnswer, undefined>) => void) | undefined;
+    // The rail's settled preview asks the same question as the confirmation's
+    // and can land on either side of it, so every preview is held and released.
+    const publishable = {
+      status: 200,
+      body: {
+        diff: { changes: [], destructive_classes: ["lane"], is_destructive: true },
+        blockers: [],
+        is_refused: false,
+      },
+    };
+    let holding = false;
+    const held: ((answer: Exclude<HandlerAnswer, undefined>) => void)[] = [];
     handlers.push((request) => {
       if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/schema/preview")) {
         return undefined;
       }
-      previews += 1;
-      if (confirming) {
-        return new Promise((resolve) => {
-          resolveSecondPreview = resolve;
-        });
-      }
-      return {
-        status: 200,
-        body: {
-          diff: { changes: [], destructive_classes: ["lane"], is_destructive: true },
-          blockers: [],
-          is_refused: false,
-        },
-      };
+      return holding ? new Promise((resolve) => held.push(resolve)) : publishable;
     });
     on("POST", /schema\/drafts\/curated\/publish(?:\?.*)?$/, {
       status: 201,
@@ -1095,34 +1088,24 @@ describe("the schema editor", () => {
     await userEvent.click(screen.getByTestId("save-schema"));
     const allow = await screen.findByTestId("allow-destructive");
     await waitFor(() => expect(allow).toHaveProperty("disabled", false));
-    // The rail's settled preview has landed too, so the next one is the
-    // confirmation's and not a late arrival from the debounce.
-    await waitFor(() => expect(previews).toBeGreaterThanOrEqual(3));
-    confirming = true;
+    holding = true;
     await userEvent.click(allow);
-    await waitFor(() => expect(resolveSecondPreview).toBeDefined());
+    await waitFor(() => expect(held).not.toHaveLength(0));
 
     expect(allow).toHaveProperty("disabled", true);
     await userEvent.click(allow);
 
-    if (resolveSecondPreview === undefined) throw new Error("Expected the deferred second preview");
-    resolveSecondPreview({
-      status: 200,
-      body: {
-        diff: { changes: [], destructive_classes: ["lane"], is_destructive: true },
-        blockers: [],
-        is_refused: false,
-      },
-    });
-    await waitFor(() =>
-      expect(
-        sent.filter(
-          (request) =>
-            request.method === "POST" &&
-            new URL(request.url).pathname.endsWith("/schema/drafts/curated/publish"),
-        ),
-      ).toHaveLength(1),
-    );
+    holding = false;
+    for (const release of held) release(publishable);
+    const publishes = (): Request[] =>
+      sent.filter(
+        (request) =>
+          request.method === "POST" &&
+          new URL(request.url).pathname.endsWith("/schema/drafts/curated/publish"),
+      );
+    await waitFor(() => expect(publishes()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId("allow-destructive")).toBeNull());
+    expect(publishes()).toHaveLength(1);
   });
 
   it("opens the terminal blocker dialog when the save-time preview refuses", async () => {
