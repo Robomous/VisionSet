@@ -711,7 +711,37 @@ it("counts unmappable, out-of-bounds, replaced and protected apart in a complete
   expect(summary.textContent).toContain("3 model regions did not match a requested class");
   expect(summary.textContent).toContain("2 model regions were outside their asset and were skipped");
   expect(screen.getByTestId("prelabel-replaced").textContent).toContain("Replaced 75 earlier model regions");
-  expect(screen.getByTestId("prelabel-protected").textContent).toContain("Left 3 pre-labeled frames alone");
+  expect(screen.getByTestId("prelabel-protected").textContent).toBe(
+    "Left 3 frames alone: another batch confirmed them.",
+  );
+});
+
+it("does not call a protected frame pre-labeled on a run that replaces nothing", async () => {
+  on("GET", /\/background-jobs\//, {
+    status: 200,
+    body: backgroundJobOf({
+      state: "succeeded",
+      result: {
+        assets_labeled: 40,
+        annotations_written: 90,
+        regions_discarded: 0,
+        regions_out_of_bounds: 0,
+        annotations_replaced: 0,
+        assets_protected: 1,
+        assets_skipped: 0,
+        stopped_early: false,
+      },
+    }),
+  });
+  renderDialog();
+
+  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
+  await userEvent.click(await screen.findByRole("button", { name: /start/i }));
+
+  expect((await screen.findByTestId("prelabel-protected")).textContent).toBe(
+    "Left 1 frame alone: another batch confirmed it.",
+  );
+  expect(screen.queryByTestId("prelabel-replaced")).toBeNull();
 });
 
 it("says nothing about discarded regions when a run discarded none", async () => {
