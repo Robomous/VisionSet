@@ -12,7 +12,7 @@
  * (`ui-capabilities`, *One structural trap*).
  */
 
-import { keepPreviousData, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type InfiniteData, type UseInfiniteQueryResult, type UseQueryResult } from "@tanstack/react-query";
 
 import { useApiClient } from "../data/VisionSetDataProvider";
 import { unwrap } from "../data/errors";
@@ -67,23 +67,37 @@ export function useAnalyticsMetrics(datasetId: string | undefined): UseQueryResu
   });
 }
 
-/** One metric over one scope. An unserved metric is a result with `status=unavailable`, never an error. */
-export function useAnalyticsQuery(scope: AnalyticsScope | undefined, body: AnalyticsQueryBody): UseQueryResult<AnalyticsResult, Error> {
+/** The pages read so far as one answer; `next_cursor` is null once it is whole. */
+function mergedPages({ pages }: InfiniteData<AnalyticsResult, string | null>): AnalyticsResult {
+  const first = pages[0] as AnalyticsResult;
+  return pages.length === 1 ? first : { ...first, buckets: pages.flatMap((page) => page.buckets), next_cursor: pages[pages.length - 1]?.next_cursor ?? null };
+}
+
+/**
+ * One metric over one scope, a page of buckets at a time. An unserved metric is a
+ * result with `status=unavailable`, never an error. A refetch starts over from the
+ * first page, so its cursors belong to the evidence it reads.
+ */
+export function useAnalyticsQuery(scope: AnalyticsScope | undefined, body: AnalyticsQueryBody): UseInfiniteQueryResult<AnalyticsResult, Error> {
   const client = useApiClient();
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: scope === undefined ? ["analytics", "none"] : analyticsKeys.query(scope, body),
     enabled: scope !== undefined,
     placeholderData: keepPreviousData,
-    queryFn: async () => {
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AnalyticsResult) => last.next_cursor,
+    select: mergedPages,
+    queryFn: async ({ pageParam }): Promise<AnalyticsResult> => {
       if (scope === undefined) throw new Error("no scope");
+      const page = { ...body, cursor: pageParam };
       if (scope.kind === "dataset") {
         return unwrap(
-          await client.POST("/datasets/{dataset_id}/analytics/query", { params: { path: { dataset_id: scope.id } }, body }),
+          await client.POST("/datasets/{dataset_id}/analytics/query", { params: { path: { dataset_id: scope.id } }, body: page }),
           checkQueryDatasetAnalytics,
         );
       }
       return unwrap(
-        await client.POST("/releases/{release_id}/analytics/query", { params: { path: { release_id: scope.id } }, body }),
+        await client.POST("/releases/{release_id}/analytics/query", { params: { path: { release_id: scope.id } }, body: page }),
         checkQueryReleaseAnalytics,
       );
     },

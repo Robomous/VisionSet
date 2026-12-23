@@ -37,7 +37,6 @@ import { trunkAssetLabel } from "../../datasetAsset";
 import {
   useAnalyticsMetrics,
   useAnalyticsQuery,
-  useBucketMembers,
   useProjectAsset,
   useSelectionOccurrences,
   type AnalyticsMetricInfo,
@@ -49,7 +48,6 @@ import type { GeometryType } from "../../queries";
 import { RemoveAssetDialog } from "../dialogs";
 import type { DatasetVersion } from "../versions";
 import {
-  BUCKET_LIMIT,
   appliedFilters,
   occurrenceKey,
   queryBody,
@@ -79,6 +77,10 @@ import { histogramOf } from "./histogramBins";
 import { ScoreHistogram } from "./ScoreHistogram";
 import { pairMatrixOf } from "./pairMatrix";
 import { SplitPairMatrix } from "./SplitPairMatrix";
+import { MoreBuckets, UnfinishedGrid, useWholeGrid } from "./MoreBuckets";
+import { CheckMore, pickedWords, usePickedBuckets, type PickedBuckets } from "./pickedBuckets";
+import { SpatialGrid } from "./SpatialGrid";
+import { awaitsWholeGrid, chartNoun, spatialGridOf, type ChartNoun } from "./spatialCells";
 
 const GALLERY_PAGE = 48;
 const SPLIT_CHOICES: readonly { readonly value: SplitFold; readonly label: string }[] = [
@@ -105,7 +107,9 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
   const split = release?.split ?? null;
   const folds = split === null ? null : SPLIT_CHOICES.map((one) => one.value).filter((fold) => split[fold] > 0);
   const catalogue = useAnalyticsMetrics(datasetId);
-  const query = useAnalyticsQuery(scope, queryBody(state));
+  const body = queryBody(state);
+  const query = useAnalyticsQuery(scope, body);
+  useWholeGrid(query);
   const result = query.data;
   const measured = result !== undefined && result.status === "available" ? result : undefined;
 
@@ -119,19 +123,8 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
     else if (same.selection.token !== state.bucket.token) dispatch({ type: "rebucket", token: same.selection.token, assets: same.selection.assets });
   }, [measured, state.bucket, dispatch]);
 
-  const members = useBucketMembers(measured?.buckets.map((one) => one.selection.token) ?? [], state.picked !== null);
-  const holding = new Set<string>();
-  let unchecked = 0;
-  if (state.picked !== null && measured !== undefined) {
-    measured.buckets.forEach((bucket, index) => {
-      const answer = members[index]?.data;
-      if (answer === undefined) return;
-      if (answer.assets === null) unchecked++;
-      else if (answer.assets.has(state.picked?.asset_id ?? "")) holding.add(bucketId(bucket));
-    });
-  }
-  const checking = state.picked !== null && members.some((one) => one.isPending && one.fetchStatus !== "idle");
-  const unreadable = state.picked === null ? undefined : members.find((one) => one.isError)?.error;
+  const searchable = measured === undefined || query.isPlaceholderData || awaitsWholeGrid(measured) ? undefined : measured;
+  const found = usePickedBuckets(searchable, state.picked, state.bucket?.id, JSON.stringify([scope, body]));
 
   const filterDimensions: FilterDimension[] = [
     {
@@ -183,7 +176,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
         </div>
       </header>
 
-      <FilterBar state={state} dispatch={dispatch} result={measured} holding={holding.size} checking={checking} said={said} filterNames={filterDimensions} />
+      <FilterBar state={state} dispatch={dispatch} result={measured} found={found} said={said} filterNames={filterDimensions} />
 
       <div className="grid min-h-0 flex-1 gap-px overflow-y-auto bg-border/70 xl:grid-cols-2 xl:overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background p-4 md:p-6" data-testid="analytics-chart-pane">
@@ -193,9 +186,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
             query={query}
             state={state}
             dispatch={dispatch}
-            holding={holding}
-            unchecked={unchecked}
-            unreadable={unreadable}
+            found={found}
             onRetry={() => void query.refetch()}
           />
         </div>
@@ -228,16 +219,14 @@ function FilterBar({
   state,
   dispatch,
   result,
-  holding,
-  checking,
+  found,
   said,
   filterNames,
 }: {
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
   readonly result: AnalyticsResult | undefined;
-  readonly holding: number;
-  readonly checking: boolean;
+  readonly found: PickedBuckets;
   readonly said: string | null;
   readonly filterNames: readonly FilterDimension[];
 }): JSX.Element {
@@ -262,7 +251,7 @@ function FilterBar({
         </ul>
       )}
       <p role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums" data-testid="analytics-selection-status">
-        {selectionWords(state, result, holding, checking)}
+        {selectionWords(state, result, found)}
         {said !== null && (
           <span className="text-foreground" data-testid="analytics-said">
             {" · "}
@@ -284,17 +273,17 @@ function FilterBar({
   );
 }
 
-function selectionWords(state: AnalyticsViewState, result: AnalyticsResult | undefined, holding: number, checking: boolean): string {
+function selectionWords(state: AnalyticsViewState, result: AnalyticsResult | undefined, found: PickedBuckets): string {
+  const noun = chartNoun(result);
   const assets = (count: number): string => `${formatCount(count)} ${count === 1 ? "asset" : "assets"}`;
   const head =
     state.bucket !== null
       ? `${state.bucket.label}: ${assets(state.bucket.assets)} selected`
       : result?.selection != null
-        ? `No bar selected · ${assets(result.selection.assets)} counted`
-        : "No bar selected";
+        ? `No ${noun} selected · ${assets(result.selection.assets)} counted`
+        : `No ${noun} selected`;
   if (state.picked === null) return head;
-  if (checking) return `${head} · 1 picked, finding its bars…`;
-  return `${head} · 1 picked, in ${formatCount(holding)} ${holding === 1 ? "bar" : "bars"}`;
+  return `${head} · ${pickedWords(found, noun)}`;
 }
 
 /* Metric and grouping -------------------------------------------------------------- */
@@ -368,21 +357,18 @@ function ResultBody({
   query,
   state,
   dispatch,
-  holding,
-  unchecked,
-  unreadable,
+  found,
   onRetry,
 }: {
   readonly query: ReturnType<typeof useAnalyticsQuery>;
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
-  readonly holding: ReadonlySet<string>;
-  readonly unchecked: number;
-  readonly unreadable: Error | undefined;
+  readonly found: PickedBuckets;
   readonly onRetry: () => void;
   /** The folds a release's split recipe holds; null where the scope has none. */
   readonly folds: readonly string[] | null;
 }): JSX.Element {
+  const chart = useRef<HTMLDivElement>(null);
   const result = query.data;
   if (result === undefined) {
     if (query.isError) return <ErrorState message={refusalProse(query.error)} onRetry={onRetry} />;
@@ -390,15 +376,16 @@ function ResultBody({
   }
   if (result.status === "unavailable") return <UnavailableAnswer result={result} />;
   if (result.status === "stale") return <StaleAnswer result={result} onRetry={onRetry} />;
+  if (awaitsWholeGrid(result)) return <UnfinishedGrid query={query} />;
+  const noun = chartNoun(result);
   return (
     <div className={cn("flex flex-col gap-4 transition-opacity", query.isPlaceholderData && "opacity-60")} aria-busy={query.isPlaceholderData}>
-      <CountedAnswer result={result} state={state} dispatch={dispatch} holding={holding} folds={folds} />
-      {result.next_cursor !== null && (
-        <p className="text-xs text-muted-foreground" data-testid="analytics-more">
-          The first {BUCKET_LIMIT} are shown.
-        </p>
-      )}
-      <PickedBarsNotes picked={state.picked !== null} unchecked={unchecked} unreadable={unreadable} />
+      <div ref={chart}>
+        <CountedAnswer result={result} state={state} dispatch={dispatch} holding={found.holding} folds={folds} />
+      </div>
+      <MoreBuckets query={query} result={result} chart={chart} />
+      <CheckMore found={found} noun={noun} />
+      <PickedBarsNotes unchecked={found.tooLarge} unreadable={found.unreadable} noun={noun} />
       <EvidenceNotes result={result} />
       <ScoreAbout result={result} />
       <Facts result={result} />
@@ -448,6 +435,8 @@ function CountedAnswer({
   const counted = result.buckets.some((one) => one.value !== 0 || one.assets !== 0);
   const props = { result, state, dispatch, holding };
   const matrix = pairMatrixOf(result, folds);
+  const cells = spatialGridOf(result);
+  if (counted && cells !== null) return <SpatialGrid {...props} cells={cells} />;
   if (counted && matrix !== null) return <SplitPairMatrix {...props} matrix={matrix} />;
   const bins = histogramOf(result);
   if (counted && bins !== null) return <ScoreHistogram {...props} bins={bins} />;
@@ -480,17 +469,17 @@ function CountedAnswer({
   );
 }
 
-function PickedBarsNotes({ picked, unchecked, unreadable }: { readonly picked: boolean; readonly unchecked: number; readonly unreadable: Error | undefined }): JSX.Element {
+function PickedBarsNotes({ unchecked, unreadable, noun }: { readonly unchecked: number; readonly unreadable: Error | undefined; readonly noun: ChartNoun }): JSX.Element {
   return (
     <>
-      {picked && unchecked > 0 && (
+      {unchecked > 0 && (
         <p className="text-xs text-muted-foreground" data-testid="analytics-unchecked">
-          {formatCount(unchecked)} {unchecked === 1 ? "bar holds" : "bars hold"} too many assets to check for the picked one.
+          {formatCount(unchecked)} {unchecked === 1 ? `${noun} holds` : `${noun}s hold`} too many assets to check for the picked one.
         </p>
       )}
       {unreadable !== undefined && (
         <p className="text-xs text-pretty text-destructive" data-testid="analytics-unreadable">
-          Which bars hold the picked asset could not be read. {refusalProse(unreadable)}
+          Which {noun}s hold the picked asset could not be read. {refusalProse(unreadable)}
         </p>
       )}
     </>
@@ -502,6 +491,7 @@ function BucketChart({ result, state, dispatch, holding }: BucketChartProps): JS
   const selectedAt = result.buckets.findIndex((one) => bucketId(one) === state.bucket?.id);
   // The grouping is named only once somebody chose one: a metric's own first grouping is in its name.
   const title = `${metricLabel(result.metric)}${state.groupBy === null || result.group_by === null ? "" : ` by ${groupLabel(result.group_by).toLowerCase()}`}`;
+  const partial = result.next_cursor === null ? "" : `only the first ${formatCount(result.buckets.length)} shown`;
   const listbox = useBucketListbox<HTMLUListElement>(
     result.buckets.length,
     selectedAt,
@@ -518,8 +508,9 @@ function BucketChart({ result, state, dispatch, holding }: BucketChartProps): JS
       <figcaption className="text-xs text-muted-foreground">
         {title}
         {result.unit === null ? "" : ` · in ${result.unit}`}
+        {partial === "" ? "" : ` · ${partial}`}
       </figcaption>
-      <ul ref={listbox.ref} role="listbox" aria-label={title} className="flex flex-col" data-testid="analytics-chart">
+      <ul ref={listbox.ref} role="listbox" aria-label={partial === "" ? title : `${title}, ${partial}`} className="flex flex-col" data-testid="analytics-chart">
         {result.buckets.map((bucket, index) => {
           const id = bucketId(bucket);
           const selected = state.bucket?.id === id;
@@ -535,6 +526,7 @@ function BucketChart({ result, state, dispatch, holding }: BucketChartProps): JS
               tabIndex={index === listbox.tabStop ? 0 : -1}
               data-testid={`analytics-bucket-${index}`}
               data-holds={holds || undefined}
+              onFocus={() => listbox.reach(index)}
               onClick={() => listbox.press(index)}
               onKeyDown={(event) => listbox.onKey(event, index)}
               className={cn(
