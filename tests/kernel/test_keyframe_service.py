@@ -690,7 +690,7 @@ def test_a_model_label_cannot_replace_one_another_batch_judged_after_a_delete(
     judged = world.box(job_a, asset_id)
 
     world.annotations.delete(job_b.id, [judged.id])
-    with pytest.raises(AssetNotWritable, match="no other batch has judged"):
+    with pytest.raises(AssetNotWritable, match="still open or not yet promoted"):
         _pre_labeled(world, job_b, asset_id)
 
     assert world.progress(job_a, asset_id) is AssetProgress.ANNOTATED

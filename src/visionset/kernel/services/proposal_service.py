@@ -95,7 +95,8 @@ class ProposalService:
                 connection is gone.
             AssetNotInJob: the asset is not one the job carries.
             AssetNotWritable: the asset's progress says labeling is over, or an
-                ``unreviewed`` acceptance meets an asset somebody has touched.
+                ``unreviewed`` acceptance meets an asset somebody has touched, or one
+                another batch judged (``confirmed_elsewhere``).
             InvalidAnnotation: a proposal does not satisfy the pinned version.
             CalibrationMissing: a 3D label names an asset with no calibration.
             CalibrationResolutionMismatch: a 3D label's calibration is another size.

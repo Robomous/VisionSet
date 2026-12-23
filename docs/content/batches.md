@@ -551,13 +551,26 @@ job's record of when somebody last moved the frame (`touched_at`), which seeding
 open batch before that record existed (before 0.0.1b3) therefore reads as seeded until its batch
 completes.
 
-A model's **first** write is held to the same rule. A run, or the door behind it, refuses a bare
-frame that another batch **still open** holds `annotated`, `review_pending` or `accepted` by a
-person's confirmation, and counts it in `assets_protected`: otherwise a label deleted in this batch lets a
-model's label land on a frame the other batch judged, and that batch would carry it to the trunk.
-This job's own earlier writes excuse nothing here, and a batch that is completed, or a state only
-seeded at approval, does not count; those gaps are named in
-[the decision](architecture/decisions/a-model-label-never-enters-a-frame-another-batch-judged.md#what-it-does-not-decide).
+A model's **first** write, onto a bare frame, is refused as well when promoting another batch would
+carry the model's label into the dataset as judged. A run passes the frame over without asking the
+model and counts it in `assets_protected` when another batch holds it `annotated`,
+`review_pending` or `accepted` and that batch is either **still open**, by a person's
+confirmation, or **completed** while the frame is **not in the dataset yet**; there a seeded state
+counts too. This job's own earlier writes excuse nothing here.
+
+Two cases are accepted limits, not protected:
+
+- **A frame already in the dataset.** Completed batches no longer refuse it, so once its labels are
+  deleted a run may label it again, and those labels are in the dataset as soon as they are written.
+  Publishing a release is refused while this batch is open, unless you consent; completing the
+  batch lifts that, even if the frame was skipped rather than reviewed
+  ([what a release sees](datasets.md#what-a-release-sees-of-the-trunk)). Review such frames before
+  completing the batch.
+- **A frame another open batch only seeded `annotated`.** Nobody there has confirmed it, so a run
+  may label it once it is emptied, and that batch can then promote the label.
+
+The reasons are in
+[the decision](architecture/decisions/a-model-label-never-enters-a-frame-another-batch-judged.md).
 
 A frame may sit in several open batches at once - `create` and `add_assets` do not refuse that,
 and this stays so: cutting overlapping batches is ordinary, and refusing it would push the same
@@ -840,7 +853,7 @@ Three edges follow from those rules:
 
 - Idempotency holds only while the label is stored. Accepting again after a person deleted the
   label writes it back.
-- `unreviewed` needs an untouched asset. After proposal A was accepted, accepting `[A, B]` as
+- `unreviewed` needs an untouched asset that [no other batch protects](#pre-labeling). After proposal A was accepted, accepting `[A, B]` as
   `unreviewed` is `ASSET_NOT_WRITABLE` - the asset is already `pre_labeled` - and nothing is
   written; accept B as `reviewed`, or write it as an annotation.
 - Accepting A as `reviewed` after it was accepted as `unreviewed` writes nothing

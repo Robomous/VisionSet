@@ -93,7 +93,9 @@ Only assets nothing has touched, which is not the same as assets reading
 or accepted is passed over, and so is an `unannotated` one that still carries
 annotations from a round that was skipped and later restored (that sequence deletes
 no labels). A frame already pre-labeled is never re-asked about by a plain call, at
-any confidence.
+any confidence. Nor does any call label an empty frame another batch confirmed while
+that batch is open, or completed with the frame not yet in the dataset;
+`assets_protected` counts those too.
 
 `replace_model_labels` is the deliberate exception: it also reaches every frame
 still `pre_labeled` and supersedes the model's labels with this call's answer, one

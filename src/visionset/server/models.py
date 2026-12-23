@@ -1848,8 +1848,8 @@ class PreLabelRunOut(BaseModel):
     #: Model labels a replacing run superseded. `null` until the job settles
     #: with a result.
     annotations_replaced: int | None
-    #: `pre_labeled` frames a replacing run passed over because another batch,
-    #: open or completed, confirmed their labels or they are in the dataset.
+    #: Frames passed over because of what another batch judged: `pre_labeled`
+    #: ones a replacing run may not touch and, on any run, bare ones.
     #: `null` until the job settles with a result.
     assets_protected: int | None
     #: The worker holding the run, exactly as stored, while `state` is

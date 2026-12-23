@@ -93,6 +93,7 @@ from visionset.kernel.domain import (
     BrowserSuggestionSource,
     ClassificationGeometry,
     ConflictingSources,
+    Dataset,
     GeometryType,
     InferenceConnection,
     LabelSource,
@@ -338,7 +339,9 @@ class AnnotationService:
         ``replacing``, below — so nothing a person has touched in this batch
         is written over, not even an asset that was labeled, skipped
         and restored, which reads ``unannotated`` again without erasing the
-        boxes already on it. Every annotation must also carry model
+        boxes already on it. Nor may another batch have judged the frame: one
+        still open, or a completed one while the frame is not in the dataset
+        (:func:`confirmed_elsewhere`). Every annotation must also carry model
         provenance, which is what keeps this from being a way around the
         write gate rather than a door beside it. ``model_ref`` and
         ``confidence`` come checked by ``Annotation`` itself.
@@ -368,7 +371,8 @@ class AnnotationService:
             JobFinished: the job is already completed.
             AssetNotInJob: an annotation names an asset the job does not carry.
             AssetNotWritable: an asset is not ``unannotated``, or already
-                carries annotations from a skipped-and-restored round, or a
+                carries annotations from a skipped-and-restored round, or was
+                judged in another batch as above, or a
                 frame named in ``replacing`` is not ``pre_labeled`` —
                 somebody has taken it over — or is already in the dataset's
                 trunk or confirmed in another batch, whose labels a person
@@ -380,7 +384,8 @@ class AnnotationService:
             CalibrationResolutionMismatch: a 3D label names an asset whose
                 calibration was measured at another size.
             StaleWrite: an asset moved between this call's read and its write.
-            WorkspaceCorrupt: the open batch has no pinned schema version.
+            WorkspaceCorrupt: the open batch has no pinned schema version, or the
+                project has no dataset.
         """
         with self._workspace.unit_of_work() as uow:
             if fence is not None:
@@ -428,7 +433,8 @@ class AnnotationService:
         Raises:
             AssetNotInJob: an annotation names an asset the job does not carry.
             AssetNotWritable: an asset is not ``unannotated``, already carries
-                annotations, or a frame named in ``replacing`` may not be superseded.
+                annotations or was judged in another batch, or a frame named in
+                ``replacing`` may not be superseded.
             AnnotationNotFromModel: an annotation does not carry model provenance.
             InvalidAnnotation: an annotation does not satisfy the pinned version.
             CalibrationMissing: a 3D label names an asset with no calibration,
@@ -436,7 +442,8 @@ class AnnotationService:
             CalibrationResolutionMismatch: a 3D label names an asset whose
                 calibration was measured at another size.
             StaleWrite: an asset moved between this call's read and its write.
-            WorkspaceCorrupt: the open batch has no pinned schema version.
+            WorkspaceCorrupt: the open batch has no pinned schema version, or the
+                project has no dataset.
         """
         _require_underived(annotations)
         return self.enter_accepted_unreviewed_in(uow, job, batch, annotations, replacing=replacing)
@@ -457,12 +464,12 @@ class AnnotationService:
             As :meth:`enter_unreviewed_in`.
         """
         schema = self.pinned_schema(batch)
+        dataset = ProjectService(self._workspace).require_dataset(uow, batch.project_id)
 
         superseded = tuple(dict.fromkeys(replacing))
         for asset_id in superseded:
             _require_unjudged(job, asset_id)
         if superseded:
-            dataset = ProjectService(self._workspace).require_dataset(uow, batch.project_id)
             _require_outside_trunk(superseded, member_asset_ids_of(uow, dataset))
             _require_unconfirmed(superseded, confirmed_elsewhere(uow, job, batch.id, superseded))
         outgoing = [
@@ -480,7 +487,9 @@ class AnnotationService:
         )
         reads = _AssetReads(uow)
         entering = {a.asset_id for a in proposed}.difference(superseded)
-        judged_elsewhere = confirmed_elsewhere(uow, job, batch.id, entering, first_write=True)
+        judged_elsewhere = confirmed_elsewhere(
+            uow, job, batch.id, entering, first_write_into=dataset
+        )
         for index, annotation in enumerate(proposed):
             with _blaming(index):
                 _require_model_made(annotation)
@@ -1278,7 +1287,7 @@ def confirmed_elsewhere(
     batch_id: UUID,
     asset_ids: Collection[UUID],
     *,
-    first_write: bool = False,
+    first_write_into: Dataset | None = None,
 ) -> frozenset[UUID]:
     """Those of ``asset_ids`` a confirmation in another batch protects from ``job``.
 
@@ -1295,23 +1304,31 @@ def confirmed_elsewhere(
     a person's judgment of anything this job wrote. A tie, or a ``job`` with no
     stamp, protects.
 
-    ``first_write=True`` is the question for a frame ``job`` holds no model label
-    on (#1801). Only a batch still open counts: a completed one has promoted what
-    it judged, and a later correction may legitimately have emptied the frame. And
-    ``job``'s own stamp excuses nothing, since a person's delete here is a write
-    that says nothing about what the open batch judged.
+    ``first_write_into``, the project's dataset, asks about a frame ``job`` holds
+    no model label on (#1801). ``job``'s own stamp excuses nothing there, since a
+    person's delete here is a write that says nothing about what the other batch
+    judged. A completed batch counts only while the frame is outside that dataset:
+    until then promoting the batch would admit the model's label as judged.
+    Completing does not promote, so batch state alone cannot tell.
     """
     held = uow.progress_held(asset_ids, progress=CONFIRMED_PROGRESS, outside_batch=batch_id)
     confirmations: dict[UUID, list[datetime | None]] = {}
+    in_open_batch: set[UUID] = set()
     for each in held:
-        if first_write and each.batch_state in PROMOTABLE_STATES:
-            continue
-        if each.touched_at is not None or each.batch_state in PROMOTABLE_STATES:
+        completed = each.batch_state in PROMOTABLE_STATES
+        if each.touched_at is not None or completed:
             confirmations.setdefault(each.asset_id, []).append(each.touched_at)
+            if not completed:
+                in_open_batch.add(each.asset_id)
+    if first_write_into is not None:
+        only_completed = confirmations.keys() - in_open_batch
+        if only_completed:
+            only_completed -= member_asset_ids_of(uow, first_write_into)
+        return frozenset(in_open_batch | only_completed)
     return frozenset(
         asset_id
         for asset_id, stamps in confirmations.items()
-        if first_write or not _written_after(uow.asset_touched(job.id, asset_id), stamps)
+        if not _written_after(uow.asset_touched(job.id, asset_id), stamps)
     )
 
 
@@ -1325,7 +1342,8 @@ def _require_not_judged_elsewhere(asset_id: UUID, judged: frozenset[UUID]) -> No
     if asset_id in judged:
         raise AssetNotWritable(
             f"asset {asset_id} was confirmed in another batch (annotated, under review or "
-            f"accepted there); a model's labels only enter an asset no other batch has judged"
+            f"accepted there) that is still open or not yet promoted; a model's labels cannot "
+            f"enter an asset whose labels that batch could still promote as judged"
         )
 
 
