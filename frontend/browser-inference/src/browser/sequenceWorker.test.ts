@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { SequenceRequest } from "../models/sequence.js";
+import { DEFAULT_SEQUENCE_LIMITS, type SequenceRequest } from "../models/sequence.js";
 import type { FromWorker, ToWorker } from "../protocol.js";
 
 const ort = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const ort = vi.hoisted(() => ({
   runs: 0,
   live: 0,
   released: 0,
+  broken: false,
 }));
 
 vi.mock("onnxruntime-web/webgpu", () => {
@@ -26,6 +27,7 @@ vi.mock("onnxruntime-web/webgpu", () => {
     image_embeddings_no_memory: [1, 1],
     high_res_features_0: [1, 1],
     high_res_features_1: [1, 1],
+    mask_prompt: [1, 1],
     low_res_mask: [1, 1, 256, 256],
     object_pointer: [1, 1],
     object_score_logits: [1, 1],
@@ -39,6 +41,7 @@ vi.mock("onnxruntime-web/webgpu", () => {
         async run() {
           ort.runs += 1;
           ort.duringRun?.();
+          if (ort.broken) throw new Error("requires f16");
           return Object.fromEntries(
             Object.entries(DIMS).map(([name, dims]) => {
               ort.live += 1;
@@ -84,8 +87,24 @@ const step = (id: number, at: number, sessionId = "s"): ToWorker => ({
   rgb: new Uint8Array(12),
 });
 
+const load = (id: number, limits = DEFAULT_SEQUENCE_LIMITS): ToWorker => {
+  const bytes = Uint8Array.of(0);
+  return {
+    kind: "sequence-load",
+    id,
+    limits,
+    graphs: {
+      visionEncoder: bytes,
+      maskPrompt: bytes,
+      maskDecoder: bytes,
+      memoryEncoder: bytes,
+      memoryAttention: bytes,
+    },
+  };
+};
+
 beforeEach(async () => {
-  Object.assign(ort, { duringRun: null, runs: 0, live: 0, released: 0 });
+  Object.assign(ort, { duringRun: null, runs: 0, live: 0, released: 0, broken: false });
   messages = [];
   const listeners: ((event: { data: ToWorker }) => void)[] = [];
   vi.stubGlobal("self", {
@@ -98,19 +117,11 @@ beforeEach(async () => {
   await import("./worker.js");
   dispatch = (message) => listeners.forEach((listener) => listener({ data: message }));
 
-  const bytes = Uint8Array.of(0);
   dispatch({ kind: "configure", id: 1, providers: ["wasm"], wasmThreads: 1 });
-  dispatch({
-    kind: "sequence-load",
-    id: 2,
-    graphs: {
-      visionEncoder: bytes,
-      maskPrompt: bytes,
-      maskDecoder: bytes,
-      memoryEncoder: bytes,
-      memoryAttention: bytes,
-    },
-  });
+  dispatch(load(2));
+  expect((await replyTo(2)).message.kind).toBe("sequence-loaded");
+  expect([ort.runs, ort.live]).toEqual([5, 0]);
+  ort.runs = 0;
   dispatch({ kind: "sequence-open", id: 3, sessionId: "s", request: REQUEST });
   expect((await replyTo(3)).message.kind).toBe("sequence-opened");
 });
@@ -123,6 +134,8 @@ it("answers a step under its own id and transfers its masks", async () => {
   dispatch(step(4, 0));
   const { message, transfer } = await replyTo(4);
   expect(message).toMatchObject({ kind: "sequence-frame", frame: 0, completed: 1, total: 3 });
+  // A box seed is six floats; the fake memory and pointer are one each.
+  expect(message).toMatchObject({ memoryBytes: 32 });
   const [object] = (message as Extract<FromWorker, { kind: "sequence-frame" }>).objects;
   expect(object!.mask).toEqual(Uint8Array.of(1, 1, 1, 1));
   expect(transfer).toEqual([object!.mask.buffer]);
@@ -178,4 +191,27 @@ it("releases all five graphs and the open session on shutdown", async () => {
   expect((await replyTo(5)).message.kind).toBe("disposed");
   expect(ort.released).toBe(5);
   expect(ort.live).toBe(0);
+});
+
+it("answers a model that loads and cannot run with that, and keeps the one it had", async () => {
+  ort.broken = true;
+  dispatch(load(4));
+  expect((await replyTo(4)).message).toMatchObject({
+    kind: "error",
+    code: "graph-not-runnable",
+    detail: "requires f16",
+  });
+  expect(ort.released).toBe(5);
+  ort.broken = false;
+  dispatch(step(5, 0));
+  expect((await replyTo(5)).message.kind).toBe("sequence-frame");
+});
+
+it("refuses a session over its memory limit before any graph runs", async () => {
+  dispatch(load(4, { ...DEFAULT_SEQUENCE_LIMITS, maxMemoryBytes: 31 }));
+  await replyTo(4);
+  ort.runs = 0;
+  dispatch({ kind: "sequence-open", id: 5, sessionId: "t", request: REQUEST });
+  expect((await replyTo(5)).message).toMatchObject({ kind: "error", code: "budget-exceeded" });
+  expect(ort.runs).toBe(0);
 });

@@ -16,6 +16,9 @@ const EVERY_CODE: readonly InferenceRuntimeErrorCode[] = [
   "prompt-rejected",
   "image-superseded",
   "session-superseded",
+  "budget-exceeded",
+  "graph-not-runnable",
+  "device-lost",
   "cancelled",
   "disposed",
 ];

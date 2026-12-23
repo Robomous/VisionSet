@@ -154,9 +154,12 @@ exported graph against the eager PyTorch reference it came from.
 `createSam21SequenceRuntime()` starts a worker that carries seeded objects through an ordered run of
 frames, on the five graphs [`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/)
 exports. **It is a runtime contract, not a product feature.** No graphs ship or are published, the
-app does not use it, and the real graphs have not yet been run through this worker: their masks were
+app does not use it. Mask quality against the server was
 [measured in an evaluation script](temporal-onnx-browser-evaluation.md#mask-quality-against-the-server-driver),
-and a test here holds this code to the same graph inputs as that script's loop, over fake graphs.
+and a test here holds this code to the same graph inputs as that script's loop, over fake graphs. The
+real graphs have been through this worker
+[in a benchmark](temporal-onnx-browser-evaluation.md#a-long-sequence-in-the-package-worker), which no CI
+job runs.
 
 ```ts
 const session = await runtime.openSession({ width, height, frameCount, seeds });
@@ -173,18 +176,53 @@ await session.close();
 | Order | Forward from the earliest seeded frame to the last frame, then backward from the latest seeded frame to the first. Each object is answered exactly once per frame. A frame between two seeded ones is asked for and encoded twice, with different objects in each answer. |
 | Progress | One result per step, with `completed` out of `total`. There is no separate progress message. |
 | Result | `sessionId`, `revision`, `frame`, and per object a binary mask and `objectScore`, the model's raw logit, which is not a probability. An object that is not found has an empty mask. |
-| Updating seeds | `updateSeeds` replaces all of them, raises `revision` by one, ends the run in progress and forgets its memory. The next `propagate` starts from the first step and encodes every frame again. One refusal is found only by the worker: a mask too small to survive the resize to the model's resolution. When `openSession` is given one, no session opens; when `updateSeeds` is, the session has no seeds until the next update. |
+| Updating seeds | `updateSeeds` replaces all of them, raises `revision` by one, ends the run in progress and forgets its memory. The next `propagate` starts from the first step and encodes every frame again. Two refusals are found only by the worker: a mask too small to survive the resize to the model's resolution, and seeds that need more than `maxMemoryBytes`. When `openSession` is given either, no session opens and the previous one is already gone; when `updateSeeds` is, the session has no seeds until the next update. |
 | Superseded | A run ended by another session, new seeds, another `propagate` or `close` fails with `session-superseded`, even if a step's answer had already reached the page. Only a result already being handed to the caller at that moment can still arrive. |
 | Cancellation | Aborting `signal` fails the run with `cancelled` at once, even if `frameAt` never answers. The worker stops before the next graph, since a graph that has started cannot be interrupted. The session stays open, and a new run starts from the first step. |
-| Memory | Per object, the worker keeps only the memories and pointers a later step can still select, so what it holds does not grow with the length of the clip. |
+| Memory | Per object, the worker keeps only the memories and pointers a later step can still select, so what it holds does not grow with the length of the clip. Each result says how much that is, as `memoryBytes`. |
+| Loading | `loaded()` settles once all five graphs are loaded and [have each run once](#the-load-probe). If that fails, every `openSession` fails with the same error. |
 | Release | `close` resolves once the worker has let the memory go. A step that fails or is cancelled while the worker runs it releases it too; a run stopped between steps keeps it until the next run, `updateSeeds`, `close` or `openSession`. `dispose()` ends everything. |
 
-A graph that loads but cannot run on the device fails the first step with `runtime-execution-failed`;
-nothing probes the graphs at load. Memory and frame limits, capability checks and that probe belong to
-[#1745](https://github.com/Robomous/VisionSet/issues/1745), and offering a browser target for
-sequences to [#1746](https://github.com/Robomous/VisionSet/issues/1746). Why the memory never leaves
-the worker is recorded in
+Offering a browser target for sequences belongs to
+[#1746](https://github.com/Robomous/VisionSet/issues/1746). Why the memory never leaves the worker is
+recorded in
 [the sequence memory stays in the worker](../decisions/the-sequence-memory-stays-in-the-worker.md).
+
+### Limits
+
+`createSam21SequenceRuntime({ …, limits })` takes any of three limits; one left out keeps its value
+from `DEFAULT_SEQUENCE_LIMITS`. Each is a positive safe integer, or the factory throws `RangeError`
+before any worker starts. A sequence over a limit fails with `budget-exceeded`, before any of its
+frames is asked for, and the message names the limit, what was needed and what to change. Nothing is
+trimmed to fit.
+
+| Limit | Default | Checked |
+| --- | --- | --- |
+| `maxFrames` | 300, the server's own limit for one propagation | On the page. The open session is left as it was. |
+| `maxFramePixels` | 16,777,216 (4096 by 4096) | On the page, the same way. Copying a frame that size takes 48 MiB, and making one mask of it takes another 80 MiB for a moment. |
+| `maxMemoryBytes` | 512 MiB | In the worker, which learns from the probe how large the graphs' own answers are. It walks the whole run with the rule that decides what is released, so the peak it checks is exact. |
+
+`maxMemoryBytes` covers what the worker keeps for a session from one step to the next. For the
+SAM 2.1 Hiera-Tiny graphs that is 1 MiB per memory, 1 KiB per pointer and 4 MiB per mask seed; a point
+or box seed is a few bytes. An object seeded far from both ends of a clip keeps up to 12 memories and
+30 pointers, so the default holds 31 such objects seeded by a mask, or 42 seeded by a box.
+
+It does not cover the loaded graphs, ONNX Runtime's WebAssembly memory, GPU buffers, or what a step
+allocates and frees, none of which the browser lets this package bound. **They are far larger than the
+budget:** in [the benchmark](temporal-onnx-browser-evaluation.md#a-long-sequence-in-the-package-worker) a
+session that held 12 MiB ran in a browser holding 7.4 GiB of GPU memory. Running out of those shows up
+as `graph-load-failed`, `graph-not-runnable`, `runtime-execution-failed` or `device-lost`.
+
+### The load probe
+
+[Creating a session does not prove that a graph runs](temporal-onnx-browser-evaluation.md#sam-21-hiera-tiny-fp16-diffusionstudio),
+so loading ends by running each graph once, on a blank frame and on what the graph before it answered. A
+graph that throws, answers without an output it should have, or answers with a number that is not finite
+fails the load with `graph-not-runnable`, and everything loaded is released. It costs about one tracked
+frame, which on WebAssembly is seconds. It shows that the graphs run, not that they are fast
+enough or that their masks are right.
+
+The promptable models have no probe: their first `prepareImage` and `suggest` are what shows it.
 
 ## The worker is persistent
 
@@ -235,6 +273,19 @@ records as verified and derives the policy from them; a request outside that set
 `unverified-execution-provider`. EfficientSAM-Ti records both `wasm` and `webgpu`, each from its own
 run ([browser execution evidence](../../inference.md#browser-execution-evidence)).
 
+A sequence runtime takes only `require-webgpu`, its default, or `wasm-only`, and `prefer-webgpu` throws
+`RangeError`. When a browser has no adapter, ONNX Runtime answers `prefer-webgpu` by moving to
+WebAssembly without telling anyone, and
+[there a tracked frame takes 7 to 17 seconds](temporal-onnx-browser-evaluation.md#latency-with-a-growing-memory-bank).
+
+**No runtime changes provider by itself, and none sends anything to a server.** A failure is reported
+and the host decides: start another runtime with `wasm-only`, or ask a server through its own client.
+An ESLint rule bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport` and
+`sendBeacon` under `src/`. The only thing the package loads is ONNX Runtime's own files.
+
+Where WebGPU is the only provider allowed, the worker asks for an adapter before it creates a session,
+and fails with `webgpu-unavailable` when there is none, rather than blaming the graph.
+
 WASM works without cross-origin isolation. When `crossOriginIsolated` is false the runtime uses
 a single WASM thread - slower, and correct. No COOP/COEP headers are added anywhere in
 VisionSet for this.
@@ -255,8 +306,8 @@ this package ships none of its graphs.
 
 `InferenceRuntimeError` carries a `code` from a closed union - `unsupported-runtime`,
 `worker-initialization-failed`, `worker-crashed`, `webgpu-unavailable`, `graph-load-failed`,
-`runtime-execution-failed`, `prompt-rejected`, `image-superseded`, `session-superseded`, `cancelled`,
-`disposed` - and preserves the original exception as
+`runtime-execution-failed`, `prompt-rejected`, `image-superseded`, `session-superseded`,
+`budget-exceeded`, `graph-not-runnable`, `device-lost`, `cancelled`, `disposed` - and preserves the original exception as
 `cause`. ONNX Runtime's own message text is diagnostics, never the contract: a caller switches
 on `code`, a developer reads `cause`. Codes cross the worker boundary as strings and are rebuilt
 on the main thread, so a caller cannot tell which side failed, which is the point.
@@ -268,6 +319,12 @@ runtime into a permanent failed state - every operation still pending rejects wi
 error, the worker is stopped, and every later `loadGraph()`/`run()` rejects with it immediately
 and posts nothing. There is no automatic worker restart; recreating one is a caller decision,
 made with a fresh `createInferenceRuntime()` call, not something this package does silently.
+
+`device-lost` is terminal in the same way. The worker watches the GPU device ONNX Runtime uses, for
+every runtime here and under any policy that allows WebGPU. When the device goes, the run in progress
+fails with this code even if ONNX Runtime would never have answered it, and so does everything asked
+later; a loss while nothing runs is reported by the next operation. Every loaded graph went with the
+device, so a host that wants to go on starts a new runtime.
 
 `ready()` is the exception, and deliberately so: it reports what initialization decided, not
 whether the runtime is usable now. A runtime that configured successfully and crashed an hour

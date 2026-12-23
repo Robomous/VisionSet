@@ -4,12 +4,15 @@ import type { WorkerChannel } from "../protocol.js";
 import type { PixelImage } from "./promptable.js";
 import { SAM21_GRAPHS, type Sam21Graphs } from "./sam21.js";
 import {
+  DEFAULT_SEQUENCE_LIMITS,
   copySeeds,
   requireSequenceFrame,
   requireUsableSequence,
+  requireWithinLimits,
   sequenceStepAt,
   sequenceStepCount,
   type SequenceFrameResult,
+  type SequenceLimits,
   type SequenceRequest,
   type SequenceSegmentationRuntime,
   type SequenceSession,
@@ -93,12 +96,13 @@ export function createSequenceClient(
   channel: WorkerChannel,
   configuration: RuntimeConfiguration,
   graphs: Sam21Graphs,
+  limits: SequenceLimits = DEFAULT_SEQUENCE_LIMITS,
 ): SequenceSegmentationRuntime {
   const core = createOperationCore(channel, configuration);
   let active: SessionState | null = null;
   let nextSession = 1;
 
-  const loaded = core.request<undefined>((id) => ({ kind: "sequence-load", id, graphs }), {
+  const loaded = core.request<void>((id) => ({ kind: "sequence-load", id, graphs, limits }), {
     transfer: SAM21_GRAPHS.map((name) => graphs[name].buffer),
   });
   void loaded.catch(() => {});
@@ -200,9 +204,11 @@ export function createSequenceClient(
 
   return {
     ready: () => core.ready,
+    loaded: () => loaded,
 
     async openSession(request, options) {
       requireUsableSequence(request);
+      requireWithinLimits(request, limits);
       if (options?.signal?.aborted === true) throw new InferenceRuntimeError("cancelled");
       const { width, height, frameCount } = request;
       const scope = createScope();

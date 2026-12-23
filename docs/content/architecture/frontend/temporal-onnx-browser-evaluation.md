@@ -315,8 +315,40 @@ order of magnitude: WebAssembly gives the right masks at a speed that does not s
 - Point seeds, several seeded frames for one object, and corrections on a tracked frame.
 - Where operators ran. ONNX Runtime may place some of a WebGPU session's operators on the CPU, and
   placement was not recorded.
-- The package's worker, cancelling, memory held or released, and the download of 191 MB.
+- Cancelling and the download of 191 MB. The package's worker and the memory it holds were
+  [measured separately](#a-long-sequence-in-the-package-worker).
 - Hiera-Tiny only, in fp32.
+
+## A long sequence in the package worker
+
+Measured on 2026-12-22 for [#1745](https://github.com/Robomous/VisionSet/issues/1745) with
+[`bench.mjs`](../../../../scripts/browser_models/sam21/README.md#a-long-sequence-in-the-worker): the
+repository's own SAM 2.1 Hiera-Tiny export through the package's built worker, one run per provider, on a
+generated 1280 by 720 clip with one object seeded by a box in the middle. Chrome 145 on Linux, an NVIDIA
+Blackwell adapter for WebGPU, 4 threads for WebAssembly.
+
+| | WebGPU, 120 frames | WebAssembly, 5 frames |
+| --- | --- | --- |
+| Load and probe, graphs already fetched | 2.2 s | 5.1 s |
+| Step, median | 370 ms | 4.1 s |
+| Step, 95th percentile | 408 ms | too few steps |
+| Step, slowest | 674 ms | 5.0 s |
+| Held by the session, peak | 12.0 MiB | 4.0 MiB |
+| Renderer process, before load and peak resident | 101 MiB, 1,161 MiB | 102 MiB, 1,411 MiB |
+| GPU process, before load and peak resident | 158 MiB, 511 MiB | 135 MiB, 244 MiB |
+| GPU memory of the GPU process, before load and peak | 7 MiB, 7,540 MiB | 1 MiB, 17 MiB |
+
+On WebGPU a step did not slow down along the clip: the median of each 20 steps stayed between 351 and
+384 ms. The session held 12 MiB going forward and 7 MiB going backward.
+
+- **GPU memory is the real cost, and no limit here bounds it.** 7.4 GiB is what `nvidia-smi` listed for
+  Chrome's GPU process at its highest, which includes whatever ONNX Runtime keeps for reuse. When in the
+  run it was reached was not recorded, so this does not say whether a longer clip would take more. A device
+  with less memory was not tried.
+- Five frames do not fill the memory bank, so the WebAssembly steps were still getting slower when the
+  run ended.
+- The machine was running other work, and each provider ran once. The page was cross-origin isolated; an
+  app that is not gets one WebAssembly thread and is slower.
 
 ## Unsupported operators and explicit failure
 
@@ -348,8 +380,9 @@ in three at the first run. No wrong numbers were returned in any failing case.
 - **Other devices.** One adapter, one driver, one browser build, one operating system. No other GPU,
   no integrated GPU, no Firefox, no Safari, no mobile, no headless adapter, no `shader-f16` device.
 - **Where nodes ran.** Operator placement was not profiled.
-- **Memory.** JS heap only. WebAssembly memory and GPU memory, peak or retained, and growth over a
-  long sequence, were not measured.
+- **Memory.** For the third-party exports, JS heap only. For the repository's own export,
+  [peaks were measured](#a-long-sequence-in-the-package-worker), but not when GPU memory peaked, what
+  stays after a session closes, or a clip over 120 frames.
 - **Latency under the app.** Timings are on the page's main thread with five repeats on random
   inputs, not through the package's worker, not under load, and not including download time. A 190 MB
   download was not timed.
@@ -380,15 +413,14 @@ in three at the first run. No wrong numbers were returned in any failing case.
    the generated clip: [Mask quality against the server driver](#mask-quality-against-the-server-driver).
 3. **A second device class.** At least one adapter with `shader-f16` (to settle the fp16 export),
    one integrated GPU, and one non-Chromium browser, each as its own row of the matrix.
-4. **A probe, not a create.** Creation succeeded for graphs that then failed, so only running each
-   graph once at load tells whether it answers. The sequence runtime does not do this: such a graph
-   fails the first step explicitly. The probe is left to
-   [#1745](https://github.com/Robomous/VisionSet/issues/1745), with the other capability checks.
+4. **A probe, not a create.** Done: creation succeeded for graphs that then failed, so the sequence
+   runtime [runs each graph once at load](browser-inference.md#the-load-probe) and refuses a model that
+   does not answer.
 5. **Decide the model surface.** Done:
    [sequence sessions](browser-inference.md#sequence-sessions) carry seeds in order, can be cancelled
    and are always released, and
    [the sequence memory stays in the worker](../decisions/the-sequence-memory-stays-in-the-worker.md).
-   The real graphs have not been run through that worker yet.
+   The real graphs [have been through that worker](#a-long-sequence-in-the-package-worker) in a benchmark.
 6. **Cutie and XMem**, if a non-promptable mask-seeded tracker is wanted: the external-data rebuild,
    the frame loop port, and a decision about the ONNX Runtime Web version.
 

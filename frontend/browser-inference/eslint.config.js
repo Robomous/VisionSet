@@ -41,6 +41,14 @@ const BROWSER_HOST = [
 const NO_BROWSER_HOST =
   "@visionset/browser-inference core is framework- and browser-free — browser globals live only in src/browser/.";
 
+/** Nothing a caller hands this package leaves the device: it may not open a connection at all. */
+const NETWORK = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"];
+
+const NO_NETWORK =
+  "@visionset/browser-inference sends nothing anywhere: a host that wants a server asks it itself.";
+
+const noNetwork = NETWORK.map((name) => ({ name, message: NO_NETWORK }));
+
 /** Host globals for the plain-JS halves: the build step, the static server, the page. */
 const HOST_GLOBALS = Object.fromEntries(
   ["console", "process", "fetch", "URL", "Blob", "TextEncoder", "setTimeout"].map((name) => [
@@ -60,11 +68,25 @@ export default tseslint.config(
   },
   {
     files: ["src/**/*.ts"],
+    rules: {
+      "no-restricted-globals": ["error", ...noNetwork],
+      "no-restricted-properties": [
+        "error",
+        ...[...NETWORK, "sendBeacon"].map((property) => ({ property, message: NO_NETWORK })),
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.ts"],
     ignores: ["src/browser/**"],
     rules: {
       "no-restricted-globals": [
         "error",
-        ...BROWSER_HOST.map((name) => ({ name, message: NO_BROWSER_HOST })),
+        ...noNetwork,
+        ...BROWSER_HOST.filter((name) => !NETWORK.includes(name)).map((name) => ({
+          name,
+          message: NO_BROWSER_HOST,
+        })),
       ],
     },
   },

@@ -8,6 +8,7 @@
 import * as ort from "onnxruntime-web/webgpu";
 
 import type { ExecutionProvider } from "../capabilities.js";
+import { createGuardedSession } from "./guardedSession.js";
 import type { ModelSession, ModelSessionFactory, ModelTensor } from "../models/session.js";
 
 function toOrt(tensor: ModelTensor): ort.Tensor {
@@ -44,9 +45,7 @@ function fromOrt(value: ort.Tensor): ModelTensor {
 export function ortSessions(providers: readonly ExecutionProvider[]): ModelSessionFactory {
   return {
     async create(bytes) {
-      const session = await ort.InferenceSession.create(bytes, {
-        executionProviders: [...providers],
-      });
+      const session = await createGuardedSession(bytes, providers);
       const wrapped: ModelSession = {
         async run(feeds) {
           const ortFeeds: Record<string, ort.Tensor> = {};

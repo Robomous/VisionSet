@@ -1888,7 +1888,7 @@ VISIONSET_WEBGPU=1 VISIONSET_REQUIRE_WEBGPU=1 VISIONSET_REQUIRE_BROWSER_MODELS=1
 unpoisoned, shows a superseded handle refused with `image-superseded`, and shows an outstanding call
 settled with `disposed` when the runtime is disposed, all on WebGPU. Without `VISIONSET_WEBGPU=1`
 headless Chromium has no adapter, the WebGPU specs skip, and the older spec records the refusal
-(`graph-load-failed`); `VISIONSET_REQUIRE_WEBGPU=1` makes the skip a failure.
+(`webgpu-unavailable`); `VISIONSET_REQUIRE_WEBGPU=1` makes the skip a failure.
 
 **Not verified:** any other GPU or driver, other operating systems, Firefox and Safari, fp16, and
 MobileSAM and EfficientViT-SAM-L0 on either provider (no admission, so no artifact to run). The

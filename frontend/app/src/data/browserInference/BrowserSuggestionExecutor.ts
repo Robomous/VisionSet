@@ -81,12 +81,15 @@ const REFUSAL_FOR: Readonly<Record<InferenceRuntimeErrorCode, string>> = {
   "worker-crashed": INFERENCE_UNAVAILABLE,
   "webgpu-unavailable": INFERENCE_UNAVAILABLE,
   "graph-load-failed": INFERENCE_UNAVAILABLE,
+  "graph-not-runnable": INFERENCE_UNAVAILABLE,
+  "device-lost": INFERENCE_UNAVAILABLE,
   disposed: INFERENCE_UNAVAILABLE,
   "runtime-execution-failed": INFERENCE_FAILED,
   "prompt-rejected": INFERENCE_FAILED,
   cancelled: INFERENCE_FAILED,
   "image-superseded": ASSET_CHANGED,
   "session-superseded": INFERENCE_FAILED,
+  "budget-exceeded": INFERENCE_FAILED,
 };
 
 /** The runtime's own error as a refusal, or anything else untouched. */

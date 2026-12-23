@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PromptableSegmentationRuntime } from "@visionset/browser-inference";
+import { InferenceRuntimeError, type PromptableSegmentationRuntime } from "@visionset/browser-inference";
 import { ApiError } from "@visionset/ui-core";
 import type { BrowserSuggestionAssetSource, SuggestionRequest } from "@visionset/ui-core";
 
@@ -132,6 +132,23 @@ describe("createBrowserSuggestionExecutor", () => {
     });
     await expect(executor.suggest(requestFor("a1"))).rejects.toThrow();
     expect(prepareImage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["device-lost", "BROWSER_INFERENCE_UNAVAILABLE"],
+    ["graph-not-runnable", "BROWSER_INFERENCE_UNAVAILABLE"],
+    ["budget-exceeded", "BROWSER_INFERENCE_FAILED"],
+  ] as const)("reports the runtime's %s as %s", async (code, refusal) => {
+    const source = sourceFor("a1");
+    const executor = createBrowserSuggestionExecutor({
+      modelRef: "m",
+      runtime: runtimeWith({
+        prepareImage: vi.fn().mockRejectedValue(new InferenceRuntimeError(code)),
+        suggest: vi.fn(),
+      }),
+      getActiveSource: () => source,
+    });
+    await expect(executor.suggest(requestFor("a1"))).rejects.toMatchObject({ code: refusal });
   });
 
   it("prepares the image once for N refinements on the same source", async () => {

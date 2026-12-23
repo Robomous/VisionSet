@@ -4,7 +4,14 @@ import { isInferenceRuntimeError } from "../errors.js";
 import type { FromWorker, ToWorker, WorkerChannel } from "../protocol.js";
 import type { PixelImage } from "./promptable.js";
 import type { Sam21Graphs } from "./sam21.js";
-import type { SequencePrompt, SequenceRequest, SequenceSeed, SequenceSession } from "./sequence.js";
+import {
+  DEFAULT_SEQUENCE_LIMITS,
+  type SequenceLimits,
+  type SequencePrompt,
+  type SequenceRequest,
+  type SequenceSeed,
+  type SequenceSession,
+} from "./sequence.js";
 import { createSequenceClient } from "./sequenceClient.js";
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -12,7 +19,7 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
 type Kind = ToWorker["kind"];
 type Message<K extends Kind> = Extract<ToWorker, { kind: K }>;
 
-function harness() {
+function harness(limits: Partial<SequenceLimits> = {}) {
   const posted: { message: ToWorker; transfer: readonly unknown[] | undefined }[] = [];
   let deliver: (message: unknown) => void = () => {};
   let crash: (error: unknown) => void = () => {};
@@ -31,7 +38,10 @@ function harness() {
     memoryEncoder: Uint8Array.of(3),
     memoryAttention: Uint8Array.of(4),
   };
-  const runtime = createSequenceClient(channel, { providers: ["wasm"], wasmThreads: 1 }, graphs);
+  const runtime = createSequenceClient(channel, { providers: ["wasm"], wasmThreads: 1 }, graphs, {
+    ...DEFAULT_SEQUENCE_LIMITS,
+    ...limits,
+  });
   const all = <K extends Kind>(kind: K) =>
     posted.map((entry) => entry.message).filter((message): message is Message<K> => message.kind === kind);
   const last = <K extends Kind>(kind: K): Message<K> => {
@@ -56,6 +66,7 @@ function harness() {
         completed: step.step + 1,
         total: 3,
         objects: [{ objectId, mask: Uint8Array.of(1), objectScore: 2.5 }],
+        memoryBytes: 77,
       });
     },
   };
@@ -130,6 +141,7 @@ describe("a sequence session", () => {
       completed: 2,
       total: 3,
       objects: [{ objectId: "a", mask: Uint8Array.of(1), objectScore: 2.5 }],
+      memoryBytes: 77,
     });
   });
 
@@ -418,5 +430,59 @@ describe("invalid input", () => {
       expect(await codeOf(session.propagate(() => wrong).next())).toBe("prompt-rejected");
     }
     expect(h.all("sequence-step")).toHaveLength(0);
+  });
+});
+
+describe("a limit", () => {
+  const over: Record<string, [Partial<SequenceLimits>, SequenceRequest]> = {
+    maxFrames: [{ maxFrames: 3 }, { ...REQUEST, frameCount: 4 }],
+    maxFramePixels: [{ maxFramePixels: 4 }, { ...REQUEST, width: 3 }],
+  };
+
+  it.each(Object.entries(over))("%s refuses on the page, and supersedes nothing", async (name, [limits, request]) => {
+    const h = harness(limits);
+    const session = await opened(h);
+    const { pending } = await stepping(session);
+    const before = h.posted.length;
+    const error = await h.runtime.openSession(request).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "budget-exceeded" });
+    expect((error as Error).message).toContain(`${name} is ${Object.values(limits)[0]}`);
+    expect(h.posted).toHaveLength(before);
+    h.answer(h.last("sequence-step"));
+    expect((await pending).done).toBe(false);
+  });
+
+  it("is sent to the worker, which alone knows how many bytes a session needs", async () => {
+    const h = harness({ maxMemoryBytes: 9 });
+    expect(h.last("sequence-load").limits).toEqual({ ...DEFAULT_SEQUENCE_LIMITS, maxMemoryBytes: 9 });
+    h.reply({ kind: "sequence-loaded", id: h.last("sequence-load").id });
+    const opening = h.runtime.openSession(REQUEST);
+    await tick();
+    const { id } = h.last("sequence-open");
+    h.reply({ kind: "error", id, code: "budget-exceeded", message: "too much" });
+    expect(await codeOf(opening)).toBe("budget-exceeded");
+    await opened(h);
+  });
+});
+
+describe("loading", () => {
+  it("is over once the worker says so", async () => {
+    const h = harness();
+    let loaded = false;
+    const loading = h.runtime.loaded().then(() => (loaded = true));
+    await tick();
+    expect(loaded).toBe(false);
+    h.reply({ kind: "sequence-loaded", id: h.last("sequence-load").id });
+    await loading;
+  });
+
+  it("gives every open the reason a model cannot run here, and posts no session", async () => {
+    const h = harness();
+    const { id } = h.last("sequence-load");
+    h.reply({ kind: "error", id, code: "graph-not-runnable", message: "no", detail: "requires f16" });
+    const error = await h.runtime.loaded().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "graph-not-runnable", cause: "requires f16" });
+    expect(await h.runtime.openSession(REQUEST).catch((caught: unknown) => caught)).toBe(error);
+    expect(h.all("sequence-open")).toHaveLength(0);
   });
 });

@@ -25,6 +25,7 @@ import { MOBILE_SAM_DEFINITION } from "../models/mobileSam.js";
 import type { ModelHost } from "../models/host.js";
 import type { EmbeddingKey, PixelImage, PointPrompt } from "../models/promptable.js";
 import type { Sam21Graphs } from "../models/sam21.js";
+import type { SequenceLimits } from "../models/sequence.js";
 import { createSequenceHost, type SequenceHost } from "../models/sequenceHost.js";
 import type {
   FromWorker,
@@ -35,9 +36,10 @@ import type {
   TensorLike,
   ToWorker,
 } from "../protocol.js";
+import { createGuardedSession, deviceLoss, type GuardedSession } from "./guardedSession.js";
 import { ortSessions } from "./ortSessions.js";
 
-const sessions = new Map<GraphId, ort.InferenceSession>();
+const sessions = new Map<GraphId, GuardedSession>();
 
 /**
  * The one EfficientSAM-Ti model this worker holds, if `model-load` has succeeded.
@@ -117,6 +119,21 @@ function fail(id: OperationId, code: InferenceRuntimeErrorCode, error: unknown):
   });
 }
 
+/**
+ * Preserves an `InferenceRuntimeError`'s own code — `prompt-rejected`, `image-superseded`,
+ * `device-lost`, the `graph-load-failed` a missing model raises — rather than flattening every
+ * failure to one code the way a raw ORT exception is. `otherwise` names what a raw one means here.
+ */
+function failWith(id: OperationId, otherwise: InferenceRuntimeErrorCode, error: unknown): void {
+  if (!isInferenceRuntimeError(error)) {
+    fail(id, otherwise, error);
+    return;
+  }
+  const { code, message, cause } = error;
+  const detail = cause === undefined ? undefined : cause instanceof Error ? cause.message : String(cause);
+  reply({ kind: "error", id, code, message, detail });
+}
+
 function withTrailingSlash(base: string): string {
   return base.endsWith("/") ? base : `${base}/`;
 }
@@ -169,9 +186,7 @@ async function loadGraph(id: OperationId, bytes: Uint8Array, providers: readonly
   try {
     if (cancelled.delete(id)) return;
     try {
-      const session = await ort.InferenceSession.create(bytes, {
-        executionProviders: [...providers],
-      });
+      const session = await createGuardedSession(bytes, providers);
       if (cancelled.delete(id)) {
         await session.release();
         return;
@@ -180,7 +195,7 @@ async function loadGraph(id: OperationId, bytes: Uint8Array, providers: readonly
       sessions.set(graphId, session);
       reply({ kind: "loaded", id, graphId });
     } catch (error) {
-      fail(id, "graph-load-failed", error);
+      failWith(id, "graph-load-failed", error);
     }
   } finally {
     // Both sets, on every path. The cancellation checks above delete the marker only on
@@ -219,7 +234,7 @@ async function run(id: OperationId, graphId: GraphId, inputs: RunInputs): Promis
         Object.values(outputs).map((tensor) => tensor.data.buffer as Transferable),
       );
     } catch (error) {
-      fail(id, "runtime-execution-failed", error);
+      failWith(id, "runtime-execution-failed", error);
     }
   } finally {
     // Both sets, on every path. The cancellation checks above delete the marker only on
@@ -230,24 +245,8 @@ async function run(id: OperationId, graphId: GraphId, inputs: RunInputs): Promis
   }
 }
 
-/**
- * Preserves an `InferenceRuntimeError`'s own code — `prompt-rejected`, `image-superseded`,
- * the `graph-load-failed` a missing model raises — rather than flattening every model
- * failure to one code the way a raw ORT exception is. Anything else is a failure this
- * worker cannot name more precisely than "the graph could not be run".
- */
 function failFromModel(id: OperationId, error: unknown): void {
-  if (isInferenceRuntimeError(error)) {
-    reply({
-      kind: "error",
-      id,
-      code: error.code,
-      message: error.message,
-      detail: error.cause === undefined ? undefined : String(error.cause),
-    });
-    return;
-  }
-  fail(id, "runtime-execution-failed", error);
+  failWith(id, "runtime-execution-failed", error);
 }
 
 function requireHost(): ModelHost {
@@ -303,7 +302,7 @@ async function modelLoad(
       await created?.release().catch(() => {
         /* already failing; nothing left to report this against */
       });
-      fail(id, "graph-load-failed", error);
+      failWith(id, "graph-load-failed", error);
     }
   } finally {
     cancelled.delete(id);
@@ -376,18 +375,22 @@ async function modelSuggest(
   }
 }
 
-async function sequenceLoad(id: OperationId, graphs: Sam21Graphs): Promise<void> {
+async function sequenceLoad(
+  id: OperationId,
+  graphs: Sam21Graphs,
+  limits: SequenceLimits,
+): Promise<void> {
   try {
     if (cancelled.delete(id)) return;
     try {
-      const created = createSequenceHost(ortSessions(providers));
+      const created = createSequenceHost(ortSessions(providers), limits);
       await created.load(graphs);
       const previous = sequence;
       sequence = created;
       await previous?.release();
       reply({ kind: "sequence-loaded", id });
     } catch (error) {
-      fail(id, "graph-load-failed", error);
+      failWith(id, "graph-load-failed", error);
     }
   } finally {
     cancelled.delete(id);
@@ -472,6 +475,21 @@ async function shutdown(id: OperationId): Promise<void> {
 /** Configured once, by the first message, and read by every later operation. */
 let providers: readonly ExecutionProvider[] = ["wasm"];
 
+/**
+ * Puts an operation behind the others. Its id is recorded now rather than when it runs, so a
+ * `cancel` that arrives while it waits is not mistaken for one about an id this worker never
+ * heard of. Once the device is lost nothing runs any more, and each is answered with that.
+ */
+function enqueue(id: OperationId, work: () => Promise<void>): void {
+  known.add(id);
+  queue = queue.then(() => {
+    const loss = deviceLoss();
+    if (loss === null) return work();
+    if (!cancelled.delete(id)) failFromModel(id, loss);
+    known.delete(id);
+  });
+}
+
 self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   switch (message.kind) {
@@ -480,39 +498,29 @@ self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
       configure(message.id, message.providers, message.wasmThreads, message.assetBaseUrl);
       return;
     case "load-graph":
-      // Recorded before queueing, not inside `loadGraph`, so a `cancel` that arrives
-      // while this id is still behind others in `queue` is not mistaken for one about
-      // an id this worker never heard of.
-      known.add(message.id);
-      queue = queue.then(() => loadGraph(message.id, message.bytes, providers));
+      enqueue(message.id, () => loadGraph(message.id, message.bytes, providers));
       return;
     case "run":
-      known.add(message.id);
-      queue = queue.then(() => run(message.id, message.graphId, message.inputs));
+      enqueue(message.id, () => run(message.id, message.graphId, message.inputs));
       return;
     case "model-load":
-      known.add(message.id);
-      queue = queue.then(() =>
+      enqueue(message.id, () =>
         modelLoad(message.id, message.modelId, message.encoder, message.decoder, message.embeddingCacheBytes),
       );
       return;
     case "model-prepare":
-      known.add(message.id);
-      queue = queue.then(() =>
+      enqueue(message.id, () =>
         modelPrepare(message.id, message.width, message.height, message.rgb, message.key),
       );
       return;
     case "model-suggest":
-      known.add(message.id);
-      queue = queue.then(() => modelSuggest(message.id, message.generation, message.prompt));
+      enqueue(message.id, () => modelSuggest(message.id, message.generation, message.prompt));
       return;
     case "sequence-load":
-      known.add(message.id);
-      queue = queue.then(() => sequenceLoad(message.id, message.graphs));
+      enqueue(message.id, () => sequenceLoad(message.id, message.graphs, message.limits));
       return;
     case "sequence-open":
-      known.add(message.id);
-      queue = queue.then(() =>
+      enqueue(message.id, () =>
         onSequence(message.id, (active) => {
           active.open(message.sessionId, message.request);
           return { kind: "sequence-opened", id: message.id };
@@ -520,8 +528,7 @@ self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
       );
       return;
     case "sequence-seeds":
-      known.add(message.id);
-      queue = queue.then(() =>
+      enqueue(message.id, () =>
         onSequence(message.id, (active) => {
           active.setSeeds(message.sessionId, message.seeds);
           return { kind: "sequence-seeded", id: message.id };
@@ -530,13 +537,11 @@ self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
       return;
     case "sequence-step": {
       const { id, sessionId, step, width, height, rgb } = message;
-      known.add(id);
-      queue = queue.then(() => sequenceStep(id, sessionId, step, { width, height, rgb }));
+      enqueue(id, () => sequenceStep(id, sessionId, step, { width, height, rgb }));
       return;
     }
     case "sequence-close":
-      known.add(message.id);
-      queue = queue.then(() =>
+      enqueue(message.id, () =>
         onSequence(message.id, (active) => {
           active.close(message.sessionId);
           return { kind: "sequence-closed", id: message.id };

@@ -149,3 +149,34 @@ headless. The exit status is 1 unless every provider asked for is a `go`.
 The two passes over one clip are where `host_loop.mjs` goes further than `host_loop.py`: it carries
 the object forward to the end and then backward to the start, and the backward pass attends to what
 the forward one tracked, as the server's does.
+
+## A long sequence in the worker
+
+`bench.mjs` runs `@visionset/browser-inference`'s built sequence worker, not `host_loop.mjs`, on these
+graphs. It generates a clip of moving discs in the page from a fixed seed, seeds it in the middle so that
+both passes run, and reports how long each step takes and what is held in memory.
+
+```bash
+pnpm --filter @visionset/browser-inference build
+node scripts/browser_models/sam21/bench.mjs --scratch "$SCRATCH" --provider webgpu --out "$SCRATCH/webgpu.json"
+node scripts/browser_models/sam21/bench.mjs --scratch "$SCRATCH" --provider wasm --out "$SCRATCH/wasm.json"
+```
+
+`$SCRATCH` is the directory from [the previous section](#quality-in-a-browser); only its `playwright` is
+used. WebGPU opens a Chrome window, WebAssembly runs headless. `--frames` (120 on WebGPU, 5 on
+WebAssembly), `--objects` (1), `--width` and `--height` (1280 by 720) set the clip;
+`--max-memory-bytes` sets the session's budget. The defaults aim at about a minute. Five frames do not fill the
+memory bank, so a WebAssembly figure for a full one needs a larger `--frames`. A run that fails prints
+the runtime's error code and exits with status 1.
+
+| Figure | What it is |
+| --- | --- |
+| Load and probe | From creating the runtime to `loaded()`, without fetching the graphs. |
+| Step | One result of `propagate`, seen from the page, without the time spent drawing the frame. |
+| Session memory | `memoryBytes`, what the session itself holds. |
+| Process memory | Resident memory of Chrome's renderer and GPU processes, on Linux only: before the graphs are fetched, and `VmHWM`, the most each has ever held. The renderer's includes the page, the clip and the graph bytes. |
+| GPU memory | What `nvidia-smi` lists for Chrome's GPU process, sampled every half second or so, so a short spike can be missed. |
+
+A figure that could not be measured is `null` in the report, with the reason. The page is served
+cross-origin isolated, so WebAssembly gets up to four threads; an app served without those headers gets
+one, and is slower.

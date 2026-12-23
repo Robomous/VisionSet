@@ -204,8 +204,8 @@ test("refuses every operation after disposal", async ({ page }) => {
  *    vocabulary, before it starts anything.
  * 2. `navigator.gpu` present **and an adapter is obtainable** — it must execute and match
  *    the WASM arithmetic exactly.
- * 3. `navigator.gpu` present and **no adapter** — ONNX Runtime must refuse at session
- *    creation, surfacing as `graph-load-failed`.
+ * 3. `navigator.gpu` present and **no adapter** — the worker must refuse the load with
+ *    `webgpu-unavailable`, rather than blame the graph.
  *
  * Three is not a loophole; it is the point. Capability detection reports what the
  * environment *declares*, and the whole reason `RuntimeEnvironment.hasWebGpu` is
@@ -278,9 +278,9 @@ test("requires WebGPU, or refuses in its own vocabulary", async ({ page }) => {
     expect(outcome.providers).toEqual(["webgpu"]);
     expect(outcome.y).toEqual([...SAMPLE_OUTPUT]);
   } else {
-    // Case 3: declared but unusable. The runtime cannot know this in advance, so the
-    // refusal is ONNX Runtime's, arriving through the error contract rather than raw.
+    // Case 3: declared but unusable. Only asking for an adapter shows it, so the worker
+    // does that before it creates a session.
     expect(outcome.executed).toBe(false);
-    expect(outcome.code).toBe("graph-load-failed");
+    expect(outcome.code).toBe("webgpu-unavailable");
   }
 });

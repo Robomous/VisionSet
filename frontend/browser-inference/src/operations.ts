@@ -55,6 +55,7 @@ function valueOf(reply: WorkerSuccess): unknown {
         completed: reply.completed,
         total: reply.total,
         objects: reply.objects,
+        memoryBytes: reply.memoryBytes,
       };
     default: {
       // A compiler-checked catch-all: adding a `FromWorker` success kind without a
@@ -124,8 +125,8 @@ export function createOperationCore(
   let nextOperationId: OperationId = 1;
   let disposed = false;
   /**
-   * Set once, by a failure the worker cannot come back from: a channel-level crash, or
-   * a `configure` operation answering with an error. From that moment every later
+   * Set once, by a failure the worker cannot come back from: a channel-level crash, a
+   * `configure` operation answering with an error, or any answering `device-lost`. From that moment every later
    * request rejects with this same error and posts nothing — a fatal worker is not
    * retried or silently recreated, because automatic recovery is not part of this
    * phase. `ready` is not among them: it answers what initialization decided, and a
@@ -237,8 +238,9 @@ export function createOperationCore(
       operation.reject(error);
       // `configure` failing means this worker can never accept a graph. An ordinary
       // per-operation error would leave `ready` rejected but the runtime otherwise
-      // alive, which is exactly the zombie state this phase must not produce.
-      if (reply.id === configureId) terminate(error);
+      // alive, which is exactly the zombie state this phase must not produce. A lost
+      // device is the same: every graph and tensor this worker holds went with it.
+      if (reply.id === configureId || reply.code === "device-lost") terminate(error);
       return;
     }
     operation.resolve(valueOf(reply));

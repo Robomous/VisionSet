@@ -1,9 +1,81 @@
-import type { ExecutionProvider } from "../capabilities.js";
+import type { ExecutionPolicy, ExecutionProvider } from "../capabilities.js";
 import { InferenceRuntimeError } from "../errors.js";
 import type { PixelImage } from "./promptable.js";
 
 /** An object id longer than this is refused. */
 export const MAX_OBJECT_ID_LENGTH = 512;
+
+/**
+ * `prefer-webgpu` is not among them: ONNX Runtime answers a missing adapter by moving to
+ * WebAssembly without saying so, and there one frame of these graphs takes many seconds.
+ */
+export type SequenceExecutionPolicy = Exclude<ExecutionPolicy, "prefer-webgpu">;
+
+export function requireSequencePolicy(
+  policy: ExecutionPolicy = "require-webgpu",
+): SequenceExecutionPolicy {
+  if (policy !== "require-webgpu" && policy !== "wasm-only") {
+    throw new RangeError(
+      `A sequence runtime runs under "require-webgpu" or "wasm-only", not ${JSON.stringify(policy)}.`,
+    );
+  }
+  return policy;
+}
+
+/** What one sequence session may ask for. Anything over a limit fails with `budget-exceeded`. */
+export interface SequenceLimits {
+  /** Frames in one sequence. */
+  readonly maxFrames: number;
+  /** Pixels in one frame, width times height. */
+  readonly maxFramePixels: number;
+  /**
+   * Bytes the worker may keep for a session between steps: its encoded seeds and the memories
+   * and pointers of the frames it still looks back at. The loaded graphs, ONNX Runtime's own
+   * heap, GPU buffers and what one step allocates and frees are not in it.
+   */
+  readonly maxMemoryBytes: number;
+}
+
+export const DEFAULT_SEQUENCE_LIMITS: SequenceLimits = Object.freeze({
+  /** The server's `MAX_SEQUENCE_FRAMES`. */
+  maxFrames: 300,
+  maxFramePixels: 4096 * 4096,
+  maxMemoryBytes: 512 * 1024 * 1024,
+});
+
+export function requireSequenceLimits(stated: Partial<SequenceLimits> = {}): SequenceLimits {
+  const limit = (name: keyof SequenceLimits): number => {
+    const value = stated[name] ?? DEFAULT_SEQUENCE_LIMITS[name];
+    if (!isCount(value)) {
+      throw new RangeError(`${name} must be a positive safe integer, not ${String(value)}.`);
+    }
+    return value;
+  };
+  return {
+    maxFrames: limit("maxFrames"),
+    maxFramePixels: limit("maxFramePixels"),
+    maxMemoryBytes: limit("maxMemoryBytes"),
+  };
+}
+
+/** The limits that need nothing but the request. Bytes are only known where the graphs are. */
+export function requireWithinLimits(request: SequenceRequest, limits: SequenceLimits): void {
+  const { width, height, frameCount } = request;
+  if (frameCount > limits.maxFrames) {
+    throw new InferenceRuntimeError(
+      "budget-exceeded",
+      `This sequence has ${frameCount} frames and maxFrames is ${limits.maxFrames}. ` +
+        "Use a shorter clip, or raise maxFrames.",
+    );
+  }
+  if (width * height > limits.maxFramePixels) {
+    throw new InferenceRuntimeError(
+      "budget-exceeded",
+      `A ${width} by ${height} frame has ${width * height} pixels and maxFramePixels is ` +
+        `${limits.maxFramePixels}. Use smaller frames, or raise maxFramePixels.`,
+    );
+  }
+}
 
 /** What to follow, in the frame's own pixels. A mask is one byte per pixel, non-zero inside. */
 export type SequencePrompt =
@@ -55,6 +127,8 @@ export interface SequenceFrameResult {
   readonly completed: number;
   readonly total: number;
   readonly objects: readonly SequenceObjectResult[];
+  /** Bytes the worker keeps for this session after this step; what `maxMemoryBytes` bounds. */
+  readonly memoryBytes: number;
 }
 
 export interface SequenceSession {
@@ -76,8 +150,8 @@ export interface SequenceSession {
    * Replace every seed and forget what the old ones produced.
    *
    * Invalid seeds reject and change nothing. A mask too small to survive the model's own
-   * resize is only found by the worker: that rejects too, but leaves the session without
-   * seeds until the next `updateSeeds`.
+   * resize, and seeds that need more than `maxMemoryBytes`, are only found by the worker:
+   * those reject too, but leave the session without seeds until the next `updateSeeds`.
    */
   updateSeeds(seeds: readonly SequenceSeed[]): Promise<void>;
   /** End any run and release the session's memory. Idempotent. */
@@ -88,6 +162,11 @@ export interface SequenceSession {
 export interface SequenceSegmentationRuntime {
   /** The initialization result, exactly as `BrowserInferenceRuntime.ready` gives it. */
   ready(): Promise<readonly ExecutionProvider[]>;
+  /**
+   * Settles once every graph has been loaded and has run once on this device. A rejection is
+   * final for this runtime, and is what `openSession` rejects with.
+   */
+  loaded(): Promise<void>;
   openSession(
     request: SequenceRequest,
     options?: { readonly signal?: AbortSignal },

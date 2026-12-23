@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PointPrompt } from "../models/promptable.js";
+import { DEFAULT_SEQUENCE_LIMITS } from "../models/sequence.js";
 import type { FromWorker, TensorLike, ToWorker } from "../protocol.js";
 
 /**
@@ -14,6 +15,13 @@ const ortBehaviour = vi.hoisted(() => ({
   duringRun: null as null | (() => void),
   /** How many fake tensors have had `dispose()` called, for the model tests below. */
   disposals: 0,
+  /** The device the next WebGPU session is created on, asked for as ONNX Runtime does. */
+  device: undefined as undefined | { lost: Promise<{ reason: string; message: string }> },
+  /** Makes the next `run` never settle, as one over a dead device may. */
+  hang: false,
+  runFailure: null as null | Error,
+  createFailure: null as null | Error,
+  releases: 0,
 }));
 
 /**
@@ -38,12 +46,20 @@ vi.mock("onnxruntime-web/webgpu", () => {
     }
   }
 
+  let current: unknown;
   const create = vi.fn(async () => {
+    if (ortBehaviour.device !== undefined && ortBehaviour.device !== current) {
+      current = await new GPUAdapter().requestDevice();
+    }
     ortBehaviour.duringCreate?.();
+    if (ortBehaviour.hang) return new Promise<never>(() => {});
+    if (ortBehaviour.createFailure !== null) throw ortBehaviour.createFailure;
     return {
       outputNames: ["y", "image_embeddings", "output_masks", "iou_predictions"],
       run: vi.fn(async (feeds: Record<string, InstanceType<typeof FakeTensor>>) => {
         ortBehaviour.duringRun?.();
+        if (ortBehaviour.hang) return new Promise<never>(() => {});
+        if (ortBehaviour.runFailure !== null) throw ortBehaviour.runFailure;
         if ("batched_images" in feeds) {
           // The encoder: a fixed, tiny "embedding". Its value never matters — it is
           // only ever fed straight back into the decoder branch below.
@@ -67,7 +83,9 @@ vi.mock("onnxruntime-web/webgpu", () => {
           ),
         };
       }),
-      release: vi.fn(async () => undefined),
+      release: vi.fn(async () => {
+        ortBehaviour.releases += 1;
+      }),
     };
   });
 
@@ -770,5 +788,198 @@ describe("the model operations join the same bookkeeping", () => {
     worker.dispatch({ kind: "model-suggest", id: 4, generation, prompt });
     const secondSuggest = await worker.replyTo(4, from);
     expect(secondSuggest.kind).toBe("segmentation");
+  });
+});
+
+describe("a lost GPU device", () => {
+  type Failure = Extract<FromWorker, { kind: "error" }>;
+
+  function fakeDevice() {
+    let lose: (info: { reason: string; message: string }) => void = () => {};
+    const device = { lost: new Promise<{ reason: string; message: string }>((resolve) => (lose = resolve)) };
+    return { device, lose: (reason = "unknown") => lose({ reason, message: "driver reset" }) };
+  }
+
+  function stubGpu(): void {
+    vi.stubGlobal("navigator", { gpu: { requestAdapter: async () => ({}) } });
+    vi.stubGlobal(
+      "GPUAdapter",
+      class {
+        async requestDevice() {
+          return ortBehaviour.device;
+        }
+      },
+    );
+  }
+
+  /** A worker whose only session was let go again, on a device that is still there. */
+  async function openEmptiedWorker() {
+    stubGpu();
+    const gpu = fakeDevice();
+    ortBehaviour.device = gpu.device;
+    const worker = await openWorker();
+    worker.dispatch({ kind: "configure", id: 1, providers: ["webgpu"], wasmThreads: 1 });
+    ortBehaviour.duringCreate = () => {
+      ortBehaviour.duringCreate = null;
+      worker.dispatch({ kind: "cancel", id: 2 });
+    };
+    worker.dispatch({ kind: "load-graph", id: 2, bytes: Uint8Array.of(1) });
+    worker.dispatch({ kind: "model-suggest", id: 3, generation: 1, prompt: { positive: [], negative: [] } });
+    await worker.replyTo(3);
+    return { worker, lose: gpu.lose };
+  }
+
+  async function openGpuWorker(providers: readonly ("webgpu" | "wasm")[] = ["webgpu"]) {
+    stubGpu();
+    const gpu = fakeDevice();
+    ortBehaviour.device = gpu.device;
+    const worker = await openWorker();
+    worker.dispatch({ kind: "configure", id: 1, providers, wasmThreads: 1 });
+    worker.dispatch({ kind: "load-graph", id: 2, bytes: Uint8Array.of(1) });
+    const loaded = await worker.replyTo(2);
+    expect(loaded.kind).toBe("loaded");
+    const { graphId } = loaded as Extract<FromWorker, { kind: "loaded" }>;
+    return { worker, graphId, lose: gpu.lose };
+  }
+
+  afterEach(() => {
+    Object.assign(ortBehaviour, {
+      device: undefined,
+      hang: false,
+      runFailure: null,
+      createFailure: null,
+      duringRun: null,
+      duringCreate: null,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it.each([[["webgpu"]], [["webgpu", "wasm"]]] as const)(
+    "while idle under %j answers whatever is asked next, on any path",
+    async (providers) => {
+      const { worker, graphId, lose } = await openGpuWorker(providers);
+      lose();
+      const image = { width: 1, height: 1, rgb: new Uint8Array(3) };
+      worker.dispatch({ kind: "run", id: 3, graphId, inputs: { x: tensor(1) } });
+      worker.dispatch({ kind: "load-graph", id: 4, bytes: Uint8Array.of(1) });
+      worker.dispatch({ kind: "model-prepare", id: 5, ...image });
+      worker.dispatch({ kind: "sequence-close", id: 6, sessionId: "s" });
+      for (const id of [3, 4, 5, 6]) {
+        const reply = (await worker.replyTo(id)) as Failure;
+        expect(reply).toMatchObject({ code: "device-lost", detail: "unknown: driver reset" });
+      }
+    },
+  );
+
+  it("ends a run that would never have answered, and the queue moves on", async () => {
+    const { worker, graphId, lose } = await openGpuWorker();
+    ortBehaviour.hang = true;
+    ortBehaviour.duringRun = lose;
+    worker.dispatch({ kind: "run", id: 3, graphId, inputs: { x: tensor(1) } });
+    worker.dispatch({ kind: "run", id: 4, graphId, inputs: { x: tensor(1) } });
+    expect(await worker.replyTo(3)).toMatchObject({ code: "device-lost" });
+    expect(await worker.replyTo(4)).toMatchObject({ code: "device-lost" });
+  });
+
+  it("is what a run reports even when its own error came first", async () => {
+    const { worker, graphId, lose } = await openGpuWorker();
+    ortBehaviour.runFailure = new Error("buffer is unmapped");
+    ortBehaviour.duringRun = () => setTimeout(lose, 0);
+    worker.dispatch({ kind: "run", id: 3, graphId, inputs: { x: tensor(1) } });
+    expect(await worker.replyTo(3)).toMatchObject({ code: "device-lost" });
+  });
+
+  it("is not read into a run that failed on a device that is still there", async () => {
+    const { worker, graphId } = await openGpuWorker();
+    ortBehaviour.runFailure = new Error("bad shape");
+    worker.dispatch({ kind: "run", id: 3, graphId, inputs: { x: tensor(1) } });
+    expect(await worker.replyTo(3)).toMatchObject({ code: "runtime-execution-failed", detail: "bad shape" });
+  });
+
+  it("does not answer an operation its caller cancelled", async () => {
+    const { worker, graphId, lose } = await openGpuWorker();
+    lose();
+    worker.dispatch({ kind: "run", id: 3, graphId, inputs: { x: tensor(1) } });
+    worker.dispatch({ kind: "cancel", id: 3 });
+    worker.dispatch({ kind: "run", id: 4, graphId, inputs: { x: tensor(1) } });
+    await worker.replyTo(4);
+    expect(worker.messages.some((message) => message.id === 3)).toBe(false);
+  });
+
+  it.each(["never settles", "rejects"])("is seen while the first session is created and %s", async (how) => {
+    stubGpu();
+    const gpu = fakeDevice();
+    ortBehaviour.device = gpu.device;
+    ortBehaviour.hang = how === "never settles";
+    ortBehaviour.createFailure = new Error("no device");
+    ortBehaviour.duringCreate = gpu.lose;
+    const worker = await openWorker();
+    worker.dispatch({ kind: "configure", id: 1, providers: ["webgpu"], wasmThreads: 1 });
+    worker.dispatch({ kind: "load-graph", id: 2, bytes: Uint8Array.of(1) });
+    worker.dispatch({ kind: "load-graph", id: 3, bytes: Uint8Array.of(1) });
+    expect(await worker.replyTo(2)).toMatchObject({ code: "device-lost" });
+    expect(await worker.replyTo(3)).toMatchObject({ code: "device-lost" });
+  });
+
+  it("does not count when the worker itself let the last session go", async () => {
+    const { worker, lose } = await openEmptiedWorker();
+    lose("destroyed");
+    ortBehaviour.device = fakeDevice().device;
+    worker.dispatch({ kind: "load-graph", id: 4, bytes: Uint8Array.of(1) });
+    expect((await worker.replyTo(4)).kind).toBe("loaded");
+  });
+
+  it("counts with no session left when it was not a release that caused it", async () => {
+    const { worker, lose } = await openEmptiedWorker();
+    lose();
+    worker.dispatch({ kind: "load-graph", id: 4, bytes: Uint8Array.of(1) });
+    expect(await worker.replyTo(4)).toMatchObject({ code: "device-lost" });
+  });
+
+  it("does not count when another device has already replaced it", async () => {
+    const { worker, lose } = await openEmptiedWorker();
+    ortBehaviour.device = fakeDevice().device;
+    worker.dispatch({ kind: "load-graph", id: 4, bytes: Uint8Array.of(1) });
+    await worker.replyTo(4);
+    lose();
+    worker.dispatch({ kind: "load-graph", id: 5, bytes: Uint8Array.of(1) });
+    expect((await worker.replyTo(5)).kind).toBe("loaded");
+  });
+
+  it("releases nothing through ONNX Runtime, which could only hang on it", async () => {
+    const { worker, lose } = await openGpuWorker();
+    ortBehaviour.releases = 0;
+    lose();
+    worker.dispatch({ kind: "shutdown", id: 3 });
+    expect((await worker.replyTo(3)).kind).toBe("disposed");
+    expect(ortBehaviour.releases).toBe(0);
+  });
+});
+
+describe("requiring WebGPU where there is no adapter", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const none: Record<string, unknown> = {
+    "none is offered": { gpu: { requestAdapter: async () => null } },
+    "asking fails": { gpu: { requestAdapter: async () => Promise.reject(new Error("blocked")) } },
+    "the worker has no navigator.gpu": {},
+  };
+
+  it.each(Object.entries(none))("names WebGPU rather than the graph when %s, on every load path", async (_, navigator) => {
+    vi.stubGlobal("navigator", navigator);
+    const worker = await openWorker();
+    worker.dispatch({ kind: "configure", id: 1, providers: ["webgpu"], wasmThreads: 1 });
+    const one = Uint8Array.of(1);
+    worker.dispatch({ kind: "load-graph", id: 2, bytes: one });
+    worker.dispatch({ kind: "model-load", id: 3, modelId: "efficient-sam-ti", encoder: one, decoder: one });
+    worker.dispatch({
+      kind: "sequence-load",
+      id: 4,
+      limits: DEFAULT_SEQUENCE_LIMITS,
+      graphs: { visionEncoder: one, maskPrompt: one, maskDecoder: one, memoryEncoder: one, memoryAttention: one },
+    });
+    for (const id of [2, 3, 4]) {
+      expect(await worker.replyTo(id)).toMatchObject({ kind: "error", code: "webgpu-unavailable" });
+    }
   });
 });

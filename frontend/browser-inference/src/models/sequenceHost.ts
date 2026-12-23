@@ -1,4 +1,4 @@
-import { InferenceRuntimeError } from "../errors.js";
+import { InferenceRuntimeError, isInferenceRuntimeError } from "../errors.js";
 import type { PixelImage } from "./promptable.js";
 import {
   SAM21,
@@ -17,11 +17,19 @@ import {
   type Sam21Graphs,
 } from "./sam21.js";
 import {
+  peakMemoryBytes,
+  requireMemoryBudget,
+  type FrameMemoryBytes,
+} from "./sequenceBudget.js";
+import {
+  DEFAULT_SEQUENCE_LIMITS,
   requireSequenceFrame,
   requireUsableSequence,
+  requireWithinLimits,
   sequenceStepAt,
   sequenceStepCount,
   stepsObject,
+  type SequenceLimits,
   type SequenceObjectResult,
   type SequencePass,
   type SequenceRequest,
@@ -34,6 +42,7 @@ export interface SequenceStepAnswer {
   readonly completed: number;
   readonly total: number;
   readonly objects: readonly SequenceObjectResult[];
+  readonly memoryBytes: number;
 }
 
 /**
@@ -43,8 +52,15 @@ export interface SequenceStepAnswer {
  * the worker's serial queue guarantees. Internal to `@visionset/browser-inference`.
  */
 export interface SequenceHost {
+  /**
+   * Creates every session and runs each graph once on a blank frame, because a graph that
+   * loads may still not run. That failure is `graph-not-runnable`; one to load is thrown as it is.
+   */
   load(graphs: Sam21Graphs): Promise<void>;
-  /** Releases whatever session was open, whichever it was. */
+  /**
+   * Releases whatever session was open, whichever it was. Refuses a request over a limit before
+   * anything of it is encoded.
+   */
   open(sessionId: string, request: SequenceRequest): void;
   /** Leaves the session without seeds when these cannot be used. */
   setSeeds(sessionId: string, seeds: readonly SequenceSeed[]): void;
@@ -81,8 +97,130 @@ interface OpenSession {
   next: number | null;
 }
 
+const OUTPUTS = {
+  visionEncoder: [
+    "image_embeddings",
+    "image_embeddings_no_memory",
+    "high_res_features_0",
+    "high_res_features_1",
+  ],
+  maskPrompt: ["mask_prompt", "low_res_mask"],
+  maskDecoder: ["low_res_mask", "object_pointer", "object_score_logits"],
+  memoryEncoder: ["memory_features"],
+  memoryAttention: ["conditioned_embeddings"],
+} as const satisfies Record<keyof Sam21Graphs, readonly string[]>;
+
+const NO_POINT = {
+  point_coords: float32([0, 0], [1, 1, 2]),
+  point_labels: float32([-1], [1, 1]),
+};
+
 type Outputs = Readonly<Record<string, ModelTensor>>;
 type Sessions = Record<keyof Sam21Graphs, ModelSession>;
+
+/** Runs one graph, leaving everything it answers with in `scratch` for the caller to release. */
+async function runGraph(
+  graphs: Sessions,
+  graph: keyof Sam21Graphs,
+  feeds: Record<string, ModelTensor>,
+  scratch: Set<ModelTensor>,
+): Promise<Outputs> {
+  const outputs = await graphs[graph].run(feeds);
+  for (const tensor of Object.values(outputs)) scratch.add(tensor);
+  for (const name of OUTPUTS[graph]) {
+    if (outputs[name] === undefined) {
+      throw new InferenceRuntimeError(
+        "runtime-execution-failed",
+        `The ${graph} graph answered without ${name}.`,
+      );
+    }
+  }
+  return outputs;
+}
+
+/** Runs every graph once, each on what the last answered, and measures what a frame leaves behind. */
+async function probe(graphs: Sessions): Promise<FrameMemoryBytes> {
+  const scratch = new Set<ModelTensor>();
+
+  async function run(
+    graph: keyof Sam21Graphs,
+    feeds: Record<string, ModelTensor>,
+  ): Promise<Outputs> {
+    try {
+      const outputs = await runGraph(graphs, graph, feeds, scratch);
+      for (const name of OUTPUTS[graph]) {
+        if (!(outputs[name]!.data as Float32Array).every(Number.isFinite)) {
+          throw new Error(`${name} holds a value that is not a finite number.`);
+        }
+      }
+      return outputs;
+    } catch (error) {
+      if (isInferenceRuntimeError(error) && error.code === "device-lost") throw error;
+      throw new InferenceRuntimeError(
+        "graph-not-runnable",
+        `The ${graph} graph loaded, but it does not run on this device.`,
+        { cause: error },
+      );
+    }
+  }
+
+  try {
+    const { imageSize } = SAM21;
+    const encoded = await run("visionEncoder", {
+      pixel_values: {
+        type: "float32",
+        data: new Float32Array(3 * imageSize ** 2),
+        dims: [1, 3, imageSize, imageSize],
+      },
+    });
+    const image_embeddings = encoded.image_embeddings!;
+    const prompt = await run("maskPrompt", {
+      mask: {
+        type: "float32",
+        data: new Float32Array(imageSize ** 2).fill(1),
+        dims: [1, 1, imageSize, imageSize],
+      },
+    });
+    const decoded = await run("maskDecoder", {
+      image_embeddings,
+      high_res_features_0: encoded.high_res_features_0!,
+      high_res_features_1: encoded.high_res_features_1!,
+      ...NO_POINT,
+      mask_prompt: prompt.mask_prompt!,
+      has_mask_prompt: flag(true),
+      multimask_output: flag(false),
+    });
+    const remembered = await run("memoryEncoder", {
+      image_embeddings,
+      low_res_mask: decoded.low_res_mask!,
+      object_score_logits: decoded.object_score_logits!,
+      is_prompted_frame: flag(true),
+    });
+    const memory = remembered.memory_features!;
+    const pointer = decoded.object_pointer!;
+    await run("memoryAttention", {
+      image_embeddings,
+      memory_features: stack([memory]),
+      memory_slots: memorySlots([0]),
+      object_pointers: stack([pointer]),
+      object_pointer_offsets: float32([1], [1]),
+    });
+    return { memory: memory.data.byteLength, pointer: pointer.data.byteLength };
+  } finally {
+    for (const tensor of scratch) tensor.dispose?.();
+  }
+}
+
+function heldBytes(objects: readonly TrackedObject[]): number {
+  let bytes = 0;
+  for (const { seed, memories, pointers } of objects) {
+    const seeds = seed.kind === "mask" ? [seed.mask] : [seed.points, seed.labels];
+    for (const tensor of [...seeds, ...memories.values(), ...pointers.values()]) {
+      bytes += tensor.data.byteLength;
+    }
+  }
+  return bytes;
+}
 
 function forget(objects: readonly TrackedObject[]): void {
   for (const object of objects) {
@@ -108,12 +246,18 @@ function prune(object: TrackedObject, frame: number, pass: SequencePass, frameCo
   }
 }
 
-export function createSequenceHost(factory: ModelSessionFactory): SequenceHost {
+export function createSequenceHost(
+  factory: ModelSessionFactory,
+  limits: SequenceLimits = DEFAULT_SEQUENCE_LIMITS,
+): SequenceHost {
   let sessions: Sessions | null = null;
+  let perFrame: FrameMemoryBytes = { memory: 0, pointer: 0 };
   let open: OpenSession | null = null;
 
   function encodeSeeds(request: SequenceRequest): readonly TrackedObject[] {
     requireUsableSequence(request);
+    requireWithinLimits(request, limits);
+    requireMemoryBudget(peakMemoryBytes(request, perFrame), request, limits);
     return request.seeds.map(({ objectId, frame, prompt }) => ({
       objectId,
       frame,
@@ -156,38 +300,18 @@ export function createSequenceHost(factory: ModelSessionFactory): SequenceHost {
     async function run(
       graph: keyof Sam21Graphs,
       feeds: Record<string, ModelTensor>,
-      names: readonly string[],
     ): Promise<Outputs> {
       if (await isCancelled()) throw new InferenceRuntimeError("cancelled");
-      const outputs = await graphs[graph].run(feeds);
-      for (const tensor of Object.values(outputs)) scratch.add(tensor);
-      for (const name of names) {
-        if (outputs[name] === undefined) {
-          throw new InferenceRuntimeError(
-            "runtime-execution-failed",
-            `The ${graph} graph answered without ${name}.`,
-          );
-        }
-      }
-      return outputs;
+      return runGraph(graphs, graph, feeds, scratch);
     }
 
     try {
-      const encoded = await run("visionEncoder", { pixel_values: pixelValues(image) }, [
-        "image_embeddings",
-        "image_embeddings_no_memory",
-        "high_res_features_0",
-        "high_res_features_1",
-      ]);
+      const encoded = await run("visionEncoder", { pixel_values: pixelValues(image) });
       const highRes = {
         high_res_features_0: encoded.high_res_features_0!,
         high_res_features_1: encoded.high_res_features_1!,
       };
       const embeddings = encoded.image_embeddings!;
-      const noPoint = {
-        point_coords: float32([0, 0], [1, 1, 2]),
-        point_labels: float32([-1], [1, 1]),
-      };
       const noMask = {
         mask_prompt: float32(new Float32Array(SAM21.lowResSize ** 2), [
           1,
@@ -197,7 +321,6 @@ export function createSequenceHost(factory: ModelSessionFactory): SequenceHost {
         ]),
         has_mask_prompt: flag(false),
       };
-      const decoded = ["low_res_mask", "object_pointer", "object_score_logits"];
       const results: SequenceObjectResult[] = [];
 
       for (const object of session.objects) {
@@ -208,22 +331,15 @@ export function createSequenceHost(factory: ModelSessionFactory): SequenceHost {
         let score: ModelTensor;
 
         if (seeded && object.seed.kind === "mask") {
-          const prompt = await run("maskPrompt", { mask: object.seed.mask }, [
-            "mask_prompt",
-            "low_res_mask",
-          ]);
-          const answered = await run(
-            "maskDecoder",
-            {
-              image_embeddings: embeddings,
-              ...highRes,
-              ...noPoint,
-              mask_prompt: prompt.mask_prompt!,
-              has_mask_prompt: flag(true),
-              multimask_output: flag(false),
-            },
-            decoded,
-          );
+          const prompt = await run("maskPrompt", { mask: object.seed.mask });
+          const answered = await run("maskDecoder", {
+            image_embeddings: embeddings,
+            ...highRes,
+            ...NO_POINT,
+            mask_prompt: prompt.mask_prompt!,
+            has_mask_prompt: flag(true),
+            multimask_output: flag(false),
+          });
           mask = prompt.low_res_mask!;
           pointer = answered.object_pointer!;
           score = float32([SAM21.seedScore], [1, 1]);
@@ -240,39 +356,31 @@ export function createSequenceHost(factory: ModelSessionFactory): SequenceHost {
             const tracked = [...object.pointers.keys()].filter((other) => other !== object.frame);
             const memories = selectMemories(frame, object.frame, tracked);
             const pointers = selectPointers(frame, object.frame, tracked, session.frameCount);
-            const conditioned = await run(
-              "memoryAttention",
-              {
-                image_embeddings: embeddings,
-                memory_features: stack(memories.frames.map((other) => object.memories.get(other)!)),
-                memory_slots: memorySlots(memories.slots),
-                object_pointers: stack(pointers.frames.map((other) => object.pointers.get(other)!)),
-                object_pointer_offsets: float32(pointers.offsets, [pointers.offsets.length]),
-              },
-              ["conditioned_embeddings"],
-            );
+            const conditioned = await run("memoryAttention", {
+              image_embeddings: embeddings,
+              memory_features: stack(memories.frames.map((other) => object.memories.get(other)!)),
+              memory_slots: memorySlots(memories.slots),
+              object_pointers: stack(pointers.frames.map((other) => object.pointers.get(other)!)),
+              object_pointer_offsets: float32(pointers.offsets, [pointers.offsets.length]),
+            });
             feeds = {
               image_embeddings: conditioned.conditioned_embeddings!,
-              ...noPoint,
+              ...NO_POINT,
               multimask_output: flag(true),
             };
           }
-          const answered = await run("maskDecoder", { ...highRes, ...noMask, ...feeds }, decoded);
+          const answered = await run("maskDecoder", { ...highRes, ...noMask, ...feeds });
           mask = answered.low_res_mask!;
           pointer = answered.object_pointer!;
           score = answered.object_score_logits!;
         }
 
-        const remembered = await run(
-          "memoryEncoder",
-          {
-            image_embeddings: embeddings,
-            low_res_mask: mask,
-            object_score_logits: score,
-            is_prompted_frame: flag(seeded),
-          },
-          ["memory_features"],
-        );
+        const remembered = await run("memoryEncoder", {
+          image_embeddings: embeddings,
+          low_res_mask: mask,
+          object_score_logits: score,
+          is_prompted_frame: flag(seeded),
+        });
         const memory = remembered.memory_features!;
         scratch.delete(memory);
         scratch.delete(pointer);
@@ -297,6 +405,7 @@ export function createSequenceHost(factory: ModelSessionFactory): SequenceHost {
       const created: Partial<Sessions> = {};
       try {
         for (const name of SAM21_GRAPHS) created[name] = await factory.create(graphs[name]);
+        perFrame = await probe(created as Sessions);
       } catch (error) {
         await releaseAll(created);
         throw error;
@@ -341,7 +450,13 @@ export function createSequenceHost(factory: ModelSessionFactory): SequenceHost {
         const objects = await answer(sessions, session, frame, pass, image, isCancelled);
         if (await isCancelled()) throw new InferenceRuntimeError("cancelled");
         session.next = step + 1;
-        return { frame, completed: step + 1, total, objects };
+        return {
+          frame,
+          completed: step + 1,
+          total,
+          objects,
+          memoryBytes: heldBytes(session.objects),
+        };
       } catch (error) {
         forget(session.objects);
         throw error;
