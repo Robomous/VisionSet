@@ -308,6 +308,12 @@ describe("a refusal", () => {
     refuse = () => ({ status: 503, body: { code: "WORKSPACE_BUSY", message: "busy" } });
     rename("again");
     await press("correct-selection-retry");
+    expect(document.activeElement).toBe(screen.getByTestId("correct-selection-retry"));
+    refuse = null;
+    await press("correct-selection-retry");
+    await waitFor(() => expect(screen.queryByTestId("correct-selection-retry")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(nameField()));
+
     refuse = () => ({ status: 409, body: { code: "ANALYTICS_SELECTION_STALE", message: "moved" } });
     rename("later");
     const before = queries;

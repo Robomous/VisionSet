@@ -4,7 +4,7 @@
  * of the name as typed: an earlier one stays in place, dimmed, until then.
  */
 
-import { useId, useState, type FormEvent, type JSX } from "react";
+import { useId, useRef, useState, type FormEvent, type JSX } from "react";
 
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError, Input, Label, cn } from "@robomous/ui-core";
 
@@ -58,6 +58,7 @@ export function CorrectSelectionDialog({ projectId, datasetId, selection, return
   const create = useCreateSelectionCorrections(projectId, datasetId, selection.token);
   const press = useOnePress();
   const summary = useId();
+  const nameField = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState(() => suggestedName(selection.about));
   const name = typed.trim();
   const created = create.data;
@@ -68,6 +69,14 @@ export function CorrectSelectionDialog({ projectId, datasetId, selection, return
     event.preventDefault();
     if (!ready) return;
     press((done) => create.mutate(name, { onSettled: done }));
+  }
+
+  async function readAgain(pressed: HTMLElement): Promise<void> {
+    create.reset();
+    const { isSuccess } = await planned.query.refetch();
+    // Success removes the pressed button, which would drop its focus on the dialog. Focus moved meanwhile stays.
+    const at = document.activeElement;
+    if (isSuccess && (at === pressed || at === document.body || at?.getAttribute("role") === "dialog")) nameField.current?.focus();
   }
 
   function close(): void {
@@ -98,6 +107,7 @@ export function CorrectSelectionDialog({ projectId, datasetId, selection, return
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="correct-selection-name">Name</Label>
               <Input
+                ref={nameField}
                 id="correct-selection-name"
                 data-testid="correct-selection-name"
                 value={typed}
@@ -120,10 +130,7 @@ export function CorrectSelectionDialog({ projectId, datasetId, selection, return
               <CorrectionFailure
                 created={create.error}
                 planned={planned.query.error}
-                onRetry={() => {
-                  create.reset();
-                  void planned.query.refetch();
-                }}
+                onRetry={(pressed) => void readAgain(pressed)}
                 onMeasureAgain={() => {
                   onClose();
                   onMeasureAgain();
@@ -245,7 +252,7 @@ function CorrectionFailure({
 }: {
   readonly created: Error | null;
   readonly planned: Error | null;
-  readonly onRetry: () => void;
+  readonly onRetry: (pressed: HTMLElement) => void;
   readonly onMeasureAgain: () => void;
 }): JSX.Element | null {
   const failure = created ?? planned;
@@ -261,7 +268,7 @@ function CorrectionFailure({
       ) : (
         planned !== null &&
         code !== "INVALID_NAME" && (
-          <Button type="button" variant="outline" size="sm" data-testid="correct-selection-retry" onClick={onRetry}>
+          <Button type="button" variant="outline" size="sm" data-testid="correct-selection-retry" onClick={(event) => onRetry(event.currentTarget)}>
             Try again
           </Button>
         )
