@@ -406,6 +406,9 @@
     "NotAWorkspace": [
       "VisionSetError"
     ],
+    "NothingToCorrect": [
+      "VisionSetError"
+    ],
     "ObservationNotFound": [
       "VisionSetError"
     ],
@@ -831,6 +834,7 @@
     "NegativeExampleContradicted": "NEGATIVE_EXAMPLE_CONTRADICTED",
     "NoSplitRecipe": "NO_SPLIT_RECIPE",
     "NotAWorkspace": "NOT_A_WORKSPACE",
+    "NothingToCorrect": "NOTHING_TO_CORRECT",
     "ObservationNotFound": "OBSERVATION_NOT_FOUND",
     "OccurrenceAlreadyObserved": "OCCURRENCE_ALREADY_OBSERVED",
     "PipelineConnectionReused": "PIPELINE_CONNECTION_REUSED",
@@ -961,7 +965,8 @@
         "occurrences": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}], "returns": "tuple[OccurrenceRef, ...]"},
         "query": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsResult"},
         "query_unpaged": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsResult"},
-        "resolve_selection": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "OccurrencePage"}
+        "resolve_selection": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "OccurrencePage"},
+        "selected_assets": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}], "returns": "tuple[UUID, frozenset[UUID]]"}
       }
     },
     "AnnotationService": {
@@ -1059,6 +1064,19 @@
         "set_asset_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "Calibration", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "calibration"}], "returns": "AssetCalibration"},
         "set_source_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "Calibration", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "calibration"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "project_id"}], "returns": "Source"},
         "source_calibration": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "project_id"}], "returns": "Calibration | None"}
+      }
+    },
+    "CorrectionService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "CreatedCorrections"},
+        "plan": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}], "returns": "CorrectionPlan"}
       }
     },
     "CurationViewService": {

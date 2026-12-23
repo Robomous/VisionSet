@@ -178,6 +178,7 @@ from visionset.kernel import (
     NegativeExampleContradicted,
     NoSplitRecipe,
     NotAWorkspace,
+    NothingToCorrect,
     ObservationNotFound,
     OccurrenceAlreadyObserved,
     PipelineConnectionReused,
@@ -608,6 +609,8 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     SuggestionCandidatesExceeded: _Http(422),
     # Re-run the query: a selection names occurrences at one evidence revision.
     AnalyticsSelectionStale: _Http(409),
+    # Finish the open batches, or select other assets, and the send succeeds.
+    NothingToCorrect: _Http(409),
     AnalyticsScopeUnsupported: _Http(422),
     AnalyticsComparisonRefused: _Http(422),
     AnalyticsTokenInvalid: _Http(422),

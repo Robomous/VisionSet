@@ -212,6 +212,8 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (analytics.query_analytics, READS),
     (analytics.compare_analytics, READS),
     (analytics.list_selection_occurrences, READS),
+    (analytics.get_selection_correction_plan, READS),
+    (analytics.create_selection_corrections, WRITES),
     (curation.list_curation_views, READS),
     (curation.get_curation_view, READS),
     (curation.create_curation_view, WRITES),

@@ -129,6 +129,7 @@ no-op. `visionset dataset remove-asset ASSET_ID --project P` takes one asset out
 | Remove an asset | `remove_asset` | `DELETE /datasets/{id}/assets/{asset_id}` | yes | `dataset remove-asset ASSET_ID --project P` | no |
 | Read the membership log | `changes` | `GET /datasets/{id}/changes` | the *Changes* panel | `dataset changes --project P [--limit N] [--offset N]` | `list_dataset_changes` |
 | Open a correction batch | `create_correction` | `POST /batches/{id}/corrections` | yes | `batch correct BATCH --name N` | `create_correction_batch` |
+| [Correct an analytics selection](batches.md#correcting-an-analytics-selection) | `CorrectionService.create` | `POST /analytics/selections/{token}/corrections` | yes | `analytics correct TOKEN --name N` | `create_selection_corrections` |
 
 Removal is deliberately not an MCP tool: what a dataset should contain is a person's judgement,
 not a step in producing one, so editing the trunk's membership is not an agent workflow

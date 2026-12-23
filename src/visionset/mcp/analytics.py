@@ -11,6 +11,7 @@ from typing import Annotated
 
 from pydantic import Field
 
+from visionset import wire
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
@@ -27,12 +28,17 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.services import (
     AnalyticsService,
+    BatchService,
+    CorrectionService,
+    DatasetService,
+    JobService,
     ProjectService,
     ReleaseService,
     WorkspaceService,
 )
 from visionset.mcp._errors import Refusal, from_arguments, refused
 from visionset.mcp._resolve import ProjectRef
+from visionset.mcp._surface import mcp_batch
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import analytics as shapes
 
@@ -42,6 +48,16 @@ ScopeTag = Annotated[
         description=(
             "A release tag, compared case-sensitively. Omit to read the dataset's trunk as it "
             "stands."
+        )
+    ),
+]
+SelectionToken = Annotated[str, Field(description="A `selection.token` from `query_analytics`.")]
+CorrectionName = Annotated[
+    str,
+    Field(
+        description=(
+            "What to call the correction. When there are several, each gets its parent "
+            "batch's name appended."
         )
     ),
 ]
@@ -244,7 +260,7 @@ def compare_analytics(
 
 
 def list_selection_occurrences(
-    token: Annotated[str, Field(description="A `selection.token` from `query_analytics`.")],
+    token: SelectionToken,
     limit: Limit = ANALYTICS_DEFAULT_LIMIT,
     offset: Annotated[int, Field(description="How many to skip.")] = 0,
 ) -> shapes.OccurrenceRefPage | Refusal:
@@ -262,3 +278,48 @@ def list_selection_occurrences(
             token, limit=window.limit, offset=window.offset
         )
     return shapes.occurrence_page(page)
+
+
+def get_selection_correction_plan(
+    token: SelectionToken, name: CorrectionName
+) -> shapes.CorrectionPlan | Refusal:
+    """Show what `create_selection_corrections` would create for a selection, and leave out.
+
+    One draft per batch the assets came from, with its final name. `left_out` counts assets by
+    reason: `not_in_dataset`, `no_original_batch`, or `in_open_batch`. `can_create` false means
+    nothing can be corrected. A stale token is `ANALYTICS_SELECTION_STALE`. Reads only.
+    """
+    with opened_workspace() as workspace:
+        return shapes.correction_plan(CorrectionService(workspace).plan(token, name))
+
+
+def create_selection_corrections(
+    token: SelectionToken, name: CorrectionName
+) -> shapes.CreatedCorrections | Refusal:
+    """Send a selection to correction: create a draft batch per batch its assets came from.
+
+    Each draft records its `parent_batch_id`; `approve_batch` it next. Read
+    `get_selection_correction_plan` first and show the person what is left out. All batches are
+    created or none, and no release changes. `NOTHING_TO_CORRECT` means every asset is left out,
+    as when the same selection is sent twice.
+    """
+    with opened_workspace() as workspace:
+        created = CorrectionService(workspace).create(token, name)
+        batches, jobs = BatchService(workspace), JobService(workspace)
+        project_id = created.batches[0].project_id
+        promoted = DatasetService(workspace).promoted_asset_ids(project_id)
+        modalities = batches.modalities(project_id)
+        return shapes.created_corrections(
+            [
+                mcp_batch(
+                    wire.batch(
+                        batch,
+                        jobs.batch_progress(batch.id),
+                        promoted=promoted,
+                        modalities=modalities.get(batch.id, ()),
+                    )
+                )
+                for batch in created.batches
+            ],
+            created.left_out,
+        )

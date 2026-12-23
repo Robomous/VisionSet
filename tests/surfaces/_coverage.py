@@ -564,6 +564,16 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("list_selection_occurrences"),
         _v("analytics_occurrences"),
     ),
+    "get_selection_correction_plan": Operation(
+        _o("analytics correct"),
+        _o("get_selection_correction_plan"),
+        _v("analytics_correction_plan"),
+    ),
+    "create_selection_corrections": Operation(
+        _o("analytics correct"),
+        _o("create_selection_corrections"),
+        _v("analytics_correct"),
+    ),
     "dataset_quality": Operation(
         _o("dataset quality"), _o("get_quality_report"), _v("quality_dataset")
     ),

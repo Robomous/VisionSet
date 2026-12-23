@@ -1113,6 +1113,13 @@ class AnalyticsSelectionStale(VisionSetError):
     """
 
 
+class NothingToCorrect(VisionSetError):
+    """Every asset of a selection sent to correction is left out, so no batch would be created.
+
+    The message counts them by reason. An asset already in an open batch is corrected there.
+    """
+
+
 class DiscoveryScopeNotReady(VisionSetError):
     """A missing-object discovery named a scope with no schema pin to judge against yet.
 

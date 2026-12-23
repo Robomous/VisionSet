@@ -100,6 +100,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [A saved view records its evidence and never recomputes](a-saved-view-records-its-evidence-and-never-recomputes.md) | A curation view wraps an existing computation with a normalized spec and immutable revisions; a computed revision records its scope, algorithm and vector evidence, a read reports `fresh`, `stale` or `missing` without recomputing, and review status writes through to nothing. |
 
+## Correcting a selection
+
+| Page | The rule |
+| --- | --- |
+| [A selection is corrected per original batch](a-selection-is-corrected-per-original-batch.md) | An analytics selection sent to correction becomes one correction batch per batch whose promotion put its assets in the dataset. An asset no longer in the dataset, without a recorded original batch or already in an open batch is left out and counted by reason; every batch is created or none, and no release changes. |
+
 ## Tracking across frames
 
 | Page | The rule |

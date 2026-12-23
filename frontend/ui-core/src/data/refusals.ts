@@ -223,6 +223,8 @@ export const REFUSAL_PROSE: Record<string, string> = {
   ANALYTICS_SELECTION_STALE: "The dataset changed since this was measured — measure again to see what it holds now.",
   ANALYTICS_TOKEN_INVALID: "This selection can no longer be read — measure again.",
   ANALYTICS_SCOPE_UNSUPPORTED: "Analytics cannot measure this kind of view yet.",
+  // The dialog lists the reasons beside this, from the plan it reads again.
+  NOTHING_TO_CORRECT: "Nothing in this selection can be corrected any more, so nothing was created.",
 
   // Saved curation views. The kernel's sentences for these carry a project id or
   // an item key. CURATION_VIEW_SPEC_INVALID falls through: its message says what

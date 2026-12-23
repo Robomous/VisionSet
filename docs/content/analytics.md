@@ -35,6 +35,7 @@ visionset analytics query --project road-signs --metric image_quality_distributi
 visionset analytics query --project road-signs --metric embedding_score_distribution --group-by uniqueness --model curated
 visionset analytics compare --project road-signs --metric class_counts --baseline-release v1
 visionset analytics occurrences TOKEN --limit 20 --offset 20
+visionset analytics correct TOKEN --name "fix small signs" --dry-run
 ```
 
 Without `--json`, `query` prints the status, evidence revision, unit, denominator, coverage and the
@@ -43,8 +44,8 @@ counted and the next cursor. An unavailable
 metric prints its reason and exits 0. `analytics metrics` also takes `--release`, and
 `list_analytics_metrics` a `tag`; REST has no catalogue route for a release.
 
-The MCP tools are `list_analytics_metrics`, `query_analytics`, `compare_analytics` and
-`list_selection_occurrences`.
+The MCP tools are `list_analytics_metrics`, `query_analytics`, `compare_analytics`,
+`list_selection_occurrences`, `get_selection_correction_plan` and `create_selection_corrections`.
 A refusal is the usual `{"error": {"code", "message", "retry_with", "hint"}}` result with
 `isError` false.
 
@@ -514,6 +515,9 @@ Resolving it lists `asset_id` and `occurrence_id` pairs ordered by asset then oc
 seen at two positions of a clip appears once per occurrence, and an asset outside any clip appears
 once with `occurrence_id` null.
 
+A token can also be [sent to correction](batches.md#correcting-an-analytics-selection): the one
+thing done with a selection that writes, and it creates draft batches only.
+
 | Refusal | When |
 | --- | --- |
 | 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, the stored vectors it compared changed, checked before the vector bound, or the images an image-measurement bin measured, or their values, changed. Run the query again |
@@ -567,9 +571,17 @@ first, and *Check 50 more* continues; until every bar is loaded and checked it s
 bars*, *not in the bars checked* or *not in the bars shown*, never a bare count. An answer
 the server cannot give says why in a sentence (*Labels per split cannot be measured here*), a stale
 one offers *Measure again*, and a selection the dataset has moved past says so in words and measures
-again. Analytics only read: the one action offered is the working copy's *Remove from dataset* on
-the picked asset, the wall's own dialog and service. No other review action has a service that takes
-an analytics selection, so none is offered.
+again. Analytics only read, but for two actions. The working copy's *Remove from dataset* acts on the
+picked asset, through the wall's own dialog and service. *Correct selection*, in the gallery's head,
+sends everything the gallery shows to [correction](batches.md#correcting-an-analytics-selection), from
+the working copy or a release.
+
+Its dialog suggests a name and shows the server's plan for it: each batch to create with its final
+name, the batch it corrects and its assets, and what is left out by reason. Typing asks once the name
+is still; until its plan arrives the earlier one is dimmed and cannot be confirmed. The dialog keeps
+the selection it was opened for. Afterwards it lists what was created and left out, with a link to
+each batch. The action is disabled, with its reason, while an answer is being measured, when the
+answer has no selection, and on the embedding map, whose report has no selection token.
 
 ### The embedding map
 

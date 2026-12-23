@@ -34,13 +34,16 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
+    CorrectionLeftOut,
+    CorrectionLeftOutReason,
+    CorrectionPlan,
     EmbeddingModel,
     GeometryType,
     OccurrencePage,
     SplitFold,
 )
 from visionset.server.embedding_models import EmbeddingModelOut
-from visionset.server.models import WIRE_TEXT_MAX_LENGTH
+from visionset.server.models import WIRE_TEXT_MAX_LENGTH, BatchOut
 from visionset.server.page import Page
 
 ClassName = Annotated[str, Field(min_length=1, max_length=WIRE_TEXT_MAX_LENGTH)]
@@ -294,3 +297,59 @@ class OccurrenceRefPage(Page[OccurrenceRefOut]):
     @classmethod
     def of(cls, page: OccurrencePage) -> Self:
         return cls.model_validate(page.model_dump(mode="json"))
+
+
+class SelectionCorrectionBody(BaseModel):
+    """What to call the corrections. Several batches get their parent's name appended."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+
+
+class CorrectionLeftOutOut(BaseModel):
+    """Selected assets that get no correction, counted under the first reason that applies."""
+
+    reason: CorrectionLeftOutReason
+    asset_count: int
+
+    @classmethod
+    def of(cls, one: CorrectionLeftOut) -> Self:
+        return cls(reason=one.reason, asset_count=one.asset_count)
+
+
+class PlannedCorrectionOut(BaseModel):
+    """One batch that would be created: its final name, and the batch it would correct."""
+
+    parent_batch_id: UUID
+    parent_name: str
+    name: str
+    asset_count: int
+
+
+class CorrectionPlanOut(BaseModel):
+    """What sending a selection to correction would create and leave out.
+
+    `asset_count` is the whole selection; `can_create` says whether creating is accepted now.
+    """
+
+    can_create: bool
+    asset_count: int
+    batches: list[PlannedCorrectionOut]
+    left_out: list[CorrectionLeftOutOut]
+
+    @classmethod
+    def of(cls, plan: CorrectionPlan) -> Self:
+        return cls(
+            can_create=plan.can_create,
+            asset_count=plan.asset_count,
+            batches=[PlannedCorrectionOut(**one.model_dump()) for one in plan.batches],
+            left_out=[CorrectionLeftOutOut.of(one) for one in plan.left_out],
+        )
+
+
+class CreatedCorrectionsOut(BaseModel):
+    """The draft batches a selection became, and what was left out of them."""
+
+    batches: list[BatchOut]
+    left_out: list[CorrectionLeftOutOut]

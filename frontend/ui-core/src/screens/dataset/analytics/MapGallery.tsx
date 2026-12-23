@@ -7,16 +7,19 @@ import type { EmbeddingProjection } from "../../analyticsQueries";
 import { GALLERY_PAGE, type EmbeddingMapState } from "./analyticsState";
 import { occurrencesOf } from "./mapPoints";
 import { galleryNoun, mapTitle } from "./mapWords";
+import { CorrectSelectionButton } from "./CorrectSelection";
 import { GalleryFrame, GalleryGrid, type GalleryHost } from "./Gallery";
 
-export function MapGallery({ report, map, ...host }: GalleryHost & { readonly report: EmbeddingProjection | undefined; readonly map: EmbeddingMapState }): JSX.Element {
+export function MapGallery({ report, map, ...host }: Omit<GalleryHost, "onOpenBatch"> & { readonly report: EmbeddingProjection | undefined; readonly map: EmbeddingMapState }): JSX.Element {
   const shown = [map.drawn, ...map.points].join(" ");
   const [paging, setPaging] = useState({ shown, offset: 0 });
   const offset = paging.shown === shown ? paging.offset : 0;
   const items = report === undefined ? [] : occurrencesOf(report.points, map.points);
   const title = mapTitle(map);
+  // The report mints no selection token, which is what a correction is made from.
+  const action = <CorrectSelectionButton withheld="A map selection cannot be sent to correction." />;
   return (
-    <GalleryFrame {...host} title={title} count={items.length === 0 ? null : galleryNoun(map.kind, items.length)} total={items.length} offset={offset} onPage={(next) => setPaging({ shown, offset: next })}>
+    <GalleryFrame {...host} title={title} action={action} count={items.length === 0 ? null : galleryNoun(map.kind, items.length)} total={items.length} offset={offset} onPage={(next) => setPaging({ shown, offset: next })}>
       {items.length === 0 ? (
         <EmptyState size="inline" art="dataset" data-testid="gallery-none" title="Nothing to show yet." description="Once a map is drawn, the assets on it appear here." />
       ) : (

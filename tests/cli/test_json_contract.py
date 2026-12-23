@@ -129,6 +129,9 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobState,
     BackupSummary,
+    CorrectionLeftOut,
+    CorrectionLeftOutReason,
+    CorrectionPlan,
     DatasetChange,
     DraftLabelClass,
     EmbeddingEvidence,
@@ -175,6 +178,7 @@ from visionset.kernel.domain import (
     PipelineSpec,
     PlanKey,
     PlanMismatch,
+    PlannedCorrection,
     PolylineGeometry,
     PreLabelConfirmation,
     PreLabelRun,
@@ -309,6 +313,14 @@ OCCURRENCES = OccurrencePage(
         OccurrenceRef(asset_id=uuid4()),
     ),
     total=5,
+)
+
+CORRECTION_PLAN = CorrectionPlan(
+    asset_count=3,
+    batches=(
+        PlannedCorrection(parent_batch_id=uuid4(), parent_name="first", name="fix", asset_count=2),
+    ),
+    left_out=(CorrectionLeftOut(reason=CorrectionLeftOutReason.IN_OPEN_BATCH, asset_count=1),),
 )
 
 #: A region search on a tracked occurrence with a next page, so every nested leaf carries a value;
@@ -1264,6 +1276,19 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire_analytics.occurrence_page(OCCURRENCES),
         analytics_models.OccurrenceRefPage,
     ),
+    (
+        "correction_plan",
+        wire_analytics.correction_plan(CORRECTION_PLAN),
+        analytics_models.CorrectionPlanOut,
+    ),
+    (
+        "created_corrections",
+        wire_analytics.created_corrections(
+            [wire.batch(BATCH, COUNTS, promoted=frozenset(), modalities=("image",))],
+            CORRECTION_PLAN.left_out,
+        ),
+        analytics_models.CreatedCorrectionsOut,
+    ),
 ]
 
 
@@ -1301,7 +1326,7 @@ def test_a_comparison_agrees_value_for_value_with_the_rest_model() -> None:
     assert wire_analytics.comparison(ANALYTICS_COMPARISON) == served.model_dump(mode="json")
 
 
-def test_the_catalogue_and_an_occurrence_page_agree_value_for_value_with_the_rest_models() -> None:
+def test_pages_and_a_correction_plan_agree_value_for_value_with_the_rest_models() -> None:
     catalogue = analytics_models.AnalyticsMetricPage(
         items=[analytics_models.AnalyticsMetricInfoOut.of(one) for one in CATALOGUE],
         total=len(CATALOGUE),
@@ -1310,6 +1335,9 @@ def test_the_catalogue_and_an_occurrence_page_agree_value_for_value_with_the_res
     assert wire_analytics.metric_page(CATALOGUE) == catalogue.model_dump(mode="json")
     assert wire_analytics.occurrence_page(OCCURRENCES) == (
         analytics_models.OccurrenceRefPage.of(OCCURRENCES).model_dump(mode="json")
+    )
+    assert wire_analytics.correction_plan(CORRECTION_PLAN) == (
+        analytics_models.CorrectionPlanOut.of(CORRECTION_PLAN).model_dump(mode="json")
     )
 
 
@@ -1852,6 +1880,8 @@ SHAPES: dict[str, Any] = {
     "analytics_comparison": wire_analytics.AnalyticsComparison,
     "occurrence_ref": wire_analytics.OccurrenceRef,
     "occurrence_page": wire_analytics.OccurrenceRefPage,
+    "correction_plan": wire_analytics.CorrectionPlan,
+    "created_corrections": wire_analytics.CreatedCorrections,
 }
 
 EVERY_PAYLOAD = [(label, payload) for label, payload, _ in PAIRS] + SURFACE_DEFINED

@@ -526,6 +526,16 @@ def member_asset_ids_of(uow: UnitOfWork, dataset: Dataset) -> frozenset[UUID]:
     return frozenset(member.asset_id for member in uow.dataset_members.list(dataset.id))
 
 
+def promoting_batches_of(uow: UnitOfWork, dataset: Dataset) -> dict[UUID, UUID]:
+    """The batch whose promotion last put each asset in the trunk, by asset id.
+
+    What ``TrunkAsset.promoted_by_batch_id`` shows. It answers for assets since removed too, so
+    a caller that needs membership asks :func:`member_asset_ids_of`.
+    """
+    promoted = _promotions(uow.dataset_changes.list(dataset.id))
+    return {asset_id: batch_id for asset_id, (batch_id, _) in promoted.items()}
+
+
 def _promotable(batch: Batch, jobs: Iterable[AnnotationJob]) -> list[UUID]:
     """The batch's assets that earned a place in the trunk, in the batch's order.
 

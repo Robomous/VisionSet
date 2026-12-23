@@ -71,6 +71,8 @@ export interface DatasetScreenProps {
   readonly onTabChange?: (tab: DatasetTab) => void;
   /** Opens another section of the project, where a quality finding is acted on. */
   readonly onOpenSection?: (section: QualitySection) => void;
+  /** Opens a batch where the project shows batches. */
+  readonly onOpenBatch?: ((batchId: string) => void) | undefined;
 }
 
 /**
@@ -99,7 +101,7 @@ function analyticsWithheld(version: DatasetVersion, statsLoaded: boolean): strin
   return statsLoaded && version.images === 0 ? "Nothing to measure yet — add a batch to the dataset first." : null;
 }
 
-export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection }: DatasetScreenProps): JSX.Element {
+export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection, onOpenBatch }: DatasetScreenProps): JSX.Element {
   const dataset = useProjectDataset(projectId);
   const stats = useDatasetStats(dataset.data?.id);
   const releases = useReleases(dataset.data?.id);
@@ -143,7 +145,7 @@ export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection }: Da
             </VersionNav>
             <div className="flex min-h-0 min-w-0 flex-col bg-background lg:flex-row xl:col-span-3">
               <OpenedVersionContext value={opened}>
-                <Wall view={wall.view} projectId={projectId} datasetId={dataset.data?.id} version={version} versions={versions} stats={stats.data} switcher={switcher} turn={opened.turn} onSavedViews={browse} />
+                <Wall view={wall.view} projectId={projectId} datasetId={dataset.data?.id} version={version} versions={versions} stats={stats.data} switcher={switcher} turn={opened.turn} onSavedViews={browse} onOpenBatch={onOpenBatch} />
               </OpenedVersionContext>
             </div>
           </div>
@@ -258,6 +260,7 @@ function Wall({
   switcher,
   turn,
   onSavedViews,
+  onOpenBatch,
 }: {
   readonly view: WallView;
   readonly projectId: string;
@@ -269,6 +272,7 @@ function Wall({
   /** Moves when a saved view is opened, which starts Analytics over from it. */
   readonly turn: number;
   readonly onSavedViews: () => void;
+  readonly onOpenBatch: ((batchId: string) => void) | undefined;
 }): JSX.Element {
   if (view === "images") {
     const latestTag = versions[1]?.release?.tag ?? null;
@@ -284,6 +288,7 @@ function Wall({
       classes={stats?.classes.map((one) => one.label_class) ?? []}
       switcher={switcher}
       onSavedViews={onSavedViews}
+      onOpenBatch={onOpenBatch}
     />
   );
 }

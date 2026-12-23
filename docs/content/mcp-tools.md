@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-146 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+148 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -119,6 +119,8 @@ error envelope, and the three gate words.
 | `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Measure one metric over a project's dataset trunk, or over a release with `tag`. |
 | `compare_analytics` | `project`, `metric`, `baseline_tag`?, `baseline_selection`?, `proposed_tag`?, `proposed_selection`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `mode`?, `embedding_model`? | Compare one metric over two sides of a project: its trunk, a release, or a selection. |
 | `list_selection_occurrences` | `token`, `limit`?, `offset`? | List the asset and frame-occurrence ids behind a selection, by asset then occurrence. |
+| `get_selection_correction_plan` | `token`, `name` | Show what `create_selection_corrections` would create for a selection, and leave out. |
+| `create_selection_corrections` | `token`, `name` | Send a selection to correction: create a draft batch per batch its assets came from. |
 | `list_curation_views` | `project` | List a project's saved curation views, oldest first, each with its revision count. |
 | `get_curation_view` | `project`, `name`, `revision`?, `status`?, `limit`?, `offset`? | Read a saved view: its spec, a page of its ordered items, and whether it is current. |
 | `create_curation_view` | `project`, `name`, `kind`, `tag`?, `spec`?, `mode`? | Save a curation view: what to compute, over which scope, with which parameters. |

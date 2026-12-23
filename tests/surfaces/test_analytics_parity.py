@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from tests.cli._flow import run as cli_run
@@ -41,7 +42,12 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
 )
-from visionset.kernel.services import AnalyticsService, ReleaseService, WorkspaceService
+from visionset.kernel.services import (
+    AnalyticsService,
+    BatchService,
+    ReleaseService,
+    WorkspaceService,
+)
 
 
 @pytest.fixture()
@@ -678,6 +684,32 @@ def test_the_cli_comparison_names_compatibility_deltas_and_overlap(world: world_
         ["sign", "-", "3", "3", "-"],
     ]
     assert any(line.startswith("shared (3 asset(s)): ") for line in lines)
+
+
+def test_the_cli_correction_says_what_it_creates_and_leaves_out(world: world_.World) -> None:
+    with WorkspaceService.open(world.root) as workspace:
+        BatchService(workspace).create(world.project_id, "open", world.assets[:1])
+        scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=world.dataset_id)
+        query = AnalyticsQuery(scope=scope, metric=AnalyticsMetric.CLASS_COUNTS)
+        selection = AnalyticsService(workspace).query(query).selection
+    assert selection is not None
+    argv = ["analytics", "correct", selection.token, "--name", "fix"]
+
+    planned = cli_run(world.root, *argv, "--dry-run")
+    created = cli_run(world.root, *argv)
+    nothing = cli_run(world.root, *argv, "--dry-run")
+    refused = cli_run(world.root, *argv)
+
+    assert [line.split() for line in planned.stdout.splitlines()] == [
+        ["PARENT", "ASSETS", "NAME"],
+        [str(world.batch_id), "2", "fix"],
+    ]
+    assert "Left out 1 asset(s): in_open_batch." in planned.stderr
+    with WorkspaceService.open(world.root) as workspace:
+        assert BatchService(workspace).get(UUID(created.stdout.strip())).name == "fix"
+    assert "Created draft 'fix' with 2 asset(s)." in created.stderr
+    assert nothing.exit_code == 0 and "Nothing to correct" in nothing.stderr
+    assert refused.exit_code == 1 and "in_open_batch: 3" in refused.stderr
 
 
 def _cli_compare(world: world_.World, project: str, *argv: str) -> dict[str, Any]:

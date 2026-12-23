@@ -72,6 +72,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.AnalyticsComparisonRefused: "ANALYTICS_COMPARISON_REFUSED",
     errors.AnalyticsScopeUnsupported: "ANALYTICS_SCOPE_UNSUPPORTED",
     errors.AnalyticsSelectionStale: "ANALYTICS_SELECTION_STALE",
+    errors.NothingToCorrect: "NOTHING_TO_CORRECT",
     errors.DiscoveryScopeNotReady: "DISCOVERY_SCOPE_NOT_READY",
     errors.DiscoveryScopeStale: "DISCOVERY_SCOPE_STALE",
     errors.EmptyDiscoveryScope: "EMPTY_DISCOVERY_SCOPE",

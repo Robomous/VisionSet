@@ -315,6 +315,21 @@ export const checkConnectionOut: Check<Schemas["ConnectionOut"]> =
 export const checkConnectionPage: Check<Schemas["ConnectionPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkConnectionOut)], "total": [true, isInteger] } as const);
 
+export const checkCorrectionLeftOutReason: Check<Schemas["CorrectionLeftOutReason"]> =
+  /*#__PURE__*/ oneOf(["not_in_dataset", "no_original_batch", "in_open_batch"] as const);
+
+export const checkCorrectionLeftOutOut: Check<Schemas["CorrectionLeftOutOut"]> =
+  /*#__PURE__*/ object({ "asset_count": [true, isInteger], "reason": [true, checkCorrectionLeftOutReason] } as const);
+
+export const checkPlannedCorrectionOut: Check<Schemas["PlannedCorrectionOut"]> =
+  /*#__PURE__*/ object({ "asset_count": [true, isInteger], "name": [true, isString], "parent_batch_id": [true, isString], "parent_name": [true, isString] } as const);
+
+export const checkCorrectionPlanOut: Check<Schemas["CorrectionPlanOut"]> =
+  /*#__PURE__*/ object({ "asset_count": [true, isInteger], "batches": [true, arrayOf(checkPlannedCorrectionOut)], "can_create": [true, isBoolean], "left_out": [true, arrayOf(checkCorrectionLeftOutOut)] } as const);
+
+export const checkCreatedCorrectionsOut: Check<Schemas["CreatedCorrectionsOut"]> =
+  /*#__PURE__*/ object({ "batches": [true, arrayOf(checkBatchOut)], "left_out": [true, arrayOf(checkCorrectionLeftOutOut)] } as const);
+
 export const checkCurationItemStatus: Check<Schemas["CurationItemStatus"]> =
   /*#__PURE__*/ oneOf(["pending", "reviewed", "skipped"] as const);
 
@@ -1125,6 +1140,7 @@ export const checkCreateInferenceConnection = checkConnectionOut;
 export const checkCreatePreprocessingRecipe = checkPreprocessingRecipeOut;
 export const checkCreateProject = checkProjectOut;
 export const checkCreateSchemaVersion = checkSchemaPublicationOut;
+export const checkCreateSelectionCorrections = checkCreatedCorrectionsOut;
 export const checkCreateTrack = checkTrackOut;
 export const checkDatasetEmbeddingEvidence = checkEmbeddingEvidenceOut;
 export const checkDatasetImageSignals = checkImageSignalReportOut;
@@ -1184,6 +1200,7 @@ export const checkGetReleaseQuality = checkQualityReportOut;
 export const checkGetReleaseSplitReport = checkSplitReportOut;
 export const checkGetSchemaDraft = checkSchemaDraftOut;
 export const checkGetSchemaVersion = checkSchemaVersionOut;
+export const checkGetSelectionCorrectionPlan = checkCorrectionPlanOut;
 export const checkGetSequenceRun = checkSequenceRunOut;
 export const checkGetSource = checkSourceOut;
 export const checkGetSourceCalibration = checkSourceCalibrationOut;

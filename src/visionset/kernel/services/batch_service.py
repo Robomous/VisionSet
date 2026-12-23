@@ -378,28 +378,7 @@ class BatchService:
         """
         with self._workspace.unit_of_work() as uow:
             parent = self.require_batch(uow, batch_id)
-            require_state(
-                CORRECTABLE_STATES,
-                parent.state,
-                _subject(parent),
-                refusal="it cannot be corrected — correcting an open batch is the work itself",
-            )
-            members = list(asset_ids) if asset_ids else list(parent.asset_ids)
-            carried = set(parent.asset_ids)
-            for asset_id in members:
-                if asset_id not in carried:
-                    raise AssetNotInBatch(
-                        f"asset {asset_id} is not in batch {parent.id}, so a correction "
-                        "of that batch cannot include it"
-                    )
-            return uow.batches.add(
-                Batch(
-                    project_id=parent.project_id,
-                    name=normalize_name(name, what="batch"),
-                    asset_ids=_deduplicated(members),
-                    parent_batch_id=parent.id,
-                )
-            )
+            return uow.batches.add(correction_of(parent, name, asset_ids or parent.asset_ids))
 
     def add_assets(self, batch_id: UUID, asset_ids: Sequence[UUID]) -> MembershipChange:
         """Put assets in the batch. Adding one it already holds changes nothing.
@@ -1155,6 +1134,39 @@ def pre_label_run_of(job: BackgroundJob) -> PreLabelRun:
     """``job`` read as a pre-labeling run, with its owner's liveness while it runs."""
     running = job.state is BackgroundJobState.RUNNING
     return PreLabelRun.of(job, owner_liveness=liveness(job.worker) if running else None)
+
+
+def correction_of(parent: Batch, name: str, asset_ids: Iterable[UUID]) -> Batch:
+    """A draft correcting ``parent`` over ``asset_ids``, checked but not stored.
+
+    Beside :func:`jobs_of` because ``CorrectionService`` cuts corrections too, and the rules of
+    what may be corrected have one copy.
+
+    Raises:
+        InvalidTransition: the parent is not ``completed``.
+        InvalidName: the name is blank once stripped.
+        AssetNotInBatch: an asset id is not one the parent carried.
+    """
+    require_state(
+        CORRECTABLE_STATES,
+        parent.state,
+        _subject(parent),
+        refusal="it cannot be corrected — correcting an open batch is the work itself",
+    )
+    members = _deduplicated(asset_ids)
+    carried = set(parent.asset_ids)
+    for asset_id in members:
+        if asset_id not in carried:
+            raise AssetNotInBatch(
+                f"asset {asset_id} is not in batch {parent.id}, so a correction "
+                "of that batch cannot include it"
+            )
+    return Batch(
+        project_id=parent.project_id,
+        name=normalize_name(name, what="batch"),
+        asset_ids=members,
+        parent_batch_id=parent.id,
+    )
 
 
 def jobs_of(uow: UnitOfWork, batch: Batch) -> list[AnnotationJob]:
