@@ -18,7 +18,7 @@ point prompts for single images only ([browser execution evidence](../../inferen
 
 | Candidate | Verdict | Why |
 | --- | --- | --- |
-| SAM 2.1 Hiera-Tiny, fp32, [the repository's own export](#open-steps) **Go on mask quality,** on WebGPU (one NVIDIA adapter) and on WebAssembly | [Agrees with the server driver](#mask-quality-against-the-server-driver) to a mean IoU of 0.9997 or better per object on the generated clip, and passes the gates the driver was admitted with. About 0.24 s per frame on WebGPU once the memory bank is full, about 7.5 s on WebAssembly. 191 MB |
+| SAM 2.1 Hiera-Tiny, fp32, [the repository's own export](#open-steps) | **Go on mask quality,** on WebGPU (one NVIDIA adapter) and on WebAssembly | [Agrees with the server driver](#mask-quality-against-the-server-driver) to a mean IoU of 0.9997 or better per object on the generated clip, and meets the IoU thresholds the driver was admitted with. About 0.3 s per frame on WebGPU once the memory bank is full and 16 s on WebAssembly, [on a busy machine](#latency-with-a-growing-memory-bank). 191 MB |
 | SAM 2.1 Hiera-Tiny, fp32 video export (`square-zero-labs/sam2.1-tiny-video-onnx`) | **Go for an integration spike.** WebGPU verified on one NVIDIA adapter only | All five graphs load and run on WebAssembly and on WebGPU; outputs agree with ONNX Runtime Python on CPU to 2.4e-4 or better on every output. About 0.21 s per frame on WebGPU as the sum of the four per-frame graphs, about 6 to 7 s on WebAssembly. 190 MB |
 | EdgeTAM video export (`jax-image-tools/edgetam-video-onnx`) | **Go for an integration spike.** WebGPU verified on one NVIDIA adapter only | Same result with smaller graphs: agreement 8.9e-5 or better, about 0.13 s per frame on WebGPU, 1.0 s on WebAssembly. 65 MB. Dynamic memory-bank shapes |
 | SAM 2.1 Hiera-Tiny, fp16 video export (`diffusionstudio/sam2.1-tiny-video-onnx-fp16`) | **No-go on the adapter tested** | WebGPU refuses it explicitly, at session creation or at the first run, because the device has no `shader-f16`. WebAssembly runs it, at 153 s for one encoder pass. Not tried on an adapter that exposes `shader-f16` |
@@ -241,8 +241,8 @@ The clip, the seeds and the thresholds are the ones
 from `scripts/verify_real_propagation.py` rather than restated: 16 generated frames of 384 by 288, in
 a *motion* and an *occluder* scenario, with an ellipse seeded by its box on frame 8, a square by its
 mask on frame 8 and the ellipse by its mask on frame 0. A seed on frame 8 is carried forward to the
-end and then backward to the start. Each provider runs everything twice, on new sessions and with
-nothing kept from the first run. A provider is a go when:
+end and then backward to the start. Each provider runs everything twice, with new sessions, new image
+embeddings and a new memory bank; both runs share one page and one ONNX Runtime instance. A provider is a go when:
 
 - every frame of every object is answered in both runs, with identical masks and no non-finite output;
 - in *motion*, each object's IoU against ground truth averages at least 0.85, with no frame below 0.70;
@@ -250,47 +250,61 @@ nothing kept from the first run. A provider is a go when:
 - in both scenarios, each object's seeded frame agrees with the server driver's to at least 0.95.
 
 As in the admission, the box seed is judged as boxes and *occluder* quality is recorded, not gated.
-Two empty answers agree fully, and one empty answer scores 0. Three of the admission's checks have no
-counterpart here: agreement with Meta's own predictor, stopping early, and memory released after a
-session. The last two belong to a sequence runtime, which does not exist yet.
+Two empty answers agree fully, and one empty answer scores 0. These are the admission's IoU
+thresholds, not its whole gate. Three of its checks were not run: agreement with Meta's own predictor,
+stopping early, and memory released after a session, the last two of which need a sequence runtime
+that does not exist yet. The seeded frame is compared with the server driver's, where the admission
+compares it with the single-image model's.
 
 ### Result
 
 WebGPU and WebAssembly gave the same scores to four decimals, in both runs, so one column serves both.
 Each cell is the mean over 16 frames, then the lowest frame.
 
-| Object | IoU with ground truth, server | IoU with ground truth, browser | Agreement with the server | Mask IoU with the server |
-| --- | --- | --- | --- | --- |
-| *motion*, ellipse, box at 8 | 0.968, 0.933 | 0.968, 0.933 | 1.0, 1.0 | 1.0, 0.9995 |
-| *motion*, square, mask at 8 | 0.999, 0.999 | 0.999, 0.999 | 1.0, 0.9996 | the same |
-| *motion*, ellipse, mask at 0 | 0.997, 0.995 | 0.997, 0.995 | 0.9997, 0.9981 | the same |
-| *occluder*, ellipse, box at 8 | 0.955, 0.718 | 0.955, 0.718 | 1.0, 1.0 | 1.0, 0.9997 |
-| *occluder*, square, mask at 8 | 0.877, 0.088 | 0.877, 0.088 | 0.9999, 0.9994 | the same |
-| *occluder*, ellipse, mask at 0 | 0.572, 0 | 0.572, 0 | 0.9997, 0.9984 | the same |
+| Object | IoU with ground truth, server | IoU with ground truth, browser | Agreement with the server |
+| --- | --- | --- | --- |
+| *motion*, ellipse, box at 8 | 0.968, 0.933 | 0.968, 0.933 | 1.0, 1.0 |
+| *motion*, square, mask at 8 | 0.999, 0.999 | 0.999, 0.999 | 1.0, 0.9996 |
+| *motion*, ellipse, mask at 0 | 0.997, 0.995 | 0.997, 0.995 | 0.9998, 0.9989 |
+| *occluder*, ellipse, box at 8 | 0.955, 0.718 | 0.955, 0.718 | 1.0, 1.0 |
+| *occluder*, square, mask at 8 | 0.877, 0.088 | 0.877, 0.088 | 0.9999, 0.9994 |
+| *occluder*, ellipse, mask at 0 | 0.572, 0 | 0.572, 0 | 0.9997, 0.9984 |
+
+The masks behind the two box rows also agreed with the server's to an IoU of 1.0 on every frame. In
+the last row, both sides answered nothing on 5 of the 16 frames, 11 to 15, where the object is lost;
+those count as full agreement, and the mean over the other 11 frames is 0.9995. No other row has such
+a frame.
 
 The two runs of each provider differed in no pixel. The browser loses the occluded objects on the
 same frames as the server: [that limit](../backend/model-admission.md#sam-21-mask-propagation) is the
 model's.
 
-IoU is a loose test of a port, so two stricter numbers were recorded beside the gates. The
+IoU is a loose test of a port, so stricter numbers were recorded beside the gates. The
 preprocessed first frame matched the server processor's to 2.4e-7. For the ellipse seeded on frame 0
 in *motion*, the mask logits of all 16 frames were within 2.8e-3 (WebGPU) and 1.0e-3 (WebAssembly) of
-`host_loop.py` on ONNX Runtime Python, with no mask pixel different.
+`host_loop.py` on ONNX Runtime Python, with no pixel of the 256 px mask different. Every browser mask
+equals its own logits resized to the frame by PyTorch the way the server does it, pixel for pixel.
 
 ### Latency with a growing memory bank
 
 The bank holds only the memories that exist, so the input of `memory_attention` grows until it has 7
-memories. Medians in milliseconds over the second run, upload and read-back included:
+memories. Medians in milliseconds, first run then second, upload and read-back included:
 
 | Provider | `vision_encoder` | `mask_decoder` | `memory_encoder` | `memory_attention`, 1 memory | 4 memories | 7 memories |
 | --- | --- | --- | --- | --- | --- | --- |
-| WebGPU | 77 | 38 | 10 | 35 | 63 | 113 |
-| WebAssembly, 4 threads | 2,631 | 44 | 107 | 1,384 | 3,182 | 4,067 |
+| WebGPU | 108, 94 | 69, 61 | 18, 15 | 45, 35 | 87, 85 | 156, 146 |
+| WebAssembly, 4 threads | 8,418, 7,184 | 119, 118 | 330, 310 | 3,621, 3,037 | 6,106, 5,886 | 7,553, 8,463 |
 
-In the first WebGPU run, the very first `memory_attention` took 132 ms against 30 ms for later ones of
-that shape; most other new shapes cost little extra. The machine was busy with other work: the
-WebAssembly times at 7 memories ranged from 3.5 to 7.2 s, so read them as an order of magnitude. WebAssembly gives the right masks at a speed that does not
-suit interactive use.
+With 7 memories, `memory_attention` took 133 to 253 ms in the first WebGPU run and 128 to 435 ms in
+the second, where the 435 ms was one step on its own; the next slowest took 189 ms. On WebAssembly it
+took 4.8 to 11.5 s and then 4.9 to 12.7 s. The very first WebGPU call took 100 ms, against 42 ms for
+later ones of that shape.
+
+**These timings are not a benchmark.** The machine was running unrelated work throughout. An earlier
+measurement under a lighter load gave 0.24 s for a full-bank frame on WebGPU and 7.5 s on WebAssembly,
+where these runs gave 0.31 to 0.35 s and 16 to 17 s, and one WebGPU measurement under a heavier load
+gave 0.48 to 0.73 s. What holds across them is the
+order of magnitude: WebAssembly gives the right masks at a speed that does not suit interactive use.
 
 ### What the comparison does not cover
 
@@ -299,6 +313,8 @@ suit interactive use.
 - A generated clip of 16 frames. No real footage was run, and more than 15 object pointers never
   occurred, so the cap of 16 was not reached.
 - Point seeds, several seeded frames for one object, and corrections on a tracked frame.
+- Where operators ran. ONNX Runtime may place some of a WebGPU session's operators on the CPU, and
+  placement was not recorded.
 - The package's worker, cancelling, memory held or released, and the download of 191 MB.
 - Hiera-Tiny only, in fp32.
 

@@ -1,11 +1,11 @@
 """Do the exported SAM 2.1 graphs track as well in a browser as the server's admitted driver?
 
-The clip, the seeds and the gates are the ones `facebook/sam2.1-hiera-tiny` was admitted on for
-mask propagation, imported from `scripts/verify_real_propagation.py`. The reference is the shipped
-driver, `LocalSam2VideoProvider`, on that checkpoint. The browser side is `host_loop.mjs` around
-the graphs `export.py` wrote, in Chrome, twice per provider with sessions and embeddings of its own
-each time, on one page and one ONNX Runtime instance. WebGPU needs a visible window: closing it
-ends the run.
+The clip, the seeds and the IoU thresholds are the ones `facebook/sam2.1-hiera-tiny` was admitted on
+for mask propagation, imported from `scripts/verify_real_propagation.py`. The reference is the
+shipped driver, `LocalSam2VideoProvider`, on that checkpoint. The browser side is `host_loop.mjs`
+around the graphs `export.py` wrote, in Chrome, twice per provider with sessions and embeddings of
+its own each time, on one page and one ONNX Runtime instance. WebGPU needs a visible window: closing
+it ends the run.
 
 A provider is a `go` when all of these hold and a `no-go` otherwise, or `incomplete` when the
 browser went away before it reported, which says nothing about the graphs:

@@ -126,8 +126,8 @@ above 0.99 on this clip while its logits move by more than 20.
 `host_loop.mjs` is the JavaScript port of `host_loop.py`, with the pixel work the server's processor
 does around it: the frame and seed-mask resize, and the lift of `low_res_mask` to the frame.
 `quality.py` runs it in Chrome on ONNX Runtime Web and compares its masks with the server's admitted
-SAM 2.1 driver, on the clip, the seeds and the gates that driver was admitted with. The gates and
-the measured result are in
+SAM 2.1 driver, on the clip, the seeds and the IoU thresholds that driver was admitted with. It does
+not repeat the admission's other checks. The gates and the measured result are in
 [the evaluation page](../../../docs/content/architecture/frontend/temporal-onnx-browser-evaluation.md#mask-quality-against-the-server-driver).
 
 ```bash
