@@ -330,6 +330,8 @@ The plan carries `can_create`, `asset_count` (the whole selection), `batches` (`
 - A stale or altered token is refused as it is [everywhere else](analytics.md#evidence-revisions-and-selection-tokens). No
   release is written.
 
+In the browser this is *Correct selection* in the [Analytics view](analytics.md#the-browser-view).
+
 The decision record is
 [A selection is corrected per original batch](architecture/decisions/a-selection-is-corrected-per-original-batch.md).
 

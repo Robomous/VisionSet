@@ -333,6 +333,9 @@ instead, so the Overview never loses its way to it.
   open is the sheet's own state. *Open in Analytics* opens the version the view was saved for and
   hands the view its starting state once, so coming back to that version later starts afresh. The
   address does not change.
+- **A created correction opens where every batch does.** *Correct selection*, in the Analytics
+  gallery, is a dialog over the page; *Open batch* on what it created leaves for the Overview's
+  batch panel (`?batch=`).
 - **The project's identity is the open-project tab, not a line above the content.** The tab
   across the top already names the project, so no eyebrow line carries the name or an
   active-version chip over the content. The schema version shows where it is used — in the

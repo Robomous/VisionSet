@@ -571,9 +571,17 @@ first, and *Check 50 more* continues; until every bar is loaded and checked it s
 bars*, *not in the bars checked* or *not in the bars shown*, never a bare count. An answer
 the server cannot give says why in a sentence (*Labels per split cannot be measured here*), a stale
 one offers *Measure again*, and a selection the dataset has moved past says so in words and measures
-again. Analytics only read: the one action offered is the working copy's *Remove from dataset* on
-the picked asset, the wall's own dialog and service. No other review action has a service that takes
-an analytics selection, so none is offered.
+again. Analytics only read, but for two actions. The working copy's *Remove from dataset* acts on the
+picked asset, through the wall's own dialog and service. *Correct selection*, in the gallery's head,
+sends everything the gallery shows to [correction](batches.md#correcting-an-analytics-selection), from
+the working copy or a release.
+
+Its dialog suggests a name and shows the server's plan for it: each batch to create with its final
+name, the batch it corrects and its assets, and what is left out by reason. Typing asks once the name
+is still; until its plan arrives the earlier one is dimmed and cannot be confirmed. The dialog keeps
+the selection it was opened for. Afterwards it lists what was created and left out, with a link to
+each batch. The action is disabled, with its reason, while an answer is being measured, when the
+answer has no selection, and on the embedding map, whose report has no selection token.
 
 ### The embedding map
 

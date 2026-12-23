@@ -2,8 +2,8 @@
 
 Status: **accepted** ([#2027](https://github.com/Robomous/VisionSet/issues/2027)). In force in
 `kernel/domain/correction.py`, `CorrectionService` and the
-[correction of a selection](../../batches.md#correcting-an-analytics-selection) on REST, the CLI
-and MCP.
+[correction of a selection](../../batches.md#correcting-an-analytics-selection) on REST, the CLI,
+MCP and the browser.
 
 An analytics selection is made over a dataset or a release, so its assets can come from several
 batches. A correction batch corrects exactly one completed batch and records it in
