@@ -13,15 +13,17 @@ export const loadChromium = async (scratch) => {
   }
 };
 
-/** Headed for WebGPU: headless Chromium exposes no adapter on the machine measured. */
-export const launchChrome = (chromium, { headless = false } = {}) =>
+/** X11, because Chrome 145 never finished starting on the Wayland session measured. */
+export const launchChrome = (chromium, { headless = false, env } = {}) =>
   chromium.launch({
     channel: "chrome",
     headless,
+    env,
     args: [
       "--enable-unsafe-webgpu",
       "--enable-features=Vulkan,WebGPU",
       "--use-angle=vulkan",
       "--ignore-gpu-blocklist",
+      "--ozone-platform=x11",
     ],
   });

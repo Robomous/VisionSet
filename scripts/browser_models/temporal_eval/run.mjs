@@ -3,6 +3,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { launchChrome, loadChromium } from "./chrome.mjs";
+import { launchFirefox } from "./firefox.mjs";
 import { analyzeModel, parseCpuOperators, parseWebgpuOperators } from "./onnx_ops.mjs";
 import { startServer } from "./server.mjs";
 
@@ -19,6 +20,10 @@ const USAGE = `usage: node run.mjs --scratch <dir> --graphs <dir> [options]
   --runs <n>             timed runs after one warm-up, default 5
   --seed <n>             seed of the input generator, default 1742
   --threads <n>          WebAssembly threads, default min(4, ceil(hardwareConcurrency / 2))
+  --browser <name>       chrome (default) or firefox, the stable build installed on this machine
+  --headless             open no window
+  --gpu-device-id <hex>  chrome with --headless: the only PCI device id the Vulkan loader offers, e.g. 0x2786
+  --timeout <s>          give up on Firefox after this long, default 1800
   --out <file>           also write the JSON report here
 `;
 
@@ -40,6 +45,10 @@ const { values } = parseArgs({
     runs: { type: "string", default: "5" },
     seed: { type: "string", default: "1742" },
     threads: { type: "string" },
+    browser: { type: "string", default: "chrome" },
+    headless: { type: "boolean", default: false },
+    "gpu-device-id": { type: "string" },
+    timeout: { type: "string", default: "1800" },
     out: { type: "string" },
   },
 });
@@ -48,6 +57,12 @@ if (!values.scratch || !values.graphs) {
   console.error(USAGE);
   process.exit(2);
 }
+
+if (!["chrome", "firefox"].includes(values.browser)) fail(2, `--browser is chrome or firefox, got "${values.browser}"`);
+const gpu = values["gpu-device-id"];
+if (gpu && !/^0x[0-9a-f]{4}$/i.test(gpu)) fail(2, `--gpu-device-id expects 0x and four hex digits, got "${gpu}"`);
+if (gpu && values.browser === "firefox") fail(2, "--gpu-device-id works with chrome only: Firefox kept its own choice of GPU");
+const env = gpu ? { ...process.env, VK_LOADER_DEVICE_ID_FILTER: gpu } : process.env;
 
 const scratch = path.resolve(values.scratch);
 const ortDist = path.join(scratch, "node_modules", "onnxruntime-web", "dist");
@@ -96,31 +111,56 @@ const config = {
   seed: Number(values.seed) >>> 0,
   threads: values.threads ? Number(values.threads) : undefined,
   dims,
+  powerPreference: "high-performance",
   reference: Boolean(values.reference),
   dumpInputs: Boolean(values["dump-inputs"]),
 };
 
-const chromium = await loadChromium(scratch).catch((e) => fail(2, e.message));
+const mounts = { ort: ortDist, graphs: values.graphs, ref: values.reference };
+const serve = (extra) =>
+  startServer({ mounts, dumpDir: values["dump-inputs"], manifest: { graphs: graphNames }, ...extra });
+const { headless } = values;
 
-const server = await startServer({
-  mounts: { ort: ortDist, graphs: values.graphs, ref: values.reference },
-  dumpDir: values["dump-inputs"],
-  manifest: { graphs: graphNames },
-});
+const inChrome = async () => {
+  const chromium = await loadChromium(scratch).catch((e) => fail(2, e.message));
+  const server = await serve();
+  const browser = await launchChrome(chromium, { headless, env });
+  try {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => console.error(`page error: ${error.message}`));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => window.harnessReady === true, null, { timeout: 60000 });
+    return await page.evaluate((c) => window.runHarness(c), config);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+};
 
-const browser = await launchChrome(chromium);
+const inFirefox = async () => {
+  let onReport;
+  const reported = new Promise((resolve) => {
+    onReport = resolve;
+  });
+  const server = await serve({ config, onReport });
+  const browser = await launchFirefox(`http://127.0.0.1:${server.address().port}/?auto`, { headless, env });
+  let timer;
+  const expired = new Promise((resolve) => {
+    timer = setTimeout(resolve, Number(values.timeout) * 1000, { fatal: `no report after ${values.timeout} s` });
+  });
+  const died = browser.exited.then(() => ({ fatal: "Firefox exited before it reported" }));
+  try {
+    return await Promise.race([reported, died, expired]);
+  } finally {
+    clearTimeout(timer);
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+};
 
-let report;
-try {
-  const page = await browser.newPage();
-  page.on("pageerror", (error) => console.error(`page error: ${error.message}`));
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.waitForFunction(() => window.harnessReady === true, null, { timeout: 60000 });
-  report = await page.evaluate((c) => window.runHarness(c), config);
-} finally {
-  await browser.close();
-  server.close();
-}
+const report = await (values.browser === "firefox" ? inFirefox() : inChrome());
+if (report.fatal) fail(1, report.fatal);
 
 report.coverage = coverage;
 const text = JSON.stringify(report, null, 2);
