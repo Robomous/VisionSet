@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isInferenceRuntimeError } from "../errors.js";
+import { DEFAULT_SEQUENCE_LIMITS } from "../models/sequence.js";
 import { createEfficientSamRuntime, createSam21SequenceRuntime } from "./index.js";
 
 interface PostedMessage {
@@ -54,6 +55,14 @@ function modelLoadOf(worker: FakeWorker): { encoder: Uint8Array; decoder: Uint8A
   return entry.message as unknown as { encoder: Uint8Array; decoder: Uint8Array };
 }
 
+const sequenceGraphs = () => ({
+  visionEncoder: Uint8Array.of(1),
+  maskPrompt: Uint8Array.of(2),
+  maskDecoder: Uint8Array.of(3),
+  memoryEncoder: Uint8Array.of(4),
+  memoryAttention: Uint8Array.of(5),
+});
+
 afterEach(() => {
   FakeWorker.instances.length = 0;
   vi.unstubAllGlobals();
@@ -104,13 +113,7 @@ describe("createEfficientSamRuntime", () => {
 describe("createSam21SequenceRuntime", () => {
   it("loads each graph into its own slot and transfers all five", () => {
     vi.stubGlobal("Worker", FakeWorker);
-    const graphs = {
-      visionEncoder: Uint8Array.of(1),
-      maskPrompt: Uint8Array.of(2),
-      maskDecoder: Uint8Array.of(3),
-      memoryEncoder: Uint8Array.of(4),
-      memoryAttention: Uint8Array.of(5),
-    };
+    const graphs = sequenceGraphs();
 
     createSam21SequenceRuntime({ policy: "wasm-only", ...graphs });
 
@@ -118,7 +121,43 @@ describe("createSam21SequenceRuntime", () => {
     const load = worker.posted.find(
       (posted) => (posted.message as { kind: string }).kind === "sequence-load",
     );
-    expect(load?.message).toMatchObject({ graphs });
+    expect(load?.message).toMatchObject({ graphs, limits: DEFAULT_SEQUENCE_LIMITS });
     expect(load?.transfer).toEqual(Object.values(graphs).map((bytes) => bytes.buffer));
+  });
+
+  it("keeps the default of every limit the host does not state", () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    createSam21SequenceRuntime({ policy: "wasm-only", ...sequenceGraphs(), limits: { maxFrames: 7 } });
+    const load = FakeWorker.instances[0]!.posted.find(
+      (posted) => (posted.message as { kind: string }).kind === "sequence-load",
+    );
+    expect(load?.message).toMatchObject({ limits: { ...DEFAULT_SEQUENCE_LIMITS, maxFrames: 7 } });
+  });
+
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 53])("refuses %s as any limit, before a worker starts", (value) => {
+    vi.stubGlobal("Worker", FakeWorker);
+    for (const name of ["maxFrames", "maxFramePixels", "maxMemoryBytes"]) {
+      const start = () =>
+        createSam21SequenceRuntime({ policy: "wasm-only", ...sequenceGraphs(), limits: { [name]: value } });
+      expect(start).toThrow(RangeError);
+      expect(start).toThrow(name);
+    }
+    expect(FakeWorker.instances).toHaveLength(0);
+  });
+
+  it("requires WebGPU unless WebAssembly is asked for, and never takes a policy that mixes them", () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const start = (policy?: string) => () =>
+      createSam21SequenceRuntime({ policy: policy as "wasm-only", ...sequenceGraphs() });
+    expect(start()).toThrow(expect.objectContaining({ code: "webgpu-unavailable" }));
+    expect(start("prefer-webgpu")).toThrow(RangeError);
+    expect(FakeWorker.instances).toHaveLength(0);
+
+    vi.stubGlobal("navigator", { gpu: {}, hardwareConcurrency: 1 });
+    start()();
+    expect(FakeWorker.instances[0]!.posted[0]!.message).toMatchObject({
+      kind: "configure",
+      providers: ["webgpu"],
+    });
   });
 });

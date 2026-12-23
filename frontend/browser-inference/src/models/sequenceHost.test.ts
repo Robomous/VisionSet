@@ -2,10 +2,18 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { isInferenceRuntimeError } from "../errors.js";
+import { InferenceRuntimeError, isInferenceRuntimeError } from "../errors.js";
 import type { PixelImage } from "./promptable.js";
 import { SAM21_GRAPHS, selectPointers, type Sam21Graphs } from "./sam21.js";
-import { sequenceStepAt, sequenceStepCount, type SequenceRequest, type SequenceSeed } from "./sequence.js";
+import {
+  DEFAULT_SEQUENCE_LIMITS,
+  sequenceStepAt,
+  sequenceStepCount,
+  type SequenceLimits,
+  type SequenceRequest,
+  type SequenceSeed,
+} from "./sequence.js";
+import { peakMemoryBytes } from "./sequenceBudget.js";
 import { createSequenceHost, type SequenceHost, type SequenceStepAnswer } from "./sequenceHost.js";
 import type { ModelSessionFactory, ModelTensor } from "./session.js";
 
@@ -86,6 +94,8 @@ interface Fake {
   released: number;
   beforeRun: ((graph: Graph) => void) | null;
   refuseToCreate: Graph | null;
+  /** Changes what a graph answers, or drops an output by answering `null`. */
+  answerWith: ((graph: Graph, name: string, data: Float32Array) => Float32Array | null) | null;
 }
 
 function fake(): Fake {
@@ -96,6 +106,7 @@ function fake(): Fake {
     released: 0,
     beforeRun: null,
     refuseToCreate: null,
+    answerWith: null,
     factory: {
       async create(bytes) {
         const graph = SAM21_GRAPHS[bytes[0]!]!;
@@ -113,13 +124,19 @@ function fake(): Fake {
               pointers: feeds.object_pointer_offsets?.data.length ?? 0,
             });
             const answer: Record<string, ModelTensor> = {};
-            outputsOf(graph, given).forEach((tensor, i) => {
+            outputsOf(graph, given).forEach((made, i) => {
+              const name = Object.keys(outputs)[i]!;
+              const data = state.answerWith
+                ? state.answerWith(graph, name, made.data as Float32Array)
+                : made.data;
+              if (data === null) return;
+              const tensor = { ...made, data };
               const tracked: ModelTensor = {
                 ...tensor,
                 dispose: () => expect(live.delete(tracked)).toBe(true),
               };
               live.add(tracked);
-              answer[Object.keys(outputs)[i]!] = tracked;
+              answer[name] = tracked;
             });
             return answer;
           },
@@ -151,9 +168,11 @@ function pointAt(objectId: string, frame: number): SequenceSeed {
   return { objectId, frame, prompt: { kind: "points", positive: [[2, 2]], negative: [] } };
 }
 
-async function loadedHost(f: Fake): Promise<SequenceHost> {
-  const host = createSequenceHost(f.factory);
+/** A host whose load probe has run and been forgotten, so `f` holds only what a test does. */
+async function loadedHost(f: Fake, limits: Partial<SequenceLimits> = {}): Promise<SequenceHost> {
+  const host = createSequenceHost(f.factory, { ...DEFAULT_SEQUENCE_LIMITS, ...limits });
   await host.load(GRAPHS);
+  f.calls.length = 0;
   return host;
 }
 
@@ -408,5 +427,133 @@ describe("one session at a time", () => {
 describe("the pointer bank", () => {
   it("scales offsets by the clip length, up to sixteen frames", () => {
     expect(selectPointers(3, 0, [1, 2], 4)).toEqual({ frames: [0, 2, 1], offsets: [1, 1 / 3, 2 / 3] });
+  });
+});
+
+describe("the load probe", () => {
+  it("runs every graph once before anything is asked of it, and keeps nothing", async () => {
+    const f = fake();
+    await createSequenceHost(f.factory).load(GRAPHS);
+    expect(f.calls.map((call) => call.graph).sort()).toEqual([...SAM21_GRAPHS].sort());
+    expect(f.live.size).toBe(0);
+    expect(f.released).toBe(0);
+  });
+
+  const failures: Record<string, (f: Fake, graph: Graph) => void> = {
+    "does not run": (f, graph) => {
+      f.beforeRun = (running) => {
+        if (running === graph) throw new Error("requires f16");
+      };
+    },
+    "answers without an output": (f, graph) => {
+      f.answerWith = (running, _, data) => (running === graph ? null : data);
+    },
+    "answers something that is not a number": (f, graph) => {
+      f.answerWith = (running, _, data) =>
+        running === graph ? data.map((value, at) => (at === data.length - 1 ? NaN : value)) : data;
+    },
+  };
+
+  it.each(
+    Object.keys(failures).flatMap((how) => SAM21_GRAPHS.map((graph) => [graph, how] as const)),
+  )("refuses a model whose %s %s, and releases all of it", async (graph, how) => {
+    const f = fake();
+    failures[how]!(f, graph);
+    const host = createSequenceHost(f.factory);
+    const error = await host.load(GRAPHS).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "graph-not-runnable" });
+    expect((error as Error).message).toContain(graph);
+    if (how === "does not run") expect((error as Error).cause).toEqual(new Error("requires f16"));
+    expect(f.live.size).toBe(0);
+    expect(f.released).toBe(5);
+  });
+
+  it("does not blame a graph for a device that was lost under it", async () => {
+    const f = fake();
+    f.beforeRun = () => {
+      throw new InferenceRuntimeError("device-lost");
+    };
+    expect(await codeOf(() => createSequenceHost(f.factory).load(GRAPHS))).toBe("device-lost");
+  });
+});
+
+describe("the memory budget", () => {
+  const PER_FRAME = { memory: 16, pointer: 12 };
+  const maskAt = (objectId: string, frame: number): SequenceSeed => ({
+    objectId,
+    frame,
+    prompt: { kind: "mask", mask: seedMask },
+  });
+  const boxAt = (objectId: string, frame: number): SequenceSeed => ({
+    objectId,
+    frame,
+    prompt: { kind: "box", box: [1, 1, 4, 4] },
+  });
+  const clips: Record<string, SequenceRequest> = {
+    "one frame": { ...SIZE, frameCount: 1, seeds: [pointAt("a", 0)] },
+    "a short clip": { ...SIZE, frameCount: 4, seeds: [boxAt("a", 1)] },
+    "a forward clip": { ...SIZE, frameCount: 24, seeds: [pointAt("a", 0)] },
+    "a backward clip": { ...SIZE, frameCount: 24, seeds: [maskAt("a", 23)] },
+    "a clip seeded in the middle": { ...SIZE, frameCount: 40, seeds: [boxAt("a", 20)] },
+    "objects seeded apart": {
+      ...SIZE,
+      frameCount: 30,
+      seeds: [pointAt("a", 25), maskAt("b", 3), boxAt("c", 14)],
+    },
+  };
+
+  it.each(Object.entries(clips))(
+    "is known before the first frame of %s, to the byte",
+    { timeout: 60_000 },
+    async (_, request) => {
+      const f = fake();
+      const host = await loadedHost(f);
+      host.open("s", request);
+      const answers = await runAll(host, request);
+      const most = Math.max(...answers.map((answer) => answer.memoryBytes));
+      expect(peakMemoryBytes(request, PER_FRAME)).toBe(most);
+
+      const exact = await loadedHost(fake(), { maxMemoryBytes: most });
+      exact.open("s", request);
+      const short = await loadedHost(fake(), { maxMemoryBytes: most - 1 });
+      expect(await codeOf(() => short.open("s", request))).toBe("budget-exceeded");
+      expect(await codeOf(() => short.step("s", 0, frameOf(0), never))).toBe("session-superseded");
+    },
+  );
+
+  it("counts a mask seed at the model's own resolution, and refuses it without encoding it", async () => {
+    const host = await loadedHost(fake(), { maxMemoryBytes: 4 * 1024 * 1024 });
+    const request = { ...SIZE, frameCount: 1, seeds: [maskAt("a", 0)] };
+    host.open("s", request);
+    const two = { ...request, frameCount: 2, seeds: [maskAt("a", 0), maskAt("b", 0)] };
+    const error = await Promise.resolve()
+      .then(() => host.open("s", two))
+      .catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "budget-exceeded" });
+    const needed = 2 * (4 * 1024 * 1024 + PER_FRAME.memory + PER_FRAME.pointer);
+    expect((error as Error).message).toContain(`${needed} bytes`);
+    expect((error as Error).message).toContain("maxMemoryBytes is 4194304");
+  });
+
+  it("leaves a session without seeds when its new ones need too much", async () => {
+    const f = fake();
+    const host = await loadedHost(f, { maxMemoryBytes: 200 });
+    const seeds = [pointAt("a", 0)];
+    host.open("s", { ...SIZE, frameCount: 3, seeds });
+    await host.step("s", 0, frameOf(0), never);
+    const many = ["a", "b", "c"].map((id) => pointAt(id, 0));
+    expect(await codeOf(() => host.setSeeds("s", many))).toBe("budget-exceeded");
+    expect(f.live.size).toBe(0);
+    expect(await codeOf(() => host.step("s", 0, frameOf(0), never))).toBe("prompt-rejected");
+    host.setSeeds("s", seeds);
+    await host.step("s", 0, frameOf(0), never);
+  });
+
+  it("holds the worker to the frame limits too, at the limit and past it", async () => {
+    const host = await loadedHost(fake(), { maxFrames: 3, maxFramePixels: 30 });
+    const request = { ...SIZE, frameCount: 3, seeds: [pointAt("a", 0)] };
+    host.open("s", request);
+    expect(await codeOf(() => host.open("s", { ...request, frameCount: 4 }))).toBe("budget-exceeded");
+    expect(await codeOf(() => host.open("s", { ...request, width: 7 }))).toBe("budget-exceeded");
   });
 });

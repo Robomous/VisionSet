@@ -400,3 +400,28 @@ describe("configuration", () => {
     expect((await rejection(runtime.ready())).code).toBe("worker-initialization-failed");
   });
 });
+
+describe("a lost device", () => {
+  it("ends the runtime: everything pending or asked later fails with it, and nothing is restarted", async () => {
+    const { runtime, reply, idsOf, posted, terminations } = harness();
+    const running = runtime.run("graph", { x: tensor(1) });
+    const queued = runtime.run("graph", { x: tensor(2) });
+    reply({ kind: "error", id: idsOf("run")[0]!, code: "device-lost", message: "gone" });
+    expect((await rejection(running)).code).toBe("device-lost");
+    expect((await rejection(queued)).code).toBe("device-lost");
+    const before = posted.length;
+    expect((await rejection(runtime.loadGraph(Uint8Array.of(1)))).code).toBe("device-lost");
+    expect(posted).toHaveLength(before);
+    expect(terminations()).toBe(1);
+  });
+
+  it("is the only failure of one operation that does", async () => {
+    const { runtime, reply, idsOf, terminations } = harness();
+    for (const code of ["budget-exceeded", "graph-not-runnable", "runtime-execution-failed"] as const) {
+      const running = runtime.run("graph", { x: tensor(1) });
+      reply({ kind: "error", id: idsOf("run").at(-1)!, code, message: "no" });
+      expect((await rejection(running)).code).toBe(code);
+    }
+    expect(terminations()).toBe(0);
+  });
+});

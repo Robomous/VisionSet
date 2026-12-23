@@ -40,6 +40,7 @@ vi.mock("onnxruntime-web/webgpu", () => {
   );
 
   return {
+    env: { webgpu: {} },
     InferenceSession: { create },
     Tensor: FakeOrtTensor,
   };

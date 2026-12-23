@@ -27,6 +27,11 @@
  *
  * `session-superseded` is the sequence layer's: the session, or the run of it, that this call
  * belonged to was replaced or closed. The runtime is still good and a new session can be opened.
+ *
+ * `budget-exceeded` is a limit the host set, refused before the work starts. `graph-not-runnable`
+ * is a graph that loaded and then could not answer once on this device, which other bytes will not
+ * fix. `device-lost` is the GPU going away; like `worker-crashed` it ends the runtime, and a host
+ * that wants to go on starts another one.
  */
 export type InferenceRuntimeErrorCode =
   | "unsupported-runtime"
@@ -38,6 +43,9 @@ export type InferenceRuntimeErrorCode =
   | "prompt-rejected"
   | "image-superseded"
   | "session-superseded"
+  | "budget-exceeded"
+  | "graph-not-runnable"
+  | "device-lost"
   | "cancelled"
   | "disposed";
 
@@ -60,6 +68,9 @@ const DEFAULT_MESSAGE: Readonly<Record<InferenceRuntimeErrorCode, string>> = {
     "The prepared image this refers to is no longer the one the runtime holds; prepare it again.",
   "session-superseded":
     "The sequence session or run this belongs to was replaced or closed; open or start another.",
+  "budget-exceeded": "This needs more than the limits this runtime was given.",
+  "graph-not-runnable": "The model's graphs loaded, but they do not run on this device.",
+  "device-lost": "The GPU device was lost and this runtime can no longer be used; start another.",
   cancelled: "The operation was cancelled by its caller.",
   disposed: "The runtime was disposed while this operation was outstanding.",
 };

@@ -39,7 +39,9 @@ export type {
 } from "./models/promptable.js";
 
 export type {
+  SequenceExecutionPolicy,
   SequenceFrameResult,
+  SequenceLimits,
   SequenceObjectResult,
   SequencePrompt,
   SequenceRequest,
@@ -47,6 +49,7 @@ export type {
   SequenceSegmentationRuntime,
   SequenceSession,
 } from "./models/sequence.js";
+export { DEFAULT_SEQUENCE_LIMITS } from "./models/sequence.js";
 
 /**
  * The public slice of `EFFICIENT_SAM_TI`: `maxPoints`, because a caller sizing a prompt

@@ -2,7 +2,12 @@ import type { ExecutionProvider } from "./capabilities.js";
 import type { InferenceRuntimeErrorCode } from "./errors.js";
 import type { EmbeddingKey, PointPrompt } from "./models/promptable.js";
 import type { Sam21Graphs } from "./models/sam21.js";
-import type { SequenceObjectResult, SequenceRequest, SequenceSeed } from "./models/sequence.js";
+import type {
+  SequenceLimits,
+  SequenceObjectResult,
+  SequenceRequest,
+  SequenceSeed,
+} from "./models/sequence.js";
 
 /**
  * Correlates one worker request with its one reply, and nothing else.
@@ -98,7 +103,12 @@ export type ToWorker =
       readonly generation: number;
       readonly prompt: PointPrompt;
     }
-  | { readonly kind: "sequence-load"; readonly id: OperationId; readonly graphs: Sam21Graphs }
+  | {
+      readonly kind: "sequence-load";
+      readonly id: OperationId;
+      readonly graphs: Sam21Graphs;
+      readonly limits: SequenceLimits;
+    }
   | {
       readonly kind: "sequence-open";
       readonly id: OperationId;
@@ -173,6 +183,7 @@ export type FromWorker =
       readonly completed: number;
       readonly total: number;
       readonly objects: readonly SequenceObjectResult[];
+      readonly memoryBytes: number;
     }
   | { readonly kind: "sequence-closed"; readonly id: OperationId };
 
