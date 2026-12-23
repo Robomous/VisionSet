@@ -73,12 +73,14 @@ provider injects the host runtime and `useBrowserInferenceRuntime()` returns
 `@visionset/browser-inference` in `data/browserInference/BrowserInferenceRuntime.ts`
 and supplies it from `OssSession.tsx`.
 
-The port is four members wide, and it is an *execution* contract rather than a catalog: the two
+The port is small, and it is an *execution* contract rather than a catalog: the two
 required members - `listTargets` and `executorFor` - are only about asking a model that can
-already answer. The two added since are optional, which is what let them arrive without
-breaking a host implementing the older interface: `listAcquisitions?()`, which names models this
-device could run once their bytes are fetched, and `setActiveAsset?()`, which tells the runtime
-which asset is on screen so an executor's staleness checks have something to check against. That
+already answer. Those added since are optional, which is what let them arrive without
+breaking a host implementing the older interface: `modelCatalog?`, what this host can fetch,
+start or remove; `listAcquisitions?()`, which names models this
+device could run once their bytes are fetched; `setActiveAsset?()`, which tells the runtime
+which asset is on screen so an executor's staleness checks have something to check against; and
+`unavailableReason?()`, why this browser can run nothing, in words a person reads. That
 is exactly how
 [browser inference is host-injected](../decisions/browser-inference-is-host-injected.md) says
 the interface is grown - the published shape means a new **required** member would break every
@@ -120,9 +122,9 @@ and browser suggestions. A `SuggestionRequest` identifies the asset, prompt
 points in placement order, accepted geometry kinds, and adjustment values.
 The executor binds the request to a server connection or browser target.
 
-`useServerSuggestionExecutor()` posts to `/inference/suggest` and returns `null`
-when no connection is usable. The panel renders the blocker from
-`usableConnection()`. For an active browser target, the host supplies an executor
+`useServerSuggestionExecutor()` returns a function from a cleared connection id to an
+executor that posts to `/inference/suggest`. When no connection is usable, the panel
+renders the blocker from `usableConnection()`. For an active browser target, the host supplies an executor
 through `executorFor()`. It reads the displayed image through the active-asset
 lease and adapts the local model output to the same result type.
 
@@ -132,6 +134,39 @@ overwrite a fast second one - written once. The editor consumes that promise wit
 two-argument `then(success, failure)` rather than a chained `.catch`, so that only the
 executor's own rejection is read as a refusal and a failure while *reading* a successful answer
 is never dressed up as the model declining to answer.
+
+## Choosing where a model runs
+
+`annotator/suggestTargets.ts` resolves the choice between Backend and Browser, remembered per
+project in this browser.
+
+- **No silent fallback.** A remembered browser model that cannot be asked here is never replaced
+  by the server. The bar says so, a click sends nothing, and the stored choice stays until the
+  person picks again.
+- **Disabled, with the reason.** Browser stays in the list but cannot be chosen when the host gives
+  an `unavailableReason`, when it has no model to offer, or when its list cannot be read.
+- **A host with no runtime** shows no choice at all, as before.
+- **Tracking and propagation** run on the server only. With a runtime wired, both forms show
+  Browser disabled, because no tracking model for the browser is available yet.
+
+An accepted browser suggestion is saved with `suggested_in_browser`, so the label
+[records that it ran there](../decisions/where-a-model-runs-is-not-where-it-came-from.md). The
+claim is fixed when the model is asked, so changing the target before accepting cannot change it.
+
+## Agreeing before images leave
+
+An `http` connection makes the VisionSet server send images to another endpoint.
+`useRemoteConsent()` asks a person before the editor first does that through a connection, naming
+the connection and the endpoint's host.
+
+Every editor hook that sends an image takes a `ClearedConnectionId`, and only `clearanceOf()` makes one, so
+a caller that skips the question does not compile. A `local` connection is always cleared. For any
+other, the answer is kept in this browser with the endpoint it was given for, so a changed endpoint
+asks again. An ask held while the question is open is sent once, or dropped if the image, the
+session, the target or the endpoint has changed.
+
+This guards the editor only. The server does not enforce it, and pre-labeling a batch, the CLI, MCP
+and REST do not ask.
 
 The constraints behind all of this are recorded under
 [Decisions](../decisions/README.md): [a connection is not a

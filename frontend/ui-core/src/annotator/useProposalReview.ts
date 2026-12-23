@@ -12,7 +12,7 @@
  * clears what is shown when it moves, and the in-flight request is aborted.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type RefObject } from "react";
 import { toast } from "sonner";
 import {
   ACCEPT_SELECTED_PROPOSALS,
@@ -60,6 +60,8 @@ import {
 
 import { useConnections, useProposeAnnotations, useProviders, type Connection, type ProposalSet } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
+import { useRemoteConsent } from "../inference/useRemoteConsent";
+import type { ClearedConnectionId } from "../data/remoteSend";
 import type { PreLabelExclusion } from "../screens/queries";
 import { entriesOf } from "../screens/inferenceCatalog";
 import type { GeometryType } from "../screens/queries";
@@ -137,6 +139,8 @@ export interface ProposalReview {
   /** The canvas overrides while candidates are shown, else `undefined`. */
   readonly bindings: readonly Binding[] | undefined;
   readonly hostAction: (name: string) => boolean;
+  /** The question before a first send through an `http` connection. The page renders it. */
+  readonly consent: JSX.Element;
 }
 
 const NO_CONNECTIONS: readonly Connection[] = [];
@@ -330,12 +334,30 @@ export function useProposalReview({
 
   const proposeAnnotations = useProposeAnnotations();
   const acceptProposals = useAcceptProposals(jobId, assetId);
+  const consent = useRemoteConsent({
+    connections: [config.connection, config.outliner, config.poser].filter((one) => one !== undefined),
+    subject: [assetId, key, readOnly, config.withdrawn, config.minimum, config.classGeometries],
+  });
 
   function propose(): void {
     const { connection, outliner, poser, classGeometries } = config;
     if (readOnly || config.withdrawn || acceptingNow.current || connection === undefined || key === null) return;
     const floor = minimumOf(config.minimum);
     if (floor === undefined || Object.keys(classGeometries).length === 0) return;
+    // At most one second stage: choosing an outliner lets go of a pose model, and the reverse.
+    const second = outliner ?? poser;
+    consent.through(second === undefined ? [connection] : [connection, second], "image", ([first, next]) =>
+      send(first, outliner === undefined ? null : (next ?? null), outliner === undefined ? (next ?? null) : null, floor, key),
+    );
+  }
+
+  function send(
+    connectionId: ClearedConnectionId,
+    segmenterConnectionId: ClearedConnectionId | null,
+    poseConnectionId: ClearedConnectionId | null,
+    floor: number | null,
+    key: string,
+  ): void {
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
@@ -347,11 +369,11 @@ export function useProposalReview({
       .mutateAsync({
         jobId,
         assetId,
-        connectionId: connection.id,
-        segmenterConnectionId: outliner?.id ?? null,
-        poseConnectionId: poser?.id ?? null,
+        connectionId,
+        segmenterConnectionId,
+        poseConnectionId,
         task: askedTask(config),
-        classGeometries,
+        classGeometries: config.classGeometries,
         minimumConfidence: floor,
         signal: controller.signal,
       })
@@ -459,6 +481,7 @@ export function useProposalReview({
     accept,
     bindings: state.status === "shown" && !readOnly ? PROPOSAL_REVIEW_BINDINGS : undefined,
     hostAction,
+    consent: consent.dialog,
   };
 }
 

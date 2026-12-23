@@ -14,7 +14,8 @@
  *
  * The panel is a `listbox` of `option`s with `aria-selected` on the chosen one.
  * It opens with focus on the chosen option; ↑/↓ (and Home/End) move it, Enter or
- * Space chooses and closes, Escape closes without choosing. Arrow keys stop at
+ * Space chooses and closes, Escape closes without choosing. A withheld option is
+ * reached like the others and says why in place; choosing it does nothing. Arrow keys stop at
  * the panel (`keepArrows`), so the editor's frame shortcuts never hear them.
  * Closing hands the canvas its keyboard back when a pointer opened the panel,
  * and returns focus to the trigger when the keyboard did
@@ -35,6 +36,8 @@ export interface BarSelectOption<T extends string> {
   readonly description?: string;
   readonly icon: ReactNode;
   readonly testId: string;
+  /** Why it cannot be chosen, said in the description's place. It keeps its focus, so the reason can be reached. */
+  readonly withheld?: string | null;
 }
 
 export interface BarSelectProps<T extends string> {
@@ -76,9 +79,10 @@ export function BarSelect<T extends string>({
     return [...(list.current?.querySelectorAll<HTMLElement>("[role='option']") ?? [])];
   }
 
-  function choose(next: T): void {
+  function choose(option: BarSelectOption<T>): void {
+    if (option.withheld != null) return;
     setOpen(false);
-    if (next !== value) onChange(next);
+    if (option.value !== value) onChange(option.value);
   }
 
   function walk(event: KeyboardEvent<HTMLDivElement>): void {
@@ -136,28 +140,32 @@ export function BarSelect<T extends string>({
         <div ref={list} role="listbox" aria-label={label} onKeyDown={walk} className="flex flex-col gap-0.5">
           {options.map((option) => {
             const chosen = option.value === value;
+            const withheld = option.withheld ?? null;
+            const line = withheld ?? option.description;
             return (
               <div
                 key={option.value}
                 role="option"
                 aria-selected={chosen}
+                aria-disabled={withheld !== null || undefined}
                 tabIndex={-1}
                 data-testid={option.testId}
-                onClick={() => choose(option.value)}
+                onClick={() => choose(option)}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" && event.key !== " ") return;
                   event.preventDefault();
-                  choose(option.value);
+                  choose(option);
                 }}
                 className={cn(
                   "relative flex cursor-default items-start gap-2 rounded-md py-1.5 pr-7 pl-2 text-xs outline-none select-none hover:bg-muted focus-visible:bg-muted focus:bg-muted [&_svg]:size-3.5 [&_svg]:shrink-0",
-                  option.description !== undefined && "py-2",
+                  line !== undefined && "py-2",
+                  withheld !== null && "cursor-not-allowed",
                 )}
               >
-                <span className={cn("text-muted-foreground", option.description !== undefined && "mt-0.5")}>{option.icon}</span>
+                <span className={cn("text-muted-foreground", line !== undefined && "mt-0.5", withheld !== null && "opacity-50")}>{option.icon}</span>
                 <span className="flex flex-col items-start gap-0.5">
-                  <span className="font-medium text-foreground">{option.label}</span>
-                  {option.description !== undefined && <span className="text-muted-foreground">{option.description}</span>}
+                  <span className={cn("font-medium", withheld === null ? "text-foreground" : "text-muted-foreground")}>{option.label}</span>
+                  {line !== undefined && <span className={withheld === null ? "text-muted-foreground" : "text-foreground"}>{line}</span>}
                 </span>
                 {chosen && <Check aria-hidden="true" className="absolute top-2 right-2 text-foreground" />}
               </div>

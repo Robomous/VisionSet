@@ -144,6 +144,11 @@ export interface VisionSetBrowserInferenceRuntime {
   readonly modelCatalog?: BrowserModelCatalog;
   /** Models not yet ready, each with its own explicit `acquire()`. Absent hosts offer none. */
   listAcquisitions?(): readonly BrowserModelAcquisition[];
+  /**
+   * Why this browser can run nothing here, in plain words a person reads, or `null` where it can.
+   * The choice of running in the browser then stays in view, disabled, with this sentence.
+   */
+  unavailableReason?(): string | null;
   /** The displayed asset, or `null` between assets. Feeds the executor's race-safety checks. */
   setActiveAsset?(source: BrowserSuggestionAssetSource | null): void;
 }

@@ -13,6 +13,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { inferenceKeys } from "../data/inferenceQueries";
+import { clearPrefs } from "../data/prefs";
+import type { VisionSetBrowserInferenceRuntime } from "../inference/browserPort";
+import { VisionSetBrowserInferenceProvider } from "../inference/VisionSetBrowserInferenceProvider";
+import { BROWSER_TRACKING_UNAVAILABLE } from "./TrackingTarget";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
@@ -54,6 +58,13 @@ const OTHER_OCCURRENCES = [0, 1, 2].map((position) => ({ id: `other-${position}`
 const OTHER_SEQUENCE: TrackSequence = { sourceId: OTHER_SOURCE, heading: null, name: null, here: [OTHER_OCCURRENCES[1]!], tracks: [], failure: null };
 
 function connection(revision = "main"): Record<string, unknown> {
+  return {
+    ...LOCAL_ROW(revision),
+    ...world.connection,
+  };
+}
+
+function LOCAL_ROW(revision: string): Record<string, unknown> {
   return {
     id: DETECTOR,
     name: "detector",
@@ -150,6 +161,8 @@ interface World {
   refuseLaunch: { status: number; body: { code: string; message: string } } | null;
   refuseAccept: { status: number; body: { code: string; message: string } } | null;
   revision: string;
+  /** What the detector's connection row says instead. */
+  connection: Record<string, unknown>;
   /** While set, an acceptance is held until it settles. */
   acceptGate: Promise<void> | null;
   proposals: typeof PROPOSALS;
@@ -184,7 +197,8 @@ function answer(method: string, path: string): Response {
 }
 
 beforeEach(() => {
-  world = { run: backgroundJob("running"), refuseLaunch: null, refuseAccept: null, revision: "main", acceptGate: null, proposals: PROPOSALS };
+  clearPrefs();
+  world = { run: backgroundJob("running"), refuseLaunch: null, refuseAccept: null, revision: "main", connection: {}, acceptGate: null, proposals: PROPOSALS };
   sent.length = 0;
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -298,6 +312,49 @@ describe("launching a run", () => {
     await userEvent.click(screen.getByTestId("track-run-launch"));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]!.body).toMatchObject({ mode: "detection_association" });
+  });
+
+  it("says where it runs once a browser runtime is wired: Backend, with Browser disabled and why", async () => {
+    const runtime: VisionSetBrowserInferenceRuntime = { listTargets: async () => [], executorFor: () => ({ suggest: () => Promise.reject(new Error("unused")) }) };
+    renderWithData(
+      <VisionSetBrowserInferenceProvider runtime={runtime}>
+        <Harness />
+      </VisionSetBrowserInferenceProvider>,
+    );
+    await openPanel();
+    expect(screen.getByTestId("track-target-server").getAttribute("aria-pressed")).toBe("true");
+    const browser = screen.getByTestId("track-target-browser");
+    expect(browser.getAttribute("aria-disabled")).toBe("true");
+    browser.focus();
+    expect(document.activeElement).toBe(browser);
+    expect(document.getElementById(browser.getAttribute("aria-describedby")!)?.textContent).toBe(`${BROWSER_TRACKING_UNAVAILABLE}.`);
+    await userEvent.click(browser);
+    expect(browser.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("says nothing about where it runs with no browser runtime", async () => {
+    renderWithData(<Harness />);
+    await openPanel();
+    expect(screen.queryByTestId("track-target-server")).toBeNull();
+  });
+
+  it("asks before the frames leave for a detector over HTTP: nothing on decline, one run on agreement", async () => {
+    world.connection = { connection_type: "http", endpoint_url: "https://models.example.com/v1", device: null };
+    renderWithData(<Harness />);
+    await openPanel();
+    await fillRange("0", "4");
+    await waitFor(() => expect(screen.getByTestId("track-run-launch").getAttribute("aria-disabled")).toBeNull());
+    await userEvent.click(screen.getByTestId("track-run-launch"));
+    const dialog = await screen.findByTestId("remote-consent");
+    expect(dialog.textContent).toContain("every frame in the range");
+    expect(dialog.textContent).toContain("detector, at models.example.com");
+    await userEvent.click(screen.getByTestId("remote-consent-decline"));
+    expect(writes()).toEqual([]);
+    expect(screen.queryByTestId("track-run-status")).toBeNull();
+    await userEvent.click(screen.getByTestId("track-run-launch"));
+    await userEvent.click(await screen.findByTestId("remote-consent-agree"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]!.body).toMatchObject({ connection_id: DETECTOR, start: 0, end: 4 });
   });
 
   it("holds a range over 300 frames or not held by the sequence back, in words", async () => {

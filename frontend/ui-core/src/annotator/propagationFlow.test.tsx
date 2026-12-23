@@ -14,10 +14,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { QueryClient } from "@tanstack/react-query";
 
+import { clearPrefs } from "../data/prefs";
+import { VisionSetBrowserInferenceProvider } from "../inference/VisionSetBrowserInferenceProvider";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
-import { ACCEPT_DROPPED, REFRESHING, usePropagationPreviewShapes } from "./SequencePropagation";
+import { inferenceKeys } from "../data/inferenceQueries";
+import { ACCEPT_DROPPED, REFRESHING, REFRESH_NO_CONNECTION, usePropagationPreviewShapes } from "./SequencePropagation";
 import { frameEdited, REFRESH_HISTORY_PENDING, REFRESH_OVERTAKEN, REFRESH_PROPOSE_AGAIN, REFRESH_STALE, type HistoryScope } from "./propagationCorrection";
 import { PROPAGATION_PROSE, propagationDiscarded, propagationLaunched, seedKey, type SeedCandidate } from "./propagationModel";
 import { IDLE_PROPAGATION, ONE_PER_KEYFRAME, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
@@ -85,6 +88,8 @@ function connection(id: string, modelId: string): Record<string, unknown> {
     updated_at: "2026-12-01T00:00:00Z",
   };
 }
+
+const OVER_HTTP = { connection_type: "http", endpoint_url: "https://models.example.com/v1", device: null };
 
 const QUEUED = {
   id: RUN,
@@ -276,6 +281,7 @@ function answer(method: string, path: string, body: unknown, query: URLSearchPar
 }
 
 beforeEach(() => {
+  clearPrefs();
   forget.mockClear();
   world = {
     run: sequenceRun("running", { done: 1, total: 4 }),
@@ -576,6 +582,31 @@ describe("launching a propagation", () => {
     afterSave("/sequence-proposals");
     expect((await screen.findByTestId("propagation-status")).textContent).toBe("Propagating — 1 of 4 frames answered…");
     expect(screen.getByTestId("propagation-progress")).toBeTruthy();
+  });
+
+  it("says where it runs once a browser runtime is wired", async () => {
+    renderWithData(
+      <VisionSetBrowserInferenceProvider runtime={{ listTargets: async () => [], executorFor: () => ({ suggest: () => Promise.reject(new Error("unused")) }) }}>
+        <Harness />
+      </VisionSetBrowserInferenceProvider>,
+    );
+    await openPanel();
+    expect(screen.getByTestId("track-target-server").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("track-target-browser").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("asks before the frames leave for a model over HTTP, ahead of the save, and sends one run on agreement", async () => {
+    world.connections = [{ ...connection(SAM, "facebook/sam2.1-hiera-tiny"), ...OVER_HTTP }];
+    renderWithData(<Harness />);
+    await chooseRun();
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    expect((await screen.findByTestId("remote-consent")).textContent).toContain("sam2.1-hiera-tiny, at models.example.com");
+    await userEvent.keyboard("{Escape}");
+    expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await userEvent.click(await screen.findByTestId("remote-consent-agree"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
   });
 
   it("waits for the page's save before launching, so the run seeds from the stored label", async () => {
@@ -1357,6 +1388,21 @@ describe("after a correction", () => {
     await waitFor(() => expect(reviews().at(-1)?.rejected).toEqual(["q4"]));
     expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
     expect(writes().filter((one) => one.path.endsWith("/accept"))).toEqual([]);
+  });
+
+  it("asks before a repropagation sends frames over HTTP, and refuses one whose connection is gone", async () => {
+    world.connections = world.connections.map((one) => ({ ...one, ...OVER_HTTP }));
+    const queryClient = await correcting();
+    await userEvent.click(screen.getByTestId("propagation-repropagate"));
+    await userEvent.click(await screen.findByTestId("remote-consent-decline"));
+    expect(refreshes()).toEqual([]);
+    world.connections = [];
+    await queryClient.invalidateQueries({ queryKey: inferenceKeys.connections() });
+    await waitFor(async () => {
+      await userEvent.click(screen.getByTestId("propagation-repropagate"));
+      expect(screen.getByTestId("propagation-error").textContent).toBe(REFRESH_NO_CONNECTION);
+    });
+    expect(refreshes()).toEqual([]);
   });
 
   it("names an edited accepted label's rule, sends only the run's seeds, and takes the answer that made it a keyframe", async () => {

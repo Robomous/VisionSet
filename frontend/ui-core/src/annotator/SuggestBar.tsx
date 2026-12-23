@@ -135,13 +135,14 @@ import {
   Kbd,
   cn,
 } from "@robomous/ui-core";
-import type { Connection, CuratedEntry, DetectBlocker, SuggestBlocker } from "../data/inferenceQueries";
+import type { Connection, CuratedEntry, DetectBlocker } from "../data/inferenceQueries";
 import type {
   ActiveSuggestionTarget,
   BrowserModelAcquisition,
   BrowserModelCatalogEntry,
   BrowserSuggestionTarget,
 } from "../inference/browserPort.js";
+import type { TargetBlocker } from "../inference/targetBlocker.js";
 import { InfoTip } from "../patterns/InfoTip";
 import { admissionProse } from "../screens/modelAvailability";
 import { OriginLogo } from "../screens/OriginLogo";
@@ -176,9 +177,11 @@ export interface SuggestBarProps {
   readonly heldClass: string | null;
   /**
    * Why the tool cannot run at all, from the connection list — or `null` when it
-   * can, and `undefined` while the list is still loading.
+   * can, and `undefined` while the list is still loading. `choose-target` is about
+   * Browser instead: what this project ran there cannot be asked, and nothing is
+   * asked in its place.
    */
-  readonly blocker: SuggestBlocker | null | undefined;
+  readonly blocker: TargetBlocker | null | undefined;
   /**
    * The server's own words for a refusal, when one happened.
    *
@@ -221,6 +224,10 @@ export interface SuggestBarProps {
   readonly onModelsOpen?: () => void;
   /** Where a person goes to make or finish a connection, if the host has one. */
   readonly onConfigure?: () => void;
+  /** Whether a browser runtime is wired. Absent, the browser lists below say so. */
+  readonly runtimeWired?: boolean;
+  /** Why Browser cannot be chosen, or `null`. It then stays in the list, disabled, with this reason. */
+  readonly browserUnavailable?: string | null;
   /** Browser targets ready right now. `undefined` when no browser runtime is wired at all. */
   readonly browserTargets?: readonly BrowserSuggestionTarget[];
   /** Models not yet acquired. `undefined` when no browser runtime is wired at all. */
@@ -293,9 +300,11 @@ export interface SuggestBarProps {
  */
 const BLOCKER_COPY: Readonly<
   Record<
-    SuggestBlocker,
+    TargetBlocker,
     {
       readonly phrase: string;
+      /** The phrase where the bar is below 48rem. */
+      readonly short?: string;
       readonly body: string;
       /** What the way out is called, or `null` where there is nothing to press. */
       readonly action: string | null;
@@ -343,6 +352,14 @@ const BLOCKER_COPY: Readonly<
     action: null,
     tone: "warn",
   },
+  // Where it runs is the select beside the phrase, and either side of it is the way out.
+  "choose-target": {
+    phrase: "This project’s browser model is not available here. Choose where to run.",
+    short: "Choose where to run",
+    body: "The browser model this project last used is not available in this browser, so a click sends nothing. Choose Backend or Browser in the list on this bar.",
+    action: null,
+    tone: "warn",
+  },
 };
 
 /** Why Detect all is disabled, one sentence per blocker. */
@@ -377,7 +394,7 @@ interface Status {
   readonly tone: Tone;
   readonly phrase: string;
   /** Set when the phrase is a blocker's, whose card and action come from `BLOCKER_COPY`. */
-  readonly blocker?: SuggestBlocker;
+  readonly blocker?: TargetBlocker;
   /** The phrase's gist, said instead where the bar is below 48rem. */
   readonly short?: string;
   /**
@@ -442,7 +459,7 @@ interface Facts {
   readonly runtimeWired: boolean;
   readonly parked: boolean;
   readonly pending: boolean;
-  readonly blocker: SuggestBlocker | null;
+  readonly blocker: TargetBlocker | null;
   readonly target: "server" | "browser";
   /** Where it runs, which model, which shape: only once nothing is pending. */
   readonly choosing: boolean;
@@ -462,6 +479,7 @@ function readFacts(props: SuggestBarProps): Facts {
   // once fired on a wired runtime's own "not-ready" and blanked out the Browser
   // control it should have deferred to.
   const runtimeWired =
+    props.runtimeWired === true ||
     props.browserTargets !== undefined || props.browserAcquisitions !== undefined || browserModels !== undefined;
   const parked = isParked(session);
   const pending = hasPending(session);
@@ -548,10 +566,15 @@ const DETECTION_STATUS: Partial<Record<SuggestionState["status"], Status>> = {
   none: { testId: "suggest-none", tone: "calm", phrase: "Nothing detected" },
 };
 
+/** The first read of what this browser can run: a click then sends nothing, so none is invited. */
+const BROWSER_CHECKING: Status = { testId: "suggest-checking", tone: "busy", phrase: "Checking this browser…" };
+
 function idleStatus(facts: Facts): Status | null {
   // Whether `Backend` is the side a person is looking at and `blocker` is about
-  // it. The Browser side's readiness never depends on `blocker`.
+  // it. Of the Browser side only `choose-target` and the first read are said here.
   if (facts.runtimeWired && facts.target === "server" && facts.blocker !== null) return blockerStatus(facts.blocker);
+  if (facts.target === "browser" && facts.blocker === "choose-target") return blockerStatus("choose-target");
+  if (facts.target === "browser" && facts.blocker === "checking") return BROWSER_CHECKING;
   if (!facts.localUnacquired) {
     return { testId: "suggest-idle", tone: "calm", phrase: "Click the thing you want", invitation: true };
   }
@@ -588,7 +611,7 @@ function readTip(facts: Facts, status: Status | null, failure: Failure | null): 
   if (isProposed(session)) return [["shown", REFINEMENT_GUIDANCE]];
   return [
     ...idleTip(facts, status),
-    ...(facts.choosing && facts.target === "browser" ? localTip(facts, failure) : []),
+    ...(facts.choosing && facts.target === "browser" && facts.blocker !== "choose-target" ? localTip(facts, failure) : []),
     ...detectTip(facts),
   ];
 }
@@ -801,14 +824,21 @@ function Choices({ facts, local }: { readonly facts: Facts; readonly local: Loca
 
   return (
     <>
-      {runtimeWired && <EnvironmentSelect target={target} onChange={chooseTarget} onReturnFocus={props.onReturnFocus} />}
+      {runtimeWired && (
+        <EnvironmentSelect
+          target={facts.blocker === "choose-target" ? null : target}
+          browserUnavailable={props.browserUnavailable ?? null}
+          onChange={chooseTarget}
+          onReturnFocus={props.onReturnFocus}
+        />
+      )}
       {target === "server" && (facts.blocker === null || facts.blocker === "pick-model") && <Through props={props} />}
       {/*
         Never gated on `blocker` — a server-side "not-ready"/"no-connections" is a
         fact about `Backend` and says nothing about whether this browser can run
         something. It reads only the runtime's own lists.
       */}
-      {runtimeWired && target === "browser" && (
+      {runtimeWired && target === "browser" && facts.blocker !== "choose-target" && (
         <LocalModel
           model={facts.catalogModel}
           target={facts.readyTarget}
@@ -1230,14 +1260,17 @@ const ENVIRONMENT: Readonly<
  */
 function EnvironmentSelect({
   target,
+  browserUnavailable,
   onChange,
   onReturnFocus,
 }: {
-  readonly target: "server" | "browser";
+  /** `null` while the remembered choice cannot be asked and a new one is awaited. */
+  readonly target: "server" | "browser" | null;
+  readonly browserUnavailable: string | null;
   readonly onChange: (target: "server" | "browser") => void;
   readonly onReturnFocus: (() => void) | undefined;
 }): JSX.Element {
-  const { Icon, label } = ENVIRONMENT[target];
+  const chosen = target === null ? null : ENVIRONMENT[target];
   return (
     <BarSelect
       value={target}
@@ -1249,14 +1282,15 @@ function EnvironmentSelect({
           description: ENVIRONMENT[one].description,
           icon: <Option aria-hidden="true" />,
           testId: `suggest-target-${one}`,
+          withheld: one === "browser" ? browserUnavailable : null,
         };
       })}
       onChange={onChange}
-      label={`Runs on: ${label}`}
-      display={<Icon aria-hidden="true" />}
+      label={`Runs on: ${chosen?.label ?? "choose one"}`}
+      display={chosen === null ? <span>Runs on</span> : <chosen.Icon aria-hidden="true" />}
       testId="suggest-target"
       variant="ghost"
-      data={{ "data-target": target }}
+      data={{ "data-target": target ?? "none" }}
       width="w-64"
       onReturnFocus={onReturnFocus}
     />
@@ -1389,9 +1423,9 @@ function catalogFailure(error: string | undefined): Failure | null {
   return { short: "Failed", long: "That browser model operation failed. Try again." };
 }
 
-function blockerStatus(blocker: SuggestBlocker): Status {
+function blockerStatus(blocker: TargetBlocker): Status {
   const copy = BLOCKER_COPY[blocker];
-  return { testId: `suggest-${blocker}`, tone: copy.tone, phrase: copy.phrase, blocker };
+  return { testId: `suggest-${blocker}`, tone: copy.tone, phrase: copy.phrase, blocker, ...(copy.short === undefined ? {} : { short: copy.short }) };
 }
 
 function megabytes(bytes: number): number {

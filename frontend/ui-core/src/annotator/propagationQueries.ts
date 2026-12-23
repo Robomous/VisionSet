@@ -14,6 +14,7 @@ import { useCallback } from "react";
 import { useApiClient } from "../data/VisionSetDataProvider";
 import { unwrap } from "../data/errors";
 import { usePollingQuery } from "../data/polling";
+import type { ClearedConnectionId } from "../data/remoteSend";
 import {
   checkAcceptSequenceProposals,
   checkGetSequenceRun,
@@ -41,7 +42,7 @@ export const propagationKeys = {
 };
 
 export interface ProposeSequenceInput {
-  readonly connectionId: string;
+  readonly connectionId: ClearedConnectionId;
   readonly sourceId: string;
   readonly start: number;
   readonly end: number;
@@ -158,6 +159,8 @@ export function useCancelledRun(jobId: string): (runId: string) => void {
 }
 
 export interface RefreshSequenceInput {
+  /** The origin's own connection: a refresh runs its model on the frames again. */
+  readonly connectionId: ClearedConnectionId;
   readonly origin: PropagationOrigin;
   readonly proposals: readonly PropagationProposal[];
   readonly seeds: readonly { readonly occurrenceId: string; readonly annotationId: string }[];

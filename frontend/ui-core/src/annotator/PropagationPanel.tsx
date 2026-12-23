@@ -26,6 +26,7 @@ import { useId, type Dispatch, type JSX, type SetStateAction } from "react";
 import type { Connection } from "../data/inferenceQueries";
 import { ProgressBar } from "../patterns/ProgressBar";
 import { SequenceMarkIcon } from "./TrackTimeline";
+import { TrackingTarget } from "./TrackingTarget";
 import { Withheld } from "./Withheld";
 import {
   DIRECTIONS,
@@ -116,6 +117,7 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
 
   return (
     <div className="flex flex-col gap-2" data-testid="propagation-panel">
+      <TrackingTarget />
       <div className="grid grid-cols-2 gap-3">
         <SeedFields
           candidates={props.candidates}

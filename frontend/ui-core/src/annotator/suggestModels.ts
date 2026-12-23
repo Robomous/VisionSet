@@ -27,6 +27,7 @@ import {
   isUsable,
   type Connection,
   } from "../data/inferenceQueries";
+import { endpointHost } from "../data/remoteSend";
 import { modelsFor, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
 import { DEVICE_LABEL } from "../screens/inferenceCatalog";
 import { unavailableFor, type Unavailable } from "../screens/modelAvailability";
@@ -141,15 +142,6 @@ export function whereItRuns(connection: Connection): string {
   return kindLabel(connection.connection_type);
 }
 
-function hostOf(url: string | null): string | null {
-  if (url === null || url === "") return null;
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
-
 /**
  * Where and how it runs, in a line: `fp32 · Apple GPU · 647.1 MB`, `HTTP ·
  * models.example.com`. The size only where the wire knows it — the last
@@ -157,7 +149,7 @@ function hostOf(url: string | null): string | null {
  */
 export function runsLine(connection: Connection): string {
   if (connection.connection_type !== "local") {
-    return [kindLabel(connection.connection_type), hostOf(connection.endpoint_url)].filter(Boolean).join(" · ");
+    return [kindLabel(connection.connection_type), endpointHost(connection.endpoint_url)].filter(Boolean).join(" · ");
   }
   const size = connection.download?.bytes_total;
   return [connection.precision, deviceLabel(connection.device), size == null ? null : bytes(size)]

@@ -12,7 +12,6 @@
  * asked is the same question either way. One implementation ships, and it posts to
  * `/inference/suggest` exactly as before.
  */
-import { useMemo } from "react";
 import type { Adjustments, GeometryType } from "@visionset/annotator";
 
 import {
@@ -21,6 +20,7 @@ import {
   type DetectionOut,
   type SuggestionOut,
 } from "../data/inferenceQueries";
+import type { ClearedConnectionId } from "../data/remoteSend";
 
 export interface SuggestionRequest {
   readonly projectId: string;
@@ -49,30 +49,25 @@ export interface SuggestionExecutor {
 }
 
 /**
- * The server executor, or `null` when there is no connection to send through.
+ * The server's executor for a connection images may be sent through.
  *
- * `null` rather than an executor that always refuses, because "there is nowhere to send this"
- * is the state `usableConnection()` already reports through its `blocker`, and the panel
- * renders that blocker rather than a refusal. An executor that existed only to fail would put
- * a second spelling of the same fact in front of the user.
+ * Built from a cleared id at the moment of the ask, not from a connection at render: only an
+ * ask knows whether its connection has to be agreed to first (`useRemoteConsent`).
  */
-export function useServerSuggestionExecutor(connectionId: string | null): SuggestionExecutor | null {
+export function useServerSuggestionExecutor(): (connectionId: ClearedConnectionId) => SuggestionExecutor {
   const suggestRegion = useSuggestRegion();
-  return useMemo(() => {
-    if (connectionId === null) return null;
-    return {
-      suggest: (request) =>
-        suggestRegion.mutateAsync({
-          projectId: request.projectId,
-          assetId: request.assetId,
-          connectionId,
-          positive: request.positive,
-          negative: request.negative,
-          allowedGeometries: request.allowedGeometries,
-          adjustments: request.adjustments,
-        }),
-    };
-  }, [connectionId, suggestRegion]);
+  return (connectionId) => ({
+    suggest: (request) =>
+      suggestRegion.mutateAsync({
+        projectId: request.projectId,
+        assetId: request.assetId,
+        connectionId,
+        positive: request.positive,
+        negative: request.negative,
+        allowedGeometries: request.allowedGeometries,
+        adjustments: request.adjustments,
+      }),
+  });
 }
 
 /** Every instance of one class on one asset — `DetectInput` minus the connection. */
@@ -96,21 +91,18 @@ export interface DetectionExecutor {
   detect(request: DetectionRequest): Promise<DetectionOut>;
 }
 
-/** The server's detection executor, or `null` with no text-detection connection to send through. */
-export function useServerDetectionExecutor(connectionId: string | null): DetectionExecutor | null {
+/** The server's detection executor, on `useServerSuggestionExecutor`'s terms. */
+export function useServerDetectionExecutor(): (connectionId: ClearedConnectionId) => DetectionExecutor {
   const detectInstances = useDetectInstances();
-  return useMemo(() => {
-    if (connectionId === null) return null;
-    return {
-      detect: (request) =>
-        detectInstances.mutateAsync({
-          projectId: request.projectId,
-          assetId: request.assetId,
-          connectionId,
-          labelClass: request.labelClass,
-          allowedGeometries: request.allowedGeometries,
-          ...(request.phrase === undefined ? {} : { phrase: request.phrase }),
-        }),
-    };
-  }, [connectionId, detectInstances]);
+  return (connectionId) => ({
+    detect: (request) =>
+      detectInstances.mutateAsync({
+        projectId: request.projectId,
+        assetId: request.assetId,
+        connectionId,
+        labelClass: request.labelClass,
+        allowedGeometries: request.allowedGeometries,
+        ...(request.phrase === undefined ? {} : { phrase: request.phrase }),
+      }),
+  });
 }

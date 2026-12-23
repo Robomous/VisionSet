@@ -708,6 +708,16 @@ describe("what leaves for the API", () => {
     expect(toAnnotationCreate({ ...annotation, provenance: "human" }, claim).suggested_by).toBeNull();
   });
 
+  it("carries a browser's claim in its own field, never beside a connection's, and on a model's create only", () => {
+    const claim = { prompt: "point_suggest", task: "segment" };
+    const annotation = drawn(fixture.annotations[0]);
+    const model = { ...annotation, provenance: "model" as const, model_ref: "sam@r1" };
+    expect(toAnnotationCreate(model, claim)).toMatchObject({ suggested_by: null, suggested_in_browser: claim });
+    const connection = { connection_id: "c", prompt: "point_suggest", task: null };
+    expect(toAnnotationCreate(model, connection)).toMatchObject({ suggested_by: connection, suggested_in_browser: null });
+    expect(toAnnotationCreate({ ...annotation, provenance: "human" }, claim).suggested_in_browser).toBeNull();
+  });
+
   it("keeps the id on an update and drops asset_id", () => {
     // An update is addressed by id and by nothing else; the stored asset wins, so
     // moving a label to another asset is a delete and an add.

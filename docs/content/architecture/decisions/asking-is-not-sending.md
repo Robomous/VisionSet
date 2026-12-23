@@ -22,8 +22,10 @@ The request carries no connection id. That omission is the whole of the type's a
 an answer gets routed is the executor's own business, fixed when the executor is built, and the
 question being asked is the same question either way.
 
-`useServerSuggestionExecutor()` posts to `/inference/suggest`. With no usable
-connection it returns `null`, and the panel shows the blocker reported by
+`useServerSuggestionExecutor()` returns a function that takes a cleared connection id and gives
+back an executor posting to `/inference/suggest`. A cleared id is one that images
+[may be sent through](../frontend/ui-core.md#agreeing-before-images-leave). With no usable
+connection there is nothing to clear, and the panel shows the blocker reported by
 [`usableConnection()`](../frontend/ui-core.md). For a ready browser target, the
 standalone host supplies an executor backed by its local runtime. Both use the
 same editor session.

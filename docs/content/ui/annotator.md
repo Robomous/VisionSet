@@ -1152,7 +1152,10 @@ armed, absent on a read-only frame, and kept across frames like the hand.
 **While Suggest is armed, the tool's bar carries its options and its state**, in one row:
 
 - **Where the click runs** — an icon that opens a short list (Backend or Browser, each
-  option saying in a line what it means), shown only once a browser runtime is wired. It and
+  option saying in a line what it means), shown only once a browser runtime is wired. Browser is
+  disabled, with the reason in its line, when this browser can run no model. When the browser model
+  the project last used is not available here, the bar says so and clicks ask nothing until one of
+  the two is chosen; the server never takes over by itself. It and
   the shape's list (`BarSelect`) open on the page's own surface, light or dark, like the model
   list — a listbox opened on the chosen option, ↑/↓ and Enter to choose, Escape to close.
 - **The model answering.** The model last picked in the project while it is still usable here,
@@ -1192,6 +1195,10 @@ armed, absent on a read-only frame, and kept across frames like the hand.
   full explanation word for word (a server refusal quoted exactly, because it carries the
   remedy) is also the button's description; the way out follows where there is one (`Set up`,
   `Put the tool away`).
+- **Before images first leave through an HTTP connection**, a dialog names the connection and the
+  host that receives them. *Send* sends the held ask and is remembered in this browser for that
+  address; *Don't send* or Escape sends nothing. It covers clicks, *Detect all*, *Detect and
+  outline*, automatic proposals, tracking and propagation.
 - ***Detect all*** on Backend while nothing is pending, asking the detector picked in the model
   list. Disabled where no ready text-detection connection draws a shape the class holds, with
   the reason in a few words beside it (`No detector for this shape`) and in full as its

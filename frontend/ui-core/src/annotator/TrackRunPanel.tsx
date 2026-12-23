@@ -22,6 +22,7 @@ import { useId, type Dispatch, type JSX, type SetStateAction } from "react";
 import type { Connection } from "../data/inferenceQueries";
 import { unavailableProse } from "../screens/modelAvailability";
 import type { BackgroundJob } from "../screens/queries";
+import { TrackingTarget } from "./TrackingTarget";
 import { Withheld } from "./Withheld";
 import {
   MASK_PROPAGATION_UNAVAILABLE,
@@ -77,6 +78,7 @@ export function TrackRunPanel(props: TrackRunPanelProps): JSX.Element {
   return (
     <div className="flex flex-col gap-2" data-testid="track-run-panel">
       <ModeChoice />
+      <TrackingTarget />
       <FramesFields ids={ids} form={form} range={range} currentPosition={props.currentPosition} busy={busy} setForm={setForm} />
       <DetectorFields
         ids={ids}

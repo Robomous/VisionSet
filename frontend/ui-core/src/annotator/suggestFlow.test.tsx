@@ -26,7 +26,9 @@ import type { JSX, ReactNode } from "react";
 import { KEEP_DRAWING_TOOL_PREF, clearPrefs, readPref, writeFlagPref, writePref } from "../data/prefs";
 import { AnnotationPage } from "./AnnotationPage";
 import { TooltipProvider } from "@robomous/ui-core";
-import { renderWithData } from "../testing/dataHarness";
+import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
+import type { QueryClient } from "@tanstack/react-query";
+import { inferenceKeys } from "../data/inferenceQueries";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, batchActions, jobActions } from "../testing/wire.fixtures.js";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -398,7 +400,7 @@ function mount(node: ReactNode): JSX.Element {
   return <TooltipProvider>{node}</TooltipProvider>;
 }
 
-async function open(onConfigureInference?: () => void): Promise<void> {
+async function open(onConfigureInference?: () => void, queryClient?: QueryClient): Promise<void> {
   renderWithData(
     mount(
       <AnnotationPage
@@ -406,6 +408,7 @@ async function open(onConfigureInference?: () => void): Promise<void> {
         {...(onConfigureInference === undefined ? {} : { onConfigureInference })}
       />,
     ),
+    ...(queryClient === undefined ? [] : [{ queryClient }]),
   );
   await screen.findByTestId("annotation-page");
 }
@@ -971,6 +974,116 @@ describe("acceptance", () => {
     const body = JSON.parse(write?.body ?? "[]") as readonly Record<string, unknown>[];
     expect(body[0]["model_ref"]).toBe("someone/else@1");
     expect(body[0]["suggested_by"]).toBeNull();
+  });
+});
+
+describe("a connection over HTTP, before its first send", () => {
+  const REMOTE = { connection_type: "http", endpoint_url: "https://models.example.com/v1?key=abc", device: null, precision: null };
+  const DETECTOR = "77777777-7777-4777-8777-777777777777";
+  const OUTLINER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+  async function settle(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+
+  it("holds the click until a person agrees, sends it once, and does not ask on the next one", async () => {
+    connections = [connectionRow("ready", REMOTE)];
+    await open();
+    await arm();
+    await screen.findByTestId("suggest-idle");
+    clickCanvas();
+    const dialog = await screen.findByTestId("remote-consent");
+    expect(dialog.textContent).toContain("local sam, at models.example.com");
+    expect(dialog.textContent).not.toContain("abc");
+    await settle();
+    expect(sent).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("remote-consent-agree"));
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    expect(asks()[0]).toMatchObject({ connection_id: CONNECTION, positive: [{ x: 100, y: 100 }] });
+    await screen.findByTestId("suggestion-shape");
+    clickCanvas(true);
+    await waitFor(() => expect(asks()).toHaveLength(2));
+    expect(screen.queryByTestId("remote-consent")).toBeNull();
+  });
+
+  it("sends nothing on Escape, keeps the tool armed with nothing pending, and asks again", async () => {
+    connections = [connectionRow("ready", REMOTE)];
+    await open();
+    await arm();
+    await screen.findByTestId("suggest-idle");
+    clickCanvas();
+    await screen.findByTestId("remote-consent");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("remote-consent")).toBeNull());
+    expect(screen.getByTestId("suggest-idle")).toBeTruthy();
+    clickCanvas();
+    await screen.findByTestId("remote-consent");
+    await userEvent.click(screen.getByTestId("remote-consent-decline"));
+    await settle();
+    expect(screen.getByTestId("suggest-idle")).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("drops the held click when the class, the frame or the endpoint moves under the question", async () => {
+    connections = [connectionRow("ready", REMOTE)];
+    const queryClient = harnessQueryClient();
+    await open(undefined, queryClient);
+    await arm();
+    await screen.findByTestId("suggest-idle");
+    clickCanvas();
+    await screen.findByTestId("remote-consent");
+    fireEvent.click(screen.getByTestId("class-row-lane-area-name"));
+    await waitFor(() => expect(screen.queryByTestId("remote-consent")).toBeNull());
+
+    clickCanvas();
+    await screen.findByTestId("remote-consent");
+    connections = [connectionRow("ready", { ...REMOTE, endpoint_url: "https://elsewhere.example.org/" })];
+    await queryClient.invalidateQueries({ queryKey: inferenceKeys.connections() });
+    await waitFor(() => expect(screen.queryByTestId("remote-consent")).toBeNull());
+
+    clickCanvas();
+    expect((await screen.findByTestId("remote-consent")).textContent).toContain("elsewhere.example.org");
+    fireEvent.keyDown(screen.getByTestId("annotator-root"), { key: "ArrowRight", code: "ArrowRight" });
+    await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(ASSET_TWO));
+    expect(screen.queryByTestId("remote-consent")).toBeNull();
+    await settle();
+    expect(asks()).toHaveLength(0);
+  });
+
+  it("asks before Detect all, for the detector", async () => {
+    connections = [connectionRow("ready"), { ...aDetector(), ...REMOTE }];
+    detection = { model_ref: "IDEA-Research/grounding-dino-tiny@main", phrase: "vehicle", candidates: [], limit: 100, discarded: { unmapped_label: 0, incompatible_geometry: 0, out_of_bounds: 0, below_minimum_confidence: 0, over_limit: 0 } };
+    await open();
+    await arm();
+    await userEvent.click(await screen.findByTestId("suggest-detect"));
+    expect((await screen.findByTestId("remote-consent")).textContent).toContain("grounding dino");
+    await settle();
+    expect(sent).toHaveLength(0);
+    await userEvent.click(screen.getByTestId("remote-consent-agree"));
+    await waitFor(() => expect(sent.map((row) => row.path)).toEqual(["/inference/detect"]));
+  });
+
+  it.each([
+    ["detector", [DETECTOR]],
+    ["outliner", [OUTLINER]],
+    ["both", [DETECTOR, OUTLINER]],
+  ])("asks before Detect and outline when the remote stage is %s", async (_name, remote) => {
+    const over = (id: string) => (remote.includes(id) ? REMOTE : {});
+    connections = [
+      connectionRow("ready", { id: DETECTOR, name: "finder", model_id: "org/finder", capabilities: ["text_detect"], produces: ["bbox"], offers: [{ task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" }], ...over(DETECTOR) }),
+      connectionRow("ready", { id: OUTLINER, name: "outliner", model_id: "org/outliner", capabilities: ["box_suggest"], offers: [{ task: "segment", prompt: "box_suggest", produces: ["polygon"], modality: "image" }], ...over(OUTLINER) }),
+    ];
+    await open();
+    await arm();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    await userEvent.click(await screen.findByTestId("suggest-detect-outline"));
+    await screen.findByTestId("remote-consent");
+    for (const id of [DETECTOR, OUTLINER]) expect(screen.queryByTestId(`remote-consent-${id}`) !== null).toBe(remote.includes(id));
+    await settle();
+    expect(sent).toHaveLength(0);
+    await userEvent.click(screen.getByTestId("remote-consent-agree"));
+    await waitFor(() => expect(sent.map((row) => row.path)).toEqual([`/jobs/${JOB}/assets/${ASSET}/proposals`]));
   });
 });
 
