@@ -18,7 +18,6 @@ from array import array
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import islice
 from typing import Final
 from uuid import UUID
 
@@ -26,7 +25,6 @@ from visionset.kernel.adapters.pillow_image_signal_meter import PillowImageSigna
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     NEAR_DUPLICATE_MAX_VECTORS,
-    PROMOTABLE_PROGRESS,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     Annotation,
@@ -170,6 +168,8 @@ from visionset.kernel.services._scope_evidence import (
     NO_SPLITS,
     Evidence,
     _judged,
+    _reviewed,
+    asset_review,
     project_evidence,
     refuse_reserved,
 )
@@ -196,7 +196,6 @@ from visionset.kernel.services.workspace_service import WorkspaceService
 _B: Final = QualitySeverity.BLOCKING
 _W: Final = QualitySeverity.WARNING
 _I: Final = QualitySeverity.INFO
-_NO_BATCH: Final = UUID(int=0)
 _CHUNK: Final = 500
 _RELEASE_REGIONS: Final = (
     "near-duplicate regions read the project's current annotations, not a release's frozen "
@@ -1589,20 +1588,6 @@ def _lacks_size(asset: ManifestAsset) -> bool:
     return asset.modality == "image" and (asset.width is None or asset.height is None)
 
 
-def _reviewed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:
-    """Assets some job settled as annotated or accepted: an empty one of these is a negative."""
-    found: set[UUID] = set()
-    iterator = iter(asset_ids)
-    while chunk := list(islice(iterator, _CHUNK)):
-        found.update(
-            held.asset_id
-            for held in uow.progress_held(
-                chunk, progress=PROMOTABLE_PROGRESS, outside_batch=_NO_BATCH
-            )
-        )
-    return frozenset(found)
-
-
 def _class_counts(assets: Sequence[ManifestAsset]) -> tuple[ClassCount, ...]:
     annotations: dict[str, int] = {}
     holders: dict[str, set[UUID]] = {}
@@ -1980,12 +1965,10 @@ def _asset_reviews(
     jobs: dict[UUID, AnnotationJob | None] = {}
     stored = {asset_id: list(uow.annotations.list(asset_id)) for asset_id in asset_ids}
     settled = _reviewed(uow, [asset_id for asset_id, labels in stored.items() if not labels])
-    reviews: dict[UUID, AssetReview] = {}
-    for asset_id, labels in stored.items():
-        if any(_judged(uow, label, asset_id, jobs) for label in labels):
-            reviews[asset_id] = AssetReview.LABELED
-        elif not labels and asset_id in settled:
-            reviews[asset_id] = AssetReview.REVIEWED_EMPTY
-        else:
-            reviews[asset_id] = AssetReview.UNREVIEWED
+    reviews = {
+        asset_id: asset_review(
+            [_judged(uow, label, asset_id, jobs) for label in labels], asset_id in settled
+        )
+        for asset_id, labels in stored.items()
+    }
     return stored, reviews

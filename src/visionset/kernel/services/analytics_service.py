@@ -111,7 +111,6 @@ from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _NOT_YET = "not computed by this build yet"
-_JOB = "review progress is per-job evidence that neither a dataset's trunk nor a release records"
 
 CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
     AnalyticsMetricInfo(
@@ -142,7 +141,7 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
         )
     ),
     *(
-        AnalyticsMetricInfo(name=metric, unit="assets", group_by=(), available=False, reason=_JOB)
+        AnalyticsMetricInfo(name=metric, unit="assets", group_by=(), available=True)
         for metric in (AnalyticsMetric.REVIEW_STATUS_BREAKDOWN, AnalyticsMetric.REVIEWED_NEGATIVES)
     ),
     AnalyticsMetricInfo(

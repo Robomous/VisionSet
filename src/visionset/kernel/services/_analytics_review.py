@@ -6,12 +6,13 @@ Pure measures over the members ``AnalyticsService`` reads, answered as
 ``answer``. Nothing here reads a store, runs a model or writes, and no prediction is weighed:
 a metric that would need one is in the catalogue as unavailable. A label is ``verified`` when
 ``QualityService`` would call it judged, and ``unreviewed`` otherwise; a release does not
-record who judged its labels, so the metrics that need it are answered over a dataset only.
+record who judged its labels or assets, so the metrics that need it are answered over a
+dataset only.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Final
 from uuid import UUID
 
@@ -23,6 +24,7 @@ from visionset.kernel.domain import (
     AnalyticsHistogram,
     AnalyticsMetric,
     AnalyticsScopeKind,
+    AssetReview,
 )
 from visionset.kernel.domain.suspect_annotations import SuspicionThresholds, duplicate_suspects
 from visionset.kernel.services._analytics_composition import (
@@ -31,6 +33,7 @@ from visionset.kernel.services._analytics_composition import (
     Measured,
     MemberEvidence,
     _bin,
+    _carrying,
     _in_splits,
     _matching,
 )
@@ -40,6 +43,11 @@ UNREVIEWED: Final = "unreviewed"
 DUPLICATE: Final = "duplicate"
 LOW_CONFIDENCE: Final = "low_confidence"
 UNREVIEWED_MODEL: Final = "unreviewed_model"
+REVIEWED_EMPTY: Final = "reviewed_empty"
+UNREVIEWED_EMPTY: Final = "unreviewed_empty"
+FILTERED_NEGATIVES: Final = (
+    "a class or shape filter keeps only labelled assets, so none here is without labels"
+)
 
 _THRESHOLDS: Final = SuspicionThresholds()
 #: An unreviewed model label reporting less than this is ``low_confidence``.
@@ -49,7 +57,14 @@ NEEDS_PREDICTIONS: Final = (
     "needs predictions supplied by an explicit evaluation (job and predictions); none are stored"
 )
 CONFIDENCE_UNIT: Final = "model labels by reported confidence, not a calibrated probability"
-_DATASET_ONLY: Final = frozenset({AnalyticsMetric.LABEL_VERIFICATION, AnalyticsMetric.REVIEW_QUEUE})
+_DATASET_ONLY: Final = frozenset(
+    {
+        AnalyticsMetric.LABEL_VERIFICATION,
+        AnalyticsMetric.REVIEW_QUEUE,
+        AnalyticsMetric.REVIEW_STATUS_BREAKDOWN,
+        AnalyticsMetric.REVIEWED_NEGATIVES,
+    }
+)
 _DATASET_ONLY_REASON: Final = (
     "a release does not record who judged its labels; query the dataset for review state"
 )
@@ -180,8 +195,69 @@ def review_queue(
     )
 
 
+def _assets_by_key(
+    keys: Sequence[str], placed: Iterable[tuple[str, UUID]]
+) -> dict[str, frozenset[UUID]]:
+    found: dict[str, set[UUID]] = {key: set() for key in keys}
+    for key, asset_id in placed:
+        found[key].add(asset_id)
+    return {key: frozenset(assets) for key, assets in found.items()}
+
+
+def review_status_breakdown(
+    members: Sequence[MemberEvidence],
+    filters: AnalyticsFilters,
+    group_by: AnalyticsGroupBy | None,
+    bins: int,
+) -> Measured:
+    population = _carrying(_in_splits(members, filters), filters)
+    keys = tuple(status.value for status in AssetReview)
+    assets = _assets_by_key(keys, ((str(one.review), one.asset_id) for one in population))
+    return Measured(
+        keys=keys,
+        values={key: len(found) for key, found in assets.items()},
+        assets=assets,
+        denominators=(AnalyticsDenominator(name="assets", value=len(population)),),
+        coverage=_whole(members),
+    )
+
+
+def reviewed_negatives(
+    members: Sequence[MemberEvidence],
+    filters: AnalyticsFilters,
+    group_by: AnalyticsGroupBy | None,
+    bins: int,
+) -> Measured:
+    population = _carrying(_in_splits(members, filters), filters)
+    unlabeled = [member for member in population if not member.labels]
+    keys = (REVIEWED_EMPTY, UNREVIEWED_EMPTY)
+    assets = _assets_by_key(
+        keys,
+        (
+            (
+                REVIEWED_EMPTY if one.review is AssetReview.REVIEWED_EMPTY else UNREVIEWED_EMPTY,
+                one.asset_id,
+            )
+            for one in unlabeled
+        ),
+    )
+    return Measured(
+        keys=keys,
+        values={key: len(found) for key, found in assets.items()},
+        assets=assets,
+        denominators=(
+            AnalyticsDenominator(name="assets without labels", value=len(unlabeled)),
+            AnalyticsDenominator(name="assets", value=len(population)),
+        ),
+        coverage=_whole(members),
+        reason=FILTERED_NEGATIVES if filters.classes or filters.geometry_kinds else None,
+    )
+
+
 MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {
     AnalyticsMetric.LABEL_VERIFICATION: label_verification,
     AnalyticsMetric.CONFIDENCE_DISTRIBUTION: confidence_distribution,
     AnalyticsMetric.REVIEW_QUEUE: review_queue,
+    AnalyticsMetric.REVIEW_STATUS_BREAKDOWN: review_status_breakdown,
+    AnalyticsMetric.REVIEWED_NEGATIVES: reviewed_negatives,
 }

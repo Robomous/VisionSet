@@ -11,19 +11,22 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from itertools import islice
 from typing import Any, Final
 from uuid import UUID
 
 from visionset.kernel.domain import (
     KEYFRAME_WITHHOLDINGS,
+    PROMOTABLE_PROGRESS,
     AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     Annotation,
     AnnotationJob,
+    AssetReview,
     Geometry,
     annotation_revision,
     decode_token,
@@ -43,6 +46,9 @@ from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 NO_SPLITS: Final = "the scope has no split folds; query a release published with a split recipe"
+
+_NO_BATCH: Final = UUID(int=0)
+_CHUNK: Final = 500
 
 _Line = tuple[str, str, str, float | None, bool | None]
 
@@ -69,6 +75,8 @@ class Member:
     height: int | None
     content_hash: str
     modality: str
+    #: How far a person judged the asset; ``None`` over a release, which does not record it.
+    review: AssetReview | None = None
 
 
 @dataclass(frozen=True)
@@ -120,8 +128,10 @@ class ScopeEvidence:
             dataset = self._datasets.require_dataset(uow, dataset_id)
             assets = list(assets_of(uow, dataset))
             occurrences = occurrences_by_asset(uow, dataset.project_id, {a.id for a in assets})
+            stored = {asset.id: uow.annotations.list(asset.id) for asset in assets}
+            settled = _reviewed(uow, [asset_id for asset_id, held in stored.items() if not held])
             for asset in assets:
-                found = uow.annotations.list(asset.id)
+                found = stored[asset.id]
                 labels = tuple(
                     Label(
                         a.label_class,
@@ -134,6 +144,9 @@ class ScopeEvidence:
                     )
                     for a in found
                 )
+                review = asset_review(
+                    [bool(label.reviewed) for label in labels], asset.id in settled
+                )
                 members.append(
                     Member(
                         asset_id=asset.id,
@@ -143,13 +156,14 @@ class ScopeEvidence:
                         height=asset.height,
                         content_hash=asset.content_hash,
                         modality=asset.modality,
+                        review=review,
                     )
                 )
                 lines.append(
                     (
                         str(asset.id),
                         asset.content_hash,
-                        [asset.width, asset.height, asset.modality],
+                        [asset.width, asset.height, asset.modality, review.value],
                         sorted(
                             (
                                 (str(one.id), annotation_revision(one))
@@ -311,3 +325,29 @@ def _judged(
     job = jobs[label.job_id]
     progress = None if job is None else job.progress.get(asset_id)
     return progress is not None and progress not in KEYFRAME_WITHHOLDINGS
+
+
+def _reviewed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:
+    """Assets some job settled as annotated or accepted: an empty one of these is a negative."""
+    found: set[UUID] = set()
+    iterator = iter(asset_ids)
+    while chunk := list(islice(iterator, _CHUNK)):
+        found.update(
+            held.asset_id
+            for held in uow.progress_held(
+                chunk, progress=PROMOTABLE_PROGRESS, outside_batch=_NO_BATCH
+            )
+        )
+    return frozenset(found)
+
+
+def asset_review(judged: Sequence[bool], settled: bool) -> AssetReview:
+    """The review state of an asset, from whether each stored label was judged.
+
+    ``settled`` is :func:`_reviewed` for an asset with no label.
+    """
+    if any(judged):
+        return AssetReview.LABELED
+    if not judged and settled:
+        return AssetReview.REVIEWED_EMPTY
+    return AssetReview.UNREVIEWED
