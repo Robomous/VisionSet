@@ -119,8 +119,11 @@ const KNOBS: Partial<Record<AnalyticsMetric, Partial<AnalyticsQueryBody>>> = {
   embedding_score_distribution: { embedding_model: "curated" },
 };
 
-/** Buckets per answer; the view says so when there are more. */
-export const BUCKET_LIMIT = 50;
+/** Buckets per page: the most the API gives, because every page reads the whole scope. */
+export const BUCKET_LIMIT = 200;
+
+/** Bins a histogram is asked for, and the cells on each side of the spatial grid. */
+export const BINS = 20;
 
 export function queryBody(state: AnalyticsViewState): AnalyticsQueryBody {
   const { labelClass, geometry, split } = state.filters;
@@ -132,7 +135,7 @@ export function queryBody(state: AnalyticsViewState): AnalyticsQueryBody {
       splits: split === null ? [] : [split],
     },
     group_by: state.groupBy,
-    bins: 20,
+    bins: BINS,
     limit: BUCKET_LIMIT,
     cursor: null,
     mode: "read",

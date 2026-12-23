@@ -516,6 +516,11 @@ with *Clear selection* and *Reset*. One metric is chosen at a time, and its grou
 catalogue lists more than one; a metric this build cannot compute stays in the list, disabled with
 its reason. Its answer is a list of bars, a listbox the arrows walk and Enter selects, with its
 status as a chip, its coverage, what it counts out of, the algorithm and the evidence revision.
+The view asks for 200 buckets, the most a page holds. When there are more, the caption says only the
+first are shown, a line below says that a bar not shown may be longer, and *Show more* reads the next
+page. `spatial_distribution` is never shown in part: every page is read, then drawn as the picture cut
+into 20 by 20 cells (`SpatialGrid.tsx`), the empty ones included, shaded by their labels with a legend,
+and walked by the arrows in both directions.
 An answer with a `histogram` is drawn as one instead (`ScoreHistogram.tsx`): a column per bin in
 numeric order, each holding its lower edge but not its upper one and the last holding both, the
 bin edges on the axis at a precision that keeps neighbouring edges distinct, and a dashed line where a `provenance.thresholds` value on
@@ -532,7 +537,10 @@ group is for a person to review, never a verdict: a rare image may be the case t
 The browser asks `split_leakage` without an `embedding_model`, so it shows the exact-hash table
 only and says that a zero there is not a claim that the folds hold no similar images. A selected bar fills the gallery beside it with the occurrences its selection token resolves to, and
 with no bar selected the gallery holds everything the answer counted; an occurrence picked in the
-gallery marks the bars whose tokens hold its asset, read from the server, never derived. An answer
+gallery marks the bars whose tokens hold its asset, read from the server, never derived. Each such
+lookup reads the whole scope, so the view asks about 50 bars at a time, those with the most assets
+first, and *Check 50 more* continues; until every bar is loaded and checked it says *in at least 2
+bars*, *not in the bars checked* or *not in the bars shown*, never a bare count. An answer
 the server cannot give says why in a sentence (*Labels per split cannot be measured here*), a stale
 one offers *Measure again*, and a selection the dataset has moved past says so in words and measures
 again. Analytics only read: the one action offered is the working copy's *Remove from dataset* on

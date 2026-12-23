@@ -41,7 +41,7 @@
  * requests that never enter TanStack Query. Query and mutation cache subscriptions
  * remain a backstop for a caller that throws an `ApiError` directly.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useContext,
@@ -55,28 +55,7 @@ import {
 
 import { asApiError } from "./errors";
 import type { DataResult, VisionSetDataClient } from "./port";
-
-/**
- * VisionSet's cache policy.
- *
- * `retry` skips a refused credential: it is not a transient failure, and retrying
- * one is three more requests with a credential already known to be bad.
- * `staleTime` is short and `refetchOnWindowFocus` is on because the kernel is a
- * single-writer store a refetch is cheap against, and staleness is the more
- * expensive mistake — two tabs on one workspace must not disagree about a batch's
- * state.
- */
-export function visionSetQueryClient(): QueryClient {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: (attempt, error) => !asApiError(error).isUnauthorized && attempt < 2,
-        staleTime: 5_000,
-        refetchOnWindowFocus: true,
-      },
-    },
-  });
-}
+import { visionSetQueryClient } from "./queryClient";
 
 const ClientContext = createContext<VisionSetDataClient | null>(null);
 

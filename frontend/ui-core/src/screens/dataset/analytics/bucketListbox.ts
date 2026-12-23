@@ -27,6 +27,8 @@ export interface BucketListbox<E extends HTMLElement> {
   readonly ref: RefObject<E | null>;
   readonly tabStop: number;
   readonly press: (at: number) => void;
+  /** Focus arrived at an option by another way than its keys. */
+  readonly reach: (at: number) => void;
   readonly onKey: (event: KeyboardEvent<HTMLElement>, at: number) => void;
 }
 
@@ -62,5 +64,5 @@ export function useBucketListbox<E extends HTMLElement>(
     choose(at);
   }
 
-  return { ref, tabStop, press, onKey };
+  return { ref, tabStop, press, reach: setActive, onKey };
 }

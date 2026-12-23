@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DatasetScreen } from "./DatasetScreen";
 import { analyticsReducer, INITIAL_ANALYTICS, occurrenceKey, queryBody } from "./dataset/analytics/analyticsState";
 import { coverageNoun } from "./dataset/analytics/analyticsWords";
+import { visionSetQueryClient } from "../data/queryClient";
 import { renderWithData } from "../testing/dataHarness";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -721,5 +722,243 @@ describe("split leakage as a fold-by-fold matrix", () => {
     expect(within(exact).getAllByRole("columnheader").map((one) => one.textContent)).toEqual(["Validation"]);
     expect(within(exact).getAllByRole("rowheader").map((one) => one.textContent)).toEqual(["Train"]);
     expect(within(screen.getByTestId("analytics-pair-matrix")).queryByText("Test")).toBeNull();
+  });
+});
+
+describe("answers longer than one page", () => {
+  const PICK_CAR = `gallery-${occurrenceKey({ asset_id: CAR, occurrence_id: FRAME })}`;
+  const STALE: Answer = { status: 409, body: { code: "ANALYTICS_SELECTION_STALE", message: "stale cursor" } };
+
+  /** A bucket whose token only the membership stub below resolves. */
+  function plain(key: string, value: number, assets: number): Record<string, unknown> {
+    return { key, value, assets, per_asset: null, selection: { token: `many-${key}`, assets }, facet: null };
+  }
+
+  function classes(from: number, to: number): Record<string, unknown>[] {
+    return Array.from({ length: to - from }, (_, at) => plain(`class-${String(from + at).padStart(3, "0")}`, 1, 1));
+  }
+
+  /** Every cell but the one at column 3, row 1, so an empty cell is on the first page. */
+  const CELLS = Array.from({ length: 400 }, (_, at) => ({ x: at % 20, y: Math.floor(at / 20) }))
+    .filter(({ x, y }) => !(x === 2 && y === 0))
+    .map(({ x, y }) => (x === 19 && y === 19 ? { ...plain("19,19", 7, 2), selection: { token: "tok-vehicle", assets: 2 } } : plain(`${x},${y}`, 1, 1)));
+
+  /** Answers the first page, and hands each later one to `next`. */
+  function paged(first: Record<string, unknown>, next: (cursor: string) => Answer | Promise<Answer>): void {
+    on("POST", /\/analytics\/query$/, (_url, body) => {
+      const { cursor } = body as { cursor: string | null };
+      return cursor === null ? { status: 200, body: first } : next(cursor);
+    });
+  }
+
+  function spatial(buckets: Record<string, unknown>[], next_cursor: string | null): Record<string, unknown> {
+    return result({ metric: "spatial_distribution", group_by: null, buckets, next_cursor });
+  }
+
+  /** The buckets asked about; the car is in those `holders` names. */
+  function members(holders: readonly string[] = []): string[] {
+    const asked: string[] = [];
+    handlers.unshift((_request, url) => {
+      const key = /\/selections\/many-([^/]+)\/occurrences$/.exec(decodeURIComponent(url.pathname))?.[1];
+      if (key === undefined) return undefined;
+      asked.push(key);
+      return { status: 200, body: { items: [{ asset_id: holders.includes(key) ? CAR : VAN, occurrence_id: null }], total: 1 } };
+    });
+    return asked;
+  }
+
+  async function open(): Promise<void> {
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+  }
+
+  it("reads every page of the spatial distribution and draws all 400 cells, the bottom row included", async () => {
+    dataset();
+    paged(spatial(CELLS.slice(0, 200), "c1"), () => ({ status: 200, body: spatial(CELLS.slice(200), null) }));
+    await open();
+    const grid = await screen.findByRole("grid");
+    expect(queried.map((one) => [one.cursor, one.limit, one.bins])).toEqual([[null, 200, 20], ["c1", 200, 20]]);
+    expect(within(grid).getAllByRole("row")).toHaveLength(20);
+    expect(within(grid).getAllByRole("gridcell")).toHaveLength(400);
+    expect(screen.getByTestId("analytics-cell-19-19").getAttribute("aria-label")).toBe("Column 20, row 20: 7, 2 assets");
+    expect(screen.getByTestId("analytics-cell-2-0").getAttribute("aria-label")).toBe("Column 3, row 1: no labels");
+    expect(screen.getByTestId("analytics-spatial").textContent).toMatch(/20 by 20 cells/);
+    expect(screen.getByTestId("analytics-spatial-legend").textContent).toMatch(/No labels.*1.*7 labels in a cell/);
+    expect(screen.queryByTestId("analytics-more")).toBeNull();
+    expect(status()).toBe("No cell selected · 3 assets counted");
+  });
+
+  it("draws no grid while a page of it is still on its way", async () => {
+    dataset();
+    let release: (answer: Answer) => void = () => undefined;
+    paged(spatial(CELLS.slice(0, 200), "c1"), () => new Promise<Answer>((resolve) => (release = resolve)));
+    await open();
+    await waitFor(() => expect(queried).toHaveLength(2));
+    expect(within(screen.getByTestId("analytics-chart-pane")).getByText("Measuring")).toBeTruthy();
+    expect(screen.queryByTestId("analytics-chart")).toBeNull();
+    release({ status: 200, body: spatial(CELLS.slice(200), null) });
+    expect(await screen.findByRole("grid")).toBeTruthy();
+  });
+
+  it("says why a grid could not be read whole, asks once, and measures again on request", async () => {
+    dataset();
+    let refuse = true;
+    paged(spatial(CELLS.slice(0, 200), "c1"), () => (refuse ? STALE : { status: 200, body: spatial(CELLS.slice(200), null) }));
+    await open();
+    const again = await screen.findByRole("button", { name: "Measure again" });
+    expect(screen.getByTestId("analytics-chart-pane").textContent).toMatch(/The dataset changed since this was measured/);
+    expect(screen.queryByTestId("analytics-chart")).toBeNull();
+    expect(queried).toHaveLength(2);
+    refuse = false;
+    await userEvent.click(again);
+    expect(await screen.findByRole("grid")).toBeTruthy();
+    expect(queried.map((one) => one.cursor)).toEqual([null, "c1", null, "c1"]);
+  });
+
+  it("tries the page that failed again, without starting over, when the evidence has not moved", async () => {
+    dataset();
+    let refuse = true;
+    paged(spatial(CELLS.slice(0, 200), "c1"), () => (refuse ? { status: 500, body: { code: "INTERNAL_ERROR", message: "boom" } } : { status: 200, body: spatial(CELLS.slice(200), null) }));
+    await open();
+    const again = await within(await screen.findByTestId("analytics-chart-pane")).findByRole("button", { name: "Try again" });
+    refuse = false;
+    await userEvent.click(again);
+    expect(await screen.findByRole("grid")).toBeTruthy();
+    expect(queried.map((one) => one.cursor)).toEqual([null, "c1", "c1"]);
+  });
+
+  it("lists the cells as bars when a key is outside the grid", async () => {
+    dataset();
+    answers(spatial([plain("20,0", 1, 1)], null));
+    await open();
+    expect(within(await screen.findByTestId("analytics-chart")).getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(status()).toBe("No bar selected · 3 assets counted");
+  });
+
+  it("walks the grid in two dimensions from one tab stop, and selects only a cell with labels", async () => {
+    dataset();
+    members();
+    paged(spatial(CELLS.slice(0, 200), "c1"), () => ({ status: 200, body: spatial(CELLS.slice(200), null) }));
+    await open();
+    const grid = await screen.findByRole("grid");
+    const focused = (): string | null | undefined => document.activeElement?.getAttribute("data-testid");
+    screen.getByTestId("analytics-cell-0-0").focus();
+    await userEvent.keyboard("{ArrowUp}{ArrowLeft}");
+    expect(focused()).toBe("analytics-cell-0-0");
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{Enter}");
+    expect(focused()).toBe("analytics-cell-2-0");
+    expect(status()).toBe("No cell selected · 3 assets counted");
+    expect(screen.getByTestId("analytics-cell-2-0").hasAttribute("aria-selected")).toBe(false);
+    await userEvent.keyboard("{ArrowDown}{End}");
+    expect(focused()).toBe("analytics-cell-19-1");
+    await userEvent.keyboard("{Home}{ArrowDown}");
+    expect(focused()).toBe("analytics-cell-0-2");
+    expect(within(grid).getAllByRole("gridcell").filter((one) => one.tabIndex === 0)).toEqual([document.activeElement]);
+    await userEvent.keyboard(" ");
+    expect(status()).toBe("Column 1, row 3: 1 asset selected");
+    expect(screen.getByTestId("analytics-cell-0-2").getAttribute("aria-selected")).toBe("true");
+    await userEvent.keyboard("{Escape}");
+    expect(status()).toBe("No cell selected · 3 assets counted");
+  });
+
+  it("says a chart is partial in its caption, and Show more adds the rest and moves focus to it", async () => {
+    dataset();
+    paged(result({ buckets: classes(0, 200), next_cursor: "c1" }), () => ({ status: 200, body: result({ buckets: classes(200, 230) }) }));
+    await open();
+    const chart = await screen.findByTestId("analytics-chart");
+    expect(chart.closest("figure")?.querySelector("figcaption")?.textContent).toMatch(/only the first 200 shown/);
+    expect(screen.getByTestId("analytics-more").textContent).toMatch(/those not shown may be longer/);
+    expect(queried).toHaveLength(1);
+    screen.getByTestId("analytics-show-more").focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(within(screen.getByTestId("analytics-chart")).getAllByRole("option")).toHaveLength(230));
+    expect(queried.at(-1)?.cursor).toBe("c1");
+    expect(document.activeElement).toBe(screen.getByTestId("analytics-bucket-200"));
+    expect(screen.getByTestId("analytics-bucket-200").tabIndex).toBe(0);
+    expect(screen.queryByTestId("analytics-more")).toBeNull();
+    expect(screen.getByTestId("analytics-chart").closest("figure")?.textContent).not.toMatch(/only the first/);
+  });
+
+  it("keeps the bars when Show more meets a stale cursor, never asks it twice, and measures again", async () => {
+    dataset();
+    let refuse = true;
+    paged(result({ buckets: classes(0, 200), next_cursor: "c1" }), () => (refuse ? STALE : { status: 200, body: result({ buckets: classes(200, 210) }) }));
+    renderWithData(<DatasetScreen projectId={PROJECT} />, { queryClient: visionSetQueryClient() });
+    await openAnalytics();
+    await userEvent.click(await screen.findByTestId("analytics-show-more"));
+    expect((await screen.findByTestId("analytics-more-refused")).textContent).toMatch(/The dataset changed since this was measured/);
+    expect(within(screen.getByTestId("analytics-chart")).getAllByRole("option")).toHaveLength(200);
+    expect(queried.map((one) => one.cursor)).toEqual([null, "c1"]);
+    refuse = false;
+    expect(screen.getByTestId("analytics-show-more").textContent).toBe("Measure again");
+    await userEvent.click(screen.getByTestId("analytics-show-more"));
+    await waitFor(() => expect(screen.queryByTestId("analytics-more-refused")).toBeNull());
+    expect(queried.at(-1)?.cursor).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("analytics-show-more").textContent).toBe("Show more"));
+    await userEvent.click(screen.getByTestId("analytics-show-more"));
+    await waitFor(() => expect(within(screen.getByTestId("analytics-chart")).getAllByRole("option")).toHaveLength(210));
+  });
+
+  it("never counts 0 bars for a pick whose bar is past the loaded ones", async () => {
+    dataset();
+    members(["class-200"]);
+    paged(result({ buckets: classes(0, 20), next_cursor: "c1" }), () => ({ status: 200, body: result({ buckets: classes(200, 201) }) }));
+    await open();
+    await userEvent.click(await screen.findByTestId(PICK_CAR));
+    await waitFor(() => expect(status()).toBe("No bar selected · 3 assets counted · 1 picked, not in the bars shown"));
+    await userEvent.click(screen.getByTestId("analytics-show-more"));
+    await waitFor(() => expect(status()).toBe("No bar selected · 3 assets counted · 1 picked, in 1 bar"));
+  });
+
+  it("asks about 50 buckets at a time, the most assets first, and says how many it asked about", async () => {
+    dataset();
+    const asked = members(["class-100", "class-119"]);
+    const buckets = classes(0, 120).map((one, at) => (at === 119 ? { ...one, assets: 9 } : at === 118 ? { ...one, assets: 0 } : one));
+    answers(result({ buckets }));
+    await open();
+    await userEvent.click(await screen.findByTestId(PICK_CAR));
+    await waitFor(() => expect(status()).toBe("No bar selected · 3 assets counted · 1 picked, in at least 1 bar"));
+    expect(asked).toHaveLength(50);
+    expect(asked).toContain("class-119");
+    expect(screen.getByTestId("analytics-checked").textContent).toBe("50 of 119 bars checked for the picked asset.");
+    await userEvent.click(screen.getByTestId("analytics-check-more"));
+    await waitFor(() => expect(screen.getByTestId("analytics-checked").textContent).toMatch(/^100 of 119/));
+    expect(asked).toHaveLength(100);
+    expect(screen.getByTestId("analytics-check-more").textContent).toBe("Check 19 more");
+    await userEvent.click(screen.getByTestId("analytics-check-more"));
+    await waitFor(() => expect(status()).toBe("No bar selected · 3 assets counted · 1 picked, in 2 bars"));
+    expect(new Set(asked).size).toBe(119);
+    expect(asked).not.toContain("class-118");
+    expect(screen.queryByTestId("analytics-check-more")).toBeNull();
+
+    await userEvent.click(screen.getByTestId(`gallery-${occurrenceKey({ asset_id: BIKE, occurrence_id: null })}`));
+    await waitFor(() => expect(screen.getByTestId("analytics-checked").textContent).toMatch(/^50 of 119/));
+    expect(status()).toBe("No bar selected · 3 assets counted · 1 picked, not in the bars checked");
+  });
+
+  it("keeps a mark and asks about nothing new when a page loaded later holds larger buckets", async () => {
+    dataset();
+    const asked = members(["class-000"]);
+    const larger = classes(200, 260).map((one) => ({ ...one, assets: 5 }));
+    paged(result({ buckets: classes(0, 200), next_cursor: "c1" }), () => ({ status: 200, body: result({ buckets: larger }) }));
+    await open();
+    await userEvent.click(await screen.findByTestId(PICK_CAR));
+    await waitFor(() => expect(status()).toMatch(/1 picked, in at least 1 bar$/));
+    await userEvent.click(screen.getByTestId("analytics-show-more"));
+    await waitFor(() => expect(screen.getByTestId("analytics-checked").textContent).toBe("50 of 260 bars checked for the picked asset."));
+    expect(asked).toHaveLength(50);
+    expect(screen.getByTestId("analytics-bucket-0").getAttribute("data-holds")).toBe("true");
+  });
+
+  it("marks the cell that holds the picked asset", async () => {
+    dataset();
+    members();
+    paged(spatial(CELLS.slice(0, 200), "c1"), () => ({ status: 200, body: spatial(CELLS.slice(200), null) }));
+    await open();
+    await screen.findByRole("grid");
+    await userEvent.click(await screen.findByTestId(PICK_CAR));
+    await waitFor(() => expect(status()).toBe("No cell selected · 3 assets counted · 1 picked, in at least 1 cell"));
+    expect(screen.getByTestId("analytics-cell-19-19").getAttribute("aria-label")).toBe("Column 20, row 20: 7, 2 assets, holds the picked asset");
   });
 });
