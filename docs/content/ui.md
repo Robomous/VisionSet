@@ -915,7 +915,8 @@ consents: prose with the remedy, and no checkbox.
 tile — the picture, with how many labels it carries and its frame number over its foot, both
 read off the listing itself — forty-eight to a page, in promotion order. The grid is a listbox,
 as the Images sheet is: a press selects a tile, the arrows move the selection by tile and by
-row (turning the page at its edge), Enter puts the image in focus and Escape steps back. The
+row (turning the page at its edge), Enter puts the image in focus and Escape steps back. On a
+button in the detail, Enter presses that button. The
 selected image opens beside the wall **in the Assets section's own detail**
 (`screens/images/ImageDetail.tsx`) — the same well, header, arrows and focus mode, so a
 picture reads the same wherever it is opened — with what only a member has coming in through

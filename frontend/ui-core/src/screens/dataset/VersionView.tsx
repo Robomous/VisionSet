@@ -48,7 +48,7 @@ import { formatCount } from "../../lib/format";
 import { AssetThumbnail } from "../AssetThumbnail";
 import { trunkAssetLabel } from "../datasetAsset";
 import { TRUNK_PAGE_SIZE, useDatasetAssets, type DatasetAsset } from "../queries";
-import { FOCUS_OUTLINE } from "./analytics/focusOutline";
+import { FOCUS_OUTLINE, PAST_THE_RING } from "./analytics/focusOutline";
 import { RemoveAssetDialog } from "./dialogs";
 import { MemberDetail } from "./Member";
 import { publishedOn, type DatasetVersion } from "./versions";
@@ -70,7 +70,31 @@ function forWall(event: KeyboardEvent): boolean {
   if (target === null) return true;
   // A scan preview's keys are its own — the view orbits, the angle tabs and menus walk; only Escape leaves it.
   if (event.key !== "Escape" && target.closest('[data-testid="scan-preview"]') !== null) return false;
+  // Enter on a button or a link is that control's own press.
+  if (event.key === "Enter" && target.closest("button, a[href]") !== null) return false;
   return target === document.body || target.closest('[data-testid="trunk-grid"],[data-testid="image-detail"]') !== null;
+}
+
+interface WallPage {
+  readonly items: readonly DatasetAsset[];
+  readonly total: number;
+  /** How many of a release's assets have left the dataset since. */
+  readonly gone: number;
+  readonly pending: boolean;
+}
+
+/** One page of a version's images. While it loads, the last page still says the total, so the paging stays; its images are not this page's. */
+function useWallPage(datasetId: string | undefined, version: DatasetVersion, offset: number): WallPage {
+  const release = version.release;
+  const page = useDatasetAssets(datasetId, offset, release?.id);
+  const pending = page.isPending || page.isPlaceholderData;
+  const total = page.data?.total ?? 0;
+  return {
+    items: pending ? [] : (page.data?.items ?? []),
+    total,
+    gone: release !== null && page.data !== undefined ? release.asset_count - total : 0,
+    pending,
+  };
 }
 
 export interface VersionViewProps {
@@ -92,10 +116,7 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   const heading = useRef<HTMLHeadingElement>(null);
   const remover = useRef<HTMLElement | null>(null);
   const release = version.release;
-  const page = useDatasetAssets(datasetId, offset, release?.id);
-  const items = page.data?.items ?? [];
-  const total = page.data?.total ?? 0;
-  const gone = release !== null && page.data !== undefined ? release.asset_count - total : 0;
+  const { items, total, gone, pending } = useWallPage(datasetId, version, offset);
   const asset = selected === null ? undefined : items[selected];
 
   /** Selects the image at `at` among all of the version's, turning the page when it lies on another. */
@@ -153,7 +174,7 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
             version={version}
             latestTag={latestTag}
             items={items}
-            pending={page.isPending}
+            pending={pending}
             selected={selected}
             grid={grid}
             onSelect={setSelected}
@@ -246,10 +267,10 @@ function WallHead({ heading, version, gone, total, offset, onTurn, switcher }: {
           <span className="text-xs text-muted-foreground tabular-nums">
             {offset + 1}&ndash;{Math.min(offset + TRUNK_PAGE_SIZE, total)} of {formatCount(total)}
           </span>
-          <Button variant="outline" size="sm" data-testid="trunk-previous" disabled={offset === 0} onClick={() => onTurn(Math.max(0, offset - TRUNK_PAGE_SIZE))}>
+          <Button variant="outline" size="sm" className="aria-disabled:opacity-50" data-testid="trunk-previous" aria-disabled={offset === 0 || undefined} onClick={() => offset > 0 && onTurn(Math.max(0, offset - TRUNK_PAGE_SIZE))}>
             Previous
           </Button>
-          <Button variant="outline" size="sm" data-testid="trunk-next" disabled={offset + TRUNK_PAGE_SIZE >= total} onClick={() => onTurn(offset + TRUNK_PAGE_SIZE)}>
+          <Button variant="outline" size="sm" className="aria-disabled:opacity-50" data-testid="trunk-next" aria-disabled={offset + TRUNK_PAGE_SIZE >= total || undefined} onClick={() => offset + TRUNK_PAGE_SIZE < total && onTurn(offset + TRUNK_PAGE_SIZE)}>
             Next
           </Button>
         </div>
@@ -357,8 +378,9 @@ function Tile({
       }}
       // A press gives a little — 2% of a tile this size is already 3px — and comes back at once.
       className={cn(
-        "vs-image-outline relative block aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-md bg-stage outline-none transition-transform duration-100 ease-out focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] motion-reduce:transition-none",
-        selected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+        "vs-image-outline relative block aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-md bg-stage transition-transform duration-100 ease-out active:scale-[0.98] motion-reduce:transition-none",
+        FOCUS_OUTLINE,
+        selected && ["ring-2 ring-foreground ring-offset-2 ring-offset-background", PAST_THE_RING],
       )}
     >
       <AssetThumbnail projectId={projectId} assetId={asset.id} thumbnailHash={asset.thumbnail_hash} alt="" className="size-full object-cover" />
