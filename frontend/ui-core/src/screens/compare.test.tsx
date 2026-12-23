@@ -309,16 +309,19 @@ describe("the assets behind a value", () => {
     expect(text("gallery-title")).toBe("Everything counted, proposed");
   });
 
-  it("offers no removal and no saving, though the working copy is open", async () => {
+  it("offers no removal, no correction and no saving, though the working copy is open", async () => {
     await comparing();
     await userEvent.click(await screen.findByTestId(`gallery-${CAR}:-`));
     expect(await screen.findByTestId("analytics-picked")).toBeTruthy();
     expect(screen.queryByTestId("analytics-remove")).toBeNull();
     expect((screen.getByTestId("save-view") as HTMLButtonElement).disabled).toBe(true);
     expect(text("save-view-withheld")).toMatch(/comparison cannot be saved/);
+    expect((screen.getByTestId("correct-selection") as HTMLButtonElement).disabled).toBe(true);
+    expect(text("correct-selection-withheld")).toMatch(/comparison cannot be sent to correction/);
     await press("compare-end");
     await userEvent.click(await screen.findByTestId(`gallery-${CAR}:-`));
     expect(await screen.findByTestId("analytics-remove")).toBeTruthy();
+    await waitFor(() => expect((screen.getByTestId("correct-selection") as HTMLButtonElement).disabled).toBe(false));
   });
 });
 
