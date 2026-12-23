@@ -22,7 +22,13 @@ from tests.server._flow import a_box, annotated_batch, asset_ids, open_job
 from tests.server._jobs import InlineDispatcher
 
 from visionset.kernel.domain import Annotation, AssetProgress, BboxGeometry
-from visionset.kernel.services import AnnotationService, BatchService, JobService, WorkspaceService
+from visionset.kernel.services import (
+    AnnotationService,
+    BatchService,
+    DatasetService,
+    JobService,
+    WorkspaceService,
+)
 from visionset.server.routes import embeddings as routes
 
 
@@ -229,6 +235,7 @@ def test_an_asset_a_model_labeled_after_its_confirmation_is_left_out_until_revie
 ) -> None:
     project, batch, assets = confirmed
     workspace, job = _second_batch(tmp_path / "ws", project, assets[1], clear=True)
+    DatasetService(workspace).promote(UUID(batch))
     AnnotationService(workspace).enter_unreviewed(
         job.id,
         [

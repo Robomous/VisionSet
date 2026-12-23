@@ -65,6 +65,7 @@ from visionset.kernel.domain import (
 from visionset.kernel.ports import EmbeddingProvider
 from visionset.kernel.services import (
     BatchService,
+    DatasetService,
     EmbeddingService,
     JobService,
     ProjectService,
@@ -794,6 +795,7 @@ def test_a_model_label_written_after_a_completed_confirmation_is_excluded(rig: R
     confirmed = rig.annotate(rig.second.id)
     rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
     rig.settle()
+    DatasetService(rig.workspace).promote(rig.batch_id)
     batches = BatchService(rig.workspace)
     jobs = JobService(rig.workspace)
     with rig.workspace.unit_of_work() as uow:

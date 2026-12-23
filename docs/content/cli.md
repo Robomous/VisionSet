@@ -741,7 +741,7 @@ uncalibrated score, not a probability, and accepts nothing
 ([by class](batches.md#confidence-floors-by-class)). `--replace-model-labels` widens the run to frames a previous run labeled and nobody has
 touched since, superseding those labels - except on an asset another batch, open or completed, holds
 `annotated`, `review_pending` or `accepted`, or one already in the dataset, whose confirmed labels
-are never replaced - and the summary then reads `, replaced K earlier model label(s)`, plus
+are never replaced - and the summary then reads `, replaced K earlier model label(s)`. Any run adds
 `, passed over P frame(s) confirmed in another batch` when it skipped any. `--geometry SHAPE`, repeated for several, writes only those of the shapes the model
 produces - a model answering a box and a polygon for every region writes both unless told
 otherwise - and a shape the model does not produce is refused before anything runs; omitted, the

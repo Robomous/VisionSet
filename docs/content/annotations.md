@@ -791,10 +791,12 @@ read before it. The asset's progress in this job records whether a person judged
 keyframe is admitted at exactly three progress states, `annotated`, `review_pending` and
 `accepted` (`KEYFRAME_WITHHOLDINGS`), and the asset need not be writable: a frame already
 submitted or accepted can seed a sequence, which a track's observation, a write, cannot. The rule
-is about that progress at the time of the read. Another open batch holding the same asset can
-still change its labels afterwards, for instance by deleting its labels and running a pre-label
-pass, without moving this job's progress, and a fresh read through this job can then return a
-label nobody judged. A consumer that stored a keyframe detects a changed or replaced label by
+is about that progress at the time of the read. A person working in another open batch
+that holds the same asset can still edit, delete or add labels afterwards without moving this
+job's progress, and a fresh read through this job can then return a label nobody judged here. A
+pre-label run there does not refill the emptied frame once a person confirmed it in this job; it
+still can where this job's `annotated` was only seeded at approval
+([pre-labeling](batches.md#pre-labeling)). A consumer that stored a keyframe detects a changed or replaced label by
 comparing the annotation id and the `revision` it stored with what it reads now: the revision
 alone does not cover a replacement carrying the same content. The comparison is itself a read, so
 it narrows that window and does not remove it. An annotation is refused when:

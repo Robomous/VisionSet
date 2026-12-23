@@ -1986,29 +1986,37 @@ def test_a_replacing_run_leaves_its_own_labels_another_open_batch_confirmed(
         assert [x.id for x in fixture.annotations_on(asset_id)] == ids
 
 
-def _confirmed_in_a_batch_opened_over(fixture: Fixture, settled: AssetProgress) -> UUID:
-    _, other = _open_over(fixture, "A", fixture.assets)
+def _confirmed_in_a_batch_opened_over(
+    fixture: Fixture, settled: AssetProgress, *, complete: bool = False
+) -> UUID:
+    batch_id, other = _open_over(fixture, "A", fixture.assets)
     for asset_id in fixture.assets:
         for step in _SETTLE_BY[settled]:
             fixture.jobs.mark(other, asset_id, step)
+    if complete:
+        fixture.jobs.complete(other)
+        fixture.batches.complete(batch_id)
     return other
 
 
 @pytest.mark.parametrize(
-    ("settled", "protected"),
+    ("settled", "complete", "protected"),
     [
-        (AssetProgress.ANNOTATED, True),
-        (AssetProgress.REVIEW_PENDING, True),
-        (AssetProgress.ACCEPTED, True),
-        (AssetProgress.SKIPPED, False),
+        (AssetProgress.ANNOTATED, False, True),
+        (AssetProgress.REVIEW_PENDING, False, True),
+        (AssetProgress.ACCEPTED, False, True),
+        (AssetProgress.SKIPPED, False, False),
+        (AssetProgress.ANNOTATED, True, True),
+        (AssetProgress.ACCEPTED, True, True),
+        (AssetProgress.SKIPPED, True, False),
     ],
 )
-def test_a_first_run_leaves_a_frame_another_open_batch_judged_unlabeled(
-    prelabel_fixture: Fixture, settled: AssetProgress, protected: bool
+def test_a_first_run_leaves_a_frame_another_batch_judged_unlabeled(
+    prelabel_fixture: Fixture, settled: AssetProgress, complete: bool, protected: bool
 ) -> None:
     """#1801: a bare frame another batch judged must not receive a model's labels."""
     fixture = prelabel_fixture
-    _confirmed_in_a_batch_opened_over(fixture, settled)
+    _confirmed_in_a_batch_opened_over(fixture, settled, complete=complete)
 
     outcome = pre_label(
         fixture.workspace,
@@ -2025,13 +2033,17 @@ def test_a_first_run_leaves_a_frame_another_open_batch_judged_unlabeled(
         assert bool(fixture.annotations_on(asset_id)) is not protected
 
 
-def test_a_first_run_is_not_stopped_by_a_state_another_open_batch_only_seeded(
-    prelabel_fixture: Fixture,
+@pytest.mark.parametrize("complete", [False, True])
+def test_a_seeded_state_stops_a_first_run_only_once_its_batch_completes(
+    prelabel_fixture: Fixture, complete: bool
 ) -> None:
     """#1801: nobody in an open batch stood behind a state its approval seeded."""
     fixture = prelabel_fixture
     asset_id = fixture.assets[0]
-    _seeded_annotated(fixture, asset_id, "seeded")
+    seeded_batch, seeded = _seeded_annotated(fixture, asset_id, "seeded")
+    if complete:
+        fixture.jobs.complete(seeded)
+        fixture.batches.complete(seeded_batch)
     fixture.annotations.delete(fixture.job_id, [a.id for a in fixture.annotations_on(asset_id)])
 
     outcome = pre_label(
@@ -2041,8 +2053,77 @@ def test_a_first_run_is_not_stopped_by_a_state_another_open_batch_only_seeded(
         pool=fixture.pool,
     )
 
+    assert outcome.assets_protected == (1 if complete else 0)
+    assert bool(fixture.annotations_on(asset_id)) is not complete
+
+
+def _judged_completed_and_emptied(fixture: Fixture) -> UUID:
+    """A labels, judges and completes every frame; B, the fixture's batch, deletes the labels."""
+    batch_a, judging = _open_over(fixture, "A", fixture.assets)
+    labels = fixture.annotations.add(judging, [_box(a) for a in fixture.assets])
+    fixture.jobs.complete(judging)
+    fixture.batches.complete(batch_a)
+    fixture.annotations.delete(fixture.job_id, [label.id for label in labels])
+    return batch_a
+
+
+def test_a_completed_batch_promotes_no_label_a_model_wrote_after_its_judgment(
+    prelabel_fixture: Fixture,
+) -> None:
+    """#1801: completing is not promoting, and B's run falls between the two."""
+    fixture = prelabel_fixture
+    batch_a = _judged_completed_and_emptied(fixture)
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+    promoted = DatasetService(fixture.workspace).promote(batch_a)
+
+    assert outcome.assets_protected == len(fixture.assets)
+    assert {asset.id for asset in promoted} == set(fixture.assets)
+    assert [a for asset_id in fixture.assets for a in fixture.annotations_on(asset_id)] == []
+
+
+def test_a_frame_already_in_the_dataset_takes_a_first_write(
+    prelabel_fixture: Fixture,
+) -> None:
+    """The accepted limit of #1801: once promoted, the completed batch refuses nothing."""
+    fixture = prelabel_fixture
+    DatasetService(fixture.workspace).promote(_judged_completed_and_emptied(fixture))
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
     assert outcome.assets_protected == 0
-    assert fixture.annotations_on(asset_id)
+    assert outcome.assets_labeled == len(fixture.assets)
+
+
+def test_the_dataset_does_not_excuse_a_frame_an_open_batch_confirmed(
+    prelabel_fixture: Fixture,
+) -> None:
+    """#1801: promotion settles the completed batch's claim, never an open correction's."""
+    fixture = prelabel_fixture
+    asset_id = fixture.assets[0]
+    DatasetService(fixture.workspace).promote(_judged_completed_and_emptied(fixture))
+    _, correcting = _open_over(fixture, "correction", [asset_id])
+    fixture.jobs.mark(correcting, asset_id, AssetProgress.ANNOTATED)
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
+    assert outcome.assets_protected == 1
+    assert fixture.annotations_on(asset_id) == []
 
 
 def test_a_labeled_unannotated_frame_is_not_counted_as_protected(
@@ -2064,15 +2145,16 @@ def test_a_labeled_unannotated_frame_is_not_counted_as_protected(
     assert outcome.assets_protected == len(fixture.assets) - 1
 
 
-def test_the_door_refuses_a_first_write_on_a_frame_another_open_batch_judged(
-    prelabel_fixture: Fixture,
+@pytest.mark.parametrize("complete", [False, True])
+def test_the_door_refuses_a_first_write_on_a_frame_another_batch_judged(
+    prelabel_fixture: Fixture, complete: bool
 ) -> None:
     fixture = prelabel_fixture
-    _confirmed_in_a_batch_opened_over(fixture, AssetProgress.ANNOTATED)
+    _confirmed_in_a_batch_opened_over(fixture, AssetProgress.ANNOTATED, complete=complete)
     asset_id = fixture.assets[0]
     template = _box(asset_id, provenance="model", model_ref="acme/detector@abc123")
 
-    with pytest.raises(AssetNotWritable, match="no other batch has judged"):
+    with pytest.raises(AssetNotWritable, match="still open or not yet promoted"):
         fixture.annotations.enter_unreviewed(fixture.job_id, [template])
 
     assert fixture.annotations_on(asset_id) == []
@@ -2100,9 +2182,10 @@ def test_a_later_write_of_this_job_does_not_excuse_a_first_run(
         )
 
     with fixture.workspace.unit_of_work() as uow:
+        dataset = ProjectService(fixture.workspace).require_dataset(uow, fixture.project.id)
         excused = confirmed_elsewhere(uow, fixture.job(), fixture.batch.id, [asset_id])
         judged = confirmed_elsewhere(
-            uow, fixture.job(), fixture.batch.id, [asset_id], first_write=True
+            uow, fixture.job(), fixture.batch.id, [asset_id], first_write_into=dataset
         )
 
     assert asset_id not in excused
@@ -2188,6 +2271,20 @@ def test_a_seeded_annotated_frame_protects_only_once_its_batch_completes(
     ) == 1
 
 
+def _pre_labeled_while_in_the_dataset(
+    fixture: Fixture, judged_in: UUID, job_id: UUID, asset_id: UUID
+) -> PreLabelOutcome:
+    """A first write a completed batch does not refuse, on a frame outside the trunk again after."""
+    datasets = DatasetService(fixture.workspace)
+    datasets.promote(judged_in)
+    outcome = pre_label(
+        fixture.workspace, job_id=job_id, connection_id=fixture.connection.id, pool=fixture.pool
+    )
+    dataset = ProjectService(fixture.workspace).get_dataset(fixture.project.id)
+    assert datasets.remove_asset(dataset.id, asset_id)
+    return outcome
+
+
 def test_a_seeded_annotated_frame_never_protects_this_jobs_own_later_labels(
     prelabel_fixture: Fixture,
 ) -> None:
@@ -2198,12 +2295,7 @@ def test_a_seeded_annotated_frame_never_protects_this_jobs_own_later_labels(
     fixture.jobs.complete(seeded)
     fixture.batches.complete(seeded_batch)
     fixture.annotations.delete(fixture.job_id, [a.id for a in fixture.annotations_on(asset_id)])
-    pre_label(
-        fixture.workspace,
-        job_id=fixture.job_id,
-        connection_id=fixture.connection.id,
-        pool=fixture.pool,
-    )
+    _pre_labeled_while_in_the_dataset(fixture, seeded_batch, fixture.job_id, asset_id)
     assert _touched(fixture, fixture.job_id, asset_id) is not None
 
     outcome = _replace(fixture, fixture.job_id)
@@ -2243,7 +2335,7 @@ def test_this_jobs_labels_are_replaceable_only_when_written_strictly_after_a_con
 def test_a_replacing_run_replaces_its_own_job_labels_on_a_frame_confirmed_earlier(
     prelabel_fixture: Fixture,
 ) -> None:
-    """Confirmed in A, emptied in C, pre-labeled again in D: D's own output is not A's."""
+    """Confirmed in A, emptied in C, pre-labeled in D once promoted: D's output is not A's."""
     fixture = prelabel_fixture
     asset_id = fixture.assets[0]
     pre_label(
@@ -2266,9 +2358,11 @@ def test_a_replacing_run_replaces_its_own_job_labels_on_a_frame_confirmed_earlie
     fixture.batches.complete(correction)
 
     _, again = _open_over(fixture, "again", [asset_id])
-    first = pre_label(
+    refused = pre_label(
         fixture.workspace, job_id=again, connection_id=fixture.connection.id, pool=fixture.pool
     )
+    assert (refused.assets_protected, refused.annotations_written) == (1, 0)
+    first = _pre_labeled_while_in_the_dataset(fixture, fixture.batch.id, again, asset_id)
     assert first.annotations_written == 1
 
     outcome = _replace(fixture, again)

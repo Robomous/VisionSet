@@ -280,9 +280,10 @@ class PreLabelOutcome:
     #: Model labels a replacing run superseded — rows that went so this run's
     #: could land. Zero for a run that was not asked to replace.
     annotations_replaced: int = 0
-    #: ``pre_labeled`` frames a replacing run passed over because their labels
-    #: were confirmed in another batch, open or completed, or are in the dataset. Not counted
-    #: in ``assets_considered``. Zero for a run that was not asked to replace.
+    #: Frames passed over because of what another batch judged: ``pre_labeled``
+    #: ones a replacing run may not touch, and, on any run, bare ones
+    #: ``confirmed_elsewhere`` protects from a first write. Not counted in
+    #: ``assets_considered``.
     assets_protected: int = 0
     #: Per-class breakdown of the annotations this run committed. ``None`` for an
     #: outcome read from a row written before statistics were recorded, which is
@@ -1370,8 +1371,9 @@ def pre_label(
     supersedes those labels with this run's answer, one frame per transaction.
     A frame anyone edited, confirmed or skipped in this batch is never touched,
     flagged or not, and neither is one in the dataset or confirmed in another
-    batch (``PreLabelOutcome.assets_protected``); so is a bare frame another
-    open batch holds confirmed, even on a run that does not replace. A frame the model now finds
+    batch (``PreLabelOutcome.assets_protected``). Even on a run that does not
+    replace, so is a bare frame confirmed in another batch that is still open, or
+    completed while the frame is not in the dataset. A frame the model now finds
     nothing on loses its stale labels and reads untouched again;
     ``PreLabelOutcome.annotations_replaced`` says how many labels went.
 
@@ -1849,6 +1851,9 @@ def _targets(
     as protected. Labels this job's own earlier run wrote there stay
     replaceable only if they came after that confirmation
     (:func:`confirmed_elsewhere`).
+
+    A bare frame is passed over and counted by the same function's first-write
+    question, the one the door asks.
     """
     candidates = [
         (asset_id, progress is AssetProgress.PRE_LABELED)
@@ -1860,9 +1865,10 @@ def _targets(
         )
     ]
     with workspace.unit_of_work() as uow:
+        dataset = ProjectService(workspace).require_dataset(uow, project_id)
         replacing_ids = [asset_id for asset_id, replacing in candidates if replacing]
         protected = (
-            member_asset_ids_of(uow, ProjectService(workspace).require_dataset(uow, project_id))
+            member_asset_ids_of(uow, dataset)
             .intersection(replacing_ids)
             .union(confirmed_elsewhere(uow, job, batch_id, replacing_ids))
         )
@@ -1872,7 +1878,7 @@ def _targets(
             if not replacing and not uow.annotations.list(asset_id)
         ]
         protected = protected.union(
-            confirmed_elsewhere(uow, job, batch_id, fresh_ids, first_write=True)
+            confirmed_elsewhere(uow, job, batch_id, fresh_ids, first_write_into=dataset)
         )
         targets = tuple(
             (asset_id, replacing)
