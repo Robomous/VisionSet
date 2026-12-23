@@ -57,6 +57,7 @@ function catalogAnswerable(
 
 /** The last settled `listTargets()`. A refresh keeps it, so nothing decided from it flickers while one is out. */
 interface Listing {
+  readonly runtime: VisionSetBrowserInferenceRuntime;
   readonly targets: readonly BrowserSuggestionTarget[];
   readonly failed: boolean;
 }
@@ -90,9 +91,8 @@ export function useBrowserTargets(runtime: VisionSetBrowserInferenceRuntime | nu
   );
   const [refreshes, setRefreshes] = useState(0);
   const [targets, setTargets] = useState<readonly BrowserSuggestionTarget[] | undefined>(undefined);
-  const [listing, setListing] = useState<Listing | null>(null);
-
-  useEffect(() => setListing(null), [runtime]);
+  const [settled, setSettled] = useState<Listing | null>(null);
+  const listing = settled?.runtime === runtime ? settled : null;
 
   useEffect(() => {
     if (runtime === null) return;
@@ -102,12 +102,12 @@ export function useBrowserTargets(runtime: VisionSetBrowserInferenceRuntime | nu
       (listed) => {
         if (cancelled) return;
         setTargets(listed);
-        setListing({ targets: listed, failed: false });
+        setSettled({ runtime, targets: listed, failed: false });
       },
       () => {
         if (cancelled) return;
         setTargets([]);
-        setListing({ targets: [], failed: true });
+        setSettled({ runtime, targets: [], failed: true });
       },
     );
     return () => {

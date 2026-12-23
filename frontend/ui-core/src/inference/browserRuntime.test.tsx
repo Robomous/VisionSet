@@ -724,6 +724,20 @@ describe("useBrowserTargets", () => {
     expect(result.current.isGone("t1")).toBe(false);
   });
 
+  it("drops the previous runtime's list as soon as the host swaps the runtime", async () => {
+    const pending: VisionSetBrowserInferenceRuntime = { ...RUNTIME, listTargets: () => new Promise(() => {}) };
+    const { result, rerender } = renderHook(({ runtime }) => useBrowserTargets(runtime), {
+      initialProps: { runtime: RUNTIME },
+    });
+    await waitFor(() => expect(result.current.isGone("other")).toBe(true));
+    expect(result.current.unavailable).toBeNull();
+
+    rerender({ runtime: pending });
+
+    expect(result.current.unavailable).toBe(BROWSER_READING);
+    expect(result.current.isGone("other")).toBe(false);
+  });
+
   it("is quiet with no runtime", () => {
     const { result } = renderHook(() => useBrowserTargets(null));
     expect(result.current.unavailable).toBeNull();
