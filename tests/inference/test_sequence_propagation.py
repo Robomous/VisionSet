@@ -163,23 +163,18 @@ def test_answers_arrive_once_per_frame_in_sequence_order_and_the_session_is_rele
     assert (session.entered, session.released, session.held) == (1, 1, False)
 
 
-@pytest.mark.parametrize(
-    ("order", "match"),
-    [
+def test_an_answer_out_of_step_is_refused_and_the_session_released() -> None:
+    for order, match in [
         ([1, 0, 2], "in the request's order"),
         ([0, 0, 1, 2], "in the request's order"),
         ([0, 1], "answered 2 of"),
         ([0, 1, 2, 2], "more than the request's 3"),
-    ],
-)
-def test_an_answer_out_of_step_is_refused_and_the_session_released(
-    order: list[int], match: str
-) -> None:
-    request = request_over(3)
-    segmenter = FakeVideoSegmenter(order=order)
-    with pytest.raises(SequenceAnswerMisaligned, match=match):
-        list(propagate_sequence(segmenter, request))
-    assert segmenter.sessions[0].released == 1
+    ]:
+        request = request_over(3)
+        segmenter = FakeVideoSegmenter(order=order)
+        with pytest.raises(SequenceAnswerMisaligned, match=match):
+            list(propagate_sequence(segmenter, request))
+        assert segmenter.sessions[0].released == 1
 
 
 def test_an_answer_about_an_unseeded_object_is_refused() -> None:

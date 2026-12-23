@@ -363,28 +363,29 @@ def test_only_the_most_confident_detections_are_segmented_and_the_rest_are_count
     assert len(proposed.proposals) == MAX_SEGMENTED_DETECTIONS
 
 
-@pytest.mark.parametrize(
-    "unusable",
-    [
-        SegmentedMask(mask=(), score=0.9),
-        SegmentedMask(mask=[[False] * WIDTH for _ in range(HEIGHT)], score=0.9),
-        SegmentedMask(mask=[[True] * 10 for _ in range(10)], score=0.9),
-        SegmentedMask(mask=filled((4.0, 6.0, 20.0, 12.0)), score=0.1),
-    ],
-    ids=["no-rows", "empty", "wrong-size", "below-floor"],
-)
-def test_a_detection_the_segmenter_could_not_outline_is_dropped_and_counted(
-    tmp_path: Path, unusable: SegmentedMask
-) -> None:
-    def answer(prompt: BoxPrompt) -> tuple[SegmentedMask, ...]:
-        return (unusable, *outlined(prompt)[1:])
+def test_a_detection_the_segmenter_could_not_outline_is_dropped_and_counted(tmp_path: Path) -> None:
+    for case0, unusable in enumerate(
+        [
+            SegmentedMask(mask=(), score=0.9),
+            SegmentedMask(mask=[[False] * WIDTH for _ in range(HEIGHT)], score=0.9),
+            SegmentedMask(mask=[[True] * 10 for _ in range(10)], score=0.9),
+            SegmentedMask(mask=filled((4.0, 6.0, 20.0, 12.0)), score=0.1),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
 
-    made = _world(tmp_path, answer=answer)
-    proposed = made.propose(segmenter_minimum_confidence=0.5)
+        def answer(
+            prompt: BoxPrompt, unusable: SegmentedMask = unusable
+        ) -> tuple[SegmentedMask, ...]:
+            return (unusable, *outlined(prompt)[1:])
 
-    assert proposed.instances_unsegmented == 1
-    assert [one.label_class for one in proposed.proposals] == ["lane"]
-    made.fixture.close()
+        made = _world(case_dir, answer=answer)
+        proposed = made.propose(segmenter_minimum_confidence=0.5)
+
+        assert proposed.instances_unsegmented == 1
+        assert [one.label_class for one in proposed.proposals] == ["lane"]
+        made.fixture.close()
 
 
 @pytest.mark.parametrize("count", [1, 3])
@@ -401,48 +402,42 @@ def test_an_answer_out_of_step_with_the_boxes_is_refused_whole(tmp_path: Path, c
 # --- what is refused before anything loads -------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("pool", "change", "refusal"),
-    [
-        ({}, {"segmenter_connection_id": "detector"}, PipelineConnectionReused),
-        ({}, {"task": Task.DETECT}, UnsupportedTask),
-        ({}, {"prompt": ModelCapability.CLASS_LIST}, UnsupportedPrompt),
-        ({}, {"geometries": frozenset({GeometryType.BBOX})}, GeometryNotProduced),
-        ({}, {"class_geometries": {"car": frozenset({GeometryType.BBOX})}}, GeometryNotProduced),
-        ({}, {"label_policy": LabelPolicy.SINGLE_LABEL}, UnsupportedTask),
-        ({}, {"asset_id": "unknown"}, AssetNotInJob),
-        ({"detector_family": CLASS_LIST_DETECTOR}, {}, UnsupportedPrompt),
-        ({"detector_family": OUTLINES}, {}, UnsupportedTask),
-        ({"segmenter_family": POINTS_ONLY}, {}, UnsupportedPrompt),
-        ({"segmenter_family": DETECTS}, {}, UnsupportedPrompt),
-    ],
-    ids=[
-        "same-connection",
-        "detect-task",
-        "class-list-prompt",
-        "lossy-boxes",
-        "lossy-class-boxes",
-        "single-label",
-        "asset-not-in-job",
-        "detector-without-words",
-        "detector-that-segments",
-        "segmenter-without-boxes",
-        "segmenter-that-detects",
-    ],
-)
-def test_every_cheap_refusal_comes_before_a_runner_is_built(
-    tmp_path: Path, pool: dict[str, object], change: dict[str, object], refusal: type[Exception]
-) -> None:
-    made = _world(tmp_path, **pool)
-    resolved = {
-        key: made.detector.id if value == "detector" else uuid4() if value == "unknown" else value
-        for key, value in change.items()
-    }
+def test_every_cheap_refusal_comes_before_a_runner_is_built(tmp_path: Path) -> None:
+    for case0, (pool, change, refusal) in enumerate(
+        [
+            ({}, {"segmenter_connection_id": "detector"}, PipelineConnectionReused),
+            ({}, {"task": Task.DETECT}, UnsupportedTask),
+            ({}, {"prompt": ModelCapability.CLASS_LIST}, UnsupportedPrompt),
+            ({}, {"geometries": frozenset({GeometryType.BBOX})}, GeometryNotProduced),
+            (
+                {},
+                {"class_geometries": {"car": frozenset({GeometryType.BBOX})}},
+                GeometryNotProduced,
+            ),
+            ({}, {"label_policy": LabelPolicy.SINGLE_LABEL}, UnsupportedTask),
+            ({}, {"asset_id": "unknown"}, AssetNotInJob),
+            ({"detector_family": CLASS_LIST_DETECTOR}, {}, UnsupportedPrompt),
+            ({"detector_family": OUTLINES}, {}, UnsupportedTask),
+            ({"segmenter_family": POINTS_ONLY}, {}, UnsupportedPrompt),
+            ({"segmenter_family": DETECTS}, {}, UnsupportedPrompt),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        made = _world(case_dir, **pool)
+        resolved = {
+            key: made.detector.id
+            if value == "detector"
+            else uuid4()
+            if value == "unknown"
+            else value
+            for key, value in change.items()
+        }
 
-    with pytest.raises(refusal):
-        made.propose(**resolved)
-    assert made.pool.built == 0
-    made.fixture.close()
+        with pytest.raises(refusal):
+            made.propose(**resolved)
+        assert made.pool.built == 0
+        made.fixture.close()
 
 
 def test_a_schema_with_no_class_an_outline_can_land_on_is_refused(tmp_path: Path) -> None:

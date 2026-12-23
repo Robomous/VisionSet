@@ -11,7 +11,7 @@ because the exports read the blobs and a hand-built row would prove nothing abou
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -222,59 +222,55 @@ def test_every_declared_class_accepts_its_own_valid_shape(tmp_path: Path) -> Non
     fixture.close()
 
 
-@pytest.mark.parametrize(
-    ("label_class", "overrides", "code"),
-    [pytest.param(*case[1:], id=case[0]) for case in REFUSALS],
-)
-def test_an_invalid_annotation_is_refused_with_its_published_code_and_nothing_is_stored(
-    tmp_path: Path, label_class: str, overrides: dict[str, Any], code: str
-) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
+def _invalid(asset_id: UUID, label_class: str, overrides: Mapping[str, Any]) -> Annotation:
     document = {
         "label_class": label_class,
         "geometry": shape(_base_class(label_class, overrides)),
         "attributes": {"tier": "a"},
         **overrides,
     }
+    return _annotation(asset_id, document)
 
-    assert _code_of(lambda: fixture.annotations.add(job.id, [_annotation(asset_id, document)])) == (
-        code
-    )
 
-    assert fixture.annotations.for_asset(job.id, asset_id) == []
-    assert fixture.progress_of(job, asset_id) is UNANNOTATED
+def test_an_invalid_annotation_is_refused_with_its_published_code_and_nothing_is_stored(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    asset_id = fixture.assets[0]
+
+    for case, label_class, overrides, code in REFUSALS:
+
+        def write(label_class: str = label_class, overrides: Any = overrides) -> object:
+            return fixture.annotations.add(job.id, [_invalid(asset_id, label_class, overrides)])
+
+        assert _code_of(write) == code, case
+        assert fixture.annotations.for_asset(job.id, asset_id) == [], case
+        assert fixture.progress_of(job, asset_id) is UNANNOTATED, case
     fixture.close()
 
 
-@pytest.mark.parametrize(
-    ("label_class", "overrides", "code"),
-    [pytest.param(*case[1:], id=case[0]) for case in REFUSALS],
-)
 def test_an_edit_into_an_invalid_annotation_is_refused_and_the_stored_one_is_unchanged(
-    tmp_path: Path, label_class: str, overrides: dict[str, Any], code: str
+    tmp_path: Path,
 ) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.working()
     asset_id = fixture.assets[0]
-    (stored,) = fixture.annotations.add(
-        job.id, [_valid(asset_id, _base_class(label_class, overrides))]
-    )
-    document = {
-        "label_class": label_class,
-        "geometry": shape(_base_class(label_class, overrides)),
-        "attributes": {"tier": "a"},
-        **overrides,
-    }
+    before = fixture.annotations.add(job.id, [_valid(asset_id, name) for name in SHAPES])
+    stored = {item.label_class: item.id for item in before}
 
-    def edit() -> object:
-        replacement = _annotation(asset_id, document).model_copy(update={"id": stored.id})
-        return fixture.annotations.update(job.id, [replacement])
+    for case, label_class, overrides, code in REFUSALS:
 
-    assert _code_of(edit) == code
+        def edit(label_class: str = label_class, overrides: Any = overrides) -> object:
+            target = stored[_base_class(label_class, overrides)]
+            replacement = _invalid(asset_id, label_class, overrides)
+            return fixture.annotations.update(
+                job.id, [replacement.model_copy(update={"id": target})]
+            )
 
-    assert fixture.annotations.for_asset(job.id, asset_id) == [stored]
+        assert _code_of(edit) == code, case
+        now = {item.id: item for item in fixture.annotations.for_asset(job.id, asset_id)}
+        assert now == {item.id: item for item in before}, case
     fixture.close()
 
 
@@ -339,11 +335,6 @@ def test_a_box_straddling_the_frame_edge_is_stored_not_refused(tmp_path: Path) -
     fixture.close()
 
 
-def test_a_classification_tag_has_no_frame_to_fall_outside_of() -> None:
-    assert "tag" in SHAPES
-    assert "tag" not in SPATIAL
-
-
 _COMMON_FAULTS = (
     "missing-required-attribute",
     "attribute-outside-its-options",
@@ -353,24 +344,23 @@ _COMMON_FAULTS = (
 )
 
 
-@pytest.mark.parametrize("name", sorted(SHAPES))
-def test_every_2d_geometry_has_each_common_refusal_and_a_shape_fault_of_its_own(
-    name: str,
-) -> None:
+def test_every_2d_geometry_has_each_common_refusal_and_a_shape_fault_of_its_own() -> None:
     """The REST twin runs the same table, so a geometry missing here is unchecked at both doors."""
     ids = {case[0] for case in REFUSALS}
-    for fault in _COMMON_FAULTS:
-        assert any(one.startswith(f"{name}-{fault}") for one in ids), (name, fault)
-    own = [
-        case
-        for case in REFUSALS
-        if case[1] == name and case[3] == VALIDATION and "geometry" in case[2]
-    ]
-    assert own, f"no shape-level fault of {name} is driven through both doors"
-    if name in SPATIAL:
-        assert any(
-            case[1] == name and case[3] == "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS" for case in REFUSALS
-        )
+    for name in SHAPES:
+        for fault in _COMMON_FAULTS:
+            assert any(one.startswith(f"{name}-{fault}") for one in ids), (name, fault)
+        own = [
+            case
+            for case in REFUSALS
+            if case[1] == name and case[3] == VALIDATION and "geometry" in case[2]
+        ]
+        assert own, f"no shape-level fault of {name} is driven through both doors"
+        if name in SPATIAL:
+            assert any(
+                case[1] == name and case[3] == "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS"
+                for case in REFUSALS
+            ), name
 
 
 # --- a label is not a review: empty and unreviewed are different facts ---
@@ -924,11 +914,17 @@ _SHIPPED = sorted(
 _GEOMETRY_OF_CLASS = {name: GeometryType(document["type"]) for name, document in SHAPES.items()}
 
 
-def _released_mixed(fixture: Fixture) -> UUID:
+@pytest.fixture(scope="module")
+def mixed_release(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[tuple[ReleaseService, UUID]]:
+    """The mixed asset, released once: every export below only reads it."""
+    fixture = Fixture(tmp_path_factory.mktemp("mixed"), images=1)
     job = fixture.working()
     _mixed(fixture, job, fixture.assets[0])
     fixture.close_out(job)
-    return fixture.releases.publish(fixture.dataset_id, "v1").id
+    yield fixture.releases, fixture.releases.publish(fixture.dataset_id, "v1").id
+    fixture.close()
 
 
 def _documented_status(format_name: str, label_class: str) -> ClassExportStatus:
@@ -959,32 +955,27 @@ def test_every_shipped_exporter_is_classified_for_the_mixed_asset() -> None:
 
 
 @pytest.mark.parametrize("format_name", _SHIPPED)
-def test_a_mixed_asset_is_refused_by_every_exporter_without_lossy_consent(
-    tmp_path: Path, format_name: str
+def test_a_mixed_asset_exports_what_each_format_declares_and_only_with_lossy_consent(
+    tmp_path: Path, mixed_release: tuple[ReleaseService, UUID], format_name: str
 ) -> None:
-    fixture = Fixture(tmp_path, images=1)
-    release_id = _released_mixed(fixture)
+    releases, release_id = mixed_release
+    plugin = exporters()[format_name]
     dest = tmp_path / "out"
 
     refusal = ExportSourceUnreadable if format_name in _WRITING_NONE else LossyExportNotConsented
     with pytest.raises(refusal):
-        fixture.releases.export(release_id, exporters()[format_name], dest)
-
+        releases.export(release_id, plugin, dest)
     assert not dest.exists()
-    fixture.close()
 
+    if format_name in _REFUSING:
+        with pytest.raises(ExportSourceUnreadable) as refused:
+            releases.export(release_id, plugin, dest, allow_lossy=True)
+        assert _REFUSING[format_name] in str(refused.value)
+        assert [one for one in dest.rglob("*") if one.is_file() and one.suffix != ".png"] == []
+        return
 
-@pytest.mark.parametrize("format_name", sorted(set(_SHIPPED) - set(_REFUSING)))
-def test_a_mixed_asset_exports_what_each_format_declares_and_drops_the_rest(
-    tmp_path: Path, format_name: str
-) -> None:
-    fixture = Fixture(tmp_path, images=1)
-    release_id = _released_mixed(fixture)
-    dest = tmp_path / "out"
-
-    report = export_or_refused(fixture.releases, release_id, exporters()[format_name], dest)
+    report = export_or_refused(releases, release_id, plugin, dest)
     written = _written(format_name, dest)
-    fixture.close()
 
     assert dest.exists() is (format_name not in _WRITING_NONE)
     statuses = {one.label_class: one.status for one in report.classes}
@@ -1004,35 +995,17 @@ def test_a_mixed_asset_exports_what_each_format_declares_and_drops_the_rest(
     assert not report.compatible
 
 
-@pytest.mark.parametrize("format_name", sorted(_REFUSING))
-def test_a_mixed_asset_is_refused_by_a_format_with_no_layout_for_it(
-    tmp_path: Path, format_name: str
-) -> None:
-    fixture = Fixture(tmp_path, images=1)
-    release_id = _released_mixed(fixture)
-    dest = tmp_path / "out"
-
-    with pytest.raises(ExportSourceUnreadable) as refused:
-        fixture.releases.export(release_id, exporters()[format_name], dest, allow_lossy=True)
-    fixture.close()
-
-    assert _REFUSING[format_name] in str(refused.value)
-    assert [path for path in dest.rglob("*") if path.is_file() and path.suffix != ".png"] == []
-
-
 def test_a_mixed_asset_exports_to_ultralytics_through_a_target_without_pose(
-    tmp_path: Path,
+    tmp_path: Path, mixed_release: tuple[ReleaseService, UUID]
 ) -> None:
-    fixture = Fixture(tmp_path, images=1)
-    release_id = _released_mixed(fixture)
+    releases, release_id = mixed_release
     plugin, target = resolve_target(exporters(), "yolov5")
     dest = tmp_path / "out"
 
-    report = fixture.releases.export(
+    report = releases.export(
         release_id, plugin, dest, allow_lossy=True, target=target
     ).compatibility
     written = COUNTERS["ultralytics"](dest)
-    fixture.close()
 
     kept = {
         one.label_class for one in report.classes if one.status is not ClassExportStatus.DROPPED

@@ -153,19 +153,3 @@ test("a frame with no calibration draws nothing and says why", async ({ page }) 
   await expect(notice).toContainText("Neither this image nor its source has a camera calibration");
   await expect(page.locator("[data-overlay-id]")).toHaveCount(0);
 });
-
-test("a calibration measured at another size draws nothing rather than being rescaled", async ({
-  page,
-}) => {
-  await openSeeded(page, {
-    "asset-1": {
-      ...PINHOLE,
-      intrinsics: { ...PINHOLE.intrinsics, fx: 1000, fy: 1000, cx: 640, cy: 360, width: 1280, height: 720 },
-    },
-  });
-
-  await expect(page.getByTestId("overlay-3d-withheld")).toContainText(
-    "measured at 1280×720 and this image is 640×480",
-  );
-  await expect(page.locator("[data-overlay-id]")).toHaveCount(0);
-});

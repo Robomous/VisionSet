@@ -235,35 +235,21 @@ def test_an_edited_seed_makes_the_proposals_stale(rig: Rig) -> None:
     assert rig.labels_at(4) == []
 
 
-def test_a_runtime_the_connection_does_not_record_is_stale_before_anything_queues(
-    rig: Rig,
-) -> None:
-    _refused(rig.launch(runtime="another-driver"), 409, "PROPOSAL_STALE")
-    assert rig.runner.run() == 0
-
-
-@pytest.mark.parametrize(
-    ("overrides", "status", "code"),
-    [
+def test_an_invalid_request_is_refused_before_anything_queues(rig: Rig) -> None:
+    (seed,) = rig.body()["seeds"]
+    cases: list[tuple[dict[str, Any], int, str]] = [
         ({"seeds": []}, 422, "INVALID_SEQUENCE_REQUEST"),
+        ({"seeds": [seed, seed]}, 422, "INVALID_SEQUENCE_REQUEST"),
         ({"start": 5, "end": 3}, 422, "INVALID_SEQUENCE_RANGE"),
         ({"direction": ...}, 422, "VALIDATION_ERROR"),
         ({"direction": "sideways"}, 422, "VALIDATION_ERROR"),
         ({"connection_id": str(uuid4())}, 404, "INFERENCE_CONNECTION_NOT_FOUND"),
         ({"source_id": str(uuid4())}, 422, "KEYFRAME_SOURCE_MISMATCH"),
-    ],
-    ids=["no-seed", "reversed-range", "no-direction", "bad-direction", "connection", "source"],
-)
-def test_an_invalid_request_is_refused_before_anything_queues(
-    rig: Rig, overrides: dict[str, Any], status: int, code: str
-) -> None:
-    _refused(rig.launch(**overrides), status, code)
+        ({"runtime": "another-driver"}, 409, "PROPOSAL_STALE"),
+    ]
+    for overrides, status, code in cases:
+        _refused(rig.launch(**overrides), status, code)
     assert rig.runner.run() == 0
-
-
-def test_a_seed_named_twice_is_an_invalid_request(rig: Rig) -> None:
-    (seed,) = rig.body()["seeds"]
-    _refused(rig.launch(seeds=[seed, seed]), 422, "INVALID_SEQUENCE_REQUEST")
 
 
 def test_a_run_of_another_job_or_none_is_not_found(rig: Rig) -> None:
@@ -274,17 +260,22 @@ def test_a_run_of_another_job_or_none_is_not_found(rig: Rig) -> None:
     _refused(rig.read(str(uuid4())), 404, "BACKGROUND_JOB_NOT_FOUND")
 
 
-def test_an_edited_proposal_is_a_mismatch(rig: Rig) -> None:
+def test_a_proposal_or_an_origin_that_was_altered_is_a_mismatch(rig: Rig) -> None:
     proposed = rig.finished()["proposals"]
-    (four, _) = proposed["proposals"]
-    forged = {**four, "confidence": 0.01}
+    origin, proposals = proposed["origin"], proposed["proposals"]
+    forged = {**proposals[0], "confidence": 0.01}
+    base = f"/jobs/{rig.job}/sequence-proposals"
 
-    accepted = rig.client.post(
-        f"/jobs/{rig.job}/sequence-proposals/accept",
-        json={"origin": proposed["origin"], "proposals": [forged]},
-    )
-
+    accepted = rig.client.post(f"{base}/accept", json={"origin": origin, "proposals": [forged]})
     _refused(accepted, 422, "PROPOSAL_MISMATCH")
+    # An origin the domain itself refuses: a reversed range, and one with no seeds.
+    for change in ({"start": 5, "end": 3}, {"seeds": []}):
+        for route in ("review", "accept"):
+            answered = rig.client.post(
+                f"{base}/{route}", json={"origin": {**origin, **change}, "proposals": proposals}
+            )
+            _refused(answered, 422, "PROPOSAL_MISMATCH")
+    assert rig.labels_at(4) == []
 
 
 def test_every_route_needs_the_bearer_token(rig: Rig) -> None:
@@ -312,26 +303,6 @@ def test_the_contract_requires_a_direction_and_keeps_its_vocabularies_closed() -
     assert accept["responses"]["200"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/ProposalAcceptanceOut"
     }
-
-
-@pytest.mark.parametrize("route", ["review", "accept"])
-@pytest.mark.parametrize(
-    "change",
-    [{"start": 5, "end": 3}, {"seeds": []}],
-    ids=["reversed-origin-range", "origin-without-seeds"],
-)
-def test_an_origin_the_domain_refuses_is_a_mismatch(
-    rig: Rig, route: str, change: dict[str, Any]
-) -> None:
-    proposed = rig.finished()["proposals"]
-
-    answered = rig.client.post(
-        f"/jobs/{rig.job}/sequence-proposals/{route}",
-        json={"origin": {**proposed["origin"], **change}, "proposals": proposed["proposals"]},
-    )
-
-    _refused(answered, 422, "PROPOSAL_MISMATCH")
-    assert rig.labels_at(4) == []
 
 
 def test_a_cancel_after_the_last_answer_keeps_a_completed_result(rig: Rig) -> None:

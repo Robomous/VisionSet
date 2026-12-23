@@ -191,19 +191,17 @@ def test_repeated_keys_are_refused() -> None:
         fuse_candidates([candidate("a", 0, 0, 0.9), candidate("a", 50, 50, 0.9)])
 
 
-@pytest.mark.parametrize(
-    "policy",
-    [
+def test_an_invalid_policy_is_refused() -> None:
+    for policy in (
         {"iou_threshold": 1.5},
         {"iou_threshold": float("nan")},
         {"class_iou_threshold": {"car": -0.1}},
         {"mode": "average"},
         {"unknown": True},
-    ],
-)
-def test_an_invalid_policy_is_refused(policy: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        FusionPolicy.model_validate(policy)
+    ):
+        with pytest.raises(ValidationError):
+            FusionPolicy.model_validate(policy)
+            pytest.fail(f"{policy!r} was accepted")
 
 
 def test_an_empty_input_is_an_empty_outcome() -> None:

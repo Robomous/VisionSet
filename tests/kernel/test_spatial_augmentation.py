@@ -517,31 +517,28 @@ def _random_label(rng: random.Random) -> Geometry:
     return KeypointsGeometry(points=[(rng.uniform(0, WIDTH), rng.uniform(0, HEIGHT))])
 
 
-@pytest.mark.parametrize("seed", range(12))
 @pytest.mark.parametrize(("width", "height"), [(200, 100), (101, 63)])
-def test_no_draw_ever_emits_a_label_off_the_canvas_or_without_area(
-    seed: int, width: int, height: int
-) -> None:
-    rng = random.Random(seed)
-    asset = _asset(*(_random_label(rng) for _ in range(25)), width=width, height=height)
-    files = _variant(asset, _rotate(45.0), showcase=False, variants=6)
-    for file in files:
-        assert len(file.annotations) + sum(loss.dropped for loss in file.augment_losses) == 25
-        for annotation in file.annotations:
-            geometry = annotation.geometry
-            if isinstance(geometry, BboxGeometry):
-                assert geometry.width > 0 and geometry.height > 0
-                assert geometry.x >= 0 and geometry.x + geometry.width <= width
-                assert geometry.y >= 0 and geometry.y + geometry.height <= height
-            elif isinstance(geometry, ObbGeometry):
-                for x, y in obb_corners(geometry):
-                    assert -1e-9 <= x <= width + 1e-9 and -1e-9 <= y <= height + 1e-9
-            elif isinstance(geometry, PolygonGeometry):
-                assert len(geometry.points) >= 3
-                assert abs(_ring_area(geometry.points)) > 0
-                assert all(0 <= x <= width and 0 <= y <= height for x, y in geometry.points)
-            elif isinstance(geometry, KeypointsGeometry):
-                assert all(0 <= x <= width and 0 <= y <= height for x, y in geometry.points)
+def test_no_draw_ever_emits_a_label_off_the_canvas_or_without_area(width: int, height: int) -> None:
+    for rng in map(random.Random, range(12)):
+        asset = _asset(*(_random_label(rng) for _ in range(25)), width=width, height=height)
+        files = _variant(asset, _rotate(45.0), showcase=False, variants=6)
+        for file in files:
+            assert len(file.annotations) + sum(loss.dropped for loss in file.augment_losses) == 25
+            for annotation in file.annotations:
+                geometry = annotation.geometry
+                if isinstance(geometry, BboxGeometry):
+                    assert geometry.width > 0 and geometry.height > 0
+                    assert geometry.x >= 0 and geometry.x + geometry.width <= width
+                    assert geometry.y >= 0 and geometry.y + geometry.height <= height
+                elif isinstance(geometry, ObbGeometry):
+                    for x, y in obb_corners(geometry):
+                        assert -1e-9 <= x <= width + 1e-9 and -1e-9 <= y <= height + 1e-9
+                elif isinstance(geometry, PolygonGeometry):
+                    assert len(geometry.points) >= 3
+                    assert abs(_ring_area(geometry.points)) > 0
+                    assert all(0 <= x <= width and 0 <= y <= height for x, y in geometry.points)
+                elif isinstance(geometry, KeypointsGeometry):
+                    assert all(0 <= x <= width and 0 <= y <= height for x, y in geometry.points)
 
 
 def test_the_view_counts_what_rotate_cut() -> None:

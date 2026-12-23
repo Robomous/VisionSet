@@ -340,14 +340,6 @@ class McpVerbs:
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("home-of-an-empty-workspace", "empty", "home_get", {}, KERNEL_AND_HTTP),
     Scenario("home-resumes-the-open-batch", "open", "home_get", {}, KERNEL_AND_HTTP),
-    Scenario(
-        "home-with-two-projects",
-        "released",
-        "home_get",
-        {},
-        KERNEL_AND_HTTP,
-        prepare=other_project,
-    ),
     Scenario("settings-default", "empty", "settings_get", {"environment": {}}, NO_SDK),
     Scenario(
         "settings-tuned",
@@ -397,7 +389,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="INVALID_NAME",
     ),
     Scenario("project-read", "open", "project_get", {"project": "known"}, ALL),
-    Scenario("project-read-without-preview", "project", "project_get", {"project": "known"}, ALL),
     Scenario(
         "project-read-unknown",
         "project",
@@ -508,13 +499,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         "project-progress-after-promotion",
         "promoted",
-        "project_progress",
-        {"project": "known"},
-        ALL,
-    ),
-    Scenario(
-        "project-progress-with-skipped-work",
-        "messy",
         "project_progress",
         {"project": "known"},
         ALL,

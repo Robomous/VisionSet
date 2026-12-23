@@ -351,22 +351,27 @@ def a_detector(family: str = OWLV2_FAMILY) -> OwlDetector:
     )
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [ClassListPrompt(classes=("cat",)), PointPrompt(positive=((1.0, 1.0),)), NoPrompt()],
-    ids=["class-list", "points", "none"],
-)
-def test_every_other_prompt_kind_is_refused_naming_text_prompts(prompt: Prompt) -> None:
-    with pytest.raises(UnsupportedPrompt, match="text prompts"):
-        list(a_detector().predict(a_request(prompt)))
+def test_every_other_prompt_kind_is_refused_naming_text_prompts() -> None:
+    for prompt in [
+        ClassListPrompt(classes=("cat",)),
+        PointPrompt(positive=((1.0, 1.0),)),
+        NoPrompt(),
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="text prompts"):
+            list(a_detector().predict(a_request(prompt)))
 
 
-@pytest.mark.parametrize(
-    "task", [Task.SEGMENT, Task.CLASSIFY, Task.POSE, Task.OBB, Task.SEMANTIC, Task.DEPTH]
-)
-def test_another_task_is_refused_before_loading(task: Task) -> None:
-    with pytest.raises(UnsupportedTask):
-        list(a_detector().predict(a_request(TextPrompt(phrases=("cat",)), task=task)))
+def test_another_task_is_refused_before_loading() -> None:
+    for task in [
+        Task.SEGMENT,
+        Task.CLASSIFY,
+        Task.POSE,
+        Task.OBB,
+        Task.SEMANTIC,
+        Task.DEPTH,
+    ]:
+        with pytest.raises(UnsupportedTask):
+            list(a_detector().predict(a_request(TextPrompt(phrases=("cat",)), task=task)))
 
 
 def test_a_selection_without_boxes_is_refused_before_loading() -> None:

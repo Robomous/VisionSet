@@ -95,9 +95,8 @@ def test_a_release_query_and_unavailable_metrics(client: TestClient, dataset: st
     assert missing.status_code == 404 and missing.json()["code"] == "RELEASE_NOT_FOUND"
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_out_of_bounds_queries_are_422(client: TestClient, dataset: str) -> None:
+    for body in (
         {"metric": "class_counts", "bins": 65},
         {"metric": "class_counts", "bins": 1},
         {"metric": "class_counts", "limit": 201},
@@ -105,11 +104,10 @@ def test_a_release_query_and_unavailable_metrics(client: TestClient, dataset: st
         {"metric": "class_counts", "filters": {"classes": [f"c{i}" for i in range(17)]}},
         {"metric": "class_counts", "filters": {"classes": ["x" * 256]}},
         {"metric": "nothing"},
-    ],
-)
-def test_out_of_bounds_queries_are_422(client: TestClient, dataset: str, body: dict) -> None:
-    response = client.post(f"/datasets/{dataset}/analytics/query", json=body)
-    assert response.status_code == 422 and response.json()["code"] == "VALIDATION_ERROR"
+    ):
+        response = client.post(f"/datasets/{dataset}/analytics/query", json=body)
+        assert response.status_code == 422, body
+        assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_selection_refusals(client: TestClient, dataset: str) -> None:
@@ -136,15 +134,13 @@ def test_a_token_naming_the_reserved_view_scope_is_422(client: TestClient, datas
     assert response.status_code == 422 and response.json()["code"] == "ANALYTICS_SCOPE_UNSUPPORTED"
 
 
-@pytest.mark.parametrize("scope", ["datasets", "releases"])
 def test_a_blank_class_filter_is_a_validation_error_not_a_server_error(
-    client: TestClient, dataset: str, scope: str
+    client: TestClient, dataset: str
 ) -> None:
-    target = dataset
-    if scope == "releases":
-        target = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"}).json()["id"]
+    release = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"}).json()["id"]
     lenient = TestClient(client.app, raise_server_exceptions=False, headers=client.headers)
     body = {"metric": "class_counts", "filters": {"classes": [""]}}
 
-    response = lenient.post(f"/{scope}/{target}/analytics/query", json=body)
-    assert response.status_code == 422 and response.json()["code"] == "VALIDATION_ERROR"
+    for target in (f"datasets/{dataset}", f"releases/{release}"):
+        response = lenient.post(f"/{target}/analytics/query", json=body)
+        assert response.status_code == 422 and response.json()["code"] == "VALIDATION_ERROR"

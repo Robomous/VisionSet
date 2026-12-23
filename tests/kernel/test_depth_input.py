@@ -121,25 +121,20 @@ def test_a_scale_for_metres_is_refused_rather_than_ignored(rig: Rig) -> None:
         rig.depths.attach(rig.project.id, rig.image.id, _encoded(4, 3, [1.0] * 12), invalid_value=0)
 
 
-@pytest.mark.parametrize(
-    ("data", "match"),
-    [
+def test_bytes_that_are_no_depth_image_are_refused(rig: Rig) -> None:
+    for data, match in (
         (b"not an image at all", "neither VSDEPTH1"),
         (None, "mode 'L'"),
         (None, "mode 'RGB'"),
-    ],
-    ids=["garbage", "8-bit", "colour"],
-)
-def test_bytes_that_are_no_depth_image_are_refused(
-    rig: Rig, data: bytes | None, match: str
-) -> None:
-    if data is None:
-        mode = match.split("'")[1]
-        out = BytesIO()
-        Image.new(mode, (4, 3)).save(out, format="PNG")
-        data = out.getvalue()
-    with pytest.raises(DepthMapInvalid, match=match):
-        rig.depths.attach(rig.project.id, rig.image.id, data)
+    ):
+        if data is None:
+            mode = match.split("'")[1]
+            out = BytesIO()
+            Image.new(mode, (4, 3)).save(out, format="PNG")
+            data = out.getvalue()
+        with pytest.raises(DepthMapInvalid, match=match):
+            rig.depths.attach(rig.project.id, rig.image.id, data)
+            pytest.fail(f"{(data, match)!r} was accepted")
 
 
 # --- integer counts -----------------------------------------------------------
@@ -177,27 +172,23 @@ def test_the_invalid_count_is_the_one_stated(rig: Rig) -> None:
     assert attached.depth.min_depth_m == pytest.approx(0.07, rel=1e-6)
 
 
-@pytest.mark.parametrize(
-    ("scale", "invalid_value", "match"),
-    [
+def test_counts_need_a_positive_scale_and_an_invalid_value(rig: Rig) -> None:
+    for scale, invalid_value, match in (
         (None, 0, "give scale"),
         (0.001, None, "give scale"),
         (0.0, 0, "positive number"),
         (-0.001, 0, "positive number"),
         (float("nan"), 0, "positive number"),
-    ],
-)
-def test_counts_need_a_positive_scale_and_an_invalid_value(
-    rig: Rig, scale: float | None, invalid_value: int | None, match: str
-) -> None:
-    with pytest.raises(DepthMapInvalid, match=match):
-        rig.depths.attach(
-            rig.project.id,
-            rig.image.id,
-            _png16(4, 3, [1000] * 12),
-            scale=scale,
-            invalid_value=invalid_value,
-        )
+    ):
+        with pytest.raises(DepthMapInvalid, match=match):
+            rig.depths.attach(
+                rig.project.id,
+                rig.image.id,
+                _png16(4, 3, [1000] * 12),
+                scale=scale,
+                invalid_value=invalid_value,
+            )
+            pytest.fail(f"{(scale, invalid_value, match)!r} was accepted")
 
 
 def test_a_zero_count_that_is_not_the_invalid_value_is_refused(rig: Rig) -> None:
@@ -282,42 +273,46 @@ def test_a_ray_map_undoes_the_lens_distortion_before_taking_the_ray(rig: Rig) ->
     assert _values(rig)[0] == pytest.approx(10.0 / sqrt(1 + a * a + b * b), rel=1e-6)
 
 
-@pytest.mark.parametrize("k1", [-0.5, -1.0], ids=["no-solution", "zero-radial"])
-def test_a_lens_distortion_that_cannot_be_undone_refuses_the_ray_map(rig: Rig, k1: float) -> None:
-    # Pixel (3, 1)'s centre is the distorted point (1.0, 0.0), which no ray reaches
-    # under these lenses.
-    calibration = _calibration(
-        fx=1.5, fy=1.5, distortion=PlumbBobDistortion(k1=k1, k2=0.0, p1=0.0, p2=0.0, k3=0.0)
-    )
-    CalibrationService(rig.workspace).set_asset_calibration(
-        rig.project.id, rig.image.id, calibration
-    )
-
-    with pytest.raises(DepthMapInvalid, match="distortion cannot be undone"):
-        rig.depths.attach(
-            rig.project.id, rig.image.id, _encoded(4, 3, [10.0] * 12), convention="ray"
+def test_a_lens_distortion_that_cannot_be_undone_refuses_the_ray_map(rig: Rig) -> None:
+    for k1 in (
+        -0.5,
+        -1.0,
+    ):
+        calibration = _calibration(
+            fx=1.5, fy=1.5, distortion=PlumbBobDistortion(k1=k1, k2=0.0, p1=0.0, p2=0.0, k3=0.0)
         )
-    with pytest.raises(DepthNotFound):
-        rig.depths.get(rig.project.id, rig.image.id)
+        CalibrationService(rig.workspace).set_asset_calibration(
+            rig.project.id, rig.image.id, calibration
+        )
+
+        with pytest.raises(DepthMapInvalid, match="distortion cannot be undone"):
+            rig.depths.attach(
+                rig.project.id, rig.image.id, _encoded(4, 3, [10.0] * 12), convention="ray"
+            )
+            pytest.fail(f"{k1!r} was accepted")
+        with pytest.raises(DepthNotFound):
+            rig.depths.get(rig.project.id, rig.image.id)
+            pytest.fail(f"{k1!r} was accepted")
 
 
-@pytest.mark.parametrize(
-    ("k1", "k2"),
-    [(-1.0, 0.0), (-0.5, 0.0), (0.0, 1.0)],
-    ids=["zero-radial", "negative-radial", "no-fixed-point"],
-)
-def test_ray_to_z_refuses_a_pixel_whose_ray_the_lens_hides(k1: float, k2: float) -> None:
-    calibration = _calibration(
-        fx=1.0,
-        fy=1.0,
-        cx=-0.5,
-        cy=0.5,
-        width=1,
-        height=1,
-        distortion=PlumbBobDistortion(k1=k1, k2=k2, p1=0.0, p2=0.0, k3=0.0),
-    )
-    with pytest.raises(DepthMapInvalid, match=r"cannot be undone at pixel \(0, 0\)"):
-        ray_to_z(DepthRaster.of(1, 1, [10.0]), calibration)
+def test_ray_to_z_refuses_a_pixel_whose_ray_the_lens_hides() -> None:
+    for k1, k2 in (
+        (-1.0, 0.0),
+        (-0.5, 0.0),
+        (0.0, 1.0),
+    ):
+        calibration = _calibration(
+            fx=1.0,
+            fy=1.0,
+            cx=-0.5,
+            cy=0.5,
+            width=1,
+            height=1,
+            distortion=PlumbBobDistortion(k1=k1, k2=k2, p1=0.0, p2=0.0, k3=0.0),
+        )
+        with pytest.raises(DepthMapInvalid, match=r"cannot be undone at pixel \(0, 0\)"):
+            ray_to_z(DepthRaster.of(1, 1, [10.0]), calibration)
+            pytest.fail(f"{(k1, k2)!r} was accepted")
 
 
 def test_a_strong_barrel_lens_still_converges_to_its_rays(rig: Rig) -> None:
@@ -389,20 +384,15 @@ def test_a_z_map_needs_no_calibration(rig: Rig) -> None:
     assert _values(rig) == [2.5] * 12
 
 
-@pytest.mark.parametrize(
-    ("data", "match"),
-    [
+def test_a_stored_encoding_must_be_exactly_its_header_and_samples(rig: Rig) -> None:
+    for data, match in (
         (_encoded(4, 3, [1.0] * 11), "ends before them"),
         (_encoded(4, 3, [1.0] * 12) + b"\x00", "runs past them"),
         (b"VSDEPTH1\x04\x00", "16-byte header"),
-    ],
-    ids=["short", "long", "header"],
-)
-def test_a_stored_encoding_must_be_exactly_its_header_and_samples(
-    rig: Rig, data: bytes, match: str
-) -> None:
-    with pytest.raises(DepthMapInvalid, match=match):
-        rig.depths.attach(rig.project.id, rig.image.id, data)
+    ):
+        with pytest.raises(DepthMapInvalid, match=match):
+            rig.depths.attach(rig.project.id, rig.image.id, data)
+            pytest.fail(f"{(data, match)!r} was accepted")
 
 
 class _CountingStream(BytesIO):
@@ -419,32 +409,45 @@ _TRUNCATED = _encoded(4, 3, [1.0] * 12)[:-2]
 _HUGE = struct.pack("<8sII", b"VSDEPTH1", 0xFFFFFFFF, 0xFFFFFFFF) + b"\x00" * 8
 
 
-@pytest.mark.parametrize("as_stream", [False, True], ids=["bytes", "stream"])
-def test_a_map_cut_short_mid_sample_is_refused_as_invalid(rig: Rig, as_stream: bool) -> None:
-    data: bytes | BytesIO = BytesIO(_TRUNCATED) if as_stream else _TRUNCATED
-    with pytest.raises(DepthMapInvalid, match="ends before them"):
-        rig.depths.attach(rig.project.id, rig.image.id, data)
+def test_a_map_cut_short_mid_sample_is_refused_as_invalid(rig: Rig) -> None:
+    for as_stream in (
+        False,
+        True,
+    ):
+        data: bytes | BytesIO = BytesIO(_TRUNCATED) if as_stream else _TRUNCATED
+        with pytest.raises(DepthMapInvalid, match="ends before them"):
+            rig.depths.attach(rig.project.id, rig.image.id, data)
+            pytest.fail(f"{as_stream!r} was accepted")
 
 
-@pytest.mark.parametrize("as_stream", [False, True], ids=["bytes", "stream"])
-def test_a_header_naming_a_huge_size_is_refused_before_a_sample_is_read(
-    rig: Rig, as_stream: bool
-) -> None:
-    stream = _CountingStream(_HUGE)
-    with pytest.raises(DepthResolutionMismatch, match="4x3; the depth map is 4294967295x"):
-        rig.depths.attach(rig.project.id, rig.image.id, stream if as_stream else _HUGE)
-    if as_stream:
-        assert stream.largest_read <= 16
-
-
-@pytest.mark.parametrize("data", [_HUGE, _TRUNCATED], ids=["huge", "truncated"])
-@pytest.mark.parametrize("as_stream", [False, True], ids=["bytes", "stream"])
-def test_reading_a_bad_stored_map_is_refused_as_invalid(data: bytes, as_stream: bool) -> None:
-    with pytest.raises(DepthMapInvalid):
+def test_a_header_naming_a_huge_size_is_refused_before_a_sample_is_read(rig: Rig) -> None:
+    for as_stream in (
+        False,
+        True,
+    ):
+        stream = _CountingStream(_HUGE)
+        with pytest.raises(DepthResolutionMismatch, match="4x3; the depth map is 4294967295x"):
+            rig.depths.attach(rig.project.id, rig.image.id, stream if as_stream else _HUGE)
+            pytest.fail(f"{as_stream!r} was accepted")
         if as_stream:
-            read_depth(BytesIO(data))
-        else:
-            decode_depth(data)
+            assert stream.largest_read <= 16
+
+
+def test_reading_a_bad_stored_map_is_refused_as_invalid() -> None:
+    for data in (
+        _HUGE,
+        _TRUNCATED,
+    ):
+        for as_stream in (
+            False,
+            True,
+        ):
+            with pytest.raises(DepthMapInvalid):
+                if as_stream:
+                    read_depth(BytesIO(data))
+                else:
+                    decode_depth(data)
+                pytest.fail(f"{(data, as_stream)!r} was accepted")
 
 
 def test_an_image_of_another_size_is_refused_before_its_pixels_are_decoded(rig: Rig) -> None:

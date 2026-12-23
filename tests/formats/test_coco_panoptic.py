@@ -261,61 +261,60 @@ def _with_segment(document: dict[str, Any], segment: dict[str, Any]) -> dict[str
     return document
 
 
-@pytest.mark.parametrize(
-    ("document", "match"),
-    [
-        (_without(_document(), 300), r"holds segment ids \[300\] that segments_info"),
-        (
-            _with_segment(_document(), {"id": 9, "category_id": 1}),
-            r"lists segment ids \[9\] that PNG 'annotations/panoptic_val2017/a.png' does not",
-        ),
-        (_with_segment(_document(), {"id": 300, "category_id": 1}), "segment id 300 twice"),
-        (_with_segment(_document(), {"id": 0, "category_id": 1}), "0 being void"),
-        (
-            _document(categories=[*CATEGORIES, {"id": 1, "name": "bus"}]),
-            "category id 1 repeats",
-        ),
-        (
-            _document(
-                images=[
-                    {"id": 139, "file_name": "a.png", "width": WIDTH, "height": HEIGHT},
-                    {"id": 139, "file_name": "b.png", "width": WIDTH, "height": HEIGHT},
-                ]
+def test_contradictory_or_malformed_metadata_is_refused(tmp_path: Path) -> None:
+    for case0, (document, match) in enumerate(
+        [
+            (_without(_document(), 300), r"holds segment ids \[300\] that segments_info"),
+            (
+                _with_segment(_document(), {"id": 9, "category_id": 1}),
+                r"lists segment ids \[9\] that PNG 'annotations/panoptic_val2017/a.png' does not",
             ),
-            "image id 139 repeats",
-        ),
-        (
-            _document(annotations=[{"image_id": 1, "file_name": "a.png", "segments_info": []}]),
-            "names image id 1, which its images do not list",
-        ),
-        (
-            _document(
-                annotations=[
-                    {"image_id": 139, "file_name": "a.png", "segments_info": SEGMENTS},
-                    {"image_id": 139, "file_name": "a.png", "segments_info": SEGMENTS},
-                ]
+            (_with_segment(_document(), {"id": 300, "category_id": 1}), "segment id 300 twice"),
+            (_with_segment(_document(), {"id": 0, "category_id": 1}), "0 being void"),
+            (
+                _document(categories=[*CATEGORIES, {"id": 1, "name": "bus"}]),
+                "category id 1 repeats",
             ),
-            "has two annotations",
-        ),
-        (
-            _document(
-                annotations=[{"image_id": 139, "file_name": "gone.png", "segments_info": []}]
+            (
+                _document(
+                    images=[
+                        {"id": 139, "file_name": "a.png", "width": WIDTH, "height": HEIGHT},
+                        {"id": 139, "file_name": "b.png", "width": WIDTH, "height": HEIGHT},
+                    ]
+                ),
+                "image id 139 repeats",
             ),
-            "names the segment PNG 'annotations/panoptic_val2017/gone.png', which the source",
-        ),
-        (
-            _document(
-                annotations=[{"image_id": 139, "file_name": "../a.png", "segments_info": []}]
+            (
+                _document(annotations=[{"image_id": 1, "file_name": "a.png", "segments_info": []}]),
+                "names image id 1, which its images do not list",
             ),
-            "leaves the source directory",
-        ),
-    ],
-)
-def test_contradictory_or_malformed_metadata_is_refused(
-    tmp_path: Path, document: dict[str, Any], match: str
-) -> None:
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        CocoPanopticImporter().read(_source(tmp_path, document))
+            (
+                _document(
+                    annotations=[
+                        {"image_id": 139, "file_name": "a.png", "segments_info": SEGMENTS},
+                        {"image_id": 139, "file_name": "a.png", "segments_info": SEGMENTS},
+                    ]
+                ),
+                "has two annotations",
+            ),
+            (
+                _document(
+                    annotations=[{"image_id": 139, "file_name": "gone.png", "segments_info": []}]
+                ),
+                "names the segment PNG 'annotations/panoptic_val2017/gone.png', which the source",
+            ),
+            (
+                _document(
+                    annotations=[{"image_id": 139, "file_name": "../a.png", "segments_info": []}]
+                ),
+                "leaves the source directory",
+            ),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            CocoPanopticImporter().read(_source(case_dir, document))
 
 
 def test_a_segment_map_that_is_not_an_rgb_png_is_refused(tmp_path: Path) -> None:
@@ -699,23 +698,27 @@ def test_an_allowed_step_writes_each_variant_s_segments_moved_with_its_picture(
         assert moved(base_picture)[turn] == picture
 
 
-@pytest.mark.parametrize(("width", "height"), [(1, 1), (4, 4), (5, 3), (3, 8), (7, 6)])
-def test_a_flip_or_turn_moves_every_mask_pixel_exactly_where_the_picture_s_pixel_goes(
-    width: int, height: int
-) -> None:
-    rng = random.Random(width * 100 + height)
-    rows = [[rng.randint(0, 1) for _ in range(width)] for _ in range(height)]
-    mask = mask_from_rows(rows)
-    picture = Image.frombytes("L", (width, height), bytes(255 * v for row in rows for v in row))
-
-    for move, transpose in [
-        (mask_mirrored, Image.Transpose.FLIP_LEFT_RIGHT),
-        (mask_flipped_vertically, Image.Transpose.FLIP_TOP_BOTTOM),
-        (mask_rotated_once, Image.Transpose.ROTATE_90),
+def test_a_flip_or_turn_moves_every_mask_pixel_exactly_where_the_picture_s_pixel_goes() -> None:
+    for width, height in [
+        (1, 1),
+        (4, 4),
+        (5, 3),
+        (3, 8),
+        (7, 6),
     ]:
-        moved, turned = move(mask), picture.transpose(transpose)
-        assert moved.size == (turned.height, turned.width)
-        assert b"".join(mask_rows(moved)) == bytes(v // 255 for v in turned.tobytes())
+        rng = random.Random(width * 100 + height)
+        rows = [[rng.randint(0, 1) for _ in range(width)] for _ in range(height)]
+        mask = mask_from_rows(rows)
+        picture = Image.frombytes("L", (width, height), bytes(255 * v for row in rows for v in row))
+
+        for move, transpose in [
+            (mask_mirrored, Image.Transpose.FLIP_LEFT_RIGHT),
+            (mask_flipped_vertically, Image.Transpose.FLIP_TOP_BOTTOM),
+            (mask_rotated_once, Image.Transpose.ROTATE_90),
+        ]:
+            moved, turned = move(mask), picture.transpose(transpose)
+            assert moved.size == (turned.height, turned.width)
+            assert b"".join(mask_rows(moved)) == bytes(v // 255 for v in turned.tobytes())
 
 
 # Shares TRIANGLE's slanted edge, which runs through the pixel centres (40.5, 6.5) and (33.5, 15.5).
@@ -759,29 +762,33 @@ def _lit(mask: MaskGeometry) -> set[tuple[int, int]]:
     return {(x, y) for y, row in enumerate(mask_rows(mask)) for x, value in enumerate(row) if value}
 
 
-@pytest.mark.parametrize("steps", ["h", "v", "r", "rr", "rrr"])
-def test_a_moved_polygon_s_raster_differs_only_where_a_pixel_centre_sits_on_its_edge(
-    steps: str,
-) -> None:
+def test_a_moved_polygon_s_raster_differs_only_where_a_pixel_centre_sits_on_its_edge() -> None:
     """A centre on a left or top edge is lit, so a flip can move that tie to the other side.
 
     The difference stays on the boundary, never empties a segment, and two polygons sharing
     that edge still claim each tied pixel once between them.
     """
-    drawn = {}
-    for polygon in (TRIANGLE, COMPLEMENT):
-        moved, expected = _moved(polygon, steps)
-        height, width = expected.size
-        raster = rasterize_polygon(moved, height=height, width=width)
-        assert raster.size == expected.size and mask_area(raster) > 0
-        changed = _lit(raster) ^ _lit(expected)
-        assert all(_centre_on_boundary(moved, x, y) for x, y in changed)
-        assert abs(mask_area(raster) - mask_area(expected)) <= len(changed)
-        drawn[polygon is TRIANGLE] = (raster, changed)
+    for steps in [
+        "h",
+        "v",
+        "r",
+        "rr",
+        "rrr",
+    ]:
+        drawn = {}
+        for polygon in (TRIANGLE, COMPLEMENT):
+            moved, expected = _moved(polygon, steps)
+            height, width = expected.size
+            raster = rasterize_polygon(moved, height=height, width=width)
+            assert raster.size == expected.size and mask_area(raster) > 0
+            changed = _lit(raster) ^ _lit(expected)
+            assert all(_centre_on_boundary(moved, x, y) for x, y in changed)
+            assert abs(mask_area(raster) - mask_area(expected)) <= len(changed)
+            drawn[polygon is TRIANGLE] = (raster, changed)
 
-    assert not _lit(drawn[True][0]) & _lit(drawn[False][0])
-    if steps in {"h", "rr"}:
-        assert drawn[True][1] and drawn[False][1]
+        assert not _lit(drawn[True][0]) & _lit(drawn[False][0])
+        if steps in {"h", "rr"}:
+            assert drawn[True][1] and drawn[False][1]
 
 
 def test_a_flip_that_ties_a_polygon_onto_a_mask_s_pixels_refuses_before_writing(
@@ -838,78 +845,80 @@ RESIZED = RecipeSpec(
 )
 
 
-@pytest.mark.parametrize("labelled", LABELLED)
 def test_preview_preflight_and_export_agree_on_what_a_panoptic_recipe_may_do(
-    tmp_path: Path, labelled: str
+    tmp_path: Path,
 ) -> None:
     """A step the panoptic row refuses is refused alike by all three, before a file is written.
 
     A polygon is written as a rasterized segment, so it is judged as one, as a mask is.
     """
-    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
-    fixture.label({0: LABELLED[labelled]()})
-    release_id = fixture.publish(split=ALL_TRAIN)
-    exporter, drivers = CocoPanopticExporter(), preprocessing_registry.drivers()
-    verdicts = {}
-    for name, recipe in (
-        ("hflip", _flipped_recipe(AugmentOp.HFLIP)),
-        ("rotate", _flipped_recipe(AugmentOp.ROTATE)),
-        ("resize", RESIZED),
-    ):
-        preview = fixture.releases.assess_recipe(release_id, exporter, recipe, drivers=drivers)
-        assert preview.resolution == fixture.releases.recipe_compatibility(
-            release_id, exporter, recipe, drivers=drivers
-        )
-        dest = tmp_path / name
-        dest.mkdir()
-        preflight = fixture.releases.check_export(
-            release_id, exporter, recipe=recipe, drivers=drivers
-        )
-        unconsented = (
-            _refusal(
+    for case0, labelled in enumerate(LABELLED):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        fixture = Fixture(case_dir / "origin", images=1, classes=(ROAD, CAR))
+        fixture.label({0: LABELLED[labelled]()})
+        release_id = fixture.publish(split=ALL_TRAIN)
+        exporter, drivers = CocoPanopticExporter(), preprocessing_registry.drivers()
+        verdicts = {}
+        for name, recipe in (
+            ("hflip", _flipped_recipe(AugmentOp.HFLIP)),
+            ("rotate", _flipped_recipe(AugmentOp.ROTATE)),
+            ("resize", RESIZED),
+        ):
+            preview = fixture.releases.assess_recipe(release_id, exporter, recipe, drivers=drivers)
+            assert preview.resolution == fixture.releases.recipe_compatibility(
+                release_id, exporter, recipe, drivers=drivers
+            )
+            dest = case_dir / name
+            dest.mkdir()
+            preflight = fixture.releases.check_export(
+                release_id, exporter, recipe=recipe, drivers=drivers
+            )
+            unconsented = (
+                _refusal(
+                    partial(
+                        fixture.releases.export,
+                        release_id,
+                        exporter,
+                        dest / "out",
+                        recipe=recipe,
+                        drivers=drivers,
+                    )
+                )
+                if preview.refused
+                else None
+            )
+            export = _refusal(
                 partial(
                     fixture.releases.export,
                     release_id,
                     exporter,
                     dest / "out",
+                    allow_lossy=True,
                     recipe=recipe,
                     drivers=drivers,
                 )
             )
-            if preview.refused
-            else None
-        )
-        export = _refusal(
-            partial(
-                fixture.releases.export,
-                release_id,
-                exporter,
-                dest / "out",
-                allow_lossy=True,
-                recipe=recipe,
-                drivers=drivers,
+            assert export == preview.refusal
+            if export is not None:
+                assert unconsented == export
+                assert preflight.refusal == export.message
+                assert not preflight.consent_required
+            else:
+                assert preflight.refusal is None
+                assert preflight.consent_required is (labelled != "masks")
+            verdicts[name] = (
+                {one.verdict for one in preview.resolution.entries},
+                preview.refused,
+                sorted(path.name for path in dest.iterdir()),
             )
-        )
-        assert export == preview.refusal
-        if export is not None:
-            assert unconsented == export
-            assert preflight.refusal == export.message
-            assert not preflight.consent_required
-        else:
-            assert preflight.refusal is None
-            assert preflight.consent_required is (labelled != "masks")
-        verdicts[name] = (
-            {one.verdict for one in preview.resolution.entries},
-            preview.refused,
-            sorted(path.name for path in dest.iterdir()),
-        )
-    fixture.close()
+        fixture.close()
 
-    assert verdicts == {
-        "hflip": ({Verdict.SUPPORTED}, False, ["out"]),
-        "rotate": ({Verdict.REFUSED}, True, []),
-        "resize": ({Verdict.REFUSED}, True, []),
-    }
+        assert verdicts == {
+            "hflip": ({Verdict.SUPPORTED}, False, ["out"]),
+            "rotate": ({Verdict.REFUSED}, True, []),
+            "resize": ({Verdict.REFUSED}, True, []),
+        }
 
 
 def test_the_report_degrades_polygons_and_drops_boxes(tmp_path: Path) -> None:

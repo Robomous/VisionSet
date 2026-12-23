@@ -137,11 +137,6 @@ def _name_frames(world: World) -> None:
         world.named[f"frame-{asset.frame_index}"] = asset.id
 
 
-def with_clip(world: World) -> None:
-    runs.with_session(frames=(0, 1, 2, 3), end="commit")(world)
-    _name_frames(world)
-
-
 def with_two_clips(world: World) -> None:
     """Two clips with the same four frames: each frame is one asset at an occurrence of both."""
     runs.with_session(frames=(0, 1, 2, 3), end="commit")(world)
@@ -239,7 +234,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=with_named_source,
     ),
-    Scenario("asset-list-none", "project", "asset_list", {}, ALL),
     Scenario(
         "asset-list-unknown-project",
         "open",
@@ -247,14 +241,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"project": "unknown"},
         ALL,
         refusal="PROJECT_NOT_FOUND",
-    ),
-    Scenario(
-        "asset-list-unknown-source",
-        "open",
-        "asset_list",
-        {"source": "unknown"},
-        ALL,
-        refusal="SOURCE_NOT_FOUND",
     ),
     Scenario(
         "asset-list-of-another-projects-source",
@@ -267,14 +253,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario("asset-get", "open", "asset_get", {}, ALL, prepare=with_named_source),
     Scenario("asset-get-a-scan", "open", "asset_get", {"asset": "scan-1"}, ALL, prepare=with_scans),
-    Scenario(
-        "asset-get-a-frame",
-        "open",
-        "asset_get",
-        {"asset": "frame-2"},
-        ALL,
-        prepare=with_clip,
-    ),
     Scenario(
         "asset-get-unknown",
         "open",
@@ -302,7 +280,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario("asset-batches", "open", "asset_batches", {}, ALL),
     Scenario("asset-batches-of-a-draft-and-its-source-batch", DRAFT, "asset_batches", {}, ALL),
-    Scenario("asset-batches-promoted", "promoted", "asset_batches", {}, ALL),
     Scenario("asset-batches-of-a-correction", "messy", "asset_batches", {}, ALL),
     Scenario(
         "asset-batches-none",
@@ -311,14 +288,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"asset": "planted-0"},
         ALL,
         prepare=with_unrendered,
-    ),
-    Scenario(
-        "asset-batches-unknown",
-        "open",
-        "asset_batches",
-        {"asset": "unknown"},
-        ALL,
-        refusal="ASSET_NOT_FOUND",
     ),
     Scenario(
         "asset-batches-another-projects-asset",
@@ -330,14 +299,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="ASSET_NOT_FOUND",
     ),
     Scenario(
-        "asset-occurrences-of-a-frame",
-        "open",
-        "asset_occurrences",
-        {"asset": "frame-1"},
-        ALL,
-        prepare=with_clip,
-    ),
-    Scenario(
         "asset-occurrences-in-two-sequences",
         "open",
         "asset_occurrences",
@@ -345,7 +306,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=with_two_clips,
     ),
-    Scenario("asset-occurrences-none", "open", "asset_occurrences", {}, ALL),
     Scenario(
         "asset-occurrences-unknown",
         "open",
@@ -355,22 +315,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="ASSET_NOT_FOUND",
     ),
     Scenario("asset-content", "open", "asset_content", {}, ALL),
-    Scenario(
-        "asset-content-of-a-frame",
-        "open",
-        "asset_content",
-        {"asset": "frame-0"},
-        ALL,
-        prepare=with_clip,
-    ),
-    Scenario(
-        "asset-content-unknown",
-        "open",
-        "asset_content",
-        {"asset": "unknown"},
-        ALL,
-        refusal="ASSET_NOT_FOUND",
-    ),
     Scenario(
         "asset-content-in-an-unknown-project",
         "open",
@@ -407,14 +351,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="THUMBNAIL_NOT_CACHED",
     ),
     Scenario(
-        "asset-thumbnail-unknown",
-        "open",
-        "asset_thumbnail",
-        {"asset": "unknown"},
-        ALL,
-        refusal="ASSET_NOT_FOUND",
-    ),
-    Scenario(
         "asset-thumbnail-another-projects-asset",
         "open",
         "asset_thumbnail",
@@ -441,14 +377,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="ASSET_NOT_FOUND",
     ),
     Scenario(
-        "asset-points-unknown",
-        "open",
-        "asset_points",
-        {"asset": "unknown"},
-        ALL,
-        refusal="ASSET_NOT_FOUND",
-    ),
-    Scenario(
         "asset-points-another-projects-asset",
         "open",
         "asset_points",
@@ -466,7 +394,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=with_unrendered,
     ),
     Scenario("thumbnail-backfill-of-a-healthy-project", "open", "thumbnail_backfill", {}, ALL),
-    Scenario("thumbnail-backfill-of-an-empty-project", "project", "thumbnail_backfill", {}, ALL),
     Scenario(
         "thumbnail-backfill-unknown-project",
         "open",

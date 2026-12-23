@@ -447,59 +447,56 @@ def test_a_class_is_named_by_text_alone_or_by_id_alone(tmp_path: Path) -> None:
     ] == ["person", "person"]
 
 
-@pytest.mark.parametrize(
-    ("texts", "labels", "match"),
-    [
-        (["car"], [2], "is id 1 in the label map, but the box says 2"),
-        (["bus"], [1], "class 'bus' is not in the label map"),
-        ([], [7], "class id 7 is not in the label map"),
-        (["car", "car"], [1], "holds 2 values for 1 boxes"),
-        ([], [], "neither"),
-    ],
-)
-def test_a_class_text_and_id_that_disagree_or_are_unknown_refuse(
-    tmp_path: Path, texts: list[str], labels: list[int], match: str
-) -> None:
-    _write(tmp_path, [_features(texts=texts, labels=labels)])
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        TfrecordImporter().read(tmp_path)
+def test_a_class_text_and_id_that_disagree_or_are_unknown_refuse(tmp_path: Path) -> None:
+    for case0, (texts, labels, match) in enumerate(
+        [
+            (["car"], [2], "is id 1 in the label map, but the box says 2"),
+            (["bus"], [1], "class 'bus' is not in the label map"),
+            ([], [7], "class id 7 is not in the label map"),
+            (["car", "car"], [1], "holds 2 values for 1 boxes"),
+            ([], [], "neither"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        _write(case_dir, [_features(texts=texts, labels=labels)])
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            TfrecordImporter().read(case_dir)
 
 
-@pytest.mark.parametrize(
-    ("key", "feature"),
-    [
-        ("image/object/bbox/xmin", ("bytes", [b"0.25"])),
-        ("image/encoded", ("int64", [1])),
-        ("image/object/class/text", ("float", [1.0])),
-        ("image/height", ("float", [24.0])),
-        ("image/object/difficult", ("bytes", [b"1"])),
-    ],
-)
-def test_a_feature_of_the_wrong_type_refuses(
-    tmp_path: Path, key: str, feature: tuple[str, list[Any]]
-) -> None:
-    _write(tmp_path, [_features(extra={key: feature})])
-    with pytest.raises(ImportSourceUnreadable, match=f"{key} holds"):
-        TfrecordImporter().read(tmp_path)
+def test_a_feature_of_the_wrong_type_refuses(tmp_path: Path) -> None:
+    for case0, (key, feature) in enumerate(
+        [
+            ("image/object/bbox/xmin", ("bytes", [b"0.25"])),
+            ("image/encoded", ("int64", [1])),
+            ("image/object/class/text", ("float", [1.0])),
+            ("image/height", ("float", [24.0])),
+            ("image/object/difficult", ("bytes", [b"1"])),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        _write(case_dir, [_features(extra={key: feature})])
+        with pytest.raises(ImportSourceUnreadable, match=f"{key} holds"):
+            TfrecordImporter().read(case_dir)
 
 
-@pytest.mark.parametrize(
-    ("boxes", "match"),
-    [
-        ([(0.25, 1.5, 0.25, 0.5)], r"not a fraction in \[0, 1\]"),
-        ([(-0.1, 0.5, 0.25, 0.5)], r"not a fraction in \[0, 1\]"),
-        ([(math.nan, 0.5, 0.25, 0.5)], r"not a fraction in \[0, 1\]"),
-        ([(0.5, 0.5, 0.25, 0.5)], "maximum must exceed its minimum"),
-        ([(0.25, 0.5, 0.75, 0.5)], "maximum must exceed its minimum"),
-        ([(0.25, 0.5, 0.25, 0.250001)], "narrower than its picture can measure"),
-    ],
-)
-def test_an_invalid_coordinate_refuses(
-    tmp_path: Path, boxes: list[tuple[float, float, float, float]], match: str
-) -> None:
-    _write(tmp_path, [_features(boxes=boxes)])
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        TfrecordImporter().read(tmp_path)
+def test_an_invalid_coordinate_refuses(tmp_path: Path) -> None:
+    for case0, (boxes, match) in enumerate(
+        [
+            ([(0.25, 1.5, 0.25, 0.5)], r"not a fraction in \[0, 1\]"),
+            ([(-0.1, 0.5, 0.25, 0.5)], r"not a fraction in \[0, 1\]"),
+            ([(math.nan, 0.5, 0.25, 0.5)], r"not a fraction in \[0, 1\]"),
+            ([(0.5, 0.5, 0.25, 0.5)], "maximum must exceed its minimum"),
+            ([(0.25, 0.5, 0.75, 0.5)], "maximum must exceed its minimum"),
+            ([(0.25, 0.5, 0.25, 0.250001)], "narrower than its picture can measure"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        _write(case_dir, [_features(boxes=boxes)])
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            TfrecordImporter().read(case_dir)
 
 
 def test_coordinate_lists_of_different_lengths_refuse(tmp_path: Path) -> None:
@@ -624,21 +621,22 @@ def _corrupt(how: str) -> bytes:
     return good + b"garbage-after-the-last-record"
 
 
-@pytest.mark.parametrize(
-    ("how", "match"),
-    [
-        ("length checksum", "length fails its checksum"),
-        ("data checksum", "data fails its checksum"),
-        ("data", "data fails its checksum"),
-        ("truncated data", "truncated"),
-        ("truncated header", "truncated"),
-        ("trailing garbage", "length fails its checksum"),
-    ],
-)
-def test_corrupt_framing_refuses(tmp_path: Path, how: str, match: str) -> None:
-    _framed(tmp_path, _corrupt(how))
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        TfrecordImporter().read(tmp_path)
+def test_corrupt_framing_refuses(tmp_path: Path) -> None:
+    for case0, (how, match) in enumerate(
+        [
+            ("length checksum", "length fails its checksum"),
+            ("data checksum", "data fails its checksum"),
+            ("data", "data fails its checksum"),
+            ("truncated data", "truncated"),
+            ("truncated header", "truncated"),
+            ("trailing garbage", "length fails its checksum"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        _framed(case_dir, _corrupt(how))
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            TfrecordImporter().read(case_dir)
 
 
 def test_a_record_that_is_not_an_example_refuses(tmp_path: Path) -> None:
@@ -647,14 +645,22 @@ def test_a_record_that_is_not_an_example_refuses(tmp_path: Path) -> None:
         TfrecordImporter().read(tmp_path)
 
 
-@pytest.mark.parametrize("name", ["train.tfrecord.gz", "train.tfrecord", "train.record"])
-def test_gzip_compressed_records_are_read_by_their_magic(tmp_path: Path, name: str) -> None:
-    _write(tmp_path, [_features(filename="a.png")], name=name, compress=name != "train.record")
-    importer = TfrecordImporter()
-    dataset = importer.read(tmp_path)
-    assert list(_boxes(dataset)) == [f"{name}/0-a.png"]
-    with importer.open(tmp_path, dataset.images[0].path) as served:
-        assert served.read() == _picture()
+def test_gzip_compressed_records_are_read_by_their_magic(tmp_path: Path) -> None:
+    for case0, name in enumerate(
+        [
+            "train.tfrecord.gz",
+            "train.tfrecord",
+            "train.record",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        _write(case_dir, [_features(filename="a.png")], name=name, compress=name != "train.record")
+        importer = TfrecordImporter()
+        dataset = importer.read(case_dir)
+        assert list(_boxes(dataset)) == [f"{name}/0-a.png"]
+        with importer.open(case_dir, dataset.images[0].path) as served:
+            assert served.read() == _picture()
 
 
 def test_corrupt_gzip_refuses(tmp_path: Path) -> None:
@@ -680,24 +686,23 @@ def test_a_shard_set_is_read_in_shard_order_and_splits_stay_apart(tmp_path: Path
     ]
 
 
-@pytest.mark.parametrize(
-    ("names", "match"),
-    [
-        (["train.tfrecord-00000-of-00002"], r"lacks shard\(s\) 1"),
-        (["train.tfrecord-00000-of-00002", "train.tfrecord-00001-of-00003"], "shard set"),
-        (["train.tfrecord-00000-of-00001", "train.tfrecord"], "both whole and in shards"),
-        (["train.tfrecord", "train.tfrecord.gz"], "both hold the 'train' split"),
-        ([], "holds no <split>.tfrecord"),
-    ],
-)
-def test_an_incomplete_or_ambiguous_record_set_refuses(
-    tmp_path: Path, names: list[str], match: str
-) -> None:
-    tmp_path.joinpath(LABEL_MAP_FILENAME).write_text(LABEL_MAP, encoding="utf-8")
-    for name in names:
-        _write(tmp_path, [_features()], name=name)
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        TfrecordImporter().read(tmp_path)
+def test_an_incomplete_or_ambiguous_record_set_refuses(tmp_path: Path) -> None:
+    for case0, (names, match) in enumerate(
+        [
+            (["train.tfrecord-00000-of-00002"], r"lacks shard\(s\) 1"),
+            (["train.tfrecord-00000-of-00002", "train.tfrecord-00001-of-00003"], "shard set"),
+            (["train.tfrecord-00000-of-00001", "train.tfrecord"], "both whole and in shards"),
+            (["train.tfrecord", "train.tfrecord.gz"], "both hold the 'train' split"),
+            ([], "holds no <split>.tfrecord"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        case_dir.joinpath(LABEL_MAP_FILENAME).write_text(LABEL_MAP, encoding="utf-8")
+        for name in names:
+            _write(case_dir, [_features()], name=name)
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            TfrecordImporter().read(case_dir)
 
 
 def test_a_label_map_reads_comments_quotes_escapes_nested_blocks_and_display_names() -> None:
@@ -719,27 +724,28 @@ def test_a_label_map_reads_comments_quotes_escapes_nested_blocks_and_display_nam
     ]
 
 
-@pytest.mark.parametrize(
-    ("label_map", "match"),
-    [
-        ('item { id: 0 name: "bg" }', "id 0 is reserved"),
-        ('item { id: -2 name: "x" }', "id -2 is reserved"),
-        ('item { id: 1 name: "a" } item { id: 1 name: "b" }', "id 1 is given twice"),
-        ('item { id: 1 name: "a" } item { id: 2 name: "a" }', "name 'a' is given twice"),
-        ('item { name: "a" }', "an item has no id"),
-        ("item { id: 1 }", "item 1 has no name"),
-        ('item { id: 1 name: "a" ', "expected }"),
-        ('item { id: "1" name: "a" }', "is not an integer"),
-        ("item { id: 1 name: a }", "is not a string"),
-        ('label { id: 1 name: "a" }', "holds only item blocks"),
-        ('item { id: 1 name: "a" } @', "is not pbtxt"),
-        ('item { id: 1 name: "a" id: 2 }', "names id twice"),
-    ],
-)
-def test_a_malformed_label_map_refuses(tmp_path: Path, label_map: str, match: str) -> None:
-    _write(tmp_path, [_features(boxes=[])], label_map=label_map)
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        TfrecordImporter().read(tmp_path)
+def test_a_malformed_label_map_refuses(tmp_path: Path) -> None:
+    for case0, (label_map, match) in enumerate(
+        [
+            ('item { id: 0 name: "bg" }', "id 0 is reserved"),
+            ('item { id: -2 name: "x" }', "id -2 is reserved"),
+            ('item { id: 1 name: "a" } item { id: 1 name: "b" }', "id 1 is given twice"),
+            ('item { id: 1 name: "a" } item { id: 2 name: "a" }', "name 'a' is given twice"),
+            ('item { name: "a" }', "an item has no id"),
+            ("item { id: 1 }", "item 1 has no name"),
+            ('item { id: 1 name: "a" ', "expected }"),
+            ('item { id: "1" name: "a" }', "is not an integer"),
+            ("item { id: 1 name: a }", "is not a string"),
+            ('label { id: 1 name: "a" }', "holds only item blocks"),
+            ('item { id: 1 name: "a" } @', "is not pbtxt"),
+            ('item { id: 1 name: "a" id: 2 }', "names id twice"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        _write(case_dir, [_features(boxes=[])], label_map=label_map)
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            TfrecordImporter().read(case_dir)
 
 
 def test_a_source_needs_exactly_one_label_map(tmp_path: Path) -> None:
@@ -1078,21 +1084,25 @@ def test_a_webp_picture_is_refused_by_name(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("extent", [1, 640, 1920, 4096, 16384])
-def test_float32_corners_of_three_decimals_read_back_exactly_up_to_16384_pixels(
-    extent: int,
-) -> None:
-    from visionset.formats.tfrecord.reader import _pixel
+def test_float32_corners_of_three_decimals_read_back_exactly_up_to_16384_pixels() -> None:
+    for extent in [
+        1,
+        640,
+        1920,
+        4096,
+        16384,
+    ]:
+        from visionset.formats.tfrecord.reader import _pixel
 
-    generator = random.Random(extent)
-    corners = [float(value) for value in range(extent + 1)]
-    corners += [round(generator.uniform(0, extent), PRECISION) for _ in range(5000)]
-    assert [_pixel(_f32(corner / extent), extent) for corner in corners] == corners
-    worst = max(
-        abs(_pixel(_f32(value / extent), extent) - value)
-        for value in (generator.uniform(0, extent) for _ in range(5000))
-    )
-    assert worst <= 0.5 * 10**-PRECISION + extent * 2**-25
+        generator = random.Random(extent)
+        corners = [float(value) for value in range(extent + 1)]
+        corners += [round(generator.uniform(0, extent), PRECISION) for _ in range(5000)]
+        assert [_pixel(_f32(corner / extent), extent) for corner in corners] == corners
+        worst = max(
+            abs(_pixel(_f32(value / extent), extent) - value)
+            for value in (generator.uniform(0, extent) for _ in range(5000))
+        )
+        assert worst <= 0.5 * 10**-PRECISION + extent * 2**-25
 
 
 def _drawn(label_class: str, geometry: BboxGeometry, **attributes: Any) -> Annotation:

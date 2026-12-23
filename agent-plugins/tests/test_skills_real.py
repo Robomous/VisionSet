@@ -1,11 +1,12 @@
 """The skills' workflows, driven against a real server the launcher started.
 
 This checkout's wheel is installed through the launcher's bootstrap, offline, as in
-`test_launch_real`. Each phase takes its tool names, in order, from the numbered steps of the
-skill that prescribes it, and each call's parameters from the call the skill writes for that
-tool: a literal the skill writes is sent as written, and every other parameter it names must be
-one the scenario has a value for. A tool, a parameter or a literal changed in a skill therefore
-changes what is sent, and every call has to succeed.
+`test_launch_real`, whose runtime is reused when that module already ran. Each phase takes its tool
+names, in order, from the numbered steps of the skill that prescribes it, and each call's
+parameters from the call the skill writes for that tool: a literal the skill writes is sent as
+written, and every other parameter it names must be one the scenario has a value for. A tool, a
+parameter or a literal changed in a skill therefore changes what is sent, and every call has to
+succeed.
 """
 
 from __future__ import annotations
@@ -24,10 +25,12 @@ from pathlib import Path
 from typing import Any
 
 import _support
+from bootstrap import DATA_ENV
 from test_launch_real import (
     LAUNCHER,
     REPO_PYTHON,
     TAG,
+    PublishedRuntime,
     Session,
     kill_tagged,
     offline_runtime_env,
@@ -126,6 +129,8 @@ class SkillWorkflowTest(unittest.TestCase):
         cls._scratch = tempfile.TemporaryDirectory()
         cls.root = Path(cls._scratch.name).resolve()
         cls.env = offline_runtime_env(cls.root, site)
+        if PublishedRuntime.data is not None:
+            cls.env[DATA_ENV] = PublishedRuntime.data
         cls.workspace = cls.root / "workspace"
         subprocess.run(
             [str(_support.REPO / ".venv" / "bin" / "visionset"), "init", str(cls.workspace)],
@@ -228,7 +233,7 @@ class SkillWorkflowTest(unittest.TestCase):
         self.assertEqual(undocumented(self.contract, skill("inference"), INFERENCE_TOOLS), [])
 
     def test_the_hidden_tools_are_what_the_flag_adds(self) -> None:
-        script = next((self.root / "plugin data" / "runtimes").glob("*/venv/bin/visionset"))
+        script = next((Path(self.env[DATA_ENV]) / "runtimes").glob("*/venv/bin/visionset"))
         command = [str(script), "mcp", "--allow-destructive", "--workspace", str(self.workspace)]
         session = Session(str(REPO_PYTHON), LAUNCHER, self.env, self.workspace, command=command)
         session.handshake()

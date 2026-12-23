@@ -12,9 +12,8 @@ from scripts import licence_audit as audit
 ALLOWED = {"MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0", "Apache-2.0 WITH LLVM-exception"}
 
 
-@pytest.mark.parametrize(
-    ("expression", "bad"),
-    [
+def test_expressions() -> None:
+    for expression, bad in [
         ("MIT", []),
         ("(MIT OR Apache-2.0)", []),
         ("GPL-3.0-only OR MIT", []),
@@ -37,10 +36,8 @@ ALLOWED = {"MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0", "Apache-2.0 WITH LLVM
         ("(MIT", ["(unparseable expression)"]),
         ("MIT GPL-3.0-only", ["(unparseable expression)"]),
         ("BSD", ["BSD"]),
-    ],
-)
-def test_expressions(expression: str, bad: list[str]) -> None:
-    assert audit.disallowed(expression, ALLOWED) == bad
+    ]:
+        assert audit.disallowed(expression, ALLOWED) == bad
 
 
 def test_python_licence_prefers_spdx_then_classifier_then_text() -> None:

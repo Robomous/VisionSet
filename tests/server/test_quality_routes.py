@@ -49,13 +49,7 @@ def test_a_dataset_report_has_the_documented_shape(client: TestClient, dataset: 
     assert body["limits"] == {"evidence_per_issue": 20}
     assert body["truncated"] is False
     assert body["format"] is None and body["target"] is None
-
-
-def test_asking_twice_gives_the_same_bytes(client: TestClient, dataset: str) -> None:
-    first = client.get(f"/datasets/{dataset}/quality").content
-    second = client.get(f"/datasets/{dataset}/quality").content
-
-    assert first == second
+    assert client.get(f"/datasets/{dataset}/quality").content == response.content
 
 
 def test_an_unknown_dataset_or_release_is_404(client: TestClient) -> None:
@@ -63,11 +57,19 @@ def test_an_unknown_dataset_or_release_is_404(client: TestClient) -> None:
     missing = client.get(f"/releases/{uuid4()}/quality")
     assert missing.status_code == 404
     assert missing.json()["code"] == "RELEASE_NOT_FOUND"
+    queue = client.post(f"/datasets/{uuid4()}/review-queue", json={})
+    assert queue.status_code == 404
+    assert queue.json()["code"] == "DATASET_NOT_FOUND"
 
 
-def test_a_release_report_names_the_missing_split_as_info(client: TestClient, release: str) -> None:
-    body = client.get(f"/releases/{release}/quality").json()
+def test_a_release_report_answers_for_a_format_and_never_changes_the_release(
+    client: TestClient, release: str
+) -> None:
+    before = client.get(f"/releases/{release}/manifest").content
+    row = client.get(f"/releases/{release}").json()
+    url = f"/releases/{release}/quality"
 
+    body = client.get(url).json()
     assert body["scope"] == "release"
     assert body["subject_id"] == release
     split = [one for one in body["issues"] if one["code"] == "SPLIT_NOT_DEFINED"]
@@ -75,35 +77,12 @@ def test_a_release_report_names_the_missing_split_as_info(client: TestClient, re
         ("info", False, None)
     ]
 
-
-def test_a_format_makes_it_a_target_report(client: TestClient, release: str) -> None:
-    body = client.get(f"/releases/{release}/quality", params={"format": "coco"}).json()
-
-    assert body["scope"] == "target"
-    assert body["format"] == "coco"
-
-
-def test_a_format_and_a_target_together_are_refused(client: TestClient, release: str) -> None:
-    response = client.get(
-        f"/releases/{release}/quality", params={"format": "coco", "target": "yolov10"}
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_an_unknown_format_is_404_with_its_own_code(client: TestClient, release: str) -> None:
-    response = client.get(f"/releases/{release}/quality", params={"format": "no-such-format"})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "EXPORT_FORMAT_NOT_FOUND"
-
-
-def test_asking_never_changes_the_release(client: TestClient, release: str) -> None:
-    before = client.get(f"/releases/{release}/manifest").content
-    row = client.get(f"/releases/{release}").json()
-
-    client.get(f"/releases/{release}/quality", params={"format": "coco"})
+    targeted = client.get(url, params={"format": "coco"}).json()
+    assert (targeted["scope"], targeted["format"]) == ("target", "coco")
+    both = client.get(url, params={"format": "coco", "target": "yolov10"})
+    assert (both.status_code, both.json()["code"]) == (422, "VALIDATION_ERROR")
+    unknown = client.get(url, params={"format": "no-such-format"})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "EXPORT_FORMAT_NOT_FOUND")
 
     assert client.get(f"/releases/{release}/manifest").content == before
     assert client.get(f"/releases/{release}").json() == row
@@ -149,26 +128,15 @@ def test_a_review_queue_ranks_candidates_and_writes_nothing(
     assert client.get(f"/datasets/{dataset}/changes").content == changes
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_review_queue_evidence_that_does_not_validate_is_422(
+    client: TestClient, dataset: str
+) -> None:
+    bodies: list[dict[str, object]] = [
         {"reopen": ["never-reviewed"]},
         {"suspect_report": {"version": 1}},
         {"missing_report": {"subject_id": "x"}},
-    ],
-    ids=["reopen-not-reviewed", "malformed-suspect-report", "malformed-missing-report"],
-)
-def test_review_queue_evidence_that_does_not_validate_is_422(
-    client: TestClient, dataset: str, body: dict[str, object]
-) -> None:
-    response = client.post(f"/datasets/{dataset}/review-queue", json=body)
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_an_unknown_review_queue_dataset_is_404(client: TestClient) -> None:
-    response = client.post(f"/datasets/{uuid4()}/review-queue", json={})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "DATASET_NOT_FOUND"
+    ]
+    for body in bodies:
+        response = client.post(f"/datasets/{dataset}/review-queue", json=body)
+        assert response.status_code == 422, body
+        assert response.json()["code"] == "VALIDATION_ERROR"

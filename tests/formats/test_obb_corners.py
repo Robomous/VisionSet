@@ -98,9 +98,8 @@ def test_a_corner_within_a_sixth_of_the_shorter_side_is_kept(points: Corners) ->
     assert read_corners(points)[1] == FITTED
 
 
-@pytest.mark.parametrize(
-    ("points", "reason"),
-    [
+def test_a_quadrilateral_far_from_any_rectangle_is_refused() -> None:
+    for points, reason in [
         (((0.0, 0.0), (40.0, 0.0), (48.0, 20.0), (8.0, 20.0)), NOT_A_RECTANGLE),
         (((0.0, 0.0), (40.0, 0.0), (33.0, 20.0), (7.0, 20.0)), NOT_A_RECTANGLE),
         (((20.0, 10.0), (60.0, 10.0), (54.0, 20.0), (26.0, 20.0)), NOT_A_RECTANGLE),
@@ -115,26 +114,8 @@ def test_a_corner_within_a_sixth_of_the_shorter_side_is_kept(points: Corners) ->
         (((0.0, 0.0), (60.0, 0.0), (44.0, 45.0), (16.0, 45.0)), NOT_A_RECTANGLE),
         (((0.0, 0.0), (40.0, 0.0), (63.0, 40.0), (23.0, 40.0)), NOT_A_RECTANGLE),
         (VEHICLE_CORNER_4_PX_OFF, NOT_A_RECTANGLE),
-    ],
-    ids=[
-        "parallelogram-0.179",
-        "trapezoid-0.175",
-        "trapezoid",
-        "parallelogram-30-degrees-square",
-        "parallelogram-30-degrees-thin",
-        "kite",
-        "lopsided-kite",
-        "dart",
-        "bow-tie",
-        "collapsed-side",
-        "collinear",
-        "trapezoid-45-pixels",
-        "parallelogram-30-degrees-whole-pixels",
-        "small-box-corner-4-pixels-off",
-    ],
-)
-def test_a_quadrilateral_far_from_any_rectangle_is_refused(points: Corners, reason: str) -> None:
-    assert read_corners(points, (0.5, 0.5)) == (None, reason)
+    ]:
+        assert read_corners(points, (0.5, 0.5)) == (None, reason)
 
 
 def test_a_box_too_small_to_judge_is_kept_within_two_units_of_its_precision() -> None:
@@ -149,18 +130,13 @@ def test_a_small_whole_pixel_vehicle_is_kept_and_a_finer_precision_refuses_it() 
     assert read_corners(VEHICLE, (0.005, 0.005)) == (None, NOT_A_RECTANGLE)
 
 
-@pytest.mark.parametrize(
-    ("tokens", "significant", "unit"),
-    [
+def test_half_unit_reads_significant_digits_only_when_asked() -> None:
+    for tokens, significant, unit in [
         (["76.0", "12"], True, 0.5),
         (["76.0", "12"], False, 0.05),
         (["76.5", "12.0"], True, 0.05),
         (["76.25", "12"], True, 0.005),
         (["100", "0"], True, 0.5),
         (["100.00", "0.0"], True, 0.5),
-    ],
-)
-def test_half_unit_reads_significant_digits_only_when_asked(
-    tokens: list[str], significant: bool, unit: float
-) -> None:
-    assert half_unit(tokens, significant=significant) == pytest.approx(unit)
+    ]:
+        assert half_unit(tokens, significant=significant) == pytest.approx(unit)

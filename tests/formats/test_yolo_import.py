@@ -61,19 +61,16 @@ def _losses(src: Path) -> list[tuple[str, int]]:
     return [(loss.kind.value, loss.count) for loss in UltralyticsImporter().read(src).losses]
 
 
-@pytest.mark.parametrize(
-    ("name", "plugin"),
-    [
+def test_each_importer_is_discovered_under_the_exporter_s_name() -> None:
+    for name, plugin in [
         ("ultralytics", UltralyticsImporter),
         ("yolov5-yaml", Yolov5YamlImporter),
         ("darknet", DarknetImporter),
-    ],
-)
-def test_each_importer_is_discovered_under_the_exporter_s_name(name: str, plugin: type) -> None:
-    found = importers()
-    assert isinstance(found[name], plugin)
-    assert isinstance(found[name], Importer)
-    assert isinstance(importer(name), plugin)
+    ]:
+        found = importers()
+        assert isinstance(found[name], plugin)
+        assert isinstance(found[name], Importer)
+        assert isinstance(importer(name), plugin)
 
 
 def test_the_existing_yolo_alias_reaches_the_ultralytics_importer() -> None:
@@ -112,36 +109,43 @@ def test_the_exif_quarter_turn_is_applied_before_scaling(tmp_path: Path) -> None
     assert image.labels[0].geometry == BboxGeometry(x=6, y=8, width=12, height=16)
 
 
-@pytest.mark.parametrize(
-    "row",
-    [
-        "x 0.5 0.5 0.1 0.1",
-        "-1 0.5 0.5 0.1 0.1",
-        "9 0.5 0.5 0.1 0.1",
-        "0 0.5 0.5 0 0.1",
-        "0 0.5 0.5 -0.1 0.1",
-        "0 0.5 0.5 abc 0.1",
-        "0 0.5 0.5 1_0 0.1",
-        "0 0.5 0.5 1e999 0.1",
-        "0 0.5 0.5 0.1",
-        "1" * 5000 + " 0.5 0.5 0.1 0.1",
-        "0 0.1 0.1 0.2 0.2 0.3",
-        "1 0.1 0.1 0.2 0.2 0.3 0.3",
-        "0 5 5 0.1 0.1",
-        "0",
-    ],
-)
-def test_a_row_the_kernel_cannot_represent_is_a_label_loss(tmp_path: Path, row: str) -> None:
-    src = _source(tmp_path, f"{row}\n0 0.5 0.5 0.25 0.5\n")
-
-    assert _losses(src) == [("label", 1)]
-    assert len(_labels(src)) == 1
+def test_a_row_the_kernel_cannot_represent_is_a_label_loss(tmp_path: Path) -> None:
+    for case, row in enumerate(
+        [
+            "x 0.5 0.5 0.1 0.1",
+            "-1 0.5 0.5 0.1 0.1",
+            "9 0.5 0.5 0.1 0.1",
+            "0 0.5 0.5 0 0.1",
+            "0 0.5 0.5 -0.1 0.1",
+            "0 0.5 0.5 abc 0.1",
+            "0 0.5 0.5 1_0 0.1",
+            "0 0.5 0.5 1e999 0.1",
+            "0 0.5 0.5 0.1",
+            "1" * 5000 + " 0.5 0.5 0.1 0.1",
+            "0 0.1 0.1 0.2 0.2 0.3",
+            "1 0.1 0.1 0.2 0.2 0.3 0.3",
+            "0 5 5 0.1 0.1",
+            "0",
+        ]
+    ):
+        src = _source(tmp_path / str(case), f"{row}\n0 0.5 0.5 0.25 0.5\n")
+        assert _losses(src) == [("label", 1)], row
+        assert len(_labels(src)) == 1, row
 
 
-@pytest.mark.parametrize("token", ["nan", "NaN", "inf", "-Infinity"])
-def test_a_spelled_out_non_finite_number_refuses_the_file(tmp_path: Path, token: str) -> None:
-    with pytest.raises(ImportSourceUnreadable, match="non-finite"):
-        UltralyticsImporter().read(_source(tmp_path, f"0 {token} 0.5 0.1 0.1\n"))
+def test_a_spelled_out_non_finite_number_refuses_the_file(tmp_path: Path) -> None:
+    for case0, token in enumerate(
+        [
+            "nan",
+            "NaN",
+            "inf",
+            "-Infinity",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match="non-finite"):
+            UltralyticsImporter().read(_source(case_dir, f"0 {token} 0.5 0.1 0.1\n"))
 
 
 @pytest.mark.parametrize("row", ["0 0.5 0.5 1e308 0.1", "0 1e308 0.1 0.2 0.2 0.3 0.3"])
@@ -220,28 +224,27 @@ def test_a_yolov5_pose_row_keeps_its_box_and_reports_the_keypoints(tmp_path: Pat
 # --- the descriptor -----------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "descriptor",
-    [
-        NAMES,
-        "# a comment\npath: .\ntrain: images/train\nnames: ['car', 'lane']  # two\n",
-        'nc: 2\nnames: ["car", "lane"]\n',
-        "names:\n- car\n- lane\n",
-        "names:\n  - 'car'\n  - \"lane\"\n",
-        "names: {0: car, 1: lane}\n",
-        "names: [\n  car,\n  lane,\n]\n",
-        "download: |\n  python fetch.py\nnames: [car, lane]\n",
-    ],
-)
-def test_the_descriptor_grammars_both_dialects_write_and_read(
-    tmp_path: Path, descriptor: str
-) -> None:
-    src = _source(tmp_path, "1 0.5 0.5 0.25 0.5\n", descriptor=descriptor)
+def test_the_descriptor_grammars_both_dialects_write_and_read(tmp_path: Path) -> None:
+    for case0, descriptor in enumerate(
+        [
+            NAMES,
+            "# a comment\npath: .\ntrain: images/train\nnames: ['car', 'lane']  # two\n",
+            'nc: 2\nnames: ["car", "lane"]\n',
+            "names:\n- car\n- lane\n",
+            "names:\n  - 'car'\n  - \"lane\"\n",
+            "names: {0: car, 1: lane}\n",
+            "names: [\n  car,\n  lane,\n]\n",
+            "download: |\n  python fetch.py\nnames: [car, lane]\n",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _source(case_dir, "1 0.5 0.5 0.25 0.5\n", descriptor=descriptor)
 
-    for plugin in (UltralyticsImporter(), Yolov5YamlImporter()):
-        dataset = plugin.read(src)
-        assert [c.name for c in dataset.classes] == ["car", "lane"]
-        assert dataset.images[0].labels[0].class_name == "lane"
+        for plugin in (UltralyticsImporter(), Yolov5YamlImporter()):
+            dataset = plugin.read(src)
+            assert [c.name for c in dataset.classes] == ["car", "lane"]
+            assert dataset.images[0].labels[0].class_name == "lane"
 
 
 def test_a_quoted_name_keeps_its_comma_quote_and_hash(tmp_path: Path) -> None:
@@ -251,37 +254,36 @@ def test_a_quoted_name_keeps_its_comma_quote_and_hash(tmp_path: Path) -> None:
     assert [c.name for c in UltralyticsImporter().read(src).classes] == ["a, b", "don't", "c # d"]
 
 
-@pytest.mark.parametrize(
-    ("descriptor", "match"),
-    [
-        ("train: images/train\n", "no names"),
-        ("nc: 3\nnames: [car, lane]\n", "nc is"),
-        ("names: [[car], lane]\n", "nested"),
-        ("names: [car, , lane]\n", "empty item"),
-        ("names: car\n", "neither a list nor a mapping"),
-        ("names:\n  car: 0\n", "not a class index"),
-        ("names:\n  0: car\n  0: lane\n", "named twice"),
-        ("names: [car]\nnames: [lane]\n", "given twice"),
-        ('names: ["car]\n', "not closed"),
-        ("names: [car, lane\n", "never closes"),
-        ("names: [car, ' ']\n", "blank name"),
-        ("names: [car, *alias]\n", "does not take"),
-        ("names: [car]\nkpt_shape: [17, 4]\n", "kpt_shape"),
-        ("names: {010: car, 1: lane}\n", "not a class index"),
-        ("names: [car, car]\n", "two indices"),
-        ('names: ["car", "car "]\n', "two indices"),
-        ("names: [car, yes]\n", "does not take"),
-        ("names: [car, ~]\n", "does not take"),
-        (f"nc: {'1' * 5000}\nnames: [car]\n", "nc is"),
-        ("  names: [car]\n", "belongs to no key"),
-        ("just text\n", "not a key"),
-    ],
-)
-def test_a_descriptor_outside_the_subset_is_refused(
-    tmp_path: Path, descriptor: str, match: str
-) -> None:
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        UltralyticsImporter().read(_source(tmp_path, "", descriptor=descriptor))
+def test_a_descriptor_outside_the_subset_is_refused(tmp_path: Path) -> None:
+    for case0, (descriptor, match) in enumerate(
+        [
+            ("train: images/train\n", "no names"),
+            ("nc: 3\nnames: [car, lane]\n", "nc is"),
+            ("names: [[car], lane]\n", "nested"),
+            ("names: [car, , lane]\n", "empty item"),
+            ("names: car\n", "neither a list nor a mapping"),
+            ("names:\n  car: 0\n", "not a class index"),
+            ("names:\n  0: car\n  0: lane\n", "named twice"),
+            ("names: [car]\nnames: [lane]\n", "given twice"),
+            ('names: ["car]\n', "not closed"),
+            ("names: [car, lane\n", "never closes"),
+            ("names: [car, ' ']\n", "blank name"),
+            ("names: [car, *alias]\n", "does not take"),
+            ("names: [car]\nkpt_shape: [17, 4]\n", "kpt_shape"),
+            ("names: {010: car, 1: lane}\n", "not a class index"),
+            ("names: [car, car]\n", "two indices"),
+            ('names: ["car", "car "]\n', "two indices"),
+            ("names: [car, yes]\n", "does not take"),
+            ("names: [car, ~]\n", "does not take"),
+            (f"nc: {'1' * 5000}\nnames: [car]\n", "nc is"),
+            ("  names: [car]\n", "belongs to no key"),
+            ("just text\n", "not a key"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            UltralyticsImporter().read(_source(case_dir, "", descriptor=descriptor))
 
 
 def test_a_source_with_neither_a_descriptor_nor_a_class_tree_is_refused(tmp_path: Path) -> None:
@@ -318,15 +320,23 @@ def test_a_symlinked_directory_in_the_source_is_refused(tmp_path: Path) -> None:
         UltralyticsImporter().read(src)
 
 
-@pytest.mark.parametrize("linked", ["labels/train/a.txt", "images/train/a.png", "data.yaml"])
-def test_a_file_linked_from_outside_the_source_is_refused(tmp_path: Path, linked: str) -> None:
-    src = _source(tmp_path / "src", "0 0.5 0.5 0.1 0.1\n")
-    outside = _source(tmp_path / "outside", "0 0.5 0.5 0.1 0.1\n")
-    (src / linked).unlink()
-    (src / linked).symlink_to(outside / linked)
+def test_a_file_linked_from_outside_the_source_is_refused(tmp_path: Path) -> None:
+    for case0, linked in enumerate(
+        [
+            "labels/train/a.txt",
+            "images/train/a.png",
+            "data.yaml",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _source(case_dir / "src", "0 0.5 0.5 0.1 0.1\n")
+        outside = _source(case_dir / "outside", "0 0.5 0.5 0.1 0.1\n")
+        (src / linked).unlink()
+        (src / linked).symlink_to(outside / linked)
 
-    with pytest.raises(ImportSourceUnreadable, match="outside the source"):
-        UltralyticsImporter().read(src)
+        with pytest.raises(ImportSourceUnreadable, match="outside the source"):
+            UltralyticsImporter().read(src)
 
 
 # --- darknet ------------------------------------------------------------------
@@ -349,20 +359,19 @@ def test_darknet_reads_its_names_file_and_the_label_layout(tmp_path: Path) -> No
     assert dataset.images[0].labels[0].geometry == BboxGeometry(x=12, y=6, width=8, height=12)
 
 
-@pytest.mark.parametrize(
-    ("names", "data", "match"),
-    [
-        ("car\nlane\n", "classes = 3\n", "classes is"),
-        ("car\n\nlane\n", None, "names no class"),
-        ("\n", None, "names no classes"),
-        ("car\n", "classes 1\n", "not a key = value"),
-    ],
-)
-def test_an_inconsistent_darknet_source_is_refused(
-    tmp_path: Path, names: str, data: str | None, match: str
-) -> None:
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        DarknetImporter().read(_darknet(tmp_path, "", names=names, data=data))
+def test_an_inconsistent_darknet_source_is_refused(tmp_path: Path) -> None:
+    for case0, (names, data, match) in enumerate(
+        [
+            ("car\nlane\n", "classes = 3\n", "classes is"),
+            ("car\n\nlane\n", None, "names no class"),
+            ("\n", None, "names no classes"),
+            ("car\n", "classes 1\n", "not a key = value"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            DarknetImporter().read(_darknet(case_dir, "", names=names, data=data))
 
 
 def test_a_darknet_source_without_names_is_refused(tmp_path: Path) -> None:

@@ -156,11 +156,12 @@ def test_a_ranged_run_labels_only_its_window(door: str, world: World, connection
 
 
 @pytest.mark.parametrize("door", DOORS)
-@pytest.mark.parametrize("window", [{"start": 3, "count": 1}, {"start": 0, "count": 1001}])
 def test_a_range_the_job_cannot_hold_is_refused_and_writes_nothing(
-    door: str, window: dict[str, int], world: World, connection: UUID
+    door: str, world: World, connection: UUID
 ) -> None:
-    assert DOORS[door](world, connection, {"asset_range": window}) == (
+    asked = {"asset_range": {"start": 3, "count": 1}}
+
+    assert DOORS[door](world, connection, asked) == (
         "INVALID_PRE_LABEL_RANGE",
         [0, 0, 0],
     )

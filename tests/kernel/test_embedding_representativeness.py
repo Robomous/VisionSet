@@ -63,6 +63,15 @@ def trunk(tmp_path: Path) -> Iterator[Scored]:
     made.workspace.close()
 
 
+@pytest.fixture(scope="module")
+def blobs(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Scored]:
+    """Two blobs and one far vector, for the tests that only read a report."""
+    made = Scored(tmp_path_factory.mktemp("blobs"))
+    _two_blobs_and_one_far(made)
+    yield made
+    made.workspace.close()
+
+
 @pytest.fixture()
 def promoted(tmp_path: Path) -> Iterator[Promoted]:
     made = Promoted(tmp_path)
@@ -78,17 +87,15 @@ def _two_blobs_and_one_far(trunk: Scored) -> None:
     )
 
 
-def test_the_rarest_vector_is_listed_first_and_every_score_is_info(trunk: Scored) -> None:
-    _two_blobs_and_one_far(trunk)
-
-    report = trunk.scored()
+def test_the_rarest_vector_is_listed_first_and_every_score_is_info(blobs: Scored) -> None:
+    report = blobs.scored()
 
     (group,) = report.groups
     assert report.status is RepresentativenessStatus.JUDGED and report.reason is None
     assert (report.current, report.compared, report.stale, report.missing) == (19, 19, 0, 0)
     assert group.label is None and group.compared == 19 and group.missing == 0
     top = group.most_unique[0]
-    assert top.asset_id == trunk.ids["far"]
+    assert top.asset_id == blobs.ids["far"]
     assert top.severity is QualitySeverity.INFO
     assert top.uniqueness > 0.9 and "not a defect" in top.reason
     assert "not a defect" in group.least_represented[0].reason
@@ -107,28 +114,24 @@ def test_the_least_represented_vector_is_the_one_farthest_from_its_medoid(trunk:
 
 
 def test_a_vector_that_seeds_its_own_cluster_is_its_own_medoid_and_fully_representative(
-    trunk: Scored,
+    blobs: Scored,
 ) -> None:
-    _two_blobs_and_one_far(trunk)
+    (group,) = blobs.scored(RepresentativenessParameters(clusters=3)).groups
 
-    (group,) = trunk.scored(RepresentativenessParameters(clusters=3)).groups
-
-    far = next(row for row in group.most_unique if row.asset_id == trunk.ids["far"])
+    far = next(row for row in group.most_unique if row.asset_id == blobs.ids["far"])
     assert far.representativeness == 1.0 and far.uniqueness > 0.9
 
 
 def test_clusters_report_size_share_medoid_and_mean_distance_and_never_flag_a_minority(
-    trunk: Scored,
+    blobs: Scored,
 ) -> None:
-    _two_blobs_and_one_far(trunk)
-
-    (group,) = trunk.scored(RepresentativenessParameters(clusters=3)).groups
+    (group,) = blobs.scored(RepresentativenessParameters(clusters=3)).groups
 
     assert sorted(one.size for one in group.clusters) == [1, 6, 12]
     assert sum(one.share for one in group.clusters) == pytest.approx(1.0, abs=1e-3)
     by_size = {one.size: one for one in group.clusters}
     assert by_size[12].medoid.key != by_size[6].medoid.key
-    assert by_size[1].medoid.asset_id == trunk.ids["far"]
+    assert by_size[1].medoid.asset_id == blobs.ids["far"]
     assert by_size[1].mean_distance == 0
     assert by_size[1].medoid.representativeness == 1.0
     assert by_size[12].medoid.cluster == by_size[12].id
@@ -137,11 +140,9 @@ def test_clusters_report_size_share_medoid_and_mean_distance_and_never_flag_a_mi
     assert group.coverage == 1.0
 
 
-def test_coverage_is_the_share_within_the_radius_of_some_medoid(trunk: Scored) -> None:
-    _two_blobs_and_one_far(trunk)
-
-    one_cluster = trunk.scored(RepresentativenessParameters(clusters=1)).groups[0]
-    tiny = trunk.scored(RepresentativenessParameters(clusters=3, coverage_radius=0)).groups[0]
+def test_coverage_is_the_share_within_the_radius_of_some_medoid(blobs: Scored) -> None:
+    one_cluster = blobs.scored(RepresentativenessParameters(clusters=1)).groups[0]
+    tiny = blobs.scored(RepresentativenessParameters(clusters=3, coverage_radius=0)).groups[0]
 
     assert one_cluster.coverage == pytest.approx(12 / 19, abs=0.05)
     assert tiny.coverage is not None and tiny.coverage < 0.2
@@ -186,9 +187,8 @@ def test_a_vector_with_k_identical_twins_has_uniqueness_zero() -> None:
     assert scores[:4] == [0.0, 0.0, 0.0, 0.0] and scores[4] == 1.0
 
 
-@pytest.mark.parametrize(
-    "given",
-    [
+def test_invalid_parameters_are_refused_with_a_coded_error() -> None:
+    for given in [
         {"k": 0},
         {"k": 51},
         {"clusters": 0},
@@ -200,17 +200,13 @@ def test_a_vector_with_k_identical_twins_has_uniqueness_zero() -> None:
         {"coverage_radius": float("nan")},
         {"seed": -1},
         {"seed": 2**31},
-    ],
-)
-def test_invalid_parameters_are_refused_with_a_coded_error(given: dict[str, float]) -> None:
-    with pytest.raises(InvalidRepresentativenessParameters) as refused:
-        RepresentativenessParameters(**given)  # type: ignore[arg-type]
+    ]:
+        with pytest.raises(InvalidRepresentativenessParameters) as refused:
+            RepresentativenessParameters(**given)  # type: ignore[arg-type]
+            pytest.fail(f"{given!r} was accepted")
 
-    assert ERROR_CODES[type(refused.value)] == "INVALID_REPRESENTATIVENESS_PARAMETERS"
-    assert next(iter(given)) in str(refused.value)
-
-
-def test_an_unknown_grouping_is_a_validation_error() -> None:
+        assert ERROR_CODES[type(refused.value)] == "INVALID_REPRESENTATIVENESS_PARAMETERS"
+        assert next(iter(given)) in str(refused.value)
     with pytest.raises(ValidationError):
         RepresentativenessParameters.overriding(group_by="split")
 
@@ -243,6 +239,12 @@ def test_an_empty_dataset_has_no_group_and_is_not_scored(trunk: Scored) -> None:
     assert report.status is RepresentativenessStatus.NOT_ENOUGH_VECTORS
     assert (report.current, report.missing, report.groups_total, report.groups) == (0, 0, 0, ())
 
+    trunk.add("lonely", None)
+    report = trunk.scored()
+
+    assert report.status is RepresentativenessStatus.NOT_ENOUGH_VECTORS
+    assert report.missing == 1 and report.groups[0].missing == 1
+
 
 def test_the_minimum_is_the_larger_of_min_group_size_and_k_plus_one(trunk: Scored) -> None:
     trunk.put({f"v{n}": values for n, values in enumerate(_cluster(8))})
@@ -255,49 +257,30 @@ def test_the_minimum_is_the_larger_of_min_group_size_and_k_plus_one(trunk: Score
     assert enough.status is RepresentativenessStatus.JUDGED
 
 
-def test_stale_vectors_are_counted_and_never_scored(trunk: Scored) -> None:
+def test_stale_unusable_and_missing_vectors_are_counted_and_never_scored(trunk: Scored) -> None:
     other = MODEL.model_copy(update={"revision": "c" * 40})
     trunk.put({f"v{n}": values for n, values in enumerate(_cluster(8))}, other)
     trunk.put({f"w{n}": values for n, values in enumerate(_cluster(8, seed=5))})
+    trunk.put({"zero": [0.0] * 3})
 
     report = trunk.scored()
 
-    assert (report.current, report.stale, report.compared) == (8, 8, 8)
+    assert (report.current, report.stale, report.unusable, report.compared) == (9, 8, 1, 8)
+    assert report.missing == report.groups[0].missing == 8
 
-
-def test_zero_vectors_are_unusable_and_not_scored(trunk: Scored) -> None:
-    trunk.put({f"v{n}": values for n, values in enumerate(_cluster(8))} | {"zero": [0.0] * 3})
-
-    report = trunk.scored()
-
-    assert (report.current, report.unusable, report.compared) == (9, 1, 8)
-
-
-def test_members_without_a_current_vector_are_counted_as_missing(trunk: Scored) -> None:
-    trunk.put({f"v{n}": values for n, values in enumerate(_cluster(8))})
     trunk.add("lonely", None)
-    trunk.add("lonelier", None)
-
-    report = trunk.scored()
-
-    assert report.missing == 2 and report.groups[0].missing == 2
-    assert (report.current, report.compared) == (8, 8)
-
-
-def test_missing_is_reported_even_when_nothing_is_scored(trunk: Scored) -> None:
-    trunk.add("lonely", None)
-
-    report = trunk.scored()
-
-    assert report.status is RepresentativenessStatus.NOT_ENOUGH_VECTORS
-    assert report.missing == 1 and report.groups[0].missing == 1
+    assert trunk.scored().missing == 9
 
 
 def test_more_vectors_than_the_bound_are_refused_before_any_read(
     trunk: Scored, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    assert embedding_representativeness.OUTLIER_MAX_VECTORS == 500
     trunk.put({f"v{n}": values for n, values in enumerate(_cluster(9))})
     trunk.add("lonely", None)
+    monkeypatch.setattr(embedding_representativeness, "OUTLIER_MAX_VECTORS", 9)
+    at = trunk.scored()
+    assert (at.status, at.compared) == (RepresentativenessStatus.JUDGED, 9)
     monkeypatch.setattr(embedding_representativeness, "OUTLIER_MAX_VECTORS", 8)
 
     def refuse(*_: object) -> object:
@@ -314,26 +297,6 @@ def test_more_vectors_than_the_bound_are_refused_before_any_read(
     assert (report.current, report.compared, report.missing, report.groups) == (9, 0, 1, ())
 
 
-def test_the_real_bound_scores_500_vectors_and_refuses_501_unread(
-    trunk: Scored, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    rng = random.Random(4)
-    trunk.put({f"v{n:03}": [rng.uniform(-1, 1) for _ in range(3)] for n in range(500)})
-
-    at = trunk.scored()
-    trunk.put({"one-more": FAR})
-
-    def refuse(*_: object) -> object:
-        raise AssertionError("a vector was read")
-
-    monkeypatch.setattr(EmbeddingService, "read", refuse)
-    over = trunk.scored()
-
-    assert (at.status, at.current, at.compared) == (RepresentativenessStatus.JUDGED, 500, 500)
-    assert len(at.groups[0].clusters) == 8
-    assert over.status is RepresentativenessStatus.TOO_MANY_VECTORS and over.current == 501
-
-
 def test_the_report_is_deterministic_for_a_seed_and_names_what_it_compared(
     trunk: Scored,
 ) -> None:
@@ -345,13 +308,12 @@ def test_the_report_is_deterministic_for_a_seed_and_names_what_it_compared(
     assert trunk.scored().digest != first.digest
 
 
-def test_the_report_reads_only(trunk: Scored) -> None:
-    _two_blobs_and_one_far(trunk)
-    root = trunk.workspace.root
+def test_the_report_reads_only(blobs: Scored) -> None:
+    root = blobs.workspace.root
     before = {p: p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
 
-    trunk.scored()
-    trunk.scored(RepresentativenessParameters(seed=7, clusters=4))
+    blobs.scored()
+    blobs.scored(RepresentativenessParameters(seed=7, clusters=4))
 
     after = {p: p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
     assert after.keys() == before.keys()

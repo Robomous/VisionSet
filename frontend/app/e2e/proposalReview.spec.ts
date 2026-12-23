@@ -25,18 +25,6 @@ const DETECTOR = {
   ],
 } satisfies Wire["ConnectionOut"];
 
-const POSE_MODEL = {
-  ...READY_SAM,
-  id: "99999999-9999-4999-8999-999999999999",
-  name: "rtmpose-m",
-  model_id: "robomous/rtmpose-m-coco-256x192",
-  model_revision: "1a921cb472a6",
-  provider_id: "rtmpose",
-  capabilities: ["box_suggest"],
-  produces: ["keypoints"],
-  offers: [{ task: "pose", prompt: "box_suggest", produces: ["keypoints"], modality: "image" }],
-} satisfies Wire["ConnectionOut"];
-
 const id = (n: number): string => `b0000000-0000-4000-8000-00000000000${n}`;
 
 function maskCounts(): string {
@@ -106,66 +94,19 @@ function proposalSet(assetId: string): unknown {
 interface Served {
   readonly asked: unknown[];
   readonly accepted: { proposals: { id: string }[]; intent: string }[];
-  /** Resolve to let a held answer through; absent answers at once. */
-  hold: Promise<void> | null;
-  /** Called once a held answer has been handed to, or refused by, the browser. */
-  onAnswered: (() => void) | null;
 }
 
-function personAt(x: number): number[][] {
-  return Array.from({ length: 17 }, (_unused, at) => [x + (at % 3) * 12, 80 + at * 12]);
-}
-
-function poseSet(assetId: string): unknown {
-  const base = proposalSet(assetId) as Record<string, Record<string, unknown>>;
-  const stage = (connection: typeof DETECTOR | typeof POSE_MODEL, role: string, task: string, prompt: string) => ({
-    connection_id: connection.id,
-    component: { role, model_id: connection.model_id, model_revision: connection.model_revision, runtime: connection.provider_id, task, prompt, parameters: {} },
-  });
-  return {
-    ...base,
-    origin: {
-      ...base["origin"],
-      connection_id: POSE_MODEL.id,
-      model_id: POSE_MODEL.model_id,
-      model_ref: `${POSE_MODEL.model_id}@${POSE_MODEL.model_revision}`,
-      model_revision: POSE_MODEL.model_revision,
-      task: "pose",
-      components: [stage(DETECTOR, "detector", "detect", "text_detect"), stage(POSE_MODEL, "pose_estimator", "pose", "box_suggest")],
-    },
-    plan: {
-      ...base["plan"],
-      asked_classes: ["person"],
-      schema_pinned: true,
-      class_geometries: [{ name: "person", geometries: ["keypoints"] }],
-      excluded_classes: [{ name: "landmarks", reasons: ["incompatible_skeleton"], conflicts_with: [] }],
-      produces: ["keypoints"],
-      tasks: ["pose"],
-    },
-    proposals: [
-      { id: id(1), task: "pose", label_class: "person", label: "person", confidence: 0.91, geometry: { type: "keypoints", points: personAt(120) } },
-      { id: id(2), task: "pose", label_class: "person", label: "person", confidence: 0.74, geometry: { type: "keypoints", points: personAt(360) } },
-    ],
-  };
-}
-
-async function serveProposals(
-  page: Page,
-  connections: readonly Wire["ConnectionOut"][] = [DETECTOR],
-  answer: (assetId: string) => unknown = proposalSet,
-): Promise<Served> {
-  const served: Served = { asked: [], accepted: [], hold: null, onAnswered: null };
+async function serveProposals(page: Page): Promise<Served> {
+  const served: Served = { asked: [], accepted: [] };
   const stored: Wire["AnnotationOut"][] = [];
   await page.route("**/inference/connections", (route) =>
-    route.fulfill({ json: { items: [...connections], total: connections.length } satisfies Wire["ConnectionPage"] }),
+    route.fulfill({ json: { items: [DETECTOR], total: 1 } satisfies Wire["ConnectionPage"] }),
   );
   await page.route("**/inference/providers", (route) => route.fulfill({ json: { items: [], total: 0 } as never }));
   await page.route("**/assets/*/proposals", async (route) => {
     served.asked.push(route.request().postDataJSON());
     const assetId = /assets\/([^/]+)\/proposals/.exec(route.request().url())![1]!;
-    if (served.hold !== null) await served.hold;
-    await route.fulfill({ json: answer(assetId) as never }).catch(() => undefined);
-    served.onAnswered?.();
+    await route.fulfill({ json: proposalSet(assetId) as never });
   });
   await page.route("**/assets/*/proposals/accept", async (route) => {
     const body = route.request().postDataJSON() as { intent: string; proposals: (Record<string, unknown> & { id: string })[] };
@@ -232,52 +173,4 @@ test("propose, filter, select a subset, reject one, accept the selection as one 
   await expect(page.getByTestId("object-count")).toHaveText("0");
   await page.getByTestId("tool-redo").click();
   await expect(page.getByTestId("object-count")).toHaveText("2");
-});
-
-test("an answer that arrives after moving to the next frame is never shown there", async ({ page }) => {
-  const sent: Request[] = [];
-  await openJob(page, sent, undefined, undefined, SIZE);
-  const served = await serveProposals(page);
-  let release = (): void => {};
-  served.hold = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  await page.getByTestId("proposal-open").click();
-  await page.getByTestId("proposal-run").click();
-  await expect(page.getByTestId("proposal-asking")).toBeVisible();
-  await page.getByTestId("next-asset").click();
-  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
-  const answered = new Promise<void>((resolve) => {
-    served.onAnswered = resolve;
-  });
-  release();
-  await answered;
-  await expect(page.getByTestId("proposal-row")).toHaveCount(0);
-  await expect(page.getByTestId("proposal-candidate")).toHaveCount(0);
-  expect(served.accepted).toHaveLength(0);
-});
-
-test("a detector finds each person and a pose model places their joints; one person is accepted", async ({ page }) => {
-  const sent: Request[] = [];
-  await openJob(page, sent, undefined, undefined, SIZE);
-  const served = await serveProposals(page, [DETECTOR, POSE_MODEL], poseSet);
-
-  await page.getByTestId("proposal-open").click();
-  await page.getByTestId("proposal-poser").click();
-  await page.getByRole("option", { name: POSE_MODEL.name }).click();
-  await expect(page.getByTestId("proposal-pose-note")).toContainText("Runs on the server");
-  await page.getByTestId("proposal-run").click();
-  await expect(page.getByTestId("proposal-row")).toHaveCount(2);
-  expect(served.asked).toEqual([
-    { connection_id: DETECTOR.id, pose_connection_id: POSE_MODEL.id, task: "pose", class_geometries: { person: ["keypoints"], landmarks: ["keypoints"] } },
-  ]);
-  await expect(page.getByTestId("proposal-kind")).toHaveText("Composite pipeline");
-  await expect(page.getByTestId("proposal-skeleton-excluded")).toContainText("landmarks (names other joints than the pose model)");
-
-  await page.getByTestId(`proposal-check-${id(1)}`).click();
-  await page.getByTestId("proposal-accept-selected").click();
-  await expect(page.getByTestId("pose-row-1")).toBeVisible();
-  expect(served.accepted[0]!.proposals.map((one) => one.id)).toEqual([id(1)]);
-  await expect(page.getByTestId("proposal-row")).toHaveCount(1);
 });

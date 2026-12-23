@@ -52,22 +52,22 @@ def _rgba() -> bytes:
 
 
 @pytest.mark.parametrize("op", NEW_OPS, ids=str)
-@pytest.mark.parametrize("fmt", ["PNG", "JPEG"])
-def test_a_variant_keeps_its_size_format_and_alpha(op: AugmentOp, fmt: str) -> None:
-    source = _rgba() if fmt == "PNG" else source_image()
-    if fmt == "JPEG":
-        with _open(source) as rgb:
-            source = _encoded(rgb, "JPEG", quality=95)
-    seed = variant_seed("recipe", "content", 3)
+def test_a_variant_keeps_its_size_format_and_alpha(op: AugmentOp) -> None:
+    for fmt in ("PNG", "JPEG"):
+        source = _rgba() if fmt == "PNG" else source_image()
+        if fmt == "JPEG":
+            with _open(source) as rgb:
+                source = _encoded(rgb, "JPEG", quality=95)
+        seed = variant_seed("recipe", "content", 3)
 
-    with (
-        _open(source) as before,
-        _open(AUGMENT.apply(AugmentStep(op=op), source, seed=seed, variant=3)) as after,
-    ):
-        assert (after.format, after.size, after.mode) == (fmt, before.size, before.mode)
-        # A hole is filled opaque, as the corners a turn uncovers are.
-        if fmt == "PNG" and op is not AugmentOp.COARSE_DROPOUT:
-            assert after.getchannel("A").tobytes() == before.getchannel("A").tobytes()
+        with (
+            _open(source) as before,
+            _open(AUGMENT.apply(AugmentStep(op=op), source, seed=seed, variant=3)) as after,
+        ):
+            assert (after.format, after.size, after.mode) == (fmt, before.size, before.mode)
+            # A hole is filled opaque, as the corners a turn uncovers are.
+            if fmt == "PNG" and op is not AugmentOp.COARSE_DROPOUT:
+                assert after.getchannel("A").tobytes() == before.getchannel("A").tobytes()
 
 
 def test_grayscale_leaves_every_pixel_grey() -> None:

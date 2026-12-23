@@ -306,9 +306,8 @@ def test_a_report_from_a_newer_build_is_refused_with_its_version() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "raw",
-    [
+def test_a_document_that_is_not_a_report_is_refused() -> None:
+    for raw in (
         "{not json",
         b"\xff\xfe",
         "[]",
@@ -317,24 +316,26 @@ def test_a_report_from_a_newer_build_is_refused_with_its_version() -> None:
         json.dumps({**json.loads(LEGACY), "report_version": True}),
         json.dumps({**json.loads(LEGACY), "report_version": 0}),
         json.dumps({**json.loads(LEGACY), "unknown": 1}),
-    ],
-    ids=["text", "bytes", "array", "empty", "string", "bool", "zero", "extra-key"],
-)
-def test_a_document_that_is_not_a_report_is_refused(raw: str | bytes) -> None:
-    with pytest.raises(ExportReportUnreadable) as caught:
-        read_export_report(raw)
+    ):
+        with pytest.raises(ExportReportUnreadable) as caught:
+            read_export_report(raw)
+            pytest.fail(f"{raw!r} was accepted")
 
-    assert type(caught.value) is ExportReportUnreadable
-    assert error_code(caught.value) == "EXPORT_REPORT_UNREADABLE"
+        assert type(caught.value) is ExportReportUnreadable, raw
+        assert error_code(caught.value) == "EXPORT_REPORT_UNREADABLE", raw
 
 
-@pytest.mark.parametrize("where", ["root", "inside"])
-def test_a_document_nested_past_the_recursion_limit_is_refused(where: str) -> None:
-    deep = "[" * 100_000 + "]" * 100_000
-    raw = deep if where == "root" else LEGACY.replace('"classes": []', f'"classes": {deep}')
+def test_a_document_nested_past_the_recursion_limit_is_refused() -> None:
+    for where in (
+        "root",
+        "inside",
+    ):
+        deep = "[" * 100_000 + "]" * 100_000
+        raw = deep if where == "root" else LEGACY.replace('"classes": []', f'"classes": {deep}')
 
-    with pytest.raises(ExportReportUnreadable):
-        read_export_report(raw)
+        with pytest.raises(ExportReportUnreadable):
+            read_export_report(raw)
+            pytest.fail(f"{where!r} was accepted")
 
 
 def test_a_refusal_summarises_the_problem_without_quoting_the_input() -> None:
@@ -482,63 +483,73 @@ def test_a_legacy_report_or_one_without_a_recipe_has_nothing_to_replay() -> None
     assert legacy.plans_checked == 0
 
 
-@pytest.mark.parametrize("version", [None, 2])
-@pytest.mark.parametrize(
-    ("compatible", "lossy", "expected"),
-    [(True, False, False), (True, True, True), (False, False, True), (False, True, True)],
-)
-def test_a_report_written_before_consent_required_derives_it(
-    version: int | None, compatible: bool, lossy: bool, expected: bool
-) -> None:
-    document = json.loads(LEGACY)
-    document["compatible"] = compatible
-    document["format_is_lossy"] = lossy
-    if version is not None:
-        document["report_version"] = version
+def test_a_report_written_before_consent_required_derives_it() -> None:
+    for version in (
+        None,
+        2,
+    ):
+        for compatible, lossy, expected in (
+            (True, False, False),
+            (True, True, True),
+            (False, False, True),
+            (False, True, True),
+        ):
+            document = json.loads(LEGACY)
+            document["compatible"] = compatible
+            document["format_is_lossy"] = lossy
+            if version is not None:
+                document["report_version"] = version
 
-    report = read_export_report(json.dumps(document))
+            report = read_export_report(json.dumps(document))
 
-    assert report.compatibility.consent_required is expected
-
-
-@pytest.mark.parametrize("op", list(AugmentOp), ids=str)
-def test_every_registered_op_replays_from_its_written_report(op: AugmentOp) -> None:
-    spec = RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=2)
-    if recipe_reads_donors(spec):
-        first, *rest = (_composed(spec, one, k) for one in TRAIN for k in (1, 2))
-        report = _composed_report(spec, (first, *rest))
-        retagged = first.draws[0].model_copy(update={"version": 2})
-        swapped = _composed_report(spec, (first.model_copy(update={"draws": (retagged,)}), *rest))
-    else:
-        objects = OBJECTS if recipe_reads_labels(spec) else None
-        first, second = (
-            ExportPlan(
-                content_hash=SOURCE,
-                variant=k,
-                objects=objects,
-                draws=sample_plan(spec, content_hash=SOURCE, variant=k, objects=objects).draws,
+            assert report.compatibility.consent_required is expected, (
+                version,
+                compatible,
+                lossy,
+                expected,
             )
-            for k in (1, 2)
-        )
-        digest = None if objects is None else objects.digest()
-        rows = (
-            _row(1).model_copy(update={"objects": digest}),
-            _row(2).model_copy(update={"objects": digest}),
-        )
-        recorded = {"spec": spec, "recipe_hash": recipe_hash(spec), "mapping": rows}
-        report = _report(**recorded, plans=(first, second))
-        retagged = first.draws[0].model_copy(update={"version": 2})
-        swapped = _report(
-            **recorded, plans=(first.model_copy(update={"draws": (retagged,)}), second)
-        )
 
-    read = read_export_report(_raw(report))
 
-    assert read == report
-    assert replay_export_report(read, HERE).outcome is ReplayOutcome.MATCH
-    tampered = replay_export_report(read_export_report(_raw(swapped)), HERE)
-    assert tampered.outcome is ReplayOutcome.MISMATCH
-    assert [(one.content_hash, one.variant) for one in tampered.mismatches] == [(SOURCE, 1)]
+def test_every_registered_op_replays_from_its_written_report() -> None:
+    for op in list(AugmentOp):
+        spec = RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=2)
+        if recipe_reads_donors(spec):
+            first, *rest = (_composed(spec, one, k) for one in TRAIN for k in (1, 2))
+            report = _composed_report(spec, (first, *rest))
+            retagged = first.draws[0].model_copy(update={"version": 2})
+            swapped = _composed_report(
+                spec, (first.model_copy(update={"draws": (retagged,)}), *rest)
+            )
+        else:
+            objects = OBJECTS if recipe_reads_labels(spec) else None
+            first, second = (
+                ExportPlan(
+                    content_hash=SOURCE,
+                    variant=k,
+                    objects=objects,
+                    draws=sample_plan(spec, content_hash=SOURCE, variant=k, objects=objects).draws,
+                )
+                for k in (1, 2)
+            )
+            digest = None if objects is None else objects.digest()
+            rows = (
+                _row(1).model_copy(update={"objects": digest}),
+                _row(2).model_copy(update={"objects": digest}),
+            )
+            recorded = {"spec": spec, "recipe_hash": recipe_hash(spec), "mapping": rows}
+            report = _report(**recorded, plans=(first, second))
+            retagged = first.draws[0].model_copy(update={"version": 2})
+            swapped = _report(
+                **recorded, plans=(first.model_copy(update={"draws": (retagged,)}), second)
+            )
+
+        read = read_export_report(_raw(report))
+
+        assert read == report, op
+        assert replay_export_report(read, HERE).outcome is ReplayOutcome.MATCH, op
+        tampered = replay_export_report(read_export_report(_raw(swapped)), HERE)
+        assert tampered.outcome is ReplayOutcome.MISMATCH, op
+        assert [(one.content_hash, one.variant) for one in tampered.mismatches] == [(SOURCE, 1)], op
 
 
 @pytest.mark.parametrize("stranger", ["held-out", "unpicked"])

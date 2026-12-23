@@ -108,27 +108,28 @@ def detected(tmp_path: Path) -> Iterator[Fixture]:
     fixture.close()
 
 
-@pytest.mark.parametrize(
-    ("score", "floor", "kept"),
-    [
-        (0.6, 0.6, True),
-        (0.6, 0.6000000001, False),
-        (0.6, 0.5999999999, True),
-        (0.0, 0.0, True),
-        (1.0, 1.0, True),
-        (0.9999, 1.0, False),
-        (0.0, 0.0001, False),
-    ],
-)
-def test_a_score_equal_to_its_class_floor_is_kept_and_below_it_is_not(
-    tmp_path: Path, score: float, floor: float, kept: bool
-) -> None:
-    fixture = _fixture(tmp_path, (_region("car", score),))
-    try:
-        written = _written(fixture, minimum_confidence=0.0, class_minimum_confidence={"car": floor})
-        assert ("car" in written) is kept
-    finally:
-        fixture.close()
+def test_a_score_equal_to_its_class_floor_is_kept_and_below_it_is_not(tmp_path: Path) -> None:
+    for case0, (score, floor, kept) in enumerate(
+        [
+            (0.6, 0.6, True),
+            (0.6, 0.6000000001, False),
+            (0.6, 0.5999999999, True),
+            (0.0, 0.0, True),
+            (1.0, 1.0, True),
+            (0.9999, 1.0, False),
+            (0.0, 0.0001, False),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        fixture = _fixture(case_dir, (_region("car", score),))
+        try:
+            written = _written(
+                fixture, minimum_confidence=0.0, class_minimum_confidence={"car": floor}
+            )
+            assert ("car" in written) is kept
+        finally:
+            fixture.close()
 
 
 def test_a_class_floor_replaces_the_run_floor_for_that_class_alone(detected: Fixture) -> None:
@@ -179,13 +180,20 @@ def test_a_class_the_run_does_not_write_is_refused(detected: Fixture) -> None:
     assert detected.pool.calls == 0  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("value", [-0.01, 1.01, math.nan, math.inf, -math.inf, True, "0.5", None])
-def test_a_floor_that_is_not_a_finite_score_in_unit_range_is_refused(
-    detected: Fixture, value: object
-) -> None:
-    with pytest.raises(InvalidConfidenceFloor, match="'car'"):
-        _written(detected, class_minimum_confidence={"car": value})
-    assert detected.pool.calls == 0  # type: ignore[attr-defined]
+def test_a_floor_that_is_not_a_finite_score_in_unit_range_is_refused(detected: Fixture) -> None:
+    for value in [
+        -0.01,
+        1.01,
+        math.nan,
+        math.inf,
+        -math.inf,
+        True,
+        "0.5",
+        None,
+    ]:
+        with pytest.raises(InvalidConfidenceFloor, match="'car'"):
+            _written(detected, class_minimum_confidence={"car": value})
+        assert detected.pool.calls == 0  # type: ignore[attr-defined]
 
 
 def test_a_floor_applies_through_the_recorded_entry_point(detected: Fixture) -> None:
@@ -366,21 +374,27 @@ def _floors_accepted(fixture: Fixture, proposed: ProposalSet) -> dict[str, float
     }
 
 
-@pytest.mark.parametrize(
-    ("score", "floor", "kept"),
-    [(0.6, 0.6, True), (0.6, 0.6000000001, False), (0.0, 0.0, True), (1.0, 1.0, True)],
-)
 def test_a_proposal_scoring_its_class_floor_is_proposed_and_one_below_it_is_not(
-    tmp_path: Path, score: float, floor: float, kept: bool
+    tmp_path: Path,
 ) -> None:
-    fixture = _fixture(tmp_path, (_region("car", score),))
-    try:
-        proposed = _proposed(
-            fixture, minimum_confidence=0.0, class_minimum_confidence={"car": floor}
-        )
-        assert [one.label_class for one in proposed.proposals] == (["car"] if kept else [])
-    finally:
-        fixture.close()
+    for case0, (score, floor, kept) in enumerate(
+        [
+            (0.6, 0.6, True),
+            (0.6, 0.6000000001, False),
+            (0.0, 0.0, True),
+            (1.0, 1.0, True),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        fixture = _fixture(case_dir, (_region("car", score),))
+        try:
+            proposed = _proposed(
+                fixture, minimum_confidence=0.0, class_minimum_confidence={"car": floor}
+            )
+            assert [one.label_class for one in proposed.proposals] == (["car"] if kept else [])
+        finally:
+            fixture.close()
 
 
 def test_a_proposal_class_floor_replaces_the_run_floor_and_rides_in_the_origin(
@@ -425,22 +439,19 @@ def test_an_uncalibrated_score_is_cut_as_given_and_never_named_a_probability(
     assert detected.job().progress[detected.assets[0]] is AssetProgress.PRE_LABELED
 
 
-@pytest.mark.parametrize(
-    ("floors", "error"),
-    [
+def test_a_proposal_floor_that_cannot_mean_what_it_says_is_refused_before_any_model_loads(
+    detected: Fixture,
+) -> None:
+    for floors, error in [
         ({"plane": 0.5}, LabelClassNotInSchema),
         ({"sign": 0.5}, InvalidConfidenceFloor),
         ({"car": 1.01}, InvalidConfidenceFloor),
         ({"car": math.nan}, InvalidConfidenceFloor),
-    ],
-)
-def test_a_proposal_floor_that_cannot_mean_what_it_says_is_refused_before_any_model_loads(
-    detected: Fixture, floors: dict[str, float], error: type[Exception]
-) -> None:
-    with pytest.raises(error):
-        _proposed(detected, class_minimum_confidence=floors)
-    assert detected.pool.built == 0  # type: ignore[attr-defined]
-    assert detected.pool.asked == []  # type: ignore[attr-defined]
+    ]:
+        with pytest.raises(error):
+            _proposed(detected, class_minimum_confidence=floors)
+        assert detected.pool.built == 0  # type: ignore[attr-defined]
+        assert detected.pool.asked == []  # type: ignore[attr-defined]
 
 
 def test_an_origin_without_floors_or_phrases_derives_the_ids_it_always_has() -> None:

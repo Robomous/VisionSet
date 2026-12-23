@@ -108,15 +108,10 @@ def test_the_plan_names_the_task_prompt_and_shapes_it_will_ask_under(world: Worl
     assert classify["class_geometries"] == [
         {"name": "weather", "geometries": ["classification_tag"]}
     ]
-
-
-@pytest.mark.parametrize("task", ["pose", "nonsense"])
-def test_a_task_the_model_does_not_answer_is_422_before_anything_runs(
-    world: World, task: str
-) -> None:
-    response = _plan(world, task=task)
-    assert response.status_code == 422  # type: ignore[attr-defined]
-    assert response.json()["code"] == "UNSUPPORTED_TASK"  # type: ignore[attr-defined]
+    for task in ("pose", "nonsense"):
+        response = _plan(world, task=task)
+        assert response.status_code == 422  # type: ignore[attr-defined]
+        assert response.json()["code"] == "UNSUPPORTED_TASK"  # type: ignore[attr-defined]
 
 
 def test_propose_then_accept_then_accept_again(world: World) -> None:
@@ -142,19 +137,25 @@ def test_propose_then_accept_then_accept_again(world: World) -> None:
     assert again.json() == {"written": [], "already_accepted": 1}
 
 
-def test_an_edited_proposal_is_422_and_writes_nothing(world: World) -> None:
-    proposals_url = f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals"
-    body = world.client.post(proposals_url, json={"connection_id": world.connection_id}).json()
-    (one,) = body["proposals"]
-    edited = {**one, "confidence": 0.5}
+def test_a_proposal_that_was_not_the_one_made_is_422_and_writes_nothing(world: World) -> None:
+    """Edited, malformed (a 422, never a 500), or sent to another asset's route."""
+    body = _proposed(world)
+    (one,) = body["proposals"]  # type: ignore[misc]
+    flat = {**one, "geometry": {**one["geometry"], "width": 0}}
+    other = asset_ids(world.client, world.batch_id)[1]
 
-    refused = world.client.post(
-        f"{proposals_url}/accept", json={"origin": body["origin"], "proposals": [edited]}
-    )
-
-    assert refused.status_code == 422
-    assert refused.json()["code"] == "PROPOSAL_MISMATCH"
-    assert _stored(world) == []
+    for asset_id, sent, code in (
+        (world.asset_id, {**one, "confidence": 0.5}, "PROPOSAL_MISMATCH"),
+        (world.asset_id, flat, "VALIDATION_ERROR"),
+        (other, one, "PROPOSAL_MISMATCH"),
+    ):
+        refused = world.client.post(
+            f"/jobs/{world.job_id}/assets/{asset_id}/proposals/accept",
+            json={"origin": body["origin"], "proposals": [sent]},
+        )
+        assert refused.status_code == 422
+        assert refused.json()["code"] == code
+        assert _stored(world) == []
 
 
 def _proposed(world: World) -> dict[str, object]:
@@ -163,34 +164,6 @@ def _proposed(world: World) -> dict[str, object]:
         json={"connection_id": world.connection_id},
     ).json()
     return body
-
-
-def test_a_malformed_proposal_geometry_is_422_not_500(world: World) -> None:
-    body = _proposed(world)
-    (one,) = body["proposals"]  # type: ignore[misc]
-    flat = {**one, "geometry": {**one["geometry"], "width": 0}}
-
-    refused = world.client.post(
-        f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals/accept",
-        json={"origin": body["origin"], "proposals": [flat]},
-    )
-
-    assert refused.status_code == 422
-    assert refused.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_proposals_sent_to_another_asset_s_route_are_refused(world: World) -> None:
-    body = _proposed(world)
-    other = asset_ids(world.client, world.batch_id)[1]
-
-    refused = world.client.post(
-        f"/jobs/{world.job_id}/assets/{other}/proposals/accept",
-        json={"origin": body["origin"], "proposals": body["proposals"]},
-    )
-
-    assert refused.status_code == 422
-    assert refused.json()["code"] == "PROPOSAL_MISMATCH"
-    assert _stored(world) == []
 
 
 def test_an_origin_survives_the_round_trip_through_its_body() -> None:
@@ -392,33 +365,53 @@ def test_one_model_without_a_segmenter_answers_no_mask_confidence(pipeline: Pipe
     assert body["instances_unsegmented"] == 0
 
 
-@pytest.mark.parametrize(
-    ("detector", "segmenter", "code"),
-    [
-        ("detector", "detector", "PIPELINE_CONNECTION_REUSED"),
-        ("segmenter", "segmenter_as_detector", "UNSUPPORTED_PROMPT"),
-        ("detector", "multi", "UNSUPPORTED_PROMPT"),
-    ],
-)
-def test_a_pairing_that_cannot_run_is_refused_with_its_code(
-    pipeline: Pipeline, detector: str, segmenter: str, code: str
+def test_a_run_that_cannot_be_asked_is_refused_with_its_code(pipeline: Pipeline) -> None:
+    """Pairings with a segmenter, prompts, and pairings with a pose model."""
+    detector, segmenter, multi = pipeline.detector, pipeline.segmenter, pipeline.multi
+    for body, code in (
+        (
+            {"connection_id": detector, "segmenter_connection_id": detector},
+            "PIPELINE_CONNECTION_REUSED",
+        ),
+        ({"connection_id": segmenter, "segmenter_connection_id": detector}, "UNSUPPORTED_PROMPT"),
+        ({"connection_id": detector, "segmenter_connection_id": multi}, "UNSUPPORTED_PROMPT"),
+        (
+            {"connection_id": detector, "phrases": {"bicycle": "bike"}},
+            "LABEL_CLASS_NOT_IN_SCHEMA",
+        ),
+        ({"connection_id": detector, "phrases": {"Car": "lane"}}, "GEOMETRY_NOT_PRODUCED"),
+        ({"connection_id": detector, "phrases": {" ": "car"}}, "UNSUPPORTED_PROMPT"),
+        (
+            {
+                "connection_id": detector,
+                "phrases": {"car": "car"},
+                "segmenter_connection_id": segmenter,
+            },
+            "UNSUPPORTED_PROMPT",
+        ),
+        ({"connection_id": detector, "prompt": "visual_prompt"}, "UNSUPPORTED_PROMPT"),
+        ({"connection_id": detector, "pose_connection_id": segmenter}, "UNSUPPORTED_PROMPT"),
+        (
+            {"connection_id": detector, "pose_connection_id": detector},
+            "PIPELINE_CONNECTION_REUSED",
+        ),
+        (
+            {
+                "connection_id": detector,
+                "pose_connection_id": multi,
+                "segmenter_connection_id": segmenter,
+            },
+            "UNSUPPORTED_TASK",
+        ),
+    ):
+        response = pipeline.client.post(pipeline.proposals_url, json=body)
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == code, body
+
+
+def test_a_phrase_asks_for_a_class_and_an_origin_recording_it_otherwise_is_refused(
+    pipeline: Pipeline,
 ) -> None:
-    named = {
-        "detector": pipeline.detector,
-        "segmenter": pipeline.segmenter,
-        "segmenter_as_detector": pipeline.detector,
-        "multi": pipeline.multi,
-    }
-    response = pipeline.client.post(
-        pipeline.proposals_url,
-        json={"connection_id": named[detector], "segmenter_connection_id": named[segmenter]},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == code
-
-
-def test_a_phrase_asks_for_a_class_and_the_proposal_keeps_the_phrase(pipeline: Pipeline) -> None:
     response = pipeline.client.post(
         pipeline.proposals_url,
         json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
@@ -430,85 +423,26 @@ def test_a_phrase_asks_for_a_class_and_the_proposal_keeps_the_phrase(pipeline: P
     ]
     assert proposed["origin"]["phrases"] == {"automobile": "car"}
 
-
-@pytest.mark.parametrize(
-    "phrases",
-    [None, {"sedan": "car"}, {}],
-    ids=["dropped", "another-map", "empty"],
-)
-def test_an_origin_whose_phrases_were_changed_is_a_mismatch(
-    pipeline: Pipeline, phrases: dict[str, str] | None
-) -> None:
-    proposed = pipeline.client.post(
-        pipeline.proposals_url,
-        json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
-    ).json()
-    response = pipeline.client.post(
-        f"{pipeline.proposals_url}/accept",
-        json={
-            "origin": {**proposed["origin"], "phrases": phrases},
-            "proposals": proposed["proposals"],
-        },
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "PROPOSAL_MISMATCH"
-
-
-@pytest.mark.parametrize(
-    ("body", "code"),
-    [
-        ({"phrases": {"bicycle": "bike"}}, "LABEL_CLASS_NOT_IN_SCHEMA"),
-        ({"phrases": {"Car": "lane"}}, "GEOMETRY_NOT_PRODUCED"),
-        ({"phrases": {" ": "car"}}, "UNSUPPORTED_PROMPT"),
-        ({"phrases": {"car": "car"}, "segmenter_connection_id": "segmenter"}, "UNSUPPORTED_PROMPT"),
-        ({"prompt": "visual_prompt"}, "UNSUPPORTED_PROMPT"),
-    ],
-    ids=["unknown-class", "class-not-asked", "blank", "beside-a-second-stage", "visual-prompt"],
-)
-def test_a_prompt_the_run_cannot_ask_is_refused_with_its_code(
-    pipeline: Pipeline, body: dict[str, object], code: str
-) -> None:
-    if body.get("segmenter_connection_id") == "segmenter":
-        body = {**body, "segmenter_connection_id": pipeline.segmenter}
-    response = pipeline.client.post(
-        pipeline.proposals_url, json={"connection_id": pipeline.detector, **body}
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == code
+    for update in (
+        {"phrases": None},
+        {"phrases": {"sedan": "car"}},
+        {"phrases": {}},
+        {"prompt": "class_list"},
+    ):
+        refused = pipeline.client.post(
+            f"{pipeline.proposals_url}/accept",
+            json={
+                "origin": {**proposed["origin"], **update},
+                "proposals": proposed["proposals"],
+            },
+        )
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == "PROPOSAL_MISMATCH"
+        assert "is not one that was proposed" in refused.json()["message"], update
+        assert "no known task" not in refused.json()["message"]
 
 
 # --- a detector's boxes prompting a pose model ------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("second", "code"),
-    [
-        ({"pose_connection_id": "segmenter"}, "UNSUPPORTED_PROMPT"),
-        ({"pose_connection_id": "detector"}, "PIPELINE_CONNECTION_REUSED"),
-        (
-            {"pose_connection_id": "multi", "segmenter_connection_id": "segmenter"},
-            "UNSUPPORTED_TASK",
-        ),
-    ],
-    ids=["not-a-pose-model", "same-connection", "both-second-stages"],
-)
-def test_a_pose_pairing_that_cannot_run_is_refused_with_its_code(
-    pipeline: Pipeline, second: dict[str, str], code: str
-) -> None:
-    named = {
-        "detector": pipeline.detector,
-        "segmenter": pipeline.segmenter,
-        "multi": pipeline.multi,
-    }
-    response = pipeline.client.post(
-        pipeline.proposals_url,
-        json={"connection_id": pipeline.detector, **{k: named[v] for k, v in second.items()}},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == code
 
 
 @pytest.fixture()
@@ -569,29 +503,3 @@ def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "KEYPOINT_SKELETON_MISMATCH"
     assert (pool.detector_asked, pool.estimator_asked) == ([], [])
-
-
-@pytest.mark.parametrize(
-    "update",
-    [{"phrases": {}}, {"prompt": "class_list"}],
-    ids=["empty-phrases", "phrases-without-text-detect"],
-)
-def test_an_origin_recording_phrases_wrongly_is_refused_for_that_reason(
-    pipeline: Pipeline, update: dict[str, object]
-) -> None:
-    proposed = pipeline.client.post(
-        pipeline.proposals_url,
-        json={"connection_id": pipeline.detector, "phrases": {"automobile": "car"}},
-    ).json()
-    response = pipeline.client.post(
-        f"{pipeline.proposals_url}/accept",
-        json={
-            "origin": {**proposed["origin"], **update},
-            "proposals": proposed["proposals"],
-        },
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "PROPOSAL_MISMATCH"
-    assert "is not one that was proposed" in response.json()["message"]
-    assert "no known task" not in response.json()["message"]

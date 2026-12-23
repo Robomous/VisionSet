@@ -93,15 +93,25 @@ def test_a_lane_with_no_visibility_keeps_none(tmp_path: Path) -> None:
     assert image.labels[0].geometry == PolylineGeometry(points=[(1, 20), (5, 12), (9, 4)])
 
 
-@pytest.mark.parametrize("visibility", [[1, 2, 1], [1, 0], [1, 0.5, 1], [True, 0, 1], "101"])
 def test_a_visibility_outside_zero_and_one_is_a_geometry_loss_and_the_lane_is_kept(
-    tmp_path: Path, visibility: Any
+    tmp_path: Path,
 ) -> None:
-    src = _write(tmp_path, [_lane(visibility=visibility)])
-    dataset = OpenLane2dImporter().read(src)
+    for case0, visibility in enumerate(
+        [
+            [1, 2, 1],
+            [1, 0],
+            [1, 0.5, 1],
+            [True, 0, 1],
+            "101",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir, [_lane(visibility=visibility)])
+        dataset = OpenLane2dImporter().read(src)
 
-    assert _losses(src) == [(ImportLossKind.GEOMETRY, "white-dash", 1)]
-    assert dataset.images[0].labels[0].geometry.visibility is None  # type: ignore[union-attr]
+        assert _losses(src) == [(ImportLossKind.GEOMETRY, "white-dash", 1)]
+        assert dataset.images[0].labels[0].geometry.visibility is None  # type: ignore[union-attr]
 
 
 def test_the_category_is_the_class_under_openlane_s_name(tmp_path: Path) -> None:
@@ -149,24 +159,23 @@ def test_what_the_domain_cannot_hold_is_reported_by_kind(tmp_path: Path) -> None
     assert len(OpenLane2dImporter().read(src).images[0].labels) == 3
 
 
-@pytest.mark.parametrize(
-    ("lane", "reason"),
-    [
-        (_lane(uv=[[1, 2]], visibility=[1]), "two or more"),
-        (_lane(uv=[[1, 2], [1, 2]], visibility=[1, 1]), "same point"),
-        (_lane(uv=[[1, 2], ["x", 3]], visibility=[1, 1]), "two or more"),
-        (_lane(category="1"), "not an integer"),
-    ],
-)
-def test_a_malformed_lane_is_a_label_loss(
-    tmp_path: Path, lane: dict[str, Any], reason: str
-) -> None:
-    dataset = OpenLane2dImporter().read(_write(tmp_path, [lane]))
+def test_a_malformed_lane_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, (lane, reason) in enumerate(
+        [
+            (_lane(uv=[[1, 2]], visibility=[1]), "two or more"),
+            (_lane(uv=[[1, 2], [1, 2]], visibility=[1, 1]), "same point"),
+            (_lane(uv=[[1, 2], ["x", 3]], visibility=[1, 1]), "two or more"),
+            (_lane(category="1"), "not an integer"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = OpenLane2dImporter().read(_write(case_dir, [lane]))
 
-    (loss,) = dataset.losses
-    assert loss.kind is ImportLossKind.LABEL
-    assert reason in loss.reason
-    assert dataset.images[0].labels == ()
+        (loss,) = dataset.losses
+        assert loss.kind is ImportLossKind.LABEL
+        assert reason in loss.reason
+        assert dataset.images[0].labels == ()
 
 
 def test_upstream_column_major_uv_reads_as_the_same_points(tmp_path: Path) -> None:
@@ -178,27 +187,38 @@ def test_upstream_column_major_uv_reads_as_the_same_points(tmp_path: Path) -> No
     )
 
 
-@pytest.mark.parametrize(
-    ("track_id", "points"),
-    [("lane_0", [(1, 2), (3, 40)]), (None, [(1, 3), (2, 40)]), (4, [(1, 3), (2, 40)])],
-)
 def test_a_two_point_uv_is_read_as_points_only_under_the_old_exporter_s_marker(
-    tmp_path: Path, track_id: object, points: list[tuple[float, float]]
+    tmp_path: Path,
 ) -> None:
-    lane = _lane(uv=[[1, 2], [3, 40]], visibility=[1, 1], track_id=track_id)
-    (image,) = OpenLane2dImporter().read(_write(tmp_path, [lane])).images
+    for case0, (track_id, points) in enumerate(
+        [
+            ("lane_0", [(1, 2), (3, 40)]),
+            (None, [(1, 3), (2, 40)]),
+            (4, [(1, 3), (2, 40)]),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        lane = _lane(uv=[[1, 2], [3, 40]], visibility=[1, 1], track_id=track_id)
+        (image,) = OpenLane2dImporter().read(_write(case_dir, [lane])).images
 
-    assert image.labels[0].geometry.points == points  # type: ignore[union-attr]
+        assert image.labels[0].geometry.points == points  # type: ignore[union-attr]
 
 
-@pytest.mark.parametrize(
-    "file_path", ["../escape.png", "/etc/passwd", "a/../../b.png", "C:/x.png", 3]
-)
-def test_an_image_path_leaving_the_source_refuses_the_whole_import(
-    tmp_path: Path, file_path: Any
-) -> None:
-    with pytest.raises(ImportSourceUnreadable):
-        OpenLane2dImporter().read(_write(tmp_path, [], file_path=file_path))
+def test_an_image_path_leaving_the_source_refuses_the_whole_import(tmp_path: Path) -> None:
+    for case0, file_path in enumerate(
+        [
+            "../escape.png",
+            "/etc/passwd",
+            "a/../../b.png",
+            "C:/x.png",
+            3,
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable):
+            OpenLane2dImporter().read(_write(case_dir, [], file_path=file_path))
 
 
 def test_a_label_file_linked_from_outside_the_source_is_refused(tmp_path: Path) -> None:
@@ -211,26 +231,27 @@ def test_a_label_file_linked_from_outside_the_source_is_refused(tmp_path: Path) 
         OpenLane2dImporter().read(src)
 
 
-@pytest.mark.parametrize(
-    ("content", "match"),
-    [
-        (None, "no labels/"),
-        ("", "no JSON"),
-        ("{not json", "not readable JSON"),
-        ("[]", "not an OpenLane document"),
-        ('{"file_path": "a.png", "lane_lines": [{"uv": [[NaN, 1], [2, 3]]}]}', "non-finite"),
-        ('{"file_path": "a.png", "lane_lines": {}}', "not a list"),
-        ('{"lane_lines": []}', "no file_path"),
-    ],
-)
-def test_an_unreadable_source_is_refused(tmp_path: Path, content: str | None, match: str) -> None:
-    if content is not None:
-        (tmp_path / "labels").mkdir()
-    if content:
-        (tmp_path / "labels" / "a.json").write_text(content, encoding="utf-8")
+def test_an_unreadable_source_is_refused(tmp_path: Path) -> None:
+    for case0, (content, match) in enumerate(
+        [
+            (None, "no labels/"),
+            ("", "no JSON"),
+            ("{not json", "not readable JSON"),
+            ("[]", "not an OpenLane document"),
+            ('{"file_path": "a.png", "lane_lines": [{"uv": [[NaN, 1], [2, 3]]}]}', "non-finite"),
+            ('{"file_path": "a.png", "lane_lines": {}}', "not a list"),
+            ('{"lane_lines": []}', "no file_path"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        if content is not None:
+            (case_dir / "labels").mkdir()
+        if content:
+            (case_dir / "labels" / "a.json").write_text(content, encoding="utf-8")
 
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        OpenLane2dImporter().read(tmp_path)
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            OpenLane2dImporter().read(case_dir)
 
 
 def test_a_source_that_is_not_a_directory_is_refused(tmp_path: Path) -> None:
@@ -393,16 +414,22 @@ def test_a_symlinked_labels_directory_is_refused(tmp_path: Path) -> None:
         OpenLane2dImporter().read(src)
 
 
-@pytest.mark.parametrize(
-    ("category", "attribute"),
-    [(1, True), (1, 2.0), (0, False), (2, 5)],
-)
 def test_a_lane_attribute_other_than_the_exporter_s_echo_is_an_attribute_loss(
-    tmp_path: Path, category: int, attribute: Any
+    tmp_path: Path,
 ) -> None:
-    src = _write(tmp_path, [_lane(category=category, attribute=attribute)])
+    for case0, (category, attribute) in enumerate(
+        [
+            (1, True),
+            (1, 2.0),
+            (0, False),
+            (2, 5),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir, [_lane(category=category, attribute=attribute)])
 
-    assert [(kind, count) for kind, _, count in _losses(src)] == [(ImportLossKind.ATTRIBUTE, 1)]
+        assert [(kind, count) for kind, _, count in _losses(src)] == [(ImportLossKind.ATTRIBUTE, 1)]
 
 
 def test_the_lane_attribute_is_carried_as_its_position_role(tmp_path: Path) -> None:
@@ -434,19 +461,35 @@ def test_the_lane_attribute_is_carried_as_its_position_role(tmp_path: Path) -> N
     assert dataset.losses == ()
 
 
-@pytest.mark.parametrize("category", [0, 1, 13])
-def test_the_exporter_s_attribute_echo_is_not_a_loss(tmp_path: Path, category: int) -> None:
-    echo = _lane(category=category, attribute=category, track_id="lane_0")
-    assert _losses(_write(tmp_path, [echo])) == []
+def test_the_exporter_s_attribute_echo_is_not_a_loss(tmp_path: Path) -> None:
+    for case0, category in enumerate(
+        [
+            0,
+            1,
+            13,
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        echo = _lane(category=category, attribute=category, track_id="lane_0")
+        assert _losses(_write(case_dir, [echo])) == []
 
 
-@pytest.mark.parametrize("track_id", [None, 7, "lane_1"])
 def test_an_attribute_equal_to_the_category_without_the_exporter_s_marker_is_read(
-    tmp_path: Path, track_id: object
+    tmp_path: Path,
 ) -> None:
-    dataset = OpenLane2dImporter().read(
-        _write(tmp_path, [_lane(category=13, attribute=13, track_id=track_id)])
-    )
-    assert ("category-13", "a lane attribute other than 0 to 4 is not imported") in {
-        (loss.subject, loss.reason) for loss in dataset.losses
-    }
+    for case0, track_id in enumerate(
+        [
+            None,
+            7,
+            "lane_1",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = OpenLane2dImporter().read(
+            _write(case_dir, [_lane(category=13, attribute=13, track_id=track_id)])
+        )
+        assert ("category-13", "a lane attribute other than 0 to 4 is not imported") in {
+            (loss.subject, loss.reason) for loss in dataset.losses
+        }

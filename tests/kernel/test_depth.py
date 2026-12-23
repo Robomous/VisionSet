@@ -116,12 +116,19 @@ def test_every_invalid_pixel_is_stored_as_one_nan_so_equal_maps_are_equal_bytes(
     assert decode_depth(by_infinity).valid_pixel_count == 1
 
 
-@pytest.mark.parametrize("value", [0.0, -0.0, -1.5, -1e-30])
-def test_a_zero_or_negative_pixel_is_refused_and_named(value: float) -> None:
-    with pytest.raises(DepthMapInvalid, match=r"pixel \(1, 1\)"):
-        DepthRaster.of(2, 2, [1.0, 1.0, 1.0, value])
-    with pytest.raises(DepthMapInvalid, match=r"pixel \(1, 1\)"):
-        decode_depth(_encoded(2, 2, [1.0, 1.0, 1.0, value]))
+def test_a_zero_or_negative_pixel_is_refused_and_named() -> None:
+    for value in (
+        0.0,
+        -0.0,
+        -1.5,
+        -1e-30,
+    ):
+        with pytest.raises(DepthMapInvalid, match=r"pixel \(1, 1\)"):
+            DepthRaster.of(2, 2, [1.0, 1.0, 1.0, value])
+            pytest.fail(f"{value!r} was accepted")
+        with pytest.raises(DepthMapInvalid, match=r"pixel \(1, 1\)"):
+            decode_depth(_encoded(2, 2, [1.0, 1.0, 1.0, value]))
+            pytest.fail(f"{value!r} was accepted")
 
 
 def test_a_value_float32_rounds_to_zero_is_refused_as_zero() -> None:
@@ -141,21 +148,17 @@ def test_an_all_invalid_map_is_a_map_with_no_range() -> None:
     assert decode_depth(encode_depth(raster)).valid_pixel_count == 0
 
 
-@pytest.mark.parametrize(
-    ("data", "message"),
-    [
+def test_bytes_that_do_not_describe_their_own_samples_are_refused() -> None:
+    for data, message in (
         (b"VSDEPTH", "header"),
         (b"VSDEPTH2" + struct.pack("<II", 1, 1) + struct.pack("<f", 1.0), "starts with"),
         (_encoded(2, 2, [1.0, 1.0, 1.0]), "16 bytes of samples, not 12"),
         (_encoded(2, 2, [1.0, 1.0, 1.0, 1.0]) + b"\x00", "16 bytes of samples, not 17"),
         (_encoded(0, 3, []), "width is a positive integer"),
-    ],
-)
-def test_bytes_that_do_not_describe_their_own_samples_are_refused(
-    data: bytes, message: str
-) -> None:
-    with pytest.raises(DepthMapInvalid, match=message):
-        decode_depth(data)
+    ):
+        with pytest.raises(DepthMapInvalid, match=message):
+            decode_depth(data)
+            pytest.fail(f"{(data, message)!r} was accepted")
 
 
 def test_a_raster_whose_samples_are_not_its_size_is_refused() -> None:
@@ -192,21 +195,19 @@ def _descriptor(**changes: object) -> dict[str, object]:
     return fields | changes
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [
+def test_a_descriptor_range_agrees_with_its_count() -> None:
+    for changes in (
         {"valid_pixel_count": 13},
         {"valid_pixel_count": 0},
         {"min_depth_m": None},
         {"min_depth_m": 10.0},
         {"min_depth_m": 0.0},
         {"max_depth_m": inf},
-    ],
-)
-def test_a_descriptor_range_agrees_with_its_count(changes: dict[str, object]) -> None:
-    AssetDepth.model_validate(_descriptor())
-    with pytest.raises(ValidationError):
-        AssetDepth.model_validate(_descriptor(**changes))
+    ):
+        AssetDepth.model_validate(_descriptor())
+        with pytest.raises(ValidationError):
+            AssetDepth.model_validate(_descriptor(**changes))
+            pytest.fail(f"{changes!r} was accepted")
 
 
 def test_a_blank_source_is_no_source() -> None:

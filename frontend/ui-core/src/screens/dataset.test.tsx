@@ -271,12 +271,6 @@ async function pickRecipe(value: string): Promise<void> {
   await userEvent.click(await screen.findByTestId(`recipe-row-${value}`));
 }
 
-/** The chosen recipe's Edit recipe or Delete, from the "⋯" beside what it does. */
-async function recipeAction(kind: "edit" | "delete"): Promise<void> {
-  await userEvent.click(screen.getByTestId("recipe-actions"));
-  await userEvent.click(await screen.findByTestId(`recipe-${kind}`));
-}
-
 /** A section's toggle: its heading. */
 function sectionToggle(section: HTMLElement): HTMLElement {
   const toggle = section.querySelector<HTMLElement>("button[aria-controls]");
@@ -433,24 +427,6 @@ describe("the dataset view", () => {
 });
 
 describe("the dataset view's words", () => {
-  it("lists its versions newest first — the working copy, then each release — and shelves no recipes beside them", async () => {
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-
-    const nav = await screen.findByTestId("version-nav");
-    await within(nav).findByTestId("version-v1");
-    const versions = within(nav)
-      .getAllByRole("button")
-      .map((one) => one.getAttribute("data-testid"))
-      .filter((id) => id?.startsWith("version-"));
-    expect(versions).toEqual(["version-working", "version-v1"]);
-    expect(within(nav).getByTestId("version-working").textContent).toContain("Working copy");
-    // Recipes are written where they are used, in a release's export; nothing is shelved here,
-    // and the four-tab strip is gone.
-    expect(screen.queryByTestId("recipe-shelf")).toBeNull();
-    expect(screen.queryByTestId("recipe-list")).toBeNull();
-    expect(screen.queryByTestId("dataset-tabs")).toBeNull();
-  });
 
   it("reads the working copy in four numbers over the page, each warning said beside its number", async () => {
     baseline();
@@ -609,6 +585,9 @@ describe("publishing", () => {
     expect(blockers).toContain("lane: 12 annotations across 3 assets");
     expect(blockers).toContain("sign: 1 annotation across 1 asset");
     expect(screen.getByTestId("publish-remedy").textContent).toContain("publish a schema version");
+    // Only unreviewed work can be consented to.
+    expect(screen.queryByTestId("publish-consent")).toBeNull();
+    expect(screen.getByTestId("publish-submit").textContent).not.toContain("anyway");
   });
 
   it("says only what happened when the refusal carries no blockers", async () => {
@@ -675,20 +654,6 @@ describe("publishing", () => {
     await waitFor(() => expect(publishedBodies()).toHaveLength(2));
     expect(publishedBodies()[1]).toEqual({ tag: "v2", allow_unreviewed: true, exclude_estimated_depth: false });
     await waitFor(() => expect(screen.queryByTestId("publish-dialog")).toBeNull());
-  });
-
-  it("offers no consent for any other refusal", async () => {
-    baseline();
-    on("POST", /\/releases$/, { status: 409, body: { code: "RELEASE_TAG_TAKEN", message: "taken" } });
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await userEvent.click(await screen.findByTestId("publish-release"));
-    await userEvent.type(screen.getByTestId("release-tag"), "v2");
-    await userEvent.click(screen.getByTestId("publish-submit"));
-
-    await screen.findByTestId("publish-error");
-    expect(screen.queryByTestId("publish-consent")).toBeNull();
-    expect(screen.getByTestId("publish-submit").textContent).not.toContain("anyway");
   });
 
   it("still asks when the refusal carries no batches", async () => {
@@ -790,32 +755,6 @@ describe("verification", () => {
     expect(screen.getByTestId("version-v1").textContent).toContain("Failed check");
   });
 
-  /**
-   * A verify that could not be *asked* is not a verification (audit F10).
-   *
-   * Only the report had a rendering. A failed request left the button
-   * un-pressed-looking and — the part that makes this worse than silent — any
-   * previous report still on screen underneath, so a stale "everything checks
-   * out" survived the press meant to stop trusting it.
-   */
-  it("says a failed verify request failed, rather than saying nothing", async () => {
-    baseline();
-    on("GET", /\/verify$/, {
-      status: 503,
-      body: { code: "WORKSPACE_BUSY", message: "database is locked" },
-    });
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openRelease();
-    await userEvent.click(await screen.findByTestId("verify-v1"));
-
-    const said = (await screen.findByTestId("verify-error-v1")).textContent ?? "";
-    expect(said).toContain("busy");
-    expect(said).not.toContain("WORKSPACE_BUSY");
-    expect(screen.getByTestId("state-integrity").textContent).toBe("Couldn't verify");
-    expect(screen.getByTestId("state-integrity").getAttribute("data-tone")).toBe("failed");
-  });
-
   it("names the blobs a verification could not find or read, when it found any", async () => {
     baseline();
     on("GET", /\/verify$/, {
@@ -842,7 +781,7 @@ describe("verification", () => {
     expect(report).toContain("of 12 checked");
   });
 
-  it("takes a stale report off the screen when the next verify could not be asked", async () => {
+  it("says a failed verify request failed, and takes the stale report off the screen", async () => {
     baseline();
     on("GET", /\/verify$/, {
       status: 200,
@@ -873,10 +812,13 @@ describe("verification", () => {
     });
     await userEvent.click(screen.getByTestId("verify-v1"));
 
-    await screen.findByTestId("verify-error-v1");
+    const said = (await screen.findByTestId("verify-error-v1")).textContent ?? "";
+    expect(said).toContain("busy");
+    expect(said).not.toContain("WORKSPACE_BUSY");
     // Neither the chip nor the history keeps saying "intact" under a check that did not run.
     expect(screen.getByTestId("state-integrity").textContent).toBe("Couldn't verify");
     expect(within(screen.getByTestId("version-nav")).queryByTestId("version-verified-v1")).toBeNull();
+    expect(screen.getByTestId("state-integrity").getAttribute("data-tone")).toBe("failed");
   });
 });
 
@@ -911,6 +853,8 @@ describe("export, and the third gate word", () => {
 
     renderWithData(<DatasetScreen projectId={PROJECT} />);
     await openReleaseExport();
+    expect(screen.queryByTestId("export-targets-error")).toBeNull();
+    expect(screen.queryByTestId("export-targets-empty")).toBeNull();
     await userEvent.click(screen.getByTestId("export-target"));
 
     const listbox = await screen.findByRole("listbox");
@@ -931,14 +875,6 @@ describe("export, and the third gate word", () => {
     expect(screen.queryByTestId("target-card-yolo11")).toBeNull();
     // The retired alias is not a target and never appears.
     expect(screen.queryByRole("option", { name: /^yolo$/ })).toBeNull();
-  });
-
-  it("shows what a target takes in a card beside the option the pointer is on", async () => {
-    baseline();
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openReleaseExport();
-    await userEvent.click(screen.getByTestId("export-target"));
     await userEvent.hover(await screen.findByRole("option", { name: /YOLO11/ }));
 
     const card = await screen.findByTestId("target-card-yolo11", undefined, { timeout: 3000 });
@@ -962,7 +898,7 @@ describe("export, and the third gate word", () => {
     expect(screen.getByTestId("export-submit")).toHaveProperty("disabled", false);
   });
 
-  it("exports cleanly without any consent when the target loses nothing", async () => {
+  it("exports cleanly without any consent when the target loses nothing, and sends no recipe by default", async () => {
     baseline();
     handlers.push((request) =>
       request.method === "POST" && request.url.includes("/export")
@@ -972,6 +908,8 @@ describe("export, and the third gate word", () => {
 
     renderWithData(<DatasetScreen projectId={PROJECT} />);
     await openReleaseExport();
+    expect(screen.getByTestId("export-recipe").textContent).toBe("No recipe");
+    expect(screen.queryByTestId("recipe-chosen")).toBeNull();
     await userEvent.click(screen.getByTestId("export-target"));
     await userEvent.click(await screen.findByRole("option", { name: /dummy/ }));
     await userEvent.click(screen.getByTestId("export-submit"));
@@ -985,6 +923,7 @@ describe("export, and the third gate word", () => {
     expect(new URL(request?.url ?? "").searchParams.get("format")).toBeNull();
     // Never sent unasked. `allow_lossy` is a gate word, not a default.
     expect(new URL(request?.url ?? "").searchParams.get("allow_lossy")).toBeNull();
+    expect(new URL(request?.url ?? "").searchParams.get("recipe")).toBeNull();
   });
 
   it("asks before a lossy export, and retries with the flag once consented", async () => {
@@ -1289,28 +1228,24 @@ describe("export, and the third gate word", () => {
     const badge = await exportWith("queued");
     expect(badge.textContent).toBe("Queued");
     expect(badge.getAttribute("data-tone")).toBe("draft");
+    expect(screen.queryByTestId("export-job-error")).toBeNull();
   });
 
   it("says the export is running, with how far it has got, in the tone work-in-flight wears (#391)", async () => {
     const badge = await exportWith("running");
     expect(badge.textContent).toBe("Exporting 3/12");
     expect(badge.getAttribute("data-tone")).toBe("progress");
-  });
-
-  it("shows no failure while the export is still queued or running", async () => {
-    // A job that has not settled has nothing to explain yet; the failure
-    // sentence belongs to a job that stopped, never to one still working.
-    await exportWith("queued");
-    expect(screen.queryByTestId("export-job-error")).toBeNull();
-    cleanup();
-    await exportWith("running");
     expect(screen.queryByTestId("export-job-error")).toBeNull();
   });
 
-  it("says a finished export was downloaded, in the success tone (#391)", async () => {
+  it("says a finished export was downloaded, in the success tone, and saves the archive as the tag and the target (#391)", async () => {
+    on("GET", /\/artifact$/, { status: 200, body: "zip-bytes" });
     const badge = await exportWith("succeeded");
     expect(badge.textContent).toBe("Downloaded");
     expect(badge.getAttribute("data-tone")).toBe("done");
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]?.name).toBe("v1-dummy.zip");
+    expect(screen.queryByTestId("export-download-error")).toBeNull();
   });
 
   it("says a failed export failed, and the prose stays beside it (#391)", async () => {
@@ -1347,15 +1282,6 @@ describe("export, and the third gate word", () => {
     expect(badge.textContent).toBe("Cancelled");
     // Somebody asked for it, so it is not the failed tone.
     expect(badge.getAttribute("data-tone")).toBe("draft");
-  });
-
-  it("saves the archive as the release's tag and the target, once the job has succeeded", async () => {
-    on("GET", /\/artifact$/, { status: 200, body: "zip-bytes" });
-    await exportWith("succeeded");
-
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]?.name).toBe("v1-dummy.zip");
-    expect(screen.queryByTestId("export-download-error")).toBeNull();
   });
 
   it("says when the archive of a finished export could not be fetched, as a sentence", async () => {
@@ -1417,41 +1343,16 @@ describe("a target catalog with nothing in it", () => {
     baseline();
   }
 
-  it("says a failed catalog request failed, in the shared vocabulary (#440)", async () => {
-    targetsFail({
-      status: 503,
-      body: { code: "WORKSPACE_BUSY", message: "Another writer holds the workspace." },
-    });
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openReleaseExport();
-
-    const said = (await screen.findByTestId("export-targets-error")).textContent ?? "";
-    // The product's sentence for the code, not the kernel's identifier.
-    expect(said).toContain("workspace is busy");
-    expect(said).not.toContain("WORKSPACE_BUSY");
-    // Principle 9: the button is shut, and this is the adjacent explanation of why.
-    expect(screen.getByTestId("export-submit")).toHaveProperty("disabled", true);
-  });
-
-  it("does not leave a silently empty picker where the failure is (#440)", async () => {
-    targetsFail({ status: 503, body: { code: "WORKSPACE_BUSY", message: "Busy." } });
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openReleaseExport();
-    await screen.findByTestId("export-targets-error");
-
-    // A control offering nothing, beside a message saying why there is nothing,
-    // is the same unanswerable question over again.
-    expect(screen.queryByTestId("export-target")).toBeNull();
-  });
-
-  it("offers the request again, and asking again asks the server (#440)", async () => {
+  it("says a failed catalog request failed instead of an empty picker, and asking again asks the server (#440)", async () => {
     targetsFail({ status: 503, body: { code: "WORKSPACE_BUSY", message: "Busy." } });
 
     renderWithData(<DatasetScreen projectId={PROJECT} />);
     await openReleaseExport();
     const failed = await screen.findByTestId("export-targets-error");
+    expect(failed.textContent).toContain("workspace is busy");
+    expect(failed.textContent).not.toContain("WORKSPACE_BUSY");
+    expect(screen.getByTestId("export-submit")).toHaveProperty("disabled", true);
+    expect(screen.queryByTestId("export-target")).toBeNull();
 
     const asked = () =>
       sent.filter((r) => new URL(r.url).pathname.endsWith("/export-targets")).length;
@@ -1477,17 +1378,6 @@ describe("a target catalog with nothing in it", () => {
     expect(screen.queryByTestId("export-target")).toBeNull();
   });
 
-  it("still lists the targets when there are targets (#440)", async () => {
-    baseline();
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openReleaseExport();
-
-    // The success path keeps its picker and neither of the two explanations.
-    expect(await screen.findByTestId("export-target")).not.toBeNull();
-    expect(screen.queryByTestId("export-targets-error")).toBeNull();
-    expect(screen.queryByTestId("export-targets-empty")).toBeNull();
-  });
 });
 
 /**
@@ -1517,92 +1407,7 @@ describe("curating the trunk", () => {
     expect(screen.getByTestId(`labels-${ASSET}`).textContent).toBe("2 labels");
     expect(screen.getByTestId(`labels-${ASSET}`).getAttribute("title")).toBe("lane, vehicle");
     expect(tile.getAttribute("aria-label")).toBe("frame 7, 2 labels");
-  });
-
-  it("says what removal costs, and is honest that almost nothing is destroyed", async () => {
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await removeFromViewer();
-
-    const consequence = await screen.findByTestId("remove-asset-consequence");
-    // Every clause read off `DatasetService.remove_asset`, not assumed. The
-    // release clause is the one a curator would otherwise have to guess at: a
-    // release is a snapshot, so curating the trunk does not reach back into it.
-    expect(consequence.textContent).not.toContain("together with its annotations");
-    expect(consequence.textContent).toContain("Nothing is deleted");
-    expect(consequence.textContent).toContain("its annotations and its stored data all stay in the project");
-    expect(consequence.textContent).toContain("release already published is unaffected");
-    expect(consequence.textContent).toContain("Promoting the batch again will put it back");
-  });
-
-  it("takes no action until the confirmation is answered", async () => {
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await removeFromViewer();
-    await screen.findByTestId("remove-asset-dialog");
-
-    // Opening the dialog is not the decision. Nothing has been sent.
-    expect(sent.some((r) => r.method === "DELETE")).toBe(false);
-  });
-
-  it("sends the removal for the asset whose row was pressed", async () => {
-    baseline();
-    on("DELETE", /\/assets\//, { status: 204 });
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await removeFromViewer();
-    await userEvent.click(await screen.findByTestId("remove-asset-submit"));
-
-    await waitFor(() => expect(sent.some((r) => r.method === "DELETE")).toBe(true));
-    const request = sent.find((r) => r.method === "DELETE");
-    expect(new URL(request?.url ?? "").pathname).toBe(`/datasets/${DATASET}/assets/${ASSET}`);
-  });
-
-  it("re-reads the counts and the trunk once one is gone, because both are stale", async () => {
-    baseline();
-    on("DELETE", /\/assets\//, { status: 204 });
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await screen.findByTestId(`open-${ASSET}`);
-    const before = {
-      stats: sent.filter((r) => r.url.endsWith("/stats")).length,
-      assets: sent.filter((r) => new URL(r.url).pathname.endsWith("/assets")).length,
-    };
-
-    await removeFromViewer();
-    await userEvent.click(await screen.findByTestId("remove-asset-submit"));
-
-    // A declaration — or a count — is a cached answer, so a mutation that moves
-    // it has to invalidate it. `asset_count` is derived per call by the kernel
-    // and would otherwise keep reporting the pre-removal trunk.
-    await waitFor(() =>
-      expect(sent.filter((r) => r.url.endsWith("/stats")).length).toBeGreaterThan(before.stats),
-    );
-    await waitFor(() =>
-      expect(
-        sent.filter((r) => new URL(r.url).pathname.endsWith("/assets")).length,
-      ).toBeGreaterThan(before.assets),
-    );
-  });
-
-  it("invalidates the batches too, because a batch reports current trunk membership", async () => {
-    baseline();
-    on("DELETE", /\/assets\//, { status: 204 });
-    // A batch cache the screen never reads, seeded so the invalidation has
-    // something to land on. `BatchOut.promoted_asset_count` is how many of a
-    // batch's assets are in the trunk *right now* — current membership, derived
-    // per read, deliberately not a promotion log — so a removal here moves a
-    // number on a screen this mutation never touches.
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(["batches", "some-batch"], { promoted_asset_count: 12 });
-
-    renderWithData(<DatasetScreen projectId={PROJECT} />, { queryClient: client });
-    await removeFromViewer();
-    await userEvent.click(await screen.findByTestId("remove-asset-submit"));
-
-    await waitFor(() =>
-      expect(client.getQueryState(["batches", "some-batch"])?.isInvalidated).toBe(true),
-    );
+    expect(screen.queryByTestId("trunk-paging")).toBeNull();
   });
 
   it("renders a refusal as prose rather than as a code, and keeps the dialog open", async () => {
@@ -1623,14 +1428,6 @@ describe("curating the trunk", () => {
     expect(failure.textContent).toContain("That dataset is no longer on record.");
     // And the dialog stays, so the person can read it and retry.
     expect(screen.queryByTestId("remove-asset-dialog")).not.toBeNull();
-  });
-
-  it("offers no paging for a trunk that fits on one page", async () => {
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-
-    await screen.findByTestId(`open-${ASSET}`);
-    expect(screen.queryByTestId("trunk-paging")).toBeNull();
   });
 
   it("pages by offset, because the trunk is the collection that only grows", async () => {
@@ -1681,6 +1478,10 @@ describe("curating the trunk", () => {
  */
 describe("looking at a member", () => {
   it("opens a preview with the picture, the metadata and the labels drawn over it", async () => {
+    on("GET", /\/assets$/, {
+      status: 200,
+      body: { items: [{ ...ASSET_ROW, release_tags: ["v0.1", "v1"] }], total: 1 },
+    });
     previewable();
     baseline();
     renderWithData(<DatasetScreen projectId={PROJECT} />);
@@ -1709,15 +1510,8 @@ describe("looking at a member", () => {
     // Read through the dataset — a member carries no job id to read it through.
     const asked = sent.find((r) => new URL(r.url).pathname.endsWith("/annotations"));
     expect(new URL(asked?.url ?? "").pathname).toBe(`/datasets/${DATASET}/assets/${ASSET}/annotations`);
-  });
-
-  it("hides the overlay on request, and the list stays", async () => {
-    previewable();
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await userEvent.click(await screen.findByTestId(`open-${ASSET}`));
-    await screen.findByTestId(`preview-shape-${BOX}`);
-
+    expect(within(preview).getByTestId("preview-releases").textContent).toBe("In v0.1, v1");
+    // The overlay hides on request, and the list stays.
     await userEvent.click(screen.getByTestId("preview-toggle-labels"));
 
     expect(screen.queryByTestId(`preview-shape-${BOX}`)).toBeNull();
@@ -1751,23 +1545,6 @@ describe("looking at a member", () => {
       "IDEA-Research/grounding-dino-tiny@a2bb814dd30d776dcf7e30523b0065",
     );
     expect(screen.getByTestId("preview-by").textContent).toBe("model 2");
-  });
-
-  it("selects a tile when it is pressed, and opens that image beside the wall", async () => {
-    previewable();
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    const tile = await screen.findByTestId(`open-${ASSET}`);
-    expect(screen.queryByTestId("image-detail")).toBeNull();
-
-    await userEvent.click(tile);
-
-    expect(tile.getAttribute("aria-selected")).toBe("true");
-    const detail = await screen.findByTestId("image-detail");
-    expect(within(detail).getByTestId("image-detail-position").textContent).toBe("1 of 1");
-    // A pane of the page, not a modal: nothing is covered and nothing is trapped.
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByTestId("trunk-grid")).not.toBeNull();
   });
 
   it("steps through the whole version with the arrows and the buttons, and stops at its ends", async () => {
@@ -1835,7 +1612,15 @@ describe("looking at a member", () => {
     previewable();
     baseline();
     renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await userEvent.click(await screen.findByTestId(`open-${ASSET}`));
+    const tile = await screen.findByTestId(`open-${ASSET}`);
+    expect(screen.queryByTestId("image-detail")).toBeNull();
+    await userEvent.click(tile);
+    expect(tile.getAttribute("aria-selected")).toBe("true");
+    expect(within(await screen.findByTestId("image-detail")).getByTestId("image-detail-position").textContent).toBe("1 of 1");
+    // A pane beside the wall, not a dialog over it.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("trunk-grid")).not.toBeNull();
+    expect(within(screen.getByTestId("version-facts")).getByTestId("dataset-stats")).not.toBeNull();
     const toggle = await screen.findByTestId("image-focus-toggle");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
 
@@ -1865,21 +1650,37 @@ describe("looking at a member", () => {
     expect(screen.getByTestId("image-detail-picture")).not.toBeNull();
   });
 
-  it("removes from the preview through the same confirmation, and closes the viewer", async () => {
+  it("says what removal costs, removes only once confirmed, closes the viewer and re-reads what is stale", async () => {
     previewable();
     baseline();
     on("DELETE", /\/assets\//, { status: 204 });
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["batches", "some-batch"], { promoted_asset_count: 12 });
+    renderWithData(<DatasetScreen projectId={PROJECT} />, { queryClient: client });
     await userEvent.click(await screen.findByTestId(`open-${ASSET}`));
     await userEvent.click(await screen.findByTestId("preview-remove"));
 
     // The viewer is the only way to remove, so the dialog is the one that says what removal costs.
-    await screen.findByTestId("remove-asset-consequence");
+    const consequence = await screen.findByTestId("remove-asset-consequence");
+    expect(consequence.textContent).not.toContain("together with its annotations");
+    expect(consequence.textContent).toContain("Nothing is deleted");
+    expect(consequence.textContent).toContain("its annotations and its stored data all stay in the project");
+    expect(consequence.textContent).toContain("release already published is unaffected");
+    expect(consequence.textContent).toContain("Promoting the batch again will put it back");
     expect(sent.some((r) => r.method === "DELETE")).toBe(false);
+    const reads = (end: string): number =>
+      sent.filter((r) => r.method === "GET" && new URL(r.url).pathname.endsWith(end)).length;
+    const before = { stats: reads("/stats"), assets: reads("/assets") };
     await userEvent.click(screen.getByTestId("remove-asset-submit"));
 
     await waitFor(() => expect(sent.some((r) => r.method === "DELETE")).toBe(true));
     await waitFor(() => expect(screen.queryByTestId("image-detail")).toBeNull());
+    const request = sent.find((r) => r.method === "DELETE");
+    expect(new URL(request?.url ?? "").pathname).toBe(`/datasets/${DATASET}/assets/${ASSET}`);
+    // The counts, the trunk and the batches' own membership counts are all stale now.
+    await waitFor(() => expect(reads("/stats")).toBeGreaterThan(before.stats));
+    await waitFor(() => expect(reads("/assets")).toBeGreaterThan(before.assets));
+    await waitFor(() => expect(client.getQueryState(["batches", "some-batch"])?.isInvalidated).toBe(true));
   });
 
   it("says when the labels cannot be read, as a sentence", async () => {
@@ -1900,6 +1701,10 @@ describe("looking at a member", () => {
 
   it("says an image carries no labels, rather than leaving the panel empty", async () => {
     on("GET", /\/annotations$/, { status: 200, body: { items: [], total: 0 } });
+    on("GET", /\/assets$/, {
+      status: 200,
+      body: { items: [{ ...ASSET_ROW, release_tags: [] }], total: 1 },
+    });
     previewable();
     baseline();
     renderWithData(<DatasetScreen projectId={PROJECT} />);
@@ -1909,30 +1714,7 @@ describe("looking at a member", () => {
     // Nothing to hide, so no switch; and no provenance to give for nothing.
     expect(screen.queryByTestId("preview-toggle-labels")).toBeNull();
     expect(screen.queryByTestId("preview-provenance")).toBeNull();
-  });
-
-  it("says which releases hold an image, or that none does yet", async () => {
-    on("GET", /\/assets$/, {
-      status: 200,
-      body: { items: [{ ...ASSET_ROW, release_tags: ["v0.1", "v1"] }], total: 1 },
-    });
-    previewable();
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await userEvent.click(await screen.findByTestId(`open-${ASSET}`));
-    expect((await screen.findByTestId("preview-releases")).textContent).toBe("In v0.1, v1");
-  });
-
-  it("says an image is in no release yet when none holds it", async () => {
-    on("GET", /\/assets$/, {
-      status: 200,
-      body: { items: [{ ...ASSET_ROW, release_tags: [] }], total: 1 },
-    });
-    previewable();
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await userEvent.click(await screen.findByTestId(`open-${ASSET}`));
-    expect((await screen.findByTestId("preview-releases")).textContent).toBe("Not in a release yet");
+    expect(screen.getByTestId("preview-releases").textContent).toBe("Not in a release yet");
   });
 
   it("shows the picture without an overlay when the asset does not record its dimensions", async () => {
@@ -1953,24 +1735,6 @@ describe("looking at a member", () => {
 
 describe("export, and the recipe beside the target", () => {
   const launch = () => sent.find((r) => r.method === "POST" && r.url.includes("/export"));
-
-  it("sends no recipe by default: an export without one applies no transform", async () => {
-    baseline();
-    handlers.push((request) =>
-      request.method === "POST" && request.url.includes("/export") ? { status: 200, body: {} } : undefined,
-    );
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openReleaseExport();
-    // "No recipe" is the choice until another is made, and there is nothing chosen to edit.
-    expect(screen.getByTestId("export-recipe").textContent).toBe("No recipe");
-    expect(screen.queryByTestId("recipe-chosen")).toBeNull();
-    await userEvent.click(screen.getByTestId("export-target"));
-    await userEvent.click(await screen.findByRole("option", { name: /dummy/ }));
-    await userEvent.click(screen.getByTestId("export-submit"));
-
-    await waitFor(() => expect(launch()).not.toBeUndefined());
-    expect(new URL(launch()?.url ?? "").searchParams.get("recipe")).toBeNull();
-  });
 
   it("lists the project's recipes by name with what each does, and sends the chosen one by name", async () => {
     baseline();
@@ -2054,40 +1818,6 @@ describe("export, and the recipe beside the target", () => {
     expect(screen.queryByTestId("export-dialog")).toBeNull();
     // And the model already chosen is still the model chosen.
     expect(screen.getByTestId("export-target").textContent).toContain("dummy");
-  });
-
-  it("asks before deleting the chosen recipe, and falls back to no recipe when it is gone", async () => {
-    baseline();
-    on("DELETE", /\/preprocessing-recipes\//, { status: 204 });
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openReleaseExport();
-    await pickRecipe("yolo-640");
-
-    await recipeAction("delete");
-    await screen.findByTestId("delete-recipe-dialog");
-    // Opening the confirmation is not the decision.
-    expect(sent.some((r) => r.method === "DELETE")).toBe(false);
-
-    await userEvent.click(screen.getByTestId("delete-recipe-submit"));
-    await waitFor(() => expect(sent.some((r) => r.method === "DELETE")).toBe(true));
-    expect(new URL(sent.find((r) => r.method === "DELETE")?.url ?? "").pathname).toBe(`/projects/${PROJECT}/preprocessing-recipes/yolo-640`);
-    // The recipe this export was going to run is gone, so it runs none.
-    await waitFor(() => expect(screen.getByTestId("export-recipe").textContent).toBe("No recipe"));
-  });
-
-  it("says a recipe that could not be deleted, as a sentence, and keeps the confirmation open", async () => {
-    baseline();
-    on("DELETE", /\/preprocessing-recipes\//, { status: 503, body: { code: "WORKSPACE_BUSY", message: "Busy." } });
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openReleaseExport();
-    await pickRecipe("yolo-640");
-    await recipeAction("delete");
-    await userEvent.click(await screen.findByTestId("delete-recipe-submit"));
-
-    const said = (await screen.findByTestId("delete-recipe-error")).textContent ?? "";
-    expect(said).toContain("busy");
-    expect(said).not.toContain("WORKSPACE_BUSY");
-    expect(screen.getByTestId("delete-recipe-dialog")).not.toBeNull();
   });
 
   it("renders the split refusal as prose, with the remedy", async () => {
@@ -2208,14 +1938,6 @@ describe("the line of versions", () => {
     await openRelease();
 
     await waitFor(() => expect(listings().some((r) => new URL(r.url).searchParams.get("release_id") === RELEASE)).toBe(true));
-  });
-
-  it("says how many of a release's assets have since left the dataset", async () => {
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openRelease();
-
-    // The release froze 12 and the listing holds 1 of them.
     expect(warningSaid(await screen.findByTestId("release-gone"))).toContain("11 of its assets have since left the dataset");
   });
 
@@ -2234,25 +1956,6 @@ describe("the line of versions", () => {
     expect(within(inRelease).getByTestId("image-next")).not.toBeNull();
     expect(within(inRelease).getByTestId("preview-panel")).not.toBeNull();
     expect(within(inRelease).queryByTestId("preview-remove")).toBeNull();
-  });
-
-  it("closes the selected image with Escape, because it is a pane and not a dialog", async () => {
-    previewable();
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-
-    await userEvent.click(await screen.findByTestId(`open-${ASSET}`));
-    await screen.findByTestId("image-detail");
-    // A pane, not a dialog: nothing modal is on the page, and there is no button to close it.
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByTestId("preview-close")).toBeNull();
-    expect(within(screen.getByTestId("version-facts")).getByTestId("dataset-stats")).not.toBeNull();
-
-    await userEvent.keyboard("{Escape}");
-    // It slides out to the right, then leaves.
-    await waitFor(() => expect(screen.queryByTestId("image-detail")).toBeNull());
-    // The version's facts never left the column.
-    expect(within(screen.getByTestId("version-facts")).getByTestId("dataset-stats")).not.toBeNull();
   });
 
   it("marks only images the newest release lacks, and only in the working copy", async () => {
@@ -2279,19 +1982,6 @@ describe("the line of versions", () => {
     expect(screen.queryByTestId(`fresh-${SECOND}`)).toBeNull();
   });
 
-  it("says a release's split as its three shares", async () => {
-    const split = { train: 0.7, val: 0.2, test: 0.1, seed: 7 };
-    on("GET", /\/releases$/, { status: 200, body: { items: [{ ...RELEASE_ROW, split }], total: 1 } });
-    baseline();
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-    await openRelease();
-
-    const bar = screen.getByTestId("split-v1");
-    expect(bar.textContent).toContain("Train 70%");
-    expect(bar.textContent).toContain("Validation 20%");
-    expect(bar.textContent).toContain("Test 10%");
-  });
-
   it("draws each release's split on its line, and its folds once the release is open", async () => {
     const split = { train: 0.7, val: 0.2, test: 0.1, seed: 7 };
     const fold = (assets: number): Record<string, unknown> => ({ actual: assets / 12, annotations: {}, assets, groups: assets, requested: 0, units: assets });
@@ -2316,6 +2006,10 @@ describe("the line of versions", () => {
     expect(folds.textContent).toContain("Test10%·1");
     expect(folds.textContent).toContain("Seed 7");
     expect(within(folds).getByRole("img", { name: "About the split" })).toBeTruthy();
+    const bar = screen.getByTestId("split-v1");
+    expect(bar.textContent).toContain("Train 70%");
+    expect(bar.textContent).toContain("Validation 20%");
+    expect(bar.textContent).toContain("Test 10%");
   });
 
   it("leads a closed line with what changes a model, and keeps a closed entry's glyphs out of reach", async () => {

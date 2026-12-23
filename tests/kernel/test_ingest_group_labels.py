@@ -93,18 +93,22 @@ def test_a_declared_group_is_stored_in_its_canonical_form(rig: Fixture) -> None:
     assert result.assets[0].group_label == "drive 01"
 
 
-@pytest.mark.parametrize("label", ["", "   ", "drive\n01", "tab\there", "x" * 256])
-def test_an_invalid_group_is_refused_before_a_job_or_a_blob_exists(
-    rig: Fixture, label: str
-) -> None:
+def test_an_invalid_group_is_refused_before_a_job_or_a_blob_exists(rig: Fixture) -> None:
     source_id = rig.clip("clip", frames=2, first_seed=0)
+    for label in (
+        "",
+        "   ",
+        "drive\n01",
+        "tab\there",
+        "x" * 256,
+    ):
+        with pytest.raises(InvalidName, match="capture group"):
+            rig.ingest.ingest(source_id, group_label=label)
+            pytest.fail(f"{label!r} was accepted")
 
-    with pytest.raises(InvalidName, match="capture group"):
-        rig.ingest.ingest(source_id, group_label=label)
-
-    assert rig.ingest.list(source_id) == []
-    assert rig.blob_count() == 0
-    assert rig.assets() == {}
+        assert rig.ingest.list(source_id) == [], label
+        assert rig.blob_count() == 0, label
+        assert rig.assets() == {}, label
 
 
 def test_an_asset_already_held_keeps_the_group_it_arrived_with(rig: Fixture) -> None:

@@ -69,24 +69,14 @@ def _points(data: bytes) -> list[tuple[float, float, float]]:
 
 
 @pytest.mark.parametrize("encoding", ENCODINGS)
-def test_each_encoding_is_accepted_and_yields_the_same_finite_points(encoding: str) -> None:
+def test_each_encoding_yields_the_same_finite_points_in_unscaled_metres(encoding: str) -> None:
     build, kind = ENCODINGS[encoding]
-
     metadata = probe(build())
-
     assert metadata.format is kind
     assert metadata.point_count == len(FINITE)
     assert _points(build()) == FINITE
-
-
-@pytest.mark.parametrize("encoding", ENCODINGS)
-def test_a_coordinate_is_metres_and_passes_through_unscaled(encoding: str) -> None:
-    build, _ = ENCODINGS[encoding]
-
-    bounds = probe(build()).bounds
-
-    assert bounds.minimum == (0.125, -0.25, -3.5)
-    assert bounds.maximum == (123.5, 2048.0, 7.0)
+    assert metadata.bounds.minimum == (0.125, -0.25, -3.5)
+    assert metadata.bounds.maximum == (123.5, 2048.0, 7.0)
 
 
 def _export(tmp_path: Path, blob: bytes) -> Path:

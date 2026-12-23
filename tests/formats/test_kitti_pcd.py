@@ -127,9 +127,8 @@ def test_float32_coordinates_far_out_are_kept_as_they_are() -> None:
     assert list(kitti_points(_pcd("x y z", "4 4 4", "F F F", body, 1)))[:3] == [20000.0, 1.0, 2.0]
 
 
-@pytest.mark.parametrize(
-    ("blob", "reason"),
-    [
+def test_what_cannot_be_written_is_refused_by_reason() -> None:
+    for blob, reason in [
         (ply_binary(), "PLY"),
         (_pcd("x y z", "4 4 4", "F F F", b"\x00" * 8, 1, "binary_compressed"), "binary_compressed"),
         (_pcd("x y z", "4 4 4", "F F F", b"\x00" * 8, 1), "8 bytes and 1 points need 12"),
@@ -138,11 +137,9 @@ def test_float32_coordinates_far_out_are_kept_as_they_are() -> None:
         (b"not a point cloud\n", "no DATA line"),
         (_pcd("x y z", "4 4 4", "F F F", b"1 2 3\n", 2, "ascii"), "after 1 of 2 rows"),
         (struct.pack("<fff", float("nan"), 0.0, 0.0), "no DATA line"),
-    ],
-)
-def test_what_cannot_be_written_is_refused_by_reason(blob: bytes, reason: str) -> None:
-    with pytest.raises(ScanUnreadable, match=reason):
-        kitti_points(blob)
+    ]:
+        with pytest.raises(ScanUnreadable, match=reason):
+            kitti_points(blob)
 
 
 def test_a_scan_of_no_finite_point_is_refused() -> None:

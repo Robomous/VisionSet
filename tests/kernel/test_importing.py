@@ -37,9 +37,8 @@ def _loss(kind: ImportLossKind) -> ImportLoss:
     return ImportLoss(kind=kind, subject="car", count=2, reason="because")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_an_image_path_outside_the_source_is_refused() -> None:
+    for path in (
         "../escape.png",
         "images/../../escape.png",
         "/etc/passwd",
@@ -47,26 +46,25 @@ def _loss(kind: ImportLossKind) -> ImportLoss:
         "a\\..\\b.png",
         "",
         ".",
-    ],
-)
-def test_an_image_path_outside_the_source_is_refused(path: str) -> None:
-    with pytest.raises(ValidationError):
-        ImportedImage(path=path)
+    ):
+        with pytest.raises(ValidationError):
+            ImportedImage(path=path)
+            pytest.fail(f"{path!r} was accepted")
 
 
 def test_a_nested_relative_path_is_accepted() -> None:
     assert ImportedImage(path="images/train/a.png").path == PurePosixPath("images/train/a.png")
 
 
-@pytest.mark.parametrize("kind", list(ImportLossKind))
-def test_each_loss_kind_is_reported_and_needs_its_own_consent(kind: ImportLossKind) -> None:
-    losses = [_loss(kind)]
+def test_each_loss_kind_is_reported_and_needs_its_own_consent() -> None:
+    for kind in list(ImportLossKind):
+        losses = [_loss(kind)]
 
-    assert loss_kinds(losses) == {kind}
-    assert ImportConsent().uncovered(losses) == {kind}
-    assert ImportConsent(kinds=frozenset({kind})).uncovered(losses) == frozenset()
-    others = frozenset(ImportLossKind) - {kind}
-    assert ImportConsent(kinds=others).uncovered(losses) == {kind}
+        assert loss_kinds(losses) == {kind}, kind
+        assert ImportConsent().uncovered(losses) == {kind}, kind
+        assert ImportConsent(kinds=frozenset({kind})).uncovered(losses) == frozenset(), kind
+        others = frozenset(ImportLossKind) - {kind}
+        assert ImportConsent(kinds=others).uncovered(losses) == {kind}, kind
 
 
 def test_consent_covers_exactly_the_named_kinds() -> None:
@@ -193,12 +191,15 @@ def test_a_scan_path_outside_the_source_is_refused() -> None:
         ImportedScan(path="../velodyne/0.bin", layout=KITTI)
 
 
-@pytest.mark.parametrize(
-    "fields", [("x", "y"), ("x", "y", "z", "z"), ("x", "y", "z", "intensity", "intensity")]
-)
-def test_a_scan_layout_names_each_coordinate_once(fields: tuple[str, ...]) -> None:
-    with pytest.raises(ValidationError):
-        ScanLayout(fields=fields)  # type: ignore[arg-type]
+def test_a_scan_layout_names_each_coordinate_once() -> None:
+    for fields in (
+        ("x", "y"),
+        ("x", "y", "z", "z"),
+        ("x", "y", "z", "intensity", "intensity"),
+    ):
+        with pytest.raises(ValidationError):
+            ScanLayout(fields=fields)  # type: ignore[arg-type]
+            pytest.fail(f"{fields!r} was accepted")
 
 
 def test_a_layout_with_a_skipped_field_is_a_pcd_with_a_padding_field() -> None:
@@ -244,19 +245,15 @@ def test_a_tracked_label_on_a_sequenced_image_is_accepted() -> None:
     assert [frame.timestamp for frame in dataset.sequences[0].frames] == [0.0, 1.0]
 
 
-@pytest.mark.parametrize(
-    ("sequences", "message"),
-    [
+def test_a_track_id_needs_exactly_one_sequence_of_listed_images() -> None:
+    for sequences, message in (
         ((), "in no sequence"),
         ((_sequence("a.png", "b.png"), _sequence("b.png")), "in two sequences"),
         ((_sequence("a.png", "b.png", "c.png"),), "not a listed image"),
-    ],
-)
-def test_a_track_id_needs_exactly_one_sequence_of_listed_images(
-    sequences: tuple[ImportedSequence, ...], message: str
-) -> None:
-    with pytest.raises(ValidationError, match=message):
-        _tracked("a.png", "b.png", sequences=sequences)
+    ):
+        with pytest.raises(ValidationError, match=message):
+            _tracked("a.png", "b.png", sequences=sequences)
+            pytest.fail(f"{(sequences, message)!r} was accepted")
 
 
 def test_a_track_id_on_a_3d_label_is_refused() -> None:
@@ -264,21 +261,25 @@ def test_a_track_id_on_a_3d_label_is_refused() -> None:
         _tracked("a.png", sequences=(_sequence("a.png"),), geometry=CUBOID)
 
 
-@pytest.mark.parametrize(
-    ("paths", "times"),
-    [(("a.png", "a.png"), (0.0, 1.0)), (("a.png", "b.png"), (1.0, 0.0)), (("a.png",), (-1.0,))],
-)
-def test_a_sequence_lists_each_frame_once_in_time_order(
-    paths: tuple[str, ...], times: tuple[float, ...]
-) -> None:
-    with pytest.raises(ValidationError):
-        _sequence(*paths, times=times)
+def test_a_sequence_lists_each_frame_once_in_time_order() -> None:
+    for paths, times in (
+        (("a.png", "a.png"), (0.0, 1.0)),
+        (("a.png", "b.png"), (1.0, 0.0)),
+        (("a.png",), (-1.0,)),
+    ):
+        with pytest.raises(ValidationError):
+            _sequence(*paths, times=times)
+            pytest.fail(f"{(paths, times)!r} was accepted")
 
 
-@pytest.mark.parametrize("track", ["", "  "])
-def test_a_blank_track_id_is_refused(track: str) -> None:
-    with pytest.raises(ValidationError):
-        ImportedLabel(class_name="car", geometry=BOX, track=track)
+def test_a_blank_track_id_is_refused() -> None:
+    for track in (
+        "",
+        "  ",
+    ):
+        with pytest.raises(ValidationError):
+            ImportedLabel(class_name="car", geometry=BOX, track=track)
+            pytest.fail(f"{track!r} was accepted")
 
 
 def test_a_class_defines_each_attribute_once_whatever_its_case() -> None:

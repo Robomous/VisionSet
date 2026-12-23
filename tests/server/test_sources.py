@@ -48,38 +48,36 @@ def post_images(client: TestClient, project: str, *parts: Any) -> Any:
 # --- registering stills ------------------------------------------------------
 
 
-def test_uploading_images_registers_a_directory_source(
+def test_uploading_images_registers_a_directory_source_read_back_the_same(
     client: TestClient, project: str, tmp_path: Path
 ) -> None:
+    """The path never travels: it is server-side, and no client can use one.
+
+    An upload that states no name is called by the sha-256 digest of its staged directory,
+    pinned as the default: whether the UI *offers* a name is its business, and the wire
+    must not invent one. Nothing is decoded at registration either, so a file that is not
+    an image registers fine and is reported at ingest instead.
+    """
+    empty = client.get(f"/projects/{project}/sources")
+    assert (empty.status_code, empty.json()) == (200, {"items": [], "total": 0})
+
     response = post_images(client, project, image_part(tmp_path, "a.png", 1))
 
     assert response.status_code == 201, response.text
     body = response.json()
+    assert set(body) == {"id", "project_id", "kind", "name", "registered_at", "video", "frame"}
     assert body["kind"] == "image_directory"
     assert body["project_id"] == project
     assert body["video"] is None
+    assert len(body["name"]) == 64 and set(body["name"]) <= set("0123456789abcdef")
+    read = client.get(f"/sources/{body['id']}")
+    assert (read.status_code, read.json()) == (200, body)
 
-
-def test_nothing_is_decoded_at_registration(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    """A file that is not an image registers fine and is reported at ingest instead."""
-    (tmp_path / "made").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "made" / "notes.txt").write_bytes(b"not an image")
-
-    response = post_images(client, project, ("files", ("notes.txt", b"not an image", "text/plain")))
-
-    assert response.status_code == 201, response.text
-
-
-def test_uploading_the_same_images_again_returns_the_same_source(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    """Staging is content-addressed and registration is idempotent on the path."""
-    first = post_images(client, project, image_part(tmp_path, "a.png", 1))
-    second = post_images(client, project, image_part(tmp_path, "a.png", 1))
-
-    assert first.json()["id"] == second.json()["id"]
+    text = post_images(client, project, ("files", ("notes.txt", b"not an image", "text/plain")))
+    assert text.status_code == 201, text.text
+    listed = client.get(f"/projects/{project}/sources").json()
+    assert listed["total"] == 2
+    assert {item["id"] for item in listed["items"]} == {body["id"], text.json()["id"]}
 
 
 def test_a_traversing_filename_is_reduced_to_its_last_component(
@@ -94,108 +92,52 @@ def test_a_traversing_filename_is_reduced_to_its_last_component(
     assert not (tmp_path / "escaped.png").exists()
 
 
-def test_uploading_images_to_an_unknown_project_is_404(client: TestClient, tmp_path: Path) -> None:
-    response = post_images(client, str(uuid4()), image_part(tmp_path, "a.png"))
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
+def test_a_source_or_project_that_does_not_exist_is_404_and_a_malformed_id_422(
+    client: TestClient, tmp_path: Path
+) -> None:
+    for response, status, code in (
+        (
+            post_images(client, str(uuid4()), image_part(tmp_path, "a.png")),
+            404,
+            "PROJECT_NOT_FOUND",
+        ),
+        (client.get(f"/projects/{uuid4()}/sources"), 404, "PROJECT_NOT_FOUND"),
+        (client.get(f"/sources/{uuid4()}"), 404, "SOURCE_NOT_FOUND"),
+        (client.get("/sources/not-a-uuid"), 422, "VALIDATION_ERROR"),
+    ):
+        assert response.status_code == status
+        assert response.json()["code"] == code
 
 
 # --- the display name ---------------------------------------------------------
 
 
-def test_a_stated_name_becomes_the_source_name(
+def test_a_stated_name_labels_the_one_source_its_images_are(
     client: TestClient, project: str, tmp_path: Path
 ) -> None:
-    response = client.post(
-        f"/projects/{project}/sources/images",
-        files=[image_part(tmp_path, "a.png", 1)],
-        data={"name": "dashcam morning run"},
-    )
+    """Identity is the content-addressed path; the name is a label on it. A blank one is
+    refused by the kernel's own ``InvalidName``, so no wire validator restates it."""
 
-    assert response.status_code == 201, response.text
-    assert response.json()["name"] == "dashcam morning run"
+    def upload(name: str | None) -> Any:
+        return client.post(
+            f"/projects/{project}/sources/images",
+            files=[image_part(tmp_path, "a.png", 1)],
+            data={} if name is None else {"name": name},
+        )
 
+    first = upload("dashcam morning run")
+    assert first.status_code == 201, first.text
+    assert first.json()["name"] == "dashcam morning run"
+    renamed = upload("two").json()
+    assert (renamed["id"], renamed["name"]) == (first.json()["id"], "two")
+    nameless = upload(None).json()
+    assert (nameless["id"], nameless["name"]) == (first.json()["id"], "two")
 
-def test_an_unnamed_upload_is_still_called_by_its_staged_digest(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    """The unnamed default, pinned as the default rather than fixed by stealth.
-
-    Staging is content-addressed, so the directory an upload registers is named
-    by a sha-256 digest — which is what an upload that states no name is called.
-    Whether the UI *offers* a name is its business; the wire must not invent one.
-    """
-    response = post_images(client, project, image_part(tmp_path, "a.png", 1))
-
-    assert response.status_code == 201, response.text
-    name = response.json()["name"]
-    assert len(name) == 64 and set(name) <= set("0123456789abcdef")
-
-
-def test_reuploading_with_a_new_name_renames_the_same_source(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    """Identity is the content-addressed path; the name is a label on it."""
-    first = client.post(
-        f"/projects/{project}/sources/images",
-        files=[image_part(tmp_path, "a.png", 1)],
-        data={"name": "one"},
-    )
-    second = client.post(
-        f"/projects/{project}/sources/images",
-        files=[image_part(tmp_path, "a.png", 1)],
-        data={"name": "two"},
-    )
-
-    assert second.json()["id"] == first.json()["id"]
-    assert second.json()["name"] == "two"
-
-
-def test_a_nameless_reupload_keeps_the_stated_name(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    named = client.post(
-        f"/projects/{project}/sources/images",
-        files=[image_part(tmp_path, "a.png", 1)],
-        data={"name": "kept"},
-    )
-    again = post_images(client, project, image_part(tmp_path, "a.png", 1))
-
-    assert again.json()["id"] == named.json()["id"]
-    assert again.json()["name"] == "kept"
-
-
-def test_a_blank_name_is_422_with_the_kernel_wording(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    """The rule: the domain refuses with a mapped error, so no wire validator
-    restates it — the refusal below is ``InvalidName``'s own."""
-    response = client.post(
-        f"/projects/{project}/sources/images",
-        files=[image_part(tmp_path, "a.png", 1)],
-        data={"name": "   "},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "INVALID_NAME"
-
-
-def test_a_stated_name_is_bounded_at_the_wire(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    at_limit = client.post(
-        f"/projects/{project}/sources/images",
-        files=[image_part(tmp_path, "a.png", 1)],
-        data={"name": "x" * WIRE_TEXT_MAX_LENGTH},
-    )
-    over = client.post(
-        f"/projects/{project}/sources/images",
-        files=[image_part(tmp_path, "b.png", 2)],
-        data={"name": "x" * (WIRE_TEXT_MAX_LENGTH + 1)},
-    )
-
-    assert at_limit.status_code == 201, at_limit.text
+    blank = upload("   ")
+    assert blank.status_code == 422, blank.text
+    assert blank.json()["code"] == "INVALID_NAME"
+    assert upload("x" * WIRE_TEXT_MAX_LENGTH).status_code == 201
+    over = upload("x" * (WIRE_TEXT_MAX_LENGTH + 1))
     assert over.status_code == 422, over.text
     assert over.json()["code"] == "VALIDATION_ERROR"
     assert over.json()["detail"]["errors"][0]["type"] == "string_too_long"
@@ -219,90 +161,23 @@ def test_uploading_a_clip_is_gone_rather_than_deprecated(client: TestClient, pro
     assert response.status_code == 404
 
 
-# --- reading -----------------------------------------------------------------
-
-
-def test_listing_a_project_with_no_sources_is_an_empty_page(
-    client: TestClient, project: str
-) -> None:
-    response = client.get(f"/projects/{project}/sources")
-
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
-
-
-def test_listing_returns_every_source_of_that_project(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    post_images(client, project, image_part(tmp_path, "a.png", 1))
-    post_images(client, project, image_part(tmp_path, "b.png", 2))
-
-    body = client.get(f"/projects/{project}/sources").json()
-
-    assert body["total"] == 2
-    assert len(body["items"]) == 2
-
-
-def test_reading_a_source_by_id(client: TestClient, project: str, tmp_path: Path) -> None:
-    created = post_images(client, project, image_part(tmp_path, "a.png", 1)).json()
-
-    response = client.get(f"/sources/{created['id']}")
-
-    assert response.status_code == 200
-    assert response.json() == created
-
-
-def test_a_source_never_publishes_its_path(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    """It is a server-side path inside the workspace, and no client can use one."""
-    body = post_images(client, project, image_part(tmp_path, "a.png", 1)).json()
-
-    assert "path" not in body
-    assert set(body) == {"id", "project_id", "kind", "name", "registered_at", "video", "frame"}
-
-
-def test_reading_an_unknown_source_is_404(client: TestClient) -> None:
-    response = client.get(f"/sources/{uuid4()}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "SOURCE_NOT_FOUND"
-
-
-def test_a_malformed_source_id_is_422_not_404(client: TestClient) -> None:
-    response = client.get("/sources/not-a-uuid")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_listing_sources_of_an_unknown_project_is_404(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}/sources")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
 # --- the guard ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("POST", "/projects/{project}/sources/images"),
-        ("GET", "/projects/{project}/sources"),
-        ("GET", "/sources/00000000-0000-0000-0000-000000000000"),
-        ("POST", "/sources/00000000-0000-0000-0000-000000000000/ingest-jobs"),
-        ("GET", "/sources/00000000-0000-0000-0000-000000000000/ingest-jobs"),
-    ],
-)
 def test_every_source_route_refuses_a_request_with_no_token(
-    client: TestClient, project: str, method: str, path: str
+    client: TestClient, project: str
 ) -> None:
-    response = client.request(method, path.format(project=project), headers={"Authorization": ""})
-
-    assert response.status_code == 401
-    assert response.json()["code"] == "UNAUTHORIZED"
+    one = "/sources/00000000-0000-0000-0000-000000000000"
+    for method, path in (
+        ("POST", f"/projects/{project}/sources/images"),
+        ("GET", f"/projects/{project}/sources"),
+        ("GET", one),
+        ("POST", f"{one}/ingest-jobs"),
+        ("GET", f"{one}/ingest-jobs"),
+    ):
+        response = client.request(method, path, headers={"Authorization": ""})
+        assert response.status_code == 401, f"{method} {path}"
+        assert response.json()["code"] == "UNAUTHORIZED"
 
 
 # --- the declared size --------------------------------------------------------

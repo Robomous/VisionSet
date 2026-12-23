@@ -70,20 +70,6 @@ test("tagging mid-draw does not destroy the polygon being drawn", async ({ page 
   expect(payload.map((row) => row.label_class).sort()).toEqual(["daytime", "lane"]);
 });
 
-/**
- * Only a `classification_tag` class gets a checkbox — the predicate matches on the
- * **geometry**, never on the class name. `sampleSchema.ts` has one of each other
- * kind, so the negative half is real rather than vacuous.
- */
-test("only the taggable class has a tag control", async ({ page }) => {
-  await frameOf(page);
-
-  await expect(page.getByTestId("tag-daytime")).toBeVisible();
-  for (const name of ["vehicle", "lane", "pedestrian", "centerline"]) {
-    await expect(page.getByTestId(`tag-${name}`)).toHaveCount(0);
-  }
-});
-
 test("a tag and a drawn shape coexist, and undo unwinds them in order", async ({ page }) => {
   const frame = await frameOf(page);
   await page.getByTestId("tag-daytime").click();

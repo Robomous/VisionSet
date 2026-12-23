@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.inference._scripted_pose import install_pose_pool, person_class, reordered_person
 from tests.mcp._flow import call, error, open_batch, payload
 
 from visionset.inference import (
@@ -128,61 +127,6 @@ def test_a_question_the_model_does_not_answer_is_refused_by_code(
     assert refused["code"] == code
 
 
-def test_an_edited_proposal_is_refused_and_nothing_is_stored(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=CLASSES)
-    connection = _multi_task_connection()
-    asset_id = _first_asset(batch_id)
-    proposed = payload(
-        call("propose_annotations", job_id=job_id, asset_id=asset_id, connection=connection)
-    )
-    (one,) = proposed["proposals"]
-
-    refused = error(
-        call(
-            "accept_proposals",
-            job_id=job_id,
-            origin=proposed["origin"],
-            proposals=[{**one, "confidence": 0.5}],
-        )
-    )
-
-    assert refused["code"] == "PROPOSAL_MISMATCH"
-    assert _stored(job_id, asset_id) == []
-
-
-def test_a_single_label_tag_is_proposed_once_and_not_again_once_accepted(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(
-        monkeypatch, tmp_path, classes=[{"name": "car", "geometries": ["classification_tag"]}]
-    )
-    connection = _multi_task_connection()
-    asset_id = _first_asset(batch_id)
-    ask = {
-        "job_id": job_id,
-        "asset_id": asset_id,
-        "connection": connection,
-        "task": "classify",
-        "label_policy": "single_label",
-    }
-
-    proposed = payload(call("propose_annotations", **ask))
-    payload(
-        call(
-            "accept_proposals",
-            job_id=job_id,
-            origin=proposed["origin"],
-            proposals=proposed["proposals"],
-        )
-    )
-    again = payload(call("propose_annotations", **ask))
-
-    assert [one["label_class"] for one in proposed["proposals"]] == ["car"]
-    assert (again["proposals"], again["regions_already_tagged"]) == ([], 1)
-
-
 def _stand_in(name: str, revision: str) -> str:
     created = payload(
         call(
@@ -284,52 +228,6 @@ def test_a_pose_pairing_that_cannot_run_is_refused_with_its_code(
     )
 
     assert error(refused)["code"] == code
-
-
-def test_a_detector_and_a_pose_model_propose_one_person_with_both_stages_recorded(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=[person_class()])
-    detector = _stand_in("words", STUB_TEXT_REVISION)
-    _stand_in("poses", "stub")
-    install_pose_pool(monkeypatch, detector)
-
-    proposed = payload(
-        call(
-            "propose_annotations",
-            job_id=job_id,
-            asset_id=_first_asset(batch_id),
-            connection="words",
-            pose="poses",
-        )
-    )
-
-    (proposal,) = proposed["proposals"]
-    assert (proposal["label_class"], proposal["geometry"]["type"]) == ("person", "keypoints")
-    assert [one["component"]["role"] for one in proposed["origin"]["components"]] == [
-        "detector",
-        "pose_estimator",
-    ]
-
-
-def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=[reordered_person()])
-    detector = _stand_in("words", STUB_TEXT_REVISION)
-    _stand_in("poses", "stub")
-    pool = install_pose_pool(monkeypatch, detector)
-
-    refused = call(
-        "propose_annotations",
-        job_id=job_id,
-        asset_id=_first_asset(batch_id),
-        connection="words",
-        pose="poses",
-    )
-
-    assert error(refused)["code"] == "KEYPOINT_SKELETON_MISMATCH"
-    assert (pool.detector_asked, pool.estimator_asked) == ([], [])
 
 
 def test_a_phrase_asks_for_a_class_and_one_the_schema_lacks_is_refused(

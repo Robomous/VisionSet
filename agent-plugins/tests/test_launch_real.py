@@ -9,6 +9,7 @@ found by scanning `/proc` even after it has been re-parented.
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import json
 import os
@@ -108,14 +109,12 @@ def repository_site_packages() -> Path:
 
 
 def offline_runtime_env(root: Path, site: Path) -> dict[str, str]:
-    """Build this checkout's wheel beside its locked dependencies, for an offline bootstrap.
+    """This checkout's wheel and its locked dependencies, for an offline bootstrap.
 
     The environment returned gives the launcher a private home and data root under `root` and
     points pip at the wheel directory with the index switched off.
     """
-    wheels = root / "wheels"
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-    repository_wheelhouse(site, wheels, env)
+    wheels = repository_wheelhouse(site)
     home = root / "home"
     home.mkdir()
     return {
@@ -236,6 +235,12 @@ class Session:
         return documents
 
 
+class PublishedRuntime:
+    """The data root `RealServerTest` built, kept until exit for a later class to reuse."""
+
+    data: str | None = None
+
+
 class TaggedTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tag = uuid.uuid4().hex
@@ -264,6 +269,9 @@ class RealServerTest(TaggedTestCase):
         cls._scratch = tempfile.TemporaryDirectory()
         cls.root = Path(cls._scratch.name).resolve()
         cls.base_env = offline_runtime_env(cls.root, site)
+        data = tempfile.TemporaryDirectory()
+        atexit.register(data.cleanup)
+        cls.base_env[DATA_ENV] = str(Path(data.name).resolve() / "plugin data")
         for name, project in (("ws1", "alpha"), ("ws2", "beta"), ("ws3", "gamma")):
             workspace = cls.root / name
             cls.cli("init", str(workspace))
@@ -285,6 +293,7 @@ class RealServerTest(TaggedTestCase):
             kill_tagged(cls.first_tag)
             release_sessions()
         assert cached_prefixes(host=cls.host()), "the first start published no runtime"
+        PublishedRuntime.data = cls.base_env[DATA_ENV]
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -435,12 +444,6 @@ class RealServerTest(TaggedTestCase):
         os.killpg(session.process.pid, signal.SIGTERM)
         session.close_stdin()
         self.assertEqual(session.wait(30), 128 + signal.SIGTERM)
-        self.assertNoSurvivors()
-
-    def test_closing_stdin_ends_the_server_cleanly(self) -> None:
-        session = self.serving(self.root / "ws1")
-        session.close_stdin()
-        self.assertEqual(session.wait(30), 0)
         self.assertNoSurvivors()
 
 

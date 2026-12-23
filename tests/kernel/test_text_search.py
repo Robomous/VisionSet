@@ -231,9 +231,7 @@ def test_pages_concatenate_and_a_cursor_is_bound_to_the_text_and_the_encoder(
         *(name for name, _ in EDGE_REFUSALS),
     ],
 )
-def test_an_unsupported_text_is_refused_before_anything_is_encoded(
-    world: World, text: object
-) -> None:
+def test_an_unsupported_text_is_refused_before_anything_is_encoded(text: object) -> None:
     with pytest.raises(TextQueryInvalid):
         SimilarityQuery.checked(text=text)
     with pytest.raises(TextQueryInvalid):

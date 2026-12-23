@@ -174,33 +174,30 @@ def test_a_task_the_model_does_not_answer_is_refused_before_a_runner_is_built(
     assert all(not closed_set.annotations_on(asset) for asset in closed_set.assets)
 
 
-@pytest.mark.parametrize(
-    ("change", "refusal"),
-    [
+def test_every_cheap_refusal_of_a_proposal_comes_before_a_runner_is_built(
+    closed_set: Fixture,
+) -> None:
+    for change, refusal in [
         ({"job_id": "unknown"}, JobNotFound),
         ({"asset_id": "unknown"}, AssetNotInJob),
         ({"class_geometries": {"post": frozenset({GeometryType.POLYGON})}}, GeometryNotProduced),
         ({"class_geometries": {"giraffe": frozenset({GeometryType.BBOX})}}, GeometryNotProduced),
         ({"geometries": frozenset({GeometryType.POLYGON})}, GeometryNotProduced),
         ({"prompt": ModelCapability.TEXT_DETECT}, UnsupportedPrompt),
-    ],
-)
-def test_every_cheap_refusal_of_a_proposal_comes_before_a_runner_is_built(
-    closed_set: Fixture, change: dict[str, object], refusal: type[Exception]
-) -> None:
-    arguments: dict[str, object] = {
-        "job_id": closed_set.job_id,
-        "asset_id": closed_set.assets[0],
-        "connection_id": closed_set.connection.id,
-        "pool": closed_set.pool,
-    }
-    arguments.update(
-        {key: uuid4() if value == "unknown" else value for key, value in change.items()}
-    )
+    ]:
+        arguments: dict[str, object] = {
+            "job_id": closed_set.job_id,
+            "asset_id": closed_set.assets[0],
+            "connection_id": closed_set.connection.id,
+            "pool": closed_set.pool,
+        }
+        arguments.update(
+            {key: uuid4() if value == "unknown" else value for key, value in change.items()}
+        )
 
-    with pytest.raises(refusal):
-        propose(closed_set.workspace, **arguments)  # type: ignore[arg-type]
-    assert _pool(closed_set).built == 0
+        with pytest.raises(refusal):
+            propose(closed_set.workspace, **arguments)  # type: ignore[arg-type]
+        assert _pool(closed_set).built == 0
 
 
 @pytest.mark.parametrize(
@@ -1055,9 +1052,8 @@ def test_the_stages_are_part_of_a_proposals_identity(closed_set: Fixture) -> Non
     assert not closed_set.annotations_on(closed_set.assets[0])
 
 
-@pytest.mark.parametrize(
-    "update",
-    [
+def test_an_origin_records_phrases_only_for_a_text_prompted_model() -> None:
+    for update in [
         {"phrases": {}},
         {"phrases": {"automobile": "car"}, "prompt": ModelCapability.CLASS_LIST},
         {
@@ -1085,23 +1081,18 @@ def test_the_stages_are_part_of_a_proposals_identity(closed_set: Fixture) -> Non
                 ),
             ),
         },
-    ],
-    ids=["empty", "not-text-detect", "pipeline"],
-)
-def test_an_origin_records_phrases_only_for_a_text_prompted_model(
-    update: dict[str, object],
-) -> None:
-    raw = {
-        "job_id": UUID(int=10),
-        "asset_id": UUID(int=11),
-        "content_hash": "a" * 64,
-        "schema_version": 2,
-        "connection_id": UUID(int=1),
-        "model_id": "acme/detector",
-        "model_revision": "abc123",
-        "model_ref": "acme/detector@abc123",
-        "prompt": ModelCapability.TEXT_DETECT,
-    }
-    assert ProposalOrigin.read(raw | {"phrases": {"automobile": "car"}}).phrases
-    with pytest.raises(ProposalMismatch):
-        ProposalOrigin.read(raw | update)
+    ]:
+        raw = {
+            "job_id": UUID(int=10),
+            "asset_id": UUID(int=11),
+            "content_hash": "a" * 64,
+            "schema_version": 2,
+            "connection_id": UUID(int=1),
+            "model_id": "acme/detector",
+            "model_revision": "abc123",
+            "model_ref": "acme/detector@abc123",
+            "prompt": ModelCapability.TEXT_DETECT,
+        }
+        assert ProposalOrigin.read(raw | {"phrases": {"automobile": "car"}}).phrases
+        with pytest.raises(ProposalMismatch):
+            ProposalOrigin.read(raw | update)

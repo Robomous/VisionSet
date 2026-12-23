@@ -372,7 +372,8 @@ strict_equality = true
 # --- Pytest ---
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# `--showlocals` names the row a table loop failed on.
+addopts = "-q --showlocals"
 # Puts the repo root on sys.path so `tests.fixtures.media` resolves as a namespace package.
 # The alternative — `tests/__init__.py` — would change how every existing test module is
 # named, for no gain.

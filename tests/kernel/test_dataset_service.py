@@ -7,7 +7,6 @@ walked to a progress state through `JobService`'s real moves, never by writing r
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import UTC
 from io import BytesIO
 from pathlib import Path
@@ -141,16 +140,6 @@ def _box(asset_id: UUID) -> Annotation:
 # --- the domain rule ----------------------------------------------------------
 
 
-def test_every_promotable_state_is_one_that_does_not_block_completion() -> None:
-    """Promotion only happens from a completed batch, so the reverse is unreachable.
-
-    Read as a subset check rather than as two restated literals: a state added to
-    ``SETTLED_PROGRESS`` and forgotten here is fine, but the other way round would
-    declare a state promotable that no completed batch could ever hold.
-    """
-    assert PROMOTABLE_PROGRESS <= SETTLED_PROGRESS
-
-
 def test_skipped_is_the_one_settled_state_that_is_not_promotable() -> None:
     assert SKIPPED not in PROMOTABLE_PROGRESS
     assert PROMOTABLE_PROGRESS | {SKIPPED} == SETTLED_PROGRESS
@@ -159,49 +148,58 @@ def test_skipped_is_the_one_settled_state_that_is_not_promotable() -> None:
 # --- the promotion gate -------------------------------------------------------
 
 
-@pytest.mark.parametrize("stop_at", ["draft", "approved", "in_annotation"])
-def test_promoting_a_batch_that_is_not_completed_raises(tmp_path: Path, stop_at: str) -> None:
+def test_promoting_a_batch_that_is_not_completed_raises(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
-    if stop_at != "draft":
-        fixture.batches.approve(fixture.batch.id)
-    if stop_at == "in_annotation":
-        fixture.batches.start(fixture.batch.id)
 
-    with pytest.raises(BatchNotComplete, match=stop_at):
-        fixture.datasets.promote(fixture.batch.id)
-    assert fixture.member_ids() == []
+    def refused(state: str) -> None:
+        with pytest.raises(BatchNotComplete, match=state):
+            fixture.datasets.promote(fixture.batch.id)
+        assert fixture.batches.get(fixture.batch.id).state.value == state
+        assert fixture.member_ids() == []
+        assert fixture.datasets.changes(fixture.dataset.id) == []
+
+    refused("draft")
+    fixture.batches.approve(fixture.batch.id)
+    refused("approved")
+    fixture.batches.start(fixture.batch.id)
+    refused("in_annotation")
     fixture.close()
 
 
-def test_a_completed_batch_promotes_its_annotated_assets(tmp_path: Path) -> None:
+def test_a_completed_batch_promotes_its_wanted_assets_once(tmp_path: Path) -> None:
+    """Annotated and accepted come through, a skip stays behind, and the log records
+    mutations, not calls: a second promotion moves nothing and writes nothing.
+
+    Before any of it the trunk is empty in every reading, which is the ordinary
+    starting state. ``member_asset_ids`` is the cheap half of ``assets`` and has to
+    stay the same answer.
+    """
     fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
+    datasets, dataset_id = fixture.datasets, fixture.dataset.id
+    assert datasets.get(dataset_id) == fixture.projects.get_dataset(fixture.project.id)
+    assert (datasets.changes(dataset_id), datasets.assets(dataset_id)) == ([], [])
+    assert datasets.member_asset_ids(dataset_id) == frozenset()
+    assert datasets.promoted_asset_ids(fixture.project.id) == frozenset()
+    stats = datasets.stats(dataset_id)
+    assert stats.dataset_id == dataset_id
+    assert (stats.asset_count, stats.annotated_asset_count, stats.annotation_count) == (0, 0, 0)
+    assert stats.per_class == ()
 
-    promoted = fixture.datasets.promote(fixture.batch.id)
-
-    assert [asset.id for asset in promoted] == fixture.assets
-    assert fixture.member_ids() == fixture.assets
-    fixture.close()
-
-
-def test_a_skipped_asset_is_left_behind(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, SKIPPED, ANNOTATED)
-
-    fixture.datasets.promote(fixture.batch.id)
-
-    assert fixture.member_ids() == [fixture.assets[0], fixture.assets[2]]
-    fixture.close()
-
-
-def test_an_accepted_asset_is_promoted(tmp_path: Path) -> None:
-    """Review is optional in M1, so both ends of the settled-and-wanted range count."""
-    fixture = Fixture(tmp_path)
     fixture.completed(ACCEPTED, SKIPPED, ANNOTATED)
+    kept = [fixture.assets[0], fixture.assets[2]]
+    assert [asset.id for asset in datasets.promote(fixture.batch.id, actor="ana")] == kept
 
-    fixture.datasets.promote(fixture.batch.id)
+    (entry,) = datasets.changes(dataset_id)
+    assert entry.operation == DatasetOperation.PROMOTE
+    assert entry.subject_ids == [fixture.batch.id, *kept]
+    assert entry.actor == "ana"
+    assert entry.dataset_id == dataset_id
 
-    assert fixture.member_ids() == [fixture.assets[0], fixture.assets[2]]
+    assert datasets.promote(fixture.batch.id) == []
+    assert datasets.changes(dataset_id) == [entry]
+    assert fixture.member_ids() == kept
+    assert datasets.member_asset_ids(dataset_id) == set(kept)
+    assert datasets.promoted_asset_ids(fixture.project.id) == set(kept)
     fixture.close()
 
 
@@ -215,47 +213,7 @@ def test_a_batch_of_nothing_but_skips_promotes_nothing_and_logs_nothing(tmp_path
     fixture.close()
 
 
-def test_promoting_brings_the_annotations_without_a_membership_row_of_their_own(
-    tmp_path: Path,
-) -> None:
-    """A label hangs off its asset, so admitting the asset admits what was drawn."""
-    fixture = Fixture(tmp_path)
-    (job,) = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-    for asset_id in fixture.assets[1:]:
-        fixture.settle(job, asset_id, ANNOTATED)
-    fixture.jobs.complete(job.id)
-    fixture.batches.complete(fixture.batch.id)
-
-    (promoted, *_) = fixture.datasets.promote(fixture.batch.id)
-
-    assert promoted.id == fixture.assets[0]
-    assert fixture.annotations.get(stored.id) == stored
-    fixture.close()
-
-
 # --- idempotency --------------------------------------------------------------
-
-
-def test_promoting_the_same_batch_twice_adds_nothing_the_second_time(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-
-    assert fixture.datasets.promote(fixture.batch.id) == []
-    assert fixture.member_ids() == fixture.assets
-    fixture.close()
-
-
-def test_a_promotion_that_changes_nothing_writes_no_log_entry(tmp_path: Path) -> None:
-    """The log records mutations, not calls."""
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-    fixture.datasets.promote(fixture.batch.id)
-
-    assert len(fixture.datasets.changes(fixture.dataset.id)) == 1
-    fixture.close()
 
 
 def test_promoting_an_unrelated_batch_leaves_a_curators_removal_alone(tmp_path: Path) -> None:
@@ -323,25 +281,42 @@ def test_a_second_batch_appends_rather_than_reshuffles(tmp_path: Path) -> None:
 # --- removal ------------------------------------------------------------------
 
 
-def test_removing_a_member_takes_it_out_and_says_so(tmp_path: Path) -> None:
+def test_removing_a_member_takes_it_out_and_the_log_accumulates_oldest_first(
+    tmp_path: Path,
+) -> None:
+    """Promotion is a union against current membership; it has no memory of removals.
+
+    The batch is still `completed`, so re-promoting is the documented way back —
+    and it appends rather than restoring the asset to where it used to sit,
+    because membership order is the order things arrived.
+    """
     fixture = Fixture(tmp_path)
+    first, second, third = fixture.assets
+    datasets, dataset_id = fixture.datasets, fixture.dataset.id
     fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
+    datasets.promote(fixture.batch.id)
 
-    assert fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[1]) is True
-    assert fixture.member_ids() == [fixture.assets[0], fixture.assets[2]]
-    fixture.close()
+    assert datasets.remove_asset(dataset_id, first, actor="ana") is True
+    assert fixture.member_ids() == [second, third]
+    assert datasets.member_asset_ids(dataset_id) == {second, third}
 
+    before = datasets.changes(dataset_id)
+    assert [entry.actor for entry in before] == [None, "ana"]
+    assert before[1].subject_ids == [first]
+    # Something that is not a member — removed already, or never there — is a no-op.
+    assert datasets.remove_asset(dataset_id, first) is False
+    assert datasets.remove_asset(dataset_id, uuid4()) is False
+    assert datasets.changes(dataset_id) == before
 
-def test_removing_something_that_is_not_a_member_is_a_no_op(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, SKIPPED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-    before = fixture.datasets.changes(fixture.dataset.id)
-
-    assert fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[1]) is False
-    assert fixture.datasets.remove_asset(fixture.dataset.id, uuid4()) is False
-    assert fixture.datasets.changes(fixture.dataset.id) == before
+    datasets.remove_asset(dataset_id, second)
+    assert [asset.id for asset in datasets.promote(fixture.batch.id)] == [first, second]
+    assert fixture.member_ids() == [third, first, second]
+    assert [entry.operation for entry in datasets.changes(dataset_id)] == [
+        DatasetOperation.PROMOTE,
+        DatasetOperation.REMOVE_ASSET,
+        DatasetOperation.REMOVE_ASSET,
+        DatasetOperation.PROMOTE,
+    ]
     fixture.close()
 
 
@@ -366,90 +341,7 @@ def test_removal_takes_membership_and_nothing_else(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_a_removed_asset_can_be_promoted_back_by_its_batch(tmp_path: Path) -> None:
-    """Promotion is a union against current membership; it has no memory of removals.
-
-    The batch is still `completed`, so re-promoting is the documented way back —
-    and it appends rather than restoring the asset to where it used to sit,
-    because membership order is the order things arrived.
-    """
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-    fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[0])
-
-    (again,) = fixture.datasets.promote(fixture.batch.id)
-
-    assert again.id == fixture.assets[0]
-    assert fixture.member_ids() == [fixture.assets[1], fixture.assets[2], fixture.assets[0]]
-    fixture.close()
-
-
 # --- the change log -----------------------------------------------------------
-
-
-def test_a_promotion_logs_the_batch_and_then_the_assets(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, SKIPPED, ANNOTATED)
-
-    fixture.datasets.promote(fixture.batch.id, actor="ana")
-
-    (entry,) = fixture.datasets.changes(fixture.dataset.id)
-    assert entry.operation == DatasetOperation.PROMOTE
-    assert entry.subject_ids == [fixture.batch.id, fixture.assets[0], fixture.assets[2]]
-    assert entry.actor == "ana"
-    assert entry.dataset_id == fixture.dataset.id
-    fixture.close()
-
-
-def test_a_removal_logs_the_one_asset(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-
-    fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[1], actor="ana")
-
-    _, entry = fixture.datasets.changes(fixture.dataset.id)
-    assert entry.operation == DatasetOperation.REMOVE_ASSET
-    assert entry.subject_ids == [fixture.assets[1]]
-    assert entry.actor == "ana"
-    fixture.close()
-
-
-def test_an_actor_nobody_supplied_is_recorded_as_absent(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-
-    (entry,) = fixture.datasets.changes(fixture.dataset.id)
-    assert entry.actor is None
-    fixture.close()
-
-
-def test_the_log_accumulates_oldest_first_and_is_never_rewritten(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-    fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[0])
-    fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[1])
-    fixture.datasets.promote(fixture.batch.id)
-
-    operations = [entry.operation for entry in fixture.datasets.changes(fixture.dataset.id)]
-
-    assert operations == [
-        DatasetOperation.PROMOTE,
-        DatasetOperation.REMOVE_ASSET,
-        DatasetOperation.REMOVE_ASSET,
-        DatasetOperation.PROMOTE,
-    ]
-    fixture.close()
-
-
-def test_a_dataset_nobody_has_promoted_into_has_an_empty_log(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    assert fixture.datasets.changes(fixture.dataset.id) == []
-    assert fixture.datasets.assets(fixture.dataset.id) == []
-    fixture.close()
 
 
 def test_the_log_survives_a_close_and_a_reopen(tmp_path: Path) -> None:
@@ -459,6 +351,8 @@ def test_the_log_survives_a_close_and_a_reopen(tmp_path: Path) -> None:
     fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[0])
     root, dataset_id, assets = fixture.workspace.root, fixture.dataset.id, fixture.assets
     before = fixture.datasets.changes(dataset_id)
+    # SQLite has no zoned DATETIME, so the mapper's ISO round trip matters.
+    assert all(entry.occurred_at.utcoffset() == UTC.utcoffset(None) for entry in before)
     fixture.close()
 
     reopened = WorkspaceService.open(root)
@@ -469,53 +363,23 @@ def test_the_log_survives_a_close_and_a_reopen(tmp_path: Path) -> None:
     reopened.close()
 
 
-def test_a_stored_timestamp_comes_back_timezone_aware(tmp_path: Path) -> None:
-    """SQLite has no ``DATETIME`` with a zone, so the mapper's ISO round trip matters."""
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-    root, dataset_id = fixture.workspace.root, fixture.dataset.id
-    fixture.close()
-
-    reopened = WorkspaceService.open(root)
-    (entry,) = DatasetService(reopened).changes(dataset_id)
-
-    assert entry.occurred_at.tzinfo is not None
-    assert entry.occurred_at.utcoffset() == UTC.utcoffset(None)
-    reopened.close()
-
-
 # --- what the trunk does not depend on ----------------------------------------
 
 
-def test_a_batch_that_has_promoted_can_no_longer_be_deleted_at_all(tmp_path: Path) -> None:
+def test_deleting_a_batch_can_never_reach_the_trunk_or_its_log(tmp_path: Path) -> None:
     """The trunk's provenance is structurally safe, not merely well behaved.
 
     Promotion needs a ``completed`` batch and a completed batch is not deletable,
-    so the batch a change-log entry names is always still there to be read.
-    """
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-
-    with pytest.raises(BatchImmutable):
-        fixture.batches.delete(fixture.batch.id, confirm=True)
-
-    assert fixture.member_ids() == fixture.assets
-    fixture.close()
-
-
-def test_deleting_some_other_batch_leaves_the_trunk_and_its_log_alone(tmp_path: Path) -> None:
-    """Members hang off the dataset and the asset, never off a unit of work.
-
-    A second batch over the same assets, because the batch that *promoted* them
-    can no longer be deleted — which is the test above.
+    so the batch a change-log entry names is always still there to be read. Another
+    batch over the same assets is deletable, and members never hung off it.
     """
     fixture = Fixture(tmp_path)
     fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
     fixture.datasets.promote(fixture.batch.id)
     second = fixture.batches.create(fixture.project.id, "second", fixture.assets)
 
+    with pytest.raises(BatchImmutable):
+        fixture.batches.delete(fixture.batch.id, confirm=True)
     fixture.batches.delete(second.id, confirm=True)
 
     assert fixture.member_ids() == fixture.assets
@@ -526,64 +390,41 @@ def test_deleting_some_other_batch_leaves_the_trunk_and_its_log_alone(tmp_path: 
 # --- scoping ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        pytest.param(lambda fx: fx.datasets.get(uuid4()), id="getting-an-unknown-dataset"),
-        pytest.param(lambda fx: fx.datasets.stats(uuid4()), id="stats-of-an-unknown-dataset"),
-        pytest.param(
-            lambda fx: fx.datasets.member_asset_ids(uuid4()),
-            id="members-of-an-unknown-dataset",
-        ),
-    ],
-)
-def test_naming_a_dataset_that_does_not_exist_is_refused(
-    tmp_path: Path, call: Callable[[Fixture], object]
-) -> None:
+def test_naming_a_dataset_that_does_not_exist_is_refused(tmp_path: Path) -> None:
     """Every read that takes a dataset id refuses the same way.
 
     A read that answered emptily instead would be indistinguishable from a real
     dataset nobody has promoted into.
     """
     fixture = Fixture(tmp_path)
-    with pytest.raises(DatasetNotFound):
-        call(fixture)
+    datasets = fixture.datasets
+    for call in (
+        datasets.get,
+        datasets.stats,
+        datasets.member_asset_ids,
+        datasets.asset_page,
+        lambda unknown: datasets.annotations_for(unknown, fixture.assets[0]),
+    ):
+        with pytest.raises(DatasetNotFound):
+            call(uuid4())
+    with pytest.raises(ProjectNotFound):
+        datasets.promoted_asset_ids(uuid4())
     fixture.close()
 
 
-def test_another_workspaces_dataset_reads_as_missing(tmp_path: Path) -> None:
+def test_another_workspaces_dataset_and_batch_read_as_missing(tmp_path: Path) -> None:
     mine, theirs = Fixture(tmp_path, "mine"), Fixture(tmp_path, "theirs")
 
     with pytest.raises(DatasetNotFound):
         mine.datasets.get(theirs.dataset.id)
     with pytest.raises(DatasetNotFound):
         mine.datasets.remove_asset(theirs.dataset.id, theirs.assets[0])
-
-    mine.close()
-    theirs.close()
-
-
-def test_another_workspaces_batch_reads_as_missing(tmp_path: Path) -> None:
-    mine, theirs = Fixture(tmp_path, "mine"), Fixture(tmp_path, "theirs")
     theirs.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-
     with pytest.raises(BatchNotFound):
         mine.datasets.promote(theirs.batch.id)
 
     mine.close()
     theirs.close()
-
-
-def test_the_dataset_a_project_owns_is_the_one_promotion_fills(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-
-    dataset = fixture.projects.get_dataset(fixture.project.id)
-
-    assert fixture.datasets.get(dataset.id) == dataset
-    assert [asset.id for asset in fixture.datasets.assets(dataset.id)] == fixture.assets
-    fixture.close()
 
 
 def test_a_member_whose_asset_vanished_is_corruption_not_a_short_dataset(
@@ -618,132 +459,41 @@ def test_a_member_whose_asset_vanished_is_corruption_not_a_short_dataset(
 # --- stats: what the trunk holds, counted -------------------------------------
 
 
-def test_an_empty_trunk_counts_zero_of_everything(tmp_path: Path) -> None:
-    """A project nobody has promoted into is the ordinary starting state."""
-    fixture = Fixture(tmp_path)
-    stats = fixture.datasets.stats(fixture.dataset.id)
+def test_stats_count_the_members_their_labels_and_each_class_used(tmp_path: Path) -> None:
+    """Four boxes on one asset and four across four are the same total, not the same data,
+    so each class carries both numbers.
 
-    assert stats.dataset_id == fixture.dataset.id
-    assert (stats.asset_count, stats.annotated_asset_count, stats.annotation_count) == (0, 0, 0)
-    assert stats.per_class == ()
-    fixture.close()
-
-
-def test_stats_count_the_members_and_their_labels(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    (job,) = fixture.working()
-    for asset_id in fixture.assets:
-        fixture.annotations.add(job.id, [_box(asset_id)])
-    fixture.jobs.complete(job.id)
-    fixture.batches.complete(fixture.batch.id)
-    fixture.datasets.promote(fixture.batch.id)
-
-    stats = fixture.datasets.stats(fixture.dataset.id)
-
-    assert stats.asset_count == 3
-    assert stats.annotated_asset_count == 3
-    assert stats.annotation_count == 3
-    assert [(count.label_class, count.annotations, count.assets) for count in stats.per_class] == [
-        ("sign", 3, 1 + 1 + 1)
-    ]
-    fixture.close()
-
-
-def test_an_unlabeled_member_counts_as_an_asset_and_not_as_an_annotated_one(
-    tmp_path: Path,
-) -> None:
-    """A promoted asset carrying no labels is legitimate — only a release of zero refuses."""
-    fixture = Fixture(tmp_path)
-    (job,) = fixture.working()
-    fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-    for asset_id in fixture.assets[1:]:
-        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
-    fixture.jobs.complete(job.id)
-    fixture.batches.complete(fixture.batch.id)
-    fixture.datasets.promote(fixture.batch.id)
-
-    stats = fixture.datasets.stats(fixture.dataset.id)
-
-    assert stats.asset_count == 3
-    assert stats.annotated_asset_count == 1
-    assert stats.annotation_count == 1
-    fixture.close()
-
-
-def test_the_two_per_class_numbers_tell_spread_apart_from_volume(tmp_path: Path) -> None:
-    """Four boxes on one asset and four across four are the same total, not the same data."""
-    fixture = Fixture(tmp_path)
-    (job,) = fixture.working()
-    crowded = fixture.assets[0]
-    fixture.annotations.add(job.id, [_box(crowded) for _ in range(4)])
-    for asset_id in fixture.assets[1:]:
-        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
-    fixture.jobs.complete(job.id)
-    fixture.batches.complete(fixture.batch.id)
-    fixture.datasets.promote(fixture.batch.id)
-
-    (count,) = fixture.datasets.stats(fixture.dataset.id).per_class
-
-    assert (count.annotations, count.assets) == (4, 1)
-    fixture.close()
-
-
-def test_per_class_counts_come_back_in_class_name_order(tmp_path: Path) -> None:
-    """Canonical ordering belongs to the artifact, not to whatever the walk visited first."""
+    Classes come back in name order whatever the walk visited first, a class nobody used
+    is absent, and a member carrying no labels is legitimate.
+    """
     fixture = Fixture(tmp_path)
     fixture.schemas.create_version(
         fixture.project.id,
-        [SIGN, LabelClass(name="alpha", geometries=(GeometryType.BBOX,))],
-        allow_destructive=True,
-    )
-    (job,) = fixture.working()
-    fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-    fixture.annotations.add(
-        job.id,
         [
-            Annotation(
-                asset_id=fixture.assets[1],
-                label_class="alpha",
-                schema_version=1,
-                geometry=BboxGeometry(x=0.0, y=0.0, width=5.0, height=5.0),
-                provenance="human",
-            )
+            LabelClass(name=name, geometries=(GeometryType.BBOX,))
+            for name in ("sign", "alpha", "unused")
         ],
     )
-    fixture.jobs.mark(job.id, fixture.assets[2], ANNOTATED)
-    fixture.jobs.complete(job.id)
-    fixture.batches.complete(fixture.batch.id)
-    fixture.datasets.promote(fixture.batch.id)
-
-    stats = fixture.datasets.stats(fixture.dataset.id)
-
-    assert [count.label_class for count in stats.per_class] == ["alpha", "sign"]
-    fixture.close()
-
-
-def test_a_class_nobody_used_is_absent_from_the_counts(tmp_path: Path) -> None:
-    """Which classes exist is a fact about the schema, read from the schema."""
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-
-    assert fixture.datasets.stats(fixture.dataset.id).per_class == ()
-    fixture.close()
-
-
-def test_removing_an_asset_takes_its_labels_out_of_the_counts(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
     (job,) = fixture.working()
-    for asset_id in fixture.assets:
-        fixture.annotations.add(job.id, [_box(asset_id)])
+    crowded, mixed, bare = fixture.assets
+    alpha = _box(mixed).model_copy(update={"label_class": "alpha"})
+    fixture.annotations.add(job.id, [_box(crowded) for _ in range(4)])
+    fixture.annotations.add(job.id, [_box(mixed), alpha])
+    fixture.jobs.mark(job.id, bare, ANNOTATED)
     fixture.jobs.complete(job.id)
     fixture.batches.complete(fixture.batch.id)
     fixture.datasets.promote(fixture.batch.id)
-    fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[0])
 
-    stats = fixture.datasets.stats(fixture.dataset.id)
+    def counted() -> tuple[object, ...]:
+        stats = fixture.datasets.stats(fixture.dataset.id)
+        return (
+            (stats.asset_count, stats.annotated_asset_count, stats.annotation_count),
+            [(one.label_class, one.annotations, one.assets) for one in stats.per_class],
+        )
 
-    assert (stats.asset_count, stats.annotation_count) == (2, 2)
+    assert counted() == ((3, 2, 6), [("alpha", 1, 1), ("sign", 5, 2)])
+    fixture.datasets.remove_asset(fixture.dataset.id, crowded)
+    assert counted() == ((2, 1, 2), [("alpha", 1, 1), ("sign", 1, 1)])
     fixture.close()
 
 
@@ -753,84 +503,6 @@ def test_removing_an_asset_takes_its_labels_out_of_the_counts(tmp_path: Path) ->
 # `completed`, so nothing on a batch read moved when its assets entered the
 # dataset, and three different outcomes looked identical to a client. The wire's
 # `promoted_asset_count` is an intersection against this set.
-
-
-def test_an_unpromoted_dataset_has_no_members(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    assert fixture.datasets.member_asset_ids(fixture.dataset.id) == frozenset()
-
-
-def test_the_ids_are_exactly_what_promotion_put_there(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(AssetProgress.ANNOTATED, AssetProgress.SKIPPED, AssetProgress.ANNOTATED)
-    promoted = fixture.datasets.promote(fixture.batch.id)
-
-    ids = fixture.datasets.member_asset_ids(fixture.dataset.id)
-
-    assert ids == {asset.id for asset in promoted}
-    # And the skipped one is genuinely out — `PROMOTABLE_PROGRESS` excludes it,
-    # which is the whole reason a count of 2 over a batch of 3 is not a failure.
-    assert fixture.assets[1] not in ids
-
-
-def test_it_answers_the_same_set_assets_does_without_resolving_them(tmp_path: Path) -> None:
-    # The cheap half of `assets`, and it has to stay the same answer: two walks of
-    # `dataset_member` that disagree is exactly what putting both beside each
-    # other is meant to prevent.
-    fixture = Fixture(tmp_path)
-    fixture.completed(AssetProgress.ANNOTATED, AssetProgress.ANNOTATED, AssetProgress.ACCEPTED)
-    fixture.datasets.promote(fixture.batch.id)
-
-    assert fixture.datasets.member_asset_ids(fixture.dataset.id) == {
-        asset.id for asset in fixture.datasets.assets(fixture.dataset.id)
-    }
-
-
-def test_promoted_asset_ids_is_the_trunk_of_the_projects_dataset(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    assert fixture.datasets.promoted_asset_ids(fixture.project.id) == frozenset()
-    fixture.completed(AssetProgress.ANNOTATED, AssetProgress.SKIPPED, AssetProgress.ANNOTATED)
-    promoted = fixture.datasets.promote(fixture.batch.id)
-
-    ids = fixture.datasets.promoted_asset_ids(fixture.project.id)
-
-    assert ids == {asset.id for asset in promoted}
-    assert ids == fixture.datasets.member_asset_ids(fixture.dataset.id)
-
-
-def test_promoted_asset_ids_of_an_unknown_project_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    with pytest.raises(ProjectNotFound):
-        fixture.datasets.promoted_asset_ids(uuid4())
-
-
-def test_a_removed_asset_leaves_the_set(tmp_path: Path) -> None:
-    # Current membership, never a promotion log. "Is my work in the dataset" is a
-    # question about now, and a curator taking something out has answered it.
-    fixture = Fixture(tmp_path)
-    fixture.completed(AssetProgress.ANNOTATED, AssetProgress.ANNOTATED, AssetProgress.ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-    fixture.datasets.remove_asset(fixture.dataset.id, fixture.assets[0])
-
-    ids = fixture.datasets.member_asset_ids(fixture.dataset.id)
-
-    assert fixture.assets[0] not in ids
-    assert len(ids) == 2
-
-
-def test_promoting_twice_does_not_double_the_membership(tmp_path: Path) -> None:
-    # Promotion is a union, so the second press moves nothing — which is the
-    # outcome a client could not tell from a failure, and the one this set makes
-    # reportable.
-    fixture = Fixture(tmp_path)
-    fixture.completed(AssetProgress.ANNOTATED, AssetProgress.ANNOTATED, AssetProgress.ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-    first = fixture.datasets.member_asset_ids(fixture.dataset.id)
-
-    again = fixture.datasets.promote(fixture.batch.id)
-
-    assert again == []
-    assert fixture.datasets.member_asset_ids(fixture.dataset.id) == first
 
 
 # --- reading the trunk page by page -------------------------------------------
@@ -870,33 +542,17 @@ def test_the_asset_page_counts_each_members_labels_and_names_their_classes(
     page, total = fixture.datasets.asset_page(fixture.dataset.id)
 
     assert total == 3
-    assert [(one.asset.id, one.annotation_count, one.label_classes) for one in page] == [
-        (first, 3, ("lane", "sign")),
-        (second, 1, ("sign",)),
-        (third, 0, ()),
+    assert [
+        (one.asset.id, one.annotation_count, one.label_classes, one.class_counts) for one in page
+    ] == [
+        (first, 3, ("lane", "sign"), (("lane", 1), ("sign", 2))),
+        (second, 1, ("sign",), (("sign", 1),)),
+        (third, 0, (), ()),
     ]
     fixture.close()
 
 
-def test_the_asset_page_counts_labels_per_class_on_each_member(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.schemas.create_version(fixture.project.id, [SIGN, LANE])
-    (job,) = fixture.working()
-    first, second, third = fixture.assets
-    fixture.annotations.add(job.id, [_box(first), _box(first), _lane(first)])
-    fixture.jobs.mark(job.id, second, ANNOTATED)
-    fixture.jobs.mark(job.id, third, ANNOTATED)
-    fixture.jobs.complete(job.id)
-    fixture.batches.complete(fixture.batch.id)
-    fixture.datasets.promote(fixture.batch.id)
-
-    page, _ = fixture.datasets.asset_page(fixture.dataset.id)
-
-    assert [one.class_counts for one in page] == [(("lane", 1), ("sign", 2)), (), ()]
-    fixture.close()
-
-
-def test_the_asset_page_names_the_promotion_that_brought_each_member_in(
+def test_the_asset_page_windows_the_trunk_and_names_each_members_promotion(
     tmp_path: Path,
 ) -> None:
     fixture = Fixture(tmp_path)
@@ -904,33 +560,14 @@ def test_the_asset_page_names_the_promotion_that_brought_each_member_in(
     fixture.datasets.promote(fixture.batch.id)
     (entry,) = fixture.datasets.changes(fixture.dataset.id)
 
-    page, _ = fixture.datasets.asset_page(fixture.dataset.id)
-
-    assert {(one.promoted_by_batch_id, one.promoted_at) for one in page} == {
-        (fixture.batch.id, entry.occurred_at)
-    }
-    fixture.close()
-
-
-def test_the_asset_page_windows_the_trunk_and_total_stays_the_whole_of_it(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.completed(ANNOTATED, ANNOTATED, ANNOTATED)
-    fixture.datasets.promote(fixture.batch.id)
-
     page, total = fixture.datasets.asset_page(fixture.dataset.id, limit=2, offset=1)
 
     assert total == 3
     assert [one.asset.id for one in page] == fixture.assets[1:3]
+    assert {(one.promoted_by_batch_id, one.promoted_at) for one in page} == {
+        (fixture.batch.id, entry.occurred_at)
+    }
     assert fixture.datasets.asset_page(fixture.dataset.id, offset=99) == ([], 3)
-    fixture.close()
-
-
-def test_the_asset_page_of_an_unknown_dataset_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    with pytest.raises(DatasetNotFound):
-        fixture.datasets.asset_page(uuid4())
     fixture.close()
 
 
@@ -970,13 +607,6 @@ def test_the_annotations_of_an_asset_outside_the_trunk_are_refused(tmp_path: Pat
         fixture.datasets.annotations_for(fixture.dataset.id, skipped)
     with pytest.raises(AssetNotInDataset):
         fixture.datasets.annotations_for(fixture.dataset.id, uuid4())
-    fixture.close()
-
-
-def test_the_annotations_of_an_unknown_dataset_are_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    with pytest.raises(DatasetNotFound):
-        fixture.datasets.annotations_for(uuid4(), fixture.assets[0])
     fixture.close()
 
 

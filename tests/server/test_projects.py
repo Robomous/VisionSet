@@ -45,103 +45,60 @@ def created(client: TestClient, name: str, description: str | None = None) -> di
 # --- creating ----------------------------------------------------------------
 
 
-def test_creating_a_project_answers_201_with_its_new_id(client: TestClient) -> None:
+def test_a_created_project_answers_201_and_reads_back_the_same(client: TestClient) -> None:
+    """Null fields present rather than absent, because ``ProjectOut`` declares no default:
+    a consumer never has to tell "not set" from "the server did not say". The digest is the
+    listing's alone."""
+    before = datetime.now(UTC)
     response = client.post("/projects", json={"name": "road-signs"})
 
     assert response.status_code == 201
-    assert response.json()["name"] == "road-signs"
-    assert response.json()["id"]
-
-
-def test_a_created_project_is_then_readable_by_id(client: TestClient) -> None:
-    made = created(client, "road-signs")
-
-    response = client.get(f"/projects/{made['id']}")
-
-    assert response.status_code == 200
-    assert response.json() == made
-
-
-def test_a_created_project_carries_when_it_was_created(client: TestClient) -> None:
-    before = datetime.now(UTC)
-    body = created(client, "road-signs")
-
-    stamped = datetime.fromisoformat(str(body["created_at"]))
+    made = response.json()
+    assert made["name"] == "road-signs"
+    assert made["id"]
+    for unset in ("description", "thumbnail_asset_id", "thumbnail_hash"):
+        assert made[unset] is None, unset
+    assert "digest" not in made
+    stamped = datetime.fromisoformat(made["created_at"])
     assert stamped.tzinfo is not None
     assert before <= stamped <= datetime.now(UTC)
-    assert client.get(f"/projects/{body['id']}").json()["created_at"] == body["created_at"]
 
-
-def test_the_description_is_optional_and_comes_back_as_null(client: TestClient) -> None:
-    """Present rather than absent, because ``ProjectOut`` declares no default.
-
-    A generated client types it ``description: string | null``, so a consumer
-    never has to tell "not set" from "the server did not say".
-    """
-    assert created(client, "road-signs")["description"] is None
+    read = client.get(f"/projects/{made['id']}")
+    assert read.status_code == 200
+    assert read.json() == made
     assert created(client, "traffic-lights", "night shots")["description"] == "night shots"
 
 
-def test_creating_a_project_with_a_taken_name_is_409_project_name_taken(
-    client: TestClient,
-) -> None:
+def test_a_create_that_is_refused_says_which_kind_of_refusal_it_is(client: TestClient) -> None:
+    """Two shapes of 422, told apart by ``code``: the kernel's, whose ``detail`` is empty,
+    and pydantic's, which carries ``detail.errors`` — ``extra="forbid"``, so a typo is
+    refused and never silently dropped."""
     created(client, "road-signs")
 
-    response = client.post("/projects", json={"name": "road-signs"})
+    taken = client.post("/projects", json={"name": "road-signs"})
+    blank = client.post("/projects", json={"name": "   "})
+    typo = client.post("/projects", json={"name": "other", "descriptoin": "typo"})
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "PROJECT_NAME_TAKEN"
-
-
-def test_creating_a_project_with_a_blank_name_is_422_invalid_name(client: TestClient) -> None:
-    """A domain refusal, so the code is the kernel's and ``detail`` is empty.
-
-    The other shape of 422 is below: pydantic's, which carries ``detail.errors``.
-    Both are 422 and only ``code`` tells them apart.
-    """
-    response = client.post("/projects", json={"name": "   "})
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "INVALID_NAME"
-    assert response.json()["detail"] is None
-
-
-def test_an_unknown_field_in_the_body_is_422_validation_error(client: TestClient) -> None:
-    """``extra="forbid"`` — a typo is refused, never silently dropped."""
-    response = client.post("/projects", json={"name": "road-signs", "descriptoin": "typo"})
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-    assert response.json()["detail"]["errors"]
+    assert (taken.status_code, taken.json()["code"]) == (409, "PROJECT_NAME_TAKEN")
+    assert (blank.status_code, blank.json()["code"]) == (422, "INVALID_NAME")
+    assert blank.json()["detail"] is None
+    assert (typo.status_code, typo.json()["code"]) == (422, "VALIDATION_ERROR")
+    assert typo.json()["detail"]["errors"]
 
 
 # --- listing -----------------------------------------------------------------
 
 
-def test_listing_projects_returns_an_envelope_with_items_and_total(client: TestClient) -> None:
+def test_the_listing_is_an_envelope_in_creation_order(client: TestClient) -> None:
     """Never a bare array: an array cannot grow a field without breaking clients."""
-    created(client, "road-signs")
-
-    body = client.get("/projects").json()
-
-    assert set(body) == {"items", "total"}
-    assert body["total"] == 1
-    assert [item["name"] for item in body["items"]] == ["road-signs"]
-
-
-def test_a_fresh_workspace_lists_an_empty_page_rather_than_a_404(client: TestClient) -> None:
-    response = client.get("/projects")
-
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
-
-
-def test_the_listing_keeps_creation_order(client: TestClient) -> None:
+    empty = client.get("/projects")
+    assert (empty.status_code, empty.json()) == (200, {"items": [], "total": 0})
     for name in ("first", "second", "third"):
         created(client, name)
 
     body = client.get("/projects").json()
 
+    assert set(body) == {"items", "total"}
     assert [item["name"] for item in body["items"]] == ["first", "second", "third"]
     assert body["total"] == 3
 
@@ -149,172 +106,97 @@ def test_the_listing_keeps_creation_order(client: TestClient) -> None:
 # --- reading -----------------------------------------------------------------
 
 
-def test_getting_an_unknown_project_is_404_project_not_found(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
-def test_a_malformed_uuid_in_the_path_is_422_not_404(client: TestClient) -> None:
-    """The request never reaches the service, so it is about the request.
-
-    Worth pinning: a client hand-building a URL hits this, and 404 would read as
-    "no such project" for something that could never name one.
-    """
-    response = client.get("/projects/not-a-uuid")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
+def test_an_unknown_project_is_404_and_a_malformed_id_422(client: TestClient) -> None:
+    """A malformed id never reaches the service, so it is about the request: 404 would read
+    as "no such project" for something that could never name one."""
+    unknown = f"/projects/{uuid4()}"
+    for response in (
+        client.get(unknown),
+        client.patch(unknown, json={"name": "whatever"}),
+        client.get(f"{unknown}/stats"),
+        client.get(f"{unknown}/progress"),
+        # Existence first, so an unknown id reads the same with the flag and without.
+        client.delete(unknown),
+        client.delete(f"{unknown}?confirm=true"),
+    ):
+        assert response.status_code == 404
+        assert response.json()["code"] == "PROJECT_NOT_FOUND"
+    for path in ("", "/stats", "/progress"):
+        malformed = client.get(f"/projects/not-a-uuid{path}")
+        assert malformed.status_code == 422
+        assert malformed.json()["code"] == "VALIDATION_ERROR"
 
 
 # --- renaming and describing -------------------------------------------------
 
 
-def test_renaming_a_project_returns_it_under_the_new_name(client: TestClient) -> None:
-    made = created(client, "road-signs")
-
-    response = client.patch(f"/projects/{made['id']}", json={"name": "street-signs"})
-
-    assert response.status_code == 200
-    assert response.json() == {**made, "name": "street-signs"}
-
-
-def test_renaming_to_a_name_another_project_holds_is_409(client: TestClient) -> None:
-    created(client, "road-signs")
-    other = created(client, "traffic-lights")
-
-    response = client.patch(f"/projects/{other['id']}", json={"name": "road-signs"})
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "PROJECT_NAME_TAKEN"
-
-
-def test_renaming_a_project_to_its_own_name_is_allowed(client: TestClient) -> None:
-    """Fixing the case of your own name is not a collision with yourself."""
-    made = created(client, "road-signs")
-
-    response = client.patch(f"/projects/{made['id']}", json={"name": "Road-Signs"})
-
-    assert response.status_code == 200
-    assert response.json()["name"] == "Road-Signs"
-
-
-def test_the_patch_body_changes_the_description_and_leaves_the_name(client: TestClient) -> None:
+def test_a_patch_changes_what_it_names_and_leaves_the_rest(client: TestClient) -> None:
     made = created(client, "road-signs", "day shots")
+    url = f"/projects/{made['id']}"
 
-    response = client.patch(f"/projects/{made['id']}", json={"description": "night shots"})
+    renamed = client.patch(url, json={"name": "street-signs"})
+    assert renamed.status_code == 200
+    assert renamed.json() == {**made, "name": "street-signs"}
+    # Fixing the case of your own name is not a collision with yourself.
+    recased = client.patch(url, json={"name": "Street-Signs"})
+    assert (recased.status_code, recased.json()["name"]) == (200, "Street-Signs")
 
-    assert response.status_code == 200
-    assert response.json() == {**made, "description": "night shots"}
-    assert client.get(f"/projects/{made['id']}").json()["description"] == "night shots"
-
-
-def test_a_blank_description_clears_it_and_null_leaves_it(client: TestClient) -> None:
-    made = created(client, "road-signs", "day shots")
-
-    kept = client.patch(f"/projects/{made['id']}", json={"description": None})
-    cleared = client.patch(f"/projects/{made['id']}", json={"description": "  "})
-
-    assert kept.json()["description"] == "day shots"
-    assert cleared.json()["description"] is None
+    described = client.patch(url, json={"description": "night shots"})
+    assert described.status_code == 200
+    assert described.json() == {**made, "name": "Street-Signs", "description": "night shots"}
+    assert client.get(url).json()["description"] == "night shots"
+    assert client.patch(url, json={"description": None}).json()["description"] == "night shots"
+    assert client.patch(url, json={"description": "  "}).json()["description"] is None
 
 
-def test_a_refused_rename_leaves_the_description_alone(client: TestClient) -> None:
+def test_a_refused_patch_changes_nothing(client: TestClient) -> None:
     """Both fields move in one unit of work, so a refusal applies neither."""
     created(client, "road-signs")
     other = created(client, "traffic-lights", "day shots")
+    url = f"/projects/{other['id']}"
 
-    response = client.patch(
-        f"/projects/{other['id']}", json={"name": "road-signs", "description": "night shots"}
-    )
+    taken = client.patch(url, json={"name": "road-signs", "description": "night shots"})
+    unknown = client.patch(url, json={"workspace_id": str(uuid4())})
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "PROJECT_NAME_TAKEN"
-    assert client.get(f"/projects/{other['id']}").json()["description"] == "day shots"
-
-
-def test_the_patch_body_refuses_a_field_it_does_not_know(client: TestClient) -> None:
-    made = created(client, "road-signs")
-
-    response = client.patch(f"/projects/{made['id']}", json={"workspace_id": str(uuid4())})
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_renaming_an_unknown_project_is_404(client: TestClient) -> None:
-    response = client.patch(f"/projects/{uuid4()}", json={"name": "whatever"})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
+    assert (taken.status_code, taken.json()["code"]) == (409, "PROJECT_NAME_TAKEN")
+    assert (unknown.status_code, unknown.json()["code"]) == (422, "VALIDATION_ERROR")
+    assert client.get(url).json() == other
 
 
 # --- deleting ----------------------------------------------------------------
 
 
-def test_deleting_without_confirm_is_409_confirmation_required(client: TestClient) -> None:
+def test_deleting_needs_confirm_and_then_the_project_is_gone(client: TestClient) -> None:
     made = created(client, "road-signs")
 
     response = client.delete(f"/projects/{made['id']}")
-
     assert response.status_code == 409
     assert response.json()["code"] == "CONFIRMATION_REQUIRED"
     assert client.get(f"/projects/{made['id']}").status_code == 200
 
-
-def test_deleting_with_confirm_answers_204_with_an_empty_body(client: TestClient) -> None:
-    made = created(client, "road-signs")
-
-    response = client.delete(f"/projects/{made['id']}?confirm=true")
-
-    assert response.status_code == 204
-    assert response.content == b""
-
-
-def test_a_deleted_project_is_then_404(client: TestClient) -> None:
-    made = created(client, "road-signs")
-
-    client.delete(f"/projects/{made['id']}?confirm=true")
-
+    confirmed = client.delete(f"/projects/{made['id']}?confirm=true")
+    assert confirmed.status_code == 204
+    assert confirmed.content == b""
     assert client.get(f"/projects/{made['id']}").status_code == 404
     assert client.get("/projects").json() == {"items": [], "total": 0}
-
-
-def test_deleting_an_unknown_project_is_404_before_the_confirmation_check(
-    client: TestClient,
-) -> None:
-    """Existence first, so an unknown id reads the same with the flag and without."""
-    unknown = uuid4()
-
-    assert client.delete(f"/projects/{unknown}").status_code == 404
-    assert client.delete(f"/projects/{unknown}?confirm=true").status_code == 404
 
 
 # --- the guard ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("POST", "/projects"),
-        ("GET", "/projects"),
-        ("GET", "/projects/{id}"),
-        ("PATCH", "/projects/{id}"),
-        ("DELETE", "/projects/{id}"),
-    ],
-)
-def test_every_project_route_refuses_a_request_without_a_token(
-    client: TestClient, method: str, path: str
-) -> None:
+def test_every_project_route_refuses_a_request_without_a_token(client: TestClient) -> None:
     """`protected_router()` guards the router, so no route can be forgotten."""
     made = created(client, "road-signs")
-    url = path.format(id=made["id"])
-
-    response = client.request(method, url, json={"name": "x"}, headers={"Authorization": ""})
-
-    assert response.status_code == 401, f"{method} {url}"
-    assert response.json()["code"] == "UNAUTHORIZED"
+    for method, url in (
+        ("POST", "/projects"),
+        ("GET", "/projects"),
+        ("GET", f"/projects/{made['id']}"),
+        ("PATCH", f"/projects/{made['id']}"),
+        ("DELETE", f"/projects/{made['id']}"),
+    ):
+        response = client.request(method, url, json={"name": "x"}, headers={"Authorization": ""})
+        assert response.status_code == 401, f"{method} {url}"
+        assert response.json()["code"] == "UNAUTHORIZED"
 
 
 # --- stats -------------------------------------------------------------------
@@ -337,131 +219,27 @@ def flow_client(tmp_path: Path, stats_runner: InlineDispatcher) -> Iterator[Test
         yield made
 
 
-def test_a_fresh_project_answers_zeroes_rather_than_404(client: TestClient) -> None:
-    project_id = created(client, "road-signs")["id"]
-
-    response = client.get(f"/projects/{project_id}/stats")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["asset_count"] == 0
-    assert body["annotation_count"] == 0
-    assert body["annotated_pct"] == 0
-    assert body["classes"] == []
-
-
-def test_the_stats_body_carries_every_documented_field(client: TestClient) -> None:
-    project_id = created(client, "road-signs")["id"]
-
-    body = client.get(f"/projects/{project_id}/stats").json()
-
-    assert set(body) == {
-        "project_id",
-        "asset_count",
-        "annotated_asset_count",
-        "annotation_count",
-        "class_count",
-        "annotated_pct",
-        "classes",
-        "last_ingest_at",
-    }
-
-
-def test_a_project_that_has_ingested_nothing_reports_no_last_ingest(client: TestClient) -> None:
+def test_a_fresh_project_reports_zeroes_and_nulls_rather_than_404(client: TestClient) -> None:
     """Present and null, never absent — a client reads one shape whatever the answer."""
     project_id = created(client, "road-signs")["id"]
 
-    body = client.get(f"/projects/{project_id}/stats").json()
+    stats = client.get(f"/projects/{project_id}/stats")
+    progress = client.get(f"/projects/{project_id}/progress")
+    (row,) = client.get("/projects").json()["items"]
 
-    assert body["last_ingest_at"] is None
-
-
-def test_stats_count_assets_an_ingest_produced_before_anybody_promoted_them(
-    flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    """The endpoint's whole reason to exist, asserted against its sibling.
-
-    The same project, read two ways: four ingested assets here, and a trunk that
-    is still empty because nothing has been promoted.
-    """
-    project_id = project_with_schema(flow_client)
-    batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=4)
-
-    project = flow_client.get(f"/projects/{project_id}/stats").json()
-    dataset_id = dataset_of(flow_client, project_id)
-    trunk = flow_client.get(f"/datasets/{dataset_id}/stats").json()
-
-    assert project["asset_count"] == 4
-    assert trunk["asset_count"] == 0
-
-
-def test_an_ingest_gives_the_project_a_last_ingest_timestamp(
-    flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    """The chip's data, end to end: null before an ingest and a real moment after one."""
-    project_id = project_with_schema(flow_client)
-    assert flow_client.get(f"/projects/{project_id}/stats").json()["last_ingest_at"] is None
-
-    batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=2)
-
-    reported = flow_client.get(f"/projects/{project_id}/stats").json()["last_ingest_at"]
-    assert reported is not None
-    # Parsed rather than pattern-matched: what matters is that a client can turn
-    # it into a moment, and that the offset survived the trip as UTC.
-    assert datetime.fromisoformat(reported).tzinfo is not None
-
-
-def test_annotated_pct_is_a_percentage_of_the_projects_own_assets(
-    flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    project_id = project_with_schema(flow_client)
-    batch_id = batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=4)
-    flow_client.post(f"/batches/{batch_id}/approve")
-    flow_client.post(f"/batches/{batch_id}/start")
-    job_id = flow_client.get(f"/batches/{batch_id}/jobs").json()["items"][0]["id"]
-    flow_client.post(f"/jobs/{job_id}/start")
-    first = asset_ids(flow_client, batch_id)[0]
-    flow_client.post(f"/jobs/{job_id}/annotations", json=[a_box(first)])
-
-    body = flow_client.get(f"/projects/{project_id}/stats").json()
-
-    assert (body["annotated_asset_count"], body["asset_count"]) == (1, 4)
-    assert body["annotated_pct"] == 25.0
-
-
-def test_declared_classes_are_counted_even_when_nobody_has_used_them(
-    flow_client: TestClient,
-) -> None:
-    """`project_with_schema` declares two; this project has labeled neither."""
-    project_id = project_with_schema(flow_client)
-
-    body = flow_client.get(f"/projects/{project_id}/stats").json()
-
-    assert body["class_count"] == 2
-    assert body["classes"] == []
-
-
-def test_stats_for_an_unknown_project_is_404_project_not_found(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}/stats")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
-def test_stats_for_a_malformed_project_id_is_422_not_404(client: TestClient) -> None:
-    assert client.get("/projects/not-a-uuid/stats").status_code == 422
-
-
-# --- project-wide progress ----------------------------------------------------
-
-
-def test_a_project_with_no_batches_reports_every_state_as_zero(client: TestClient) -> None:
-    project_id = created(client, "road-signs")["id"]
-
-    response = client.get(f"/projects/{project_id}/progress")
-
-    assert response.status_code == 200
-    assert response.json() == {
+    assert stats.status_code == 200
+    assert stats.json() == {
+        "project_id": project_id,
+        "asset_count": 0,
+        "annotated_asset_count": 0,
+        "annotation_count": 0,
+        "class_count": 0,
+        "annotated_pct": 0,
+        "classes": [],
+        "last_ingest_at": None,
+    }
+    assert progress.status_code == 200
+    assert progress.json() == {
         "unannotated": 0,
         "pre_labeled": 0,
         "annotated": 0,
@@ -470,82 +248,8 @@ def test_a_project_with_no_batches_reports_every_state_as_zero(client: TestClien
         "accepted": 0,
         "total": 0,
     }
-
-
-def test_project_progress_counts_the_assets_of_an_approved_batch(
-    flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    project_id = project_with_schema(flow_client)
-    batch_id = batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=3)
-    flow_client.post(f"/batches/{batch_id}/approve")
-    flow_client.post(f"/batches/{batch_id}/start")
-    job_id = flow_client.get(f"/batches/{batch_id}/jobs").json()["items"][0]["id"]
-    flow_client.post(f"/jobs/{job_id}/start")
-    first = flow_client.get(f"/jobs/{job_id}/next", params={"n": 1}).json()["items"][0]["id"]
-    flow_client.put(f"/jobs/{job_id}/assets/{first}/progress", json={"progress": "skipped"})
-
-    body = flow_client.get(f"/projects/{project_id}/progress").json()
-
-    assert (body["unannotated"], body["skipped"], body["total"]) == (2, 1, 3)
-    assert body == flow_client.get(f"/jobs/{job_id}/progress").json()
-
-
-def test_progress_for_an_unknown_project_is_404_project_not_found(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}/progress")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
-def test_progress_for_a_malformed_project_id_is_422_not_404(client: TestClient) -> None:
-    assert client.get("/projects/not-a-uuid/progress").status_code == 422
-
-
-# --- the preview each row carries ---------------------------------------------
-
-
-def test_a_fresh_project_carries_null_preview_fields(client: TestClient) -> None:
-    made = created(client, "road-signs")
-
-    assert made["thumbnail_asset_id"] is None
-    assert made["thumbnail_hash"] is None
-    listed = client.get("/projects").json()["items"][0]
-    assert (listed["thumbnail_asset_id"], listed["thumbnail_hash"]) == (None, None)
-
-
-def test_the_listing_names_the_first_ingested_asset_as_the_preview(
-    flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    project_id = project_with_schema(flow_client)
-    batch_id = batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=2)
-    first = asset_ids(flow_client, batch_id)[0]
-
-    row = flow_client.get("/projects").json()["items"][0]
-
-    assert row["thumbnail_asset_id"] == first
-    assert row["thumbnail_hash"] is not None
-
-
-def test_a_later_ingest_does_not_move_the_preview(
-    flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    project_id = project_with_schema(flow_client)
-    first_batch = batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=1)
-    kept = asset_ids(flow_client, first_batch)[0]
-    batch_from_ingest(flow_client, stats_runner, tmp_path / "again", project_id, images=1)
-
-    assert flow_client.get(f"/projects/{project_id}").json()["thumbnail_asset_id"] == kept
-
-
-# --- the digest each listed row carries -----------------------------------------
-
-
-def test_a_fresh_project_lists_an_empty_digest(client: TestClient) -> None:
-    made = created(client, "road-signs")
-
-    row = client.get("/projects").json()["items"][0]
-
-    assert row["id"] == made["id"]
+    assert row["id"] == project_id
+    assert (row["thumbnail_asset_id"], row["thumbnail_hash"]) == (None, None)
     assert row["digest"] == {
         "asset_count": 0,
         "annotated_asset_count": 0,
@@ -561,33 +265,67 @@ def test_a_fresh_project_lists_an_empty_digest(client: TestClient) -> None:
     }
 
 
-def test_only_the_list_carries_a_digest(client: TestClient) -> None:
-    made = created(client, "road-signs")
+def test_an_ingest_moves_the_project_before_anybody_promotes_it(
+    flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
+) -> None:
+    """The stats endpoint's whole reason to exist, asserted against its sibling: ingested
+    assets here, and a trunk that is still empty because nothing has been promoted. The
+    preview is the first ingest's first asset, and a later ingest does not move it."""
+    project_id = project_with_schema(flow_client)
+    declared = flow_client.get(f"/projects/{project_id}/stats").json()
+    assert (declared["class_count"], declared["classes"]) == (2, [])
+    assert declared["last_ingest_at"] is None
 
-    assert "digest" not in made
-    assert "digest" not in client.get(f"/projects/{made['id']}").json()
+    batch_id = batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=2)
+
+    project = flow_client.get(f"/projects/{project_id}/stats").json()
+    trunk = flow_client.get(f"/datasets/{dataset_of(flow_client, project_id)}/stats").json()
+    assert (project["asset_count"], trunk["asset_count"]) == (2, 0)
+    # Parsed rather than pattern-matched: what matters is that a client can turn
+    # it into a moment, and that the offset survived the trip as UTC.
+    assert datetime.fromisoformat(project["last_ingest_at"]).tzinfo is not None
+    first = asset_ids(flow_client, batch_id)[0]
+    row = flow_client.get("/projects").json()["items"][0]
+    assert row["thumbnail_asset_id"] == first
+    assert row["thumbnail_hash"] is not None
+
+    batch_from_ingest(flow_client, stats_runner, tmp_path / "again", project_id, images=1)
+    assert flow_client.get(f"/projects/{project_id}").json()["thumbnail_asset_id"] == first
 
 
-def test_the_listing_digest_counts_an_open_batch(
+def test_an_open_batch_is_counted_in_the_stats_the_progress_and_the_digest(
     flow_client: TestClient, stats_runner: InlineDispatcher, tmp_path: Path
 ) -> None:
     project_id = project_with_schema(flow_client)
-    batch_id = batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=3)
+    batch_id = batch_from_ingest(flow_client, stats_runner, tmp_path, project_id, images=4)
     flow_client.post(f"/batches/{batch_id}/approve")
     flow_client.post(f"/batches/{batch_id}/start")
 
     row = flow_client.get("/projects").json()["items"][0]
-
     digest = row["digest"]
-    assert digest["asset_count"] == 3
+    assert digest["asset_count"] == 4
     assert digest["class_count"] == 2
     assert digest["batch_count"] == 1
-    assert digest["frames_left"] == 3
+    assert digest["frames_left"] == 4
     assert digest["frames_in_review"] == 0
     assert digest["stage"] == "annotating"
     assert digest["last_activity_at"] is not None
     # The preview fields are still on the row beside it.
     assert row["thumbnail_asset_id"] is not None
+
+    job_id = flow_client.get(f"/batches/{batch_id}/jobs").json()["items"][0]["id"]
+    flow_client.post(f"/jobs/{job_id}/start")
+    labelled, skipped = asset_ids(flow_client, batch_id)[:2]
+    flow_client.post(f"/jobs/{job_id}/annotations", json=[a_box(labelled)])
+    flow_client.put(f"/jobs/{job_id}/assets/{skipped}/progress", json={"progress": "skipped"})
+
+    stats = flow_client.get(f"/projects/{project_id}/stats").json()
+    assert (stats["annotated_asset_count"], stats["asset_count"]) == (1, 4)
+    assert stats["annotated_pct"] == 25.0
+    progress = flow_client.get(f"/projects/{project_id}/progress").json()
+    assert (progress["annotated"], progress["skipped"], progress["total"]) == (1, 1, 4)
+    assert progress["unannotated"] == 2
+    assert progress == flow_client.get(f"/jobs/{job_id}/progress").json()
 
 
 def test_the_listing_digest_follows_a_batch_into_a_release(

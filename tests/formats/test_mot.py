@@ -200,54 +200,54 @@ def test_equal_ids_in_two_sequences_stay_in_their_own(tmp_path: Path) -> None:
     assert _labels_by_frame(dataset, "two")[1][0][0] == "1"
 
 
-@pytest.mark.parametrize(
-    ("row", "complaint"),
-    [
-        ("1,1,1,1,4,4,1,1", "has 8 fields"),
-        ("1,1,1,1,4,4,1,-1,-1,-1", "has 10 fields"),
-        ("1,1,a,1,4,4,1,1,-1", "bb_left 'a' is not a number"),
-        ("1,1,nan,1,4,4,1,1,-1", "non-finite"),
-        ("0,1,1,1,4,4,1,1,-1", "frame 0 is not a frame"),
-        ("4,1,1,1,4,4,1,1,-1", "frame 4 is not a frame"),
-        ("1.5,1,1,1,4,4,1,1,-1", "frame 1.5 is not a frame"),
-        ("1,1.5,1,1,4,4,1,1,-1", "id 1.5 is not an integer"),
-        ("1,1,1,1,0,4,1,1,-1", "no area"),
-        ("1,1,1,1,4,-4,1,1,-1", "no area"),
-        ("1,1,1,1,4,4,1.5,1,-1", "conf 1.5 is outside"),
-        ("1,1,1,1,4,4,-1,1,-1", "conf -1 is outside"),
-        ("1,1,1,1,4,4,1,1,2", "visibility 2"),
-        ("1,1,1,1,4,4,1,1,-0.5", "visibility -0.5"),
-        ("1,1,1,1,4,4,1,-1,-1", "class -1 is not a positive integer"),
-        ("1,1,1,1,4,4,1,3,-1", "class 3 is not one of the 2"),
-    ],
-)
-def test_a_malformed_row_is_refused_by_line(tmp_path: Path, row: str, complaint: str) -> None:
-    src = _sequence(tmp_path, "walk", ["1,1,1,1,4,4,1,1,-1", row])
-    with pytest.raises(ImportSourceUnreadable, match="walk/gt/gt.txt line 2") as refusal:
-        MotImporter().read(src)
-    assert complaint in str(refusal.value)
+def test_a_malformed_row_is_refused_by_line(tmp_path: Path) -> None:
+    for case0, (row, complaint) in enumerate(
+        [
+            ("1,1,1,1,4,4,1,1", "has 8 fields"),
+            ("1,1,1,1,4,4,1,-1,-1,-1", "has 10 fields"),
+            ("1,1,a,1,4,4,1,1,-1", "bb_left 'a' is not a number"),
+            ("1,1,nan,1,4,4,1,1,-1", "non-finite"),
+            ("0,1,1,1,4,4,1,1,-1", "frame 0 is not a frame"),
+            ("4,1,1,1,4,4,1,1,-1", "frame 4 is not a frame"),
+            ("1.5,1,1,1,4,4,1,1,-1", "frame 1.5 is not a frame"),
+            ("1,1.5,1,1,4,4,1,1,-1", "id 1.5 is not an integer"),
+            ("1,1,1,1,0,4,1,1,-1", "no area"),
+            ("1,1,1,1,4,-4,1,1,-1", "no area"),
+            ("1,1,1,1,4,4,1.5,1,-1", "conf 1.5 is outside"),
+            ("1,1,1,1,4,4,-1,1,-1", "conf -1 is outside"),
+            ("1,1,1,1,4,4,1,1,2", "visibility 2"),
+            ("1,1,1,1,4,4,1,1,-0.5", "visibility -0.5"),
+            ("1,1,1,1,4,4,1,-1,-1", "class -1 is not a positive integer"),
+            ("1,1,1,1,4,4,1,3,-1", "class 3 is not one of the 2"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _sequence(case_dir, "walk", ["1,1,1,1,4,4,1,1,-1", row])
+        with pytest.raises(ImportSourceUnreadable, match="walk/gt/gt.txt line 2") as refusal:
+            MotImporter().read(src)
+        assert complaint in str(refusal.value)
 
 
-@pytest.mark.parametrize(
-    ("info", "complaint"),
-    [
-        ({"seqLength": ""}, "does not give seqLength"),
-        ({"seqLength": "0"}, "seqLength is '0'"),
-        ({"seqLength": "2.5"}, "seqLength is '2.5'"),
-        ({"frameRate": "0"}, "frameRate is '0'"),
-        ({"imWidth": "wide"}, "imWidth is 'wide'"),
-        ({"imExt": "png"}, "not a file suffix"),
-        ({"imDir": "../img1"}, "leaves the source"),
-        ({"name": "a\tb"}, "control characters"),
-    ],
-)
-def test_a_malformed_seqinfo_is_refused(
-    tmp_path: Path, info: dict[str, str], complaint: str
-) -> None:
-    src = _sequence(tmp_path, "walk", None, info=info)
-    with pytest.raises(ImportSourceUnreadable, match="walk/seqinfo.ini") as refusal:
-        MotImporter().read(src)
-    assert complaint in str(refusal.value)
+def test_a_malformed_seqinfo_is_refused(tmp_path: Path) -> None:
+    for case0, (info, complaint) in enumerate(
+        [
+            ({"seqLength": ""}, "does not give seqLength"),
+            ({"seqLength": "0"}, "seqLength is '0'"),
+            ({"seqLength": "2.5"}, "seqLength is '2.5'"),
+            ({"frameRate": "0"}, "frameRate is '0'"),
+            ({"imWidth": "wide"}, "imWidth is 'wide'"),
+            ({"imExt": "png"}, "not a file suffix"),
+            ({"imDir": "../img1"}, "leaves the source"),
+            ({"name": "a\tb"}, "control characters"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _sequence(case_dir, "walk", None, info=info)
+        with pytest.raises(ImportSourceUnreadable, match="walk/seqinfo.ini") as refusal:
+            MotImporter().read(src)
+        assert complaint in str(refusal.value)
 
 
 def test_a_seqinfo_without_its_section_is_refused(tmp_path: Path) -> None:

@@ -194,71 +194,73 @@ def test_a_source_without_a_document_is_refused(tmp_path: Path) -> None:
         CreatemlImporter().read(tmp_path)
 
 
-@pytest.mark.parametrize(
-    ("text", "match"),
-    [
-        ("[{not json", "not readable JSON"),
-        ('[{"image": "a.png", "annotations": [], "x": NaN}]', "not readable JSON"),
-        ('[{"image": "a.png"}, 7]', "entry is not an object"),
-        ('[{"image": 3}]', "image is not a non-empty string"),
-        ('[{"image": " "}]', "image is not a non-empty string"),
-        ('[{"image": "a.png", "annotations": {}}]', "annotations is not a list"),
-        ('[{"image": "a.png", "annotations": [7]}]', "annotations is not a list"),
-        (
-            '[{"image": "a.png", "annotations": [{"label": 3, "coordinates": {}}]}]',
-            "label is not a string",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car"}]}]',
-            "coordinates is not an object",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car", "coordinates": [1, 2, 3, 4]}]}]',
-            "coordinates is not an object",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car", '
-            '"coordinates": {"x": 1, "y": 1, "width": 2}}]}]',
-            "coordinate 'height' is not a number",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car", '
-            '"coordinates": {"x": "1", "y": 1, "width": 2, "height": 2}}]}]',
-            "coordinate 'x' is not a number",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car", '
-            '"coordinates": {"x": 1, "y": true, "width": 2, "height": 2}}]}]',
-            "coordinate 'y' is not a number",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car", '
-            '"coordinates": {"x": 1e999, "y": 1, "width": 2, "height": 2}}]}]',
-            "non-finite",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car", '
-            '"coordinates": {"x": 1, "y": 1, "width": 0, "height": 2}}]}]',
-            "must be positive",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "car", '
-            '"coordinates": {"x": 1, "y": 1, "width": 2, "height": -3}}]}]',
-            "must be positive",
-        ),
-        (
-            '[{"image": "a.png", "annotations": [{"label": "", '
-            '"coordinates": {"x": 1, "y": 1, "width": 2, "height": -3}}]}]',
-            "must be positive",
-        ),
-    ],
-)
-def test_a_malformed_document_is_refused_by_name(tmp_path: Path, text: str, match: str) -> None:
-    write_image(tmp_path / "a.png", size=SIZE)
-    (tmp_path / ANNOTATIONS_FILENAME).write_text(text, encoding="utf-8")
-    with pytest.raises(ImportSourceUnreadable, match=match) as refusal:
-        CreatemlImporter().read(tmp_path)
-    assert ANNOTATIONS_FILENAME in str(refusal.value)
+def test_a_malformed_document_is_refused_by_name(tmp_path: Path) -> None:
+    for case0, (text, match) in enumerate(
+        [
+            ("[{not json", "not readable JSON"),
+            ('[{"image": "a.png", "annotations": [], "x": NaN}]', "not readable JSON"),
+            ('[{"image": "a.png"}, 7]', "entry is not an object"),
+            ('[{"image": 3}]', "image is not a non-empty string"),
+            ('[{"image": " "}]', "image is not a non-empty string"),
+            ('[{"image": "a.png", "annotations": {}}]', "annotations is not a list"),
+            ('[{"image": "a.png", "annotations": [7]}]', "annotations is not a list"),
+            (
+                '[{"image": "a.png", "annotations": [{"label": 3, "coordinates": {}}]}]',
+                "label is not a string",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "car"}]}]',
+                "coordinates is not an object",
+            ),
+            (
+                '[{"image": "a.png", "annotations": '
+                '[{"label": "car", "coordinates": [1, 2, 3, 4]}]}]',
+                "coordinates is not an object",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "car", '
+                '"coordinates": {"x": 1, "y": 1, "width": 2}}]}]',
+                "coordinate 'height' is not a number",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "car", '
+                '"coordinates": {"x": "1", "y": 1, "width": 2, "height": 2}}]}]',
+                "coordinate 'x' is not a number",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "car", '
+                '"coordinates": {"x": 1, "y": true, "width": 2, "height": 2}}]}]',
+                "coordinate 'y' is not a number",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "car", '
+                '"coordinates": {"x": 1e999, "y": 1, "width": 2, "height": 2}}]}]',
+                "non-finite",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "car", '
+                '"coordinates": {"x": 1, "y": 1, "width": 0, "height": 2}}]}]',
+                "must be positive",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "car", '
+                '"coordinates": {"x": 1, "y": 1, "width": 2, "height": -3}}]}]',
+                "must be positive",
+            ),
+            (
+                '[{"image": "a.png", "annotations": [{"label": "", '
+                '"coordinates": {"x": 1, "y": 1, "width": 2, "height": -3}}]}]',
+                "must be positive",
+            ),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        write_image(case_dir / "a.png", size=SIZE)
+        (case_dir / ANNOTATIONS_FILENAME).write_text(text, encoding="utf-8")
+        with pytest.raises(ImportSourceUnreadable, match=match) as refusal:
+            CreatemlImporter().read(case_dir)
+        assert ANNOTATIONS_FILENAME in str(refusal.value)
 
 
 def test_a_picture_named_twice_is_refused(tmp_path: Path) -> None:
@@ -278,14 +280,21 @@ def test_an_oversized_document_is_refused_before_it_is_read(
 # --- paths and pictures ---------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "image",
-    ["../outside.png", "sub/../../outside.png", "/etc/passwd", "C:\\data\\a.png", "..\\a.png"],
-)
-def test_an_image_name_leaving_the_source_is_refused(tmp_path: Path, image: str) -> None:
-    src = _write(tmp_path / "src", [{"image": image, "annotations": []}], pictures=())
-    with pytest.raises(ImportSourceUnreadable, match="image"):
-        CreatemlImporter().read(src)
+def test_an_image_name_leaving_the_source_is_refused(tmp_path: Path) -> None:
+    for case0, image in enumerate(
+        [
+            "../outside.png",
+            "sub/../../outside.png",
+            "/etc/passwd",
+            "C:\\data\\a.png",
+            "..\\a.png",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir / "src", [{"image": image, "annotations": []}], pictures=())
+        with pytest.raises(ImportSourceUnreadable, match="image"):
+            CreatemlImporter().read(src)
 
 
 def test_an_image_name_is_read_from_the_document_s_directory(tmp_path: Path) -> None:

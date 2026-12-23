@@ -1,7 +1,7 @@
 """Browser-driven video import: the session, its refusals, and its one commit.
 
 The test this module exists for is
-`test_nothing_is_a_project_asset_before_the_commit`. Everything else protects
+`test_an_aborted_import_leaves_the_project_exactly_as_it_was`. Everything else protects
 a piece of it: a session that cannot count its own frames, cannot tell a retry
 from a conflict, or cannot be thrown away cleanly is a session that eventually
 leaks half a clip into somebody's dataset.
@@ -194,42 +194,34 @@ def fixture(tmp_path: Path) -> Fixture:
 # --- starting a session -----------------------------------------------------
 
 
-def test_start_counts_the_grid_itself_and_opens_the_session(fixture: Fixture) -> None:
-    """Three seconds at 1 fps is three grid points, and the server does that sum."""
-    session = fixture.imports.start(
-        fixture.project.id,
-        display_name="clip.webm",
-        metadata=_metadata(3.0),
-        extraction_fps=1.0,
+def test_start_counts_the_grid_itself_and_opens_a_session_over_its_own_source(
+    fixture: Fixture,
+) -> None:
+    """Three seconds at 1 fps is three grid points, and the server does that sum.
+
+    `Source.locator` promises openability for image directories only, and it is unique
+    per session, so the origin index can never collide on a video.
+    """
+    first, second = (
+        fixture.imports.start(
+            fixture.project.id,
+            display_name="clip.webm",
+            metadata=_metadata(3.0),
+            extraction_fps=1.0,
+        )
+        for _ in range(2)
     )
-    assert session.state is VideoImportState.OPEN
-    assert session.expected_frame_count == 3
-    assert session.received_frame_count == 0
-    assert session.batch_id is None
-
-
-def test_the_source_locator_is_opaque_and_never_a_path(fixture: Fixture) -> None:
-    """`Source.locator` promises openability for image directories only."""
-    import_id = fixture.start()
+    assert first.state is VideoImportState.OPEN
+    assert first.expected_frame_count == 3
+    assert first.received_frame_count == 0
+    assert first.batch_id is None
+    assert first.source_id != second.source_id
     with fixture.workspace.unit_of_work() as uow:
-        session = uow.video_imports.get(import_id)
-        assert session is not None
-        source = uow.sources.get(session.source_id)
+        source = uow.sources.get(first.source_id)
     assert source is not None
     assert source.kind is SourceKind.VIDEO
     assert source.locator.startswith("video-import:")
     assert not Path(source.locator).is_absolute()
-
-
-def test_two_sessions_over_one_clip_are_two_sources(fixture: Fixture) -> None:
-    """The origin index can never collide on a video, because the locator is unique."""
-    first = fixture.imports.start(
-        fixture.project.id, display_name="clip.webm", metadata=_metadata(), extraction_fps=1.0
-    )
-    second = fixture.imports.start(
-        fixture.project.id, display_name="clip.webm", metadata=_metadata(), extraction_fps=1.0
-    )
-    assert first.source_id != second.source_id
 
 
 def test_ranges_are_canonicalized_and_counted_on_the_grid(fixture: Fixture) -> None:
@@ -262,43 +254,31 @@ def test_a_selection_holding_no_grid_point_is_refused(fixture: Fixture) -> None:
         )
 
 
-def test_a_blank_batch_name_is_refused_before_any_frame_is_decoded(fixture: Fixture) -> None:
-    with pytest.raises(InvalidName):
-        fixture.imports.start(
-            fixture.project.id,
-            display_name="clip.webm",
-            metadata=_metadata(),
-            extraction_fps=1.0,
-            batch_name="   ",
-        )
-
-
-def test_an_unknown_target_batch_is_refused_before_any_frame_is_decoded(
+def test_a_blank_batch_name_or_group_label_is_refused_before_any_frame_is_decoded(
     fixture: Fixture,
 ) -> None:
+    with pytest.raises(InvalidName):
+        fixture.start(batch_name="   ")
+    with pytest.raises(InvalidName):
+        fixture.start(group_label="   ")
+
+
+def test_a_target_batch_that_cannot_take_frames_is_refused_before_any_frame_is_decoded(
+    fixture: Fixture,
+) -> None:
+    """Unknown, another project's, or approved: an approved batch is cut already."""
     with pytest.raises(BatchNotFound):
         fixture.start(batch_id=uuid4())
-
-
-def test_an_approved_target_batch_is_refused_before_any_frame_is_decoded(
-    fixture: Fixture,
-) -> None:
-    """The whole reason the target is checked at start: an approved batch is cut already."""
+    other = fixture.projects.create("other-project")
+    with pytest.raises(BatchNotFound):
+        fixture.start(batch_id=fixture.batches.create(other.id, "theirs").id)
     batch_id = fixture.filled_batch()
     fixture.freeze(batch_id)
     with pytest.raises(BatchNotEditable):
         fixture.start(batch_id=batch_id)
 
 
-def test_a_batch_in_another_project_is_not_a_target(fixture: Fixture) -> None:
-    """Otherwise one project's frames would land in another project's batch."""
-    other = fixture.projects.create("other-project")
-    batch = fixture.batches.create(other.id, "theirs")
-    with pytest.raises(BatchNotFound):
-        fixture.start(batch_id=batch.id)
-
-
-def test_a_project_in_another_workspace_is_not_found(tmp_path: Path) -> None:
+def test_nothing_of_another_workspace_is_found(tmp_path: Path) -> None:
     here = Fixture(tmp_path, "here")
     elsewhere = Fixture(tmp_path, "elsewhere")
     try:
@@ -309,6 +289,15 @@ def test_a_project_in_another_workspace_is_not_found(tmp_path: Path) -> None:
                 metadata=_metadata(),
                 extraction_fps=1.0,
             )
+        theirs = elsewhere.start()
+        with pytest.raises(VideoImportNotFound):
+            here.imports.get(theirs)
+        with pytest.raises(VideoImportNotFound):
+            here.imports.append_frames(theirs, [_frame(0)])
+        with pytest.raises(VideoImportNotFound):
+            here.imports.commit(theirs)
+        with pytest.raises(VideoImportNotFound):
+            here.imports.get(uuid4())
     finally:
         here.close()
         elsewhere.close()
@@ -485,17 +474,12 @@ def test_a_project_may_not_hold_more_open_sessions_than_the_cap(fixture: Fixture
         fixture.start()
     with pytest.raises(TooManyOpenVideoImports):
         fixture.start()
+    # The cap is per project.
+    assert fixture.start(project=fixture.projects.create("second")) is not None
     # Ending one makes room, which is what makes the cap a cap rather than a
     # lifetime quota.
     fixture.imports.abort(fixture.imports.get(_any_open(fixture)).id)
     assert fixture.start() is not None
-
-
-def test_the_cap_counts_this_project_only(fixture: Fixture) -> None:
-    other = fixture.projects.create("second")
-    for _ in range(MAX_OPEN_IMPORTS):
-        fixture.start()
-    assert fixture.start(project=other) is not None
 
 
 def test_an_abandoned_session_is_swept_with_its_source_and_its_frames(
@@ -568,13 +552,6 @@ def _age(fixture: Fixture, import_id: UUID, by: timedelta) -> None:
 # --- appending frames -------------------------------------------------------
 
 
-def test_appending_frames_advances_the_session(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    session = fixture.imports.append_frames(import_id, [_frame(0), _frame(1)])
-    assert session.received_frame_count == 2
-    assert fixture.imports.get(import_id).received_frame_count == 2
-
-
 def test_the_same_ordinal_with_the_same_bytes_is_a_retry(fixture: Fixture) -> None:
     """A chunked upload that lost its connection is the ordinary case."""
     import_id = fixture.start()
@@ -598,13 +575,46 @@ def test_the_conflict_is_adjudicated_on_the_hash_the_server_computed(fixture: Fi
     assert "content_hash" not in IncomingFrame.model_fields
 
 
-def test_an_ordinal_outside_the_grid_is_refused(fixture: Fixture) -> None:
+def test_a_frame_whose_bytes_or_moment_contradict_its_session_is_refused(
+    fixture: Fixture,
+) -> None:
+    """A frame is checked against its session, never only against its own descriptor.
+
+    A client whose two halves come from one place can be consistent with itself and
+    wrong, so the size is compared with the declaration as well. The moment is derived
+    from the session: ordinal 1 at 1 fps is 1.0 s, and a sample drawn for a grid point
+    is the last one at or before it, so a later one cannot have come from that sampling.
+    """
     import_id = fixture.start()
-    with pytest.raises(FrameOrdinalOutOfRange):
-        fixture.imports.append_frames(import_id, [_frame(3)])
+
+    def described(ordinal: int, moment: float, size: tuple[int, int]) -> IncomingFrame:
+        return IncomingFrame(
+            ordinal=ordinal,
+            requested_timestamp=moment,
+            width=size[0],
+            height=size[1],
+            content=BytesIO(_jpeg(ordinal)),
+        )
+
+    refused: tuple[
+        tuple[IncomingFrame, type[Exception] | tuple[type[Exception], ...], str | None], ...
+    ]
+    refused = (
+        (_frame(3), FrameOrdinalOutOfRange, None),
+        (_frame(0, content=_png(3)), UnsupportedMedia, "jpeg"),
+        (_frame(0, content=_jpeg(0)[:40]), (CorruptMedia, UnsupportedMedia), None),
+        (described(0, 0.0, (999, 999)), UnsupportedMedia, "declares"),
+        (_frame(0, size=(FRAME_SIZE[0] * 2, 8)), UnsupportedMedia, None),
+        (described(1, 9000.0, FRAME_SIZE), FrameTimestampOffGrid, None),
+        (_frame(1, source_timestamp=1.5), FrameTimestampOffGrid, None),
+        (_frame(2, source_timestamp=99.0), FrameTimestampOffGrid, None),
+    )
+    for frame, refusal, wording in refused:
+        with pytest.raises(refusal, match=wording):
+            fixture.imports.append_frames(import_id, [frame])
+        assert fixture.imports.get(import_id).received_frame_count == 0
     with pytest.raises(ValueError):
         _frame(-1)
-    assert fixture.imports.get(import_id).received_frame_count == 0
 
 
 def test_a_selection_that_does_not_start_at_zero_stages_its_own_grid_indices(
@@ -621,6 +631,9 @@ def test_a_selection_that_does_not_start_at_zero_stages_its_own_grid_indices(
         metadata=_metadata(10.0), ranges=(TimeRange(start_seconds=5.0, end_seconds=8.0),)
     )
     assert fixture.imports.get(import_id).expected_frame_count == 3
+    # `0` is a perfectly good index and is not in a selection that starts at 5 s.
+    with pytest.raises(FrameOrdinalOutOfRange):
+        fixture.imports.append_frames(import_id, [_frame(0)])
 
     fixture.imports.append_frames(import_id, [_frame(5), _frame(6), _frame(7)])
     assert fixture.imports.get(import_id).received_frame_count == 3
@@ -628,17 +641,6 @@ def test_a_selection_that_does_not_start_at_zero_stages_its_own_grid_indices(
     batch = fixture.imports.commit(import_id)
     assert len(batch.asset_ids) == 3
     assert [a.frame_index for a in fixture.ingest.assets(fixture.project.id)] == [5, 6, 7]
-
-
-def test_an_index_inside_the_count_but_outside_the_selection_is_refused(
-    fixture: Fixture,
-) -> None:
-    """`0` is a perfectly good index and is not in a selection that starts at 5 s."""
-    import_id = fixture.start(
-        metadata=_metadata(10.0), ranges=(TimeRange(start_seconds=5.0, end_seconds=8.0),)
-    )
-    with pytest.raises(FrameOrdinalOutOfRange):
-        fixture.imports.append_frames(import_id, [_frame(0)])
 
 
 def test_a_multi_range_selection_stages_the_indices_of_every_range(fixture: Fixture) -> None:
@@ -661,32 +663,6 @@ def test_a_multi_range_selection_stages_the_indices_of_every_range(fixture: Fixt
     assert [a.frame_index for a in fixture.ingest.assets(fixture.project.id)] == [0, 1, 5, 6]
 
 
-def test_a_frame_that_is_not_jpeg_is_refused(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    with pytest.raises(UnsupportedMedia, match="jpeg"):
-        fixture.imports.append_frames(import_id, [_frame(0, content=_png(3))])
-    assert fixture.imports.get(import_id).received_frame_count == 0
-
-
-def test_a_corrupt_frame_is_refused(fixture: Fixture) -> None:
-    truncated = _jpeg(0)[:40]
-    import_id = fixture.start()
-    with pytest.raises((CorruptMedia, UnsupportedMedia)):
-        fixture.imports.append_frames(import_id, [_frame(0, content=truncated)])
-    assert fixture.imports.get(import_id).received_frame_count == 0
-
-
-def test_a_descriptor_that_lies_about_its_size_is_refused(fixture: Fixture) -> None:
-    """A descriptor and its bytes disagreeing means the two grids have drifted."""
-    import_id = fixture.start()
-    lying = IncomingFrame(
-        ordinal=0, requested_timestamp=0.0, width=999, height=999, content=BytesIO(_jpeg(0))
-    )
-    with pytest.raises(UnsupportedMedia, match="declares"):
-        fixture.imports.append_frames(import_id, [lying])
-    assert fixture.imports.get(import_id).received_frame_count == 0
-
-
 def test_the_requested_and_source_timestamps_are_kept_apart(fixture: Fixture) -> None:
     """They are equal only by coincidence, and nothing here infers one from the other."""
     import_id = fixture.start()
@@ -700,56 +676,6 @@ def test_the_requested_and_source_timestamps_are_kept_apart(fixture: Fixture) ->
     assert staged[1].timestamp == pytest.approx(0.9667)
     assert staged[2].source_timestamp is None
     assert staged[2].timestamp == 2.0
-
-
-def test_a_requested_timestamp_that_is_not_the_ordinals_grid_point_is_refused(
-    fixture: Fixture,
-) -> None:
-    """The moment a frame records is derived from the session, never taken from the frame.
-
-    Ordinal 1 on a 1 fps session is the grid point 1.0s. A descriptor saying 9000
-    used to be stored verbatim as the asset's `frame_timestamp`, which is a
-    provenance nobody produced — and the ordinal beside it says the opposite, so
-    there is no half worth believing over the other.
-    """
-    import_id = fixture.start()
-    contradictory = IncomingFrame(
-        ordinal=1,
-        requested_timestamp=9000.0,
-        width=FRAME_SIZE[0],
-        height=FRAME_SIZE[1],
-        content=BytesIO(_jpeg(1)),
-    )
-
-    with pytest.raises(FrameTimestampOffGrid):
-        fixture.imports.append_frames(import_id, [contradictory])
-
-    assert fixture.imports.get(import_id).received_frame_count == 0
-
-
-def test_a_source_timestamp_after_its_grid_point_is_refused(fixture: Fixture) -> None:
-    """The sample drawn for a grid point is the last one at or before it.
-
-    That is what `CanvasSink.canvasesAtTimestamps` is documented to return, so a
-    sample *after* the grid point is not a late frame — it is a number that
-    cannot have come from that sampling at all.
-    """
-    import_id = fixture.start()
-
-    with pytest.raises(FrameTimestampOffGrid):
-        fixture.imports.append_frames(import_id, [_frame(1, source_timestamp=1.5)])
-
-    assert fixture.imports.get(import_id).received_frame_count == 0
-
-
-def test_a_source_timestamp_past_the_declared_duration_is_refused(fixture: Fixture) -> None:
-    """Outside the clip is a special case of after the grid point, and one rule covers it."""
-    import_id = fixture.start()
-
-    with pytest.raises(FrameTimestampOffGrid):
-        fixture.imports.append_frames(import_id, [_frame(2, source_timestamp=99.0)])
-
-    assert fixture.imports.get(import_id).received_frame_count == 0
 
 
 def test_a_grid_point_reached_by_another_arithmetic_route_is_accepted(
@@ -880,44 +806,6 @@ def test_one_session_cannot_be_filled_through_another(tmp_path: Path) -> None:
         fixture.close()
 
 
-def test_a_session_in_another_workspace_is_not_found(tmp_path: Path) -> None:
-    here = Fixture(tmp_path, "here")
-    elsewhere = Fixture(tmp_path, "elsewhere")
-    try:
-        theirs = elsewhere.start()
-        with pytest.raises(VideoImportNotFound):
-            here.imports.get(theirs)
-        with pytest.raises(VideoImportNotFound):
-            here.imports.append_frames(theirs, [_frame(0)])
-        with pytest.raises(VideoImportNotFound):
-            here.imports.commit(theirs)
-    finally:
-        here.close()
-        elsewhere.close()
-
-
-def test_an_unknown_session_is_not_found(fixture: Fixture) -> None:
-    with pytest.raises(VideoImportNotFound):
-        fixture.imports.get(uuid4())
-
-
-def test_a_frame_that_is_not_the_size_the_session_declared_is_refused(
-    fixture: Fixture,
-) -> None:
-    """The check a client cannot satisfy by being consistent with itself.
-
-    A descriptor compared with the client's own bytes is circular — both halves
-    come from the same place — so a caller could declare one geometry and post
-    another, leaving a source saying one thing and its assets another while
-    `SOURCE_ORIGIN_UNIQUE` keyed on the declaration. Here the frame and its
-    descriptor agree perfectly; what they disagree with is the session.
-    """
-    import_id = fixture.start()
-    with pytest.raises(UnsupportedMedia):
-        fixture.imports.append_frames(import_id, [_frame(0, size=(FRAME_SIZE[0] * 2, 8))])
-    assert fixture.imports.get(import_id).received_frame_count == 0
-
-
 def test_a_part_heavier_than_a_frame_of_this_session_is_refused_before_it_is_decoded(
     fixture: Fixture,
 ) -> None:
@@ -998,63 +886,28 @@ def test_a_scaled_session_takes_frames_at_the_scaled_size_and_nothing_else(
 # --- the invariant ----------------------------------------------------------
 
 
-def test_nothing_is_a_project_asset_before_the_commit(fixture: Fixture) -> None:
-    """The whole point of a staging session, asserted from the outside.
-
-    Read through `IngestService.assets` and `BatchService.list` — the reads that
-    answer "what is in this project" — rather than through the repositories, so
-    the claim is about what any caller can see.
-    """
+def test_an_aborted_import_leaves_the_project_exactly_as_it_was(fixture: Fixture) -> None:
+    """Read through `IngestService.assets` and `BatchService.list`, the reads that answer
+    "what is in this project", so the claim is about what any caller can see: nothing is
+    a project asset before the commit, and nothing is one after an abort."""
     import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
+    session = fixture.imports.append_frames(import_id, [_frame(0), _frame(1)])
+    assert session.received_frame_count == 2
+    assert fixture.imports.get(import_id).received_frame_count == 2
+    fixture.imports.append_frames(import_id, [_frame(2)])
     assert fixture.ingest.assets(fixture.project.id) == []
     assert fixture.batches.list(fixture.project.id) == []
 
+    assert fixture.imports.abort(import_id).state is VideoImportState.ABORTED
 
-def test_an_aborted_import_leaves_the_project_exactly_as_it_was(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1)])
-    session = fixture.imports.abort(import_id)
-    assert session.state is VideoImportState.ABORTED
     assert fixture.ingest.assets(fixture.project.id) == []
     assert fixture.batches.list(fixture.project.id) == []
     with fixture.workspace.unit_of_work() as uow:
         assert uow.video_import_frames.list(import_id) == []
-
-
-def test_an_aborted_session_is_no_longer_committable(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    fixture.imports.abort(import_id)
     with pytest.raises(VideoImportNotOpen):
         fixture.imports.commit(import_id)
     with pytest.raises(VideoImportNotOpen):
         fixture.imports.append_frames(import_id, [_frame(0)])
-
-
-def test_a_committed_session_keeps_no_staged_rows(fixture: Fixture) -> None:
-    """Commit disposes of its frames exactly as abort does, and for the same reason.
-
-    The session is terminal either way, so nothing will read them again; the
-    table's `ON DELETE CASCADE` never fires for either ending, because neither
-    one deletes the session row. Left behind, a half-hour clip at 1 fps is
-    eighteen hundred dead rows per import.
-    """
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    batch = fixture.imports.commit(import_id)
-
-    with fixture.workspace.unit_of_work() as uow:
-        assert uow.video_import_frames.list(import_id) == []
-    assert len(batch.asset_ids) == 3
-    # The count is the record of what this import committed, not a count of rows
-    # that still exist.
-    assert fixture.imports.get(import_id).received_frame_count == 3
-
-
-def test_aborting_twice_is_a_no_op(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.abort(import_id)
     assert fixture.imports.abort(import_id).state is VideoImportState.ABORTED
 
 
@@ -1076,12 +929,17 @@ def test_a_complete_session_commits_to_a_draft_batch(fixture: Fixture) -> None:
     batch = fixture.imports.commit(import_id)
 
     assert batch.state is BatchState.DRAFT
+    assert batch.name == "clip.webm"
     assert len(batch.asset_ids) == 3
     assert [b.id for b in fixture.batches.list(fixture.project.id)] == [batch.id]
 
     session = fixture.imports.get(import_id)
     assert session.state is VideoImportState.COMMITTED
     assert session.batch_id == batch.id
+    # The count records what this import committed; the staged rows themselves are gone.
+    assert session.received_frame_count == 3
+    with fixture.workspace.unit_of_work() as uow:
+        assert uow.video_import_frames.list(import_id) == []
 
     assets = fixture.ingest.assets(fixture.project.id)
     assert [asset.frame_index for asset in assets] == [0, 1, 2]
@@ -1089,18 +947,20 @@ def test_a_complete_session_commits_to_a_draft_batch(fixture: Fixture) -> None:
     assert all(asset.uri.startswith("video-import:") for asset in assets)
     assert all(asset.ingested_at is not None for asset in assets)
     assert all(asset.source_id == session.source_id for asset in assets)
+    assert all(asset.thumbnail_hash is not None for asset in assets)
+    assert {asset.group_label for asset in assets} == {None}
 
 
-def test_the_committed_batch_takes_the_requested_name(fixture: Fixture) -> None:
-    import_id = fixture.start(batch_name="  Night drive  ")
+def test_a_requested_name_and_a_group_label_land_on_the_batch_and_on_every_frame(
+    fixture: Fixture,
+) -> None:
+    import_id = fixture.start(batch_name="  Night drive  ", group_label="  drive-1  ")
     fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
     assert fixture.imports.commit(import_id).name == "Night drive"
 
-
-def test_an_unnamed_session_falls_back_to_the_source_name(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    assert fixture.imports.commit(import_id).name == "clip.webm"
+    assets = fixture.ingest.assets(fixture.project.id)
+    assert len(assets) == 3
+    assert {asset.group_label for asset in assets} == {"drive-1"}
 
 
 def test_a_session_aimed_at_a_draft_commits_into_it_rather_than_making_one(
@@ -1205,37 +1065,11 @@ def test_committing_twice_answers_the_same_batch_and_writes_nothing(fixture: Fix
     assert second.asset_ids == first.asset_ids
     assert len(fixture.batches.list(fixture.project.id)) == 1
     assert len(fixture.ingest.assets(fixture.project.id)) == 3
-
-
-def test_identical_frames_at_two_ordinals_collapse_into_one_asset(fixture: Fixture) -> None:
-    """A static shot genuinely yields the same image twice; content addressing says so."""
-    import_id = fixture.start()
-    fixture.imports.append_frames(
-        import_id, [_frame(0, seed=9), _frame(1, seed=9), _frame(2, seed=4)]
-    )
-    batch = fixture.imports.commit(import_id)
-    assert len(batch.asset_ids) == 2
-    assert len(fixture.ingest.assets(fixture.project.id)) == 2
-
-
-def test_a_declared_group_label_lands_on_every_frame_the_commit_creates(
-    fixture: Fixture,
-) -> None:
-    import_id = fixture.start(group_label="  drive-1  ")
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    fixture.imports.commit(import_id)
-
-    assets = fixture.ingest.assets(fixture.project.id)
-    assert len(assets) == 3
-    assert {asset.group_label for asset in assets} == {"drive-1"}
-
-
-def test_a_clip_declares_no_group_unless_it_is_told_one(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    fixture.imports.commit(import_id)
-
-    assert {a.group_label for a in fixture.ingest.assets(fixture.project.id)} == {None}
+    assert [o.position for o in _occurrences(fixture, import_id)] == [0, 1, 2]
+    with pytest.raises(VideoImportNotOpen):
+        fixture.imports.append_frames(import_id, [_frame(0)])
+    with pytest.raises(VideoImportNotOpen):
+        fixture.imports.abort(import_id)
 
 
 def test_a_frame_the_project_already_holds_keeps_the_group_it_arrived_with(
@@ -1252,29 +1086,6 @@ def test_a_frame_the_project_already_holds_keeps_the_group_it_arrived_with(
         (asset.group_label or "") for asset in fixture.ingest.assets(fixture.project.id)
     )
     assert labels == ["clip-a", "clip-a", "clip-a", "clip-b", "clip-b"]
-
-
-def test_a_blank_group_label_is_refused_before_a_session_opens(fixture: Fixture) -> None:
-    with pytest.raises(InvalidName):
-        fixture.start(group_label="   ")
-
-
-def test_a_thumbnail_is_cached_for_every_frame(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    fixture.imports.commit(import_id)
-    assets = fixture.ingest.assets(fixture.project.id)
-    assert all(asset.thumbnail_hash is not None for asset in assets)
-
-
-def test_a_committed_session_refuses_more_frames_and_refuses_to_abort(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    fixture.imports.commit(import_id)
-    with pytest.raises(VideoImportNotOpen):
-        fixture.imports.append_frames(import_id, [_frame(0)])
-    with pytest.raises(VideoImportNotOpen):
-        fixture.imports.abort(import_id)
 
 
 def test_two_projects_commit_into_their_own_batches(tmp_path: Path) -> None:
@@ -1319,6 +1130,7 @@ def test_identical_frames_at_two_ordinals_are_two_occurrences_of_one_asset(
     assert [o.position for o in occurrences] == [0, 1, 2]
     assert occurrences[0].asset_id == occurrences[1].asset_id != occurrences[2].asset_id
     assert batch.asset_ids == [occurrences[0].asset_id, occurrences[2].asset_id]
+    assert len(fixture.ingest.assets(fixture.project.id)) == 2
 
 
 def test_a_selection_with_gaps_holds_only_its_own_positions(fixture: Fixture) -> None:
@@ -1362,14 +1174,6 @@ def test_two_imports_of_one_clip_are_two_sequences_over_the_same_assets(
     assert second_batch.asset_ids == first_batch.asset_ids
     first_source = fixture.imports.get(first).source_id
     assert {a.source_id for a in fixture.ingest.assets(fixture.project.id)} == {first_source}
-
-
-def test_committing_twice_writes_no_second_set_of_occurrences(fixture: Fixture) -> None:
-    import_id = fixture.start()
-    fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    fixture.imports.commit(import_id)
-    fixture.imports.commit(import_id)
-    assert [o.position for o in _occurrences(fixture, import_id)] == [0, 1, 2]
 
 
 def test_a_refused_claim_rolls_its_occurrences_back_and_the_retry_writes_them_once(

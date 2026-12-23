@@ -188,18 +188,14 @@ def an_unloadable() -> _Unloadable:
     return _Unloadable(MODEL_ID, REVISION, device="cpu", precision=None)
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [
+def test_the_runner_refuses_any_prompt_before_loading() -> None:
+    for prompt in [
         TextPrompt(phrases=("wall",)),
         PointPrompt(positive=((1.0, 1.0),)),
         ClassListPrompt(classes=("wall",)),
-    ],
-    ids=["text", "points", "classes"],
-)
-def test_the_runner_refuses_any_prompt_before_loading(prompt: Prompt) -> None:
-    with pytest.raises(UnsupportedPrompt, match="from nothing"):
-        list(an_unloadable().estimate_depth(a_request(prompt)))
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="from nothing"):
+            list(an_unloadable().estimate_depth(a_request(prompt)))
 
 
 def test_the_runner_refuses_another_task_before_loading() -> None:
@@ -207,19 +203,15 @@ def test_the_runner_refuses_another_task_before_loading() -> None:
         list(an_unloadable().estimate_depth(a_request(task=Task.SEMANTIC)))
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
+def test_a_config_without_metric_bins_is_not_run() -> None:
+    for config in [
         {"model_type": "dpt", "min_depth": 0.001, "max_depth": 10.0},
         {"model_type": TIPSV2_DPT_FAMILY, "min_depth": 0.0, "max_depth": 10.0},
         {"model_type": TIPSV2_DPT_FAMILY, "min_depth": 5.0, "max_depth": 1.0},
         {"model_type": TIPSV2_DPT_FAMILY},
-    ],
-    ids=["another-type", "zero-floor", "inverted", "no-bins"],
-)
-def test_a_config_without_metric_bins_is_not_run(config: dict[str, Any]) -> None:
-    with pytest.raises(InferenceConnectionNotRunnable):
-        tipsv2.require_depth_checkpoint(SimpleNamespace(**config), model_ref="m@r")
+    ]:
+        with pytest.raises(InferenceConnectionNotRunnable):
+            tipsv2.require_depth_checkpoint(SimpleNamespace(**config), model_ref="m@r")
 
 
 # --- the forward pass ------------------------------------------------------------------

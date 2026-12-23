@@ -39,10 +39,16 @@ def test_entry_expiring_today_still_holds() -> None:
     assert exc.problems([_entry(expires=TODAY)], TODAY) == []
 
 
-@pytest.mark.parametrize("missing", ["id", "scope", "owner", "reason", "expires"])
-def test_missing_field_fails(missing: str) -> None:
-    found = exc.problems([_entry(**{missing: None})], TODAY)
-    assert any(f"missing {missing}" in line for line in found)
+def test_missing_field_fails() -> None:
+    for missing in [
+        "id",
+        "scope",
+        "owner",
+        "reason",
+        "expires",
+    ]:
+        found = exc.problems([_entry(**{missing: None})], TODAY)
+        assert any(f"missing {missing}" in line for line in found)
 
 
 def test_blank_owner_fails() -> None:
@@ -101,10 +107,14 @@ def test_the_committed_file_is_valid_today() -> None:
 PACKAGES = {"nvidia-cublas", "nvidia-nccl-cu13", "fsspec", "@scope/pkg"}
 
 
-@pytest.mark.parametrize("ident", ["*", "**", "-*"])
-def test_licence_wildcard_must_not_excuse_everything(ident: str) -> None:
-    found = exc.problems([_entry(scope="licence", id=ident)], TODAY, PACKAGES)
-    assert found
+def test_licence_wildcard_must_not_excuse_everything() -> None:
+    for ident in [
+        "*",
+        "**",
+        "-*",
+    ]:
+        found = exc.problems([_entry(scope="licence", id=ident)], TODAY, PACKAGES)
+        assert found
 
 
 def test_licence_glob_must_match_a_locked_package() -> None:
@@ -114,30 +124,24 @@ def test_licence_glob_must_match_a_locked_package() -> None:
     assert any("matches no locked package" in line for line in found)
 
 
-@pytest.mark.parametrize(
-    ("scope", "ident"),
-    [
+def test_id_format_is_checked_per_scope() -> None:
+    for scope, ident in [
         ("pip-audit", "not an id"),
         ("pip-audit", "GHSA-aaaa-bbbb-cccc"),
         ("pnpm-audit", "CVE-2024-12345"),
         ("secret", "just-a-fingerprint"),
-    ],
-)
-def test_id_format_is_checked_per_scope(scope: str, ident: str) -> None:
-    assert exc.problems([_entry(scope=scope, id=ident)], TODAY, PACKAGES)
+    ]:
+        assert exc.problems([_entry(scope=scope, id=ident)], TODAY, PACKAGES)
 
 
-@pytest.mark.parametrize(
-    ("scope", "ident"),
-    [
+def test_well_formed_ids_pass() -> None:
+    for scope, ident in [
         ("pip-audit", "PYSEC-2024-12"),
         ("pip-audit", "CVE-2024-12345"),
         ("pnpm-audit", "GHSA-2222-3333-4444"),
         ("secret", "c367f3be50dbc65a634ab4985f296412f3080c9e:a/b.py:generic-api-key:587"),
-    ],
-)
-def test_well_formed_ids_pass(scope: str, ident: str) -> None:
-    assert exc.problems([_entry(scope=scope, id=ident)], TODAY, PACKAGES) == []
+    ]:
+        assert exc.problems([_entry(scope=scope, id=ident)], TODAY, PACKAGES) == []
 
 
 def test_locked_packages_reads_both_lockfiles() -> None:

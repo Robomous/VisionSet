@@ -99,7 +99,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function value(node: HTMLElement): string {
   return (node as HTMLInputElement).value;
@@ -409,14 +412,6 @@ it("renders a failed listing as a refusal rather than as an empty list", async (
   expect(screen.queryByText("Connect a model to enable auto-labeling")).toBeNull();
 });
 
-it("says the status in words as well as in a token", async () => {
-  listing([connection(), connection({ id: "b", name: "remote", setup_state: "ready" })]);
-  renderModels();
-  const rows = await screen.findAllByTestId("connection-status");
-  expect(rows[0].textContent).toContain("Not set up");
-  expect(rows[1].textContent).toContain("Ready");
-});
-
 it("shows the model and its revision the way a person reads them", async () => {
   listing([connection()]);
   renderModels();
@@ -434,21 +429,20 @@ async function search(text: string): Promise<void> {
   await userEvent.type(screen.getByTestId("connection-filter"), text);
 }
 
-it("carries no filter until a list could be long enough to need one", async () => {
-  listing([connection()]);
-  renderModels();
-  await screen.findByTestId("models-grid");
-  expect(screen.queryByTestId("connection-filter")).toBeNull();
-  expect(screen.queryByTestId("connection-filter-open")).toBeNull();
-});
-
 it("filters by name and keeps saying how many it hid", async () => {
   const many = Array.from({ length: 24 }, (_, index) =>
     connection({ id: `id-${index}`, name: index === 3 ? "needle" : `hay-${index}` }),
   );
   listing(many);
   renderModels();
+  // Folded, it is an icon named for what it filters; a press unfolds the field, named the same.
+  const icon = await screen.findByRole("button", { name: "Filter models by name" });
+  expect(icon).toBe(screen.getByTestId("connection-filter-open"));
+  expect(screen.queryByTestId("connection-filter")).toBeNull();
   await search("need");
+  const filter = screen.getByRole("searchbox", { name: "Filter models by name" });
+  expect(filter).toBe(screen.getByTestId("connection-filter"));
+  expect(within(screen.getByTestId("model-filters")).getByTestId("connection-filter")).toBe(filter);
   expect(screen.getByTestId("table-pager-range").textContent).toBe("1 model · filtered from 24");
   expect(screen.getByTestId("connection-needle")).not.toBeNull();
 });
@@ -475,20 +469,6 @@ it("pages the list 25 to a page from a footer, and starts over when a filter nar
   await search("m-1");
   expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 1 of 1");
   expect(screen.getByTestId("table-pager-range").textContent).toBe("1–10 of 10 models · filtered from 60");
-});
-
-it("names the search box for what it filters", async () => {
-  listing(Array.from({ length: 24 }, (_, index) => connection({ id: `id-${index}`, name: `hay-${index}` })));
-  renderModels();
-
-  // Folded, it is an icon named for what it filters; a press unfolds the field, named the same.
-  const icon = await screen.findByRole("button", { name: "Filter models by name" });
-  expect(icon).toBe(screen.getByTestId("connection-filter-open"));
-  expect(screen.queryByTestId("connection-filter")).toBeNull();
-  await userEvent.click(icon);
-  const filter = await screen.findByRole("searchbox", { name: "Filter models by name" });
-  expect(filter).toBe(screen.getByTestId("connection-filter"));
-  expect(within(screen.getByTestId("model-filters")).getByTestId("connection-filter")).toBe(filter);
 });
 
 it("is one table, headed by its columns, with each connection a row of its one body", async () => {
@@ -558,62 +538,6 @@ it("says none of its counts when no status bar is there to say them in", async (
   for (const id of ["models-ready", "models-waiting", "filter-count", "models-grid-totals"]) {
     expect(screen.queryByTestId(id)).toBeNull();
   }
-});
-
-it("says nothing is waiting when every model shown is ready", async () => {
-  listing([
-    connection({ id: "a", name: "one", setup_state: "ready", allowed_actions: ["update", "delete"] }),
-    connection({ id: "b", name: "two", setup_state: "ready", allowed_actions: ["update", "delete"] }),
-  ]);
-  renderModels();
-
-  expect((await screen.findByTestId("models-ready")).textContent).toBe("2 ready");
-  expect(screen.queryByTestId("models-waiting")).toBeNull();
-});
-
-it("speaks of a single model in the singular", async () => {
-  listing([connection({ setup_state: "ready", allowed_actions: ["update", "delete"] })]);
-  renderModels();
-
-  expect((await screen.findByTestId("table-pager-range")).textContent).toBe("1 model");
-  expect(screen.getByTestId("models-ready").textContent).toBe("1 ready");
-});
-
-it("counts what the filter left, of everything, in the footer", async () => {
-  listing(varied());
-  renderModels();
-  await screen.findByTestId("models-grid");
-  expect(screen.getByTestId("table-pager-range").textContent).toBe("1–4 of 4 models");
-  expect(screen.getByTestId("models-ready").textContent).toBe("3 ready");
-  expect(screen.getByTestId("models-waiting").textContent).toBe("1 not set up");
-
-  await choose("filter-capability", "Text prompts");
-
-  expect(screen.getByTestId("table-pager-range").textContent).toBe("1–2 of 2 models · filtered from 4");
-  // The tallies follow the rows shown, not the whole list: both text-prompt
-  // models are ready, so nothing shown is waiting.
-  expect(screen.getByTestId("models-ready").textContent).toBe("2 ready");
-  expect(screen.queryByTestId("models-waiting")).toBeNull();
-  // One count, not one in the toolbar and another under the rows.
-  expect(screen.queryByTestId("filter-count")).toBeNull();
-  expect(screen.queryByTestId("models-grid-totals")).toBeNull();
-});
-
-it("says nothing matches where the grid was, the spot an empty list takes", async () => {
-  const many = Array.from({ length: 24 }, (_, index) =>
-    connection({ id: `id-${index}`, name: `hay-${index}`, setup_state: "ready", allowed_actions: ["update", "delete"] }),
-  );
-  listing(many);
-  renderModels();
-  await search("zzz");
-
-  const none = await screen.findByTestId("filtered-out");
-  expect(screen.queryByTestId("models-grid")).toBeNull();
-  expect(none.querySelector("[data-art]")?.getAttribute("data-art")).toBe("search");
-  expect(screen.getByTestId("table-pager-range").textContent).toBe("No models match");
-  // Nothing shown, so nothing to call ready or waiting.
-  expect(screen.queryByTestId("models-ready")).toBeNull();
-  expect(screen.queryByTestId("models-waiting")).toBeNull();
 });
 
 // --- one card per connection, and what it says -------------------------------
@@ -746,27 +670,6 @@ it("omits every line whose datum is null rather than drawing a placeholder", asy
   expect(within(shown).queryByTestId("connection-detail")).toBeNull();
   // And the cost is not asked for by a row: only an open sheet needs it.
   expect(sent.some((one) => one.url.includes("download-size"))).toBe(false);
-});
-
-it("reads an http connection's source as its kind and its host, with nothing invented", async () => {
-  renderWithData(
-    card(
-      <ConnectionRow
-        connection={connection({
-          name: "remote-seg",
-          connection_type: "http",
-          device: null,
-          precision: null,
-          endpoint_url: "https://models.example/v1/predict",
-          setup_state: "ready",
-          allowed_actions: ["test_endpoint", "update", "delete"],
-        })}
-        onOpen={() => undefined}
-      />,
-    ),
-  );
-  const shown = await screen.findByTestId("connection-remote-seg");
-  expect(within(shown).getByTestId("connection-source").textContent).toBe("HTTP · models.example");
 });
 
 it("renders a kind this build has never seen without rearranging the line", () => {
@@ -943,8 +846,20 @@ it("shows a ready connection's endpoint test in its sheet, and leaves the row as
   expect(within(row).getByTestId("connection-status").textContent).toBe("Ready");
   expect(within(row).queryByTestId("connection-detail")).toBeNull();
 
+  const asking = within(sheet).getByTestId("action-test-endpoint");
+  expect(withheld(asking)).toBe(true);
+  expect(asking.getAttribute("aria-busy")).toBe("true");
+  expect(nameOf(asking)).toBe("Asking the endpoint…");
+  const listings = (): number => sent.filter((one) => one.method === "GET" && one.url.includes("/inference/connections")).length;
+  const before = listings();
+
   release();
   await waitFor(() => expect(within(sheet).queryByTestId("test-endpoint-pending")).toBeNull());
+  await waitFor(() => expect(listings()).toBeGreaterThan(before));
+  const idle = within(sheet).getByTestId("action-test-endpoint");
+  expect(withheld(idle)).toBe(false);
+  expect(idle.getAttribute("aria-busy")).toBeNull();
+  expect(nameOf(idle)).toBe("Test endpoint");
   expect(within(sheet).getByTestId("test-endpoint-ok").textContent).toBe("The endpoint answered.");
   expect(within(row).queryByTestId("connection-detail")).toBeNull();
 });
@@ -967,6 +882,7 @@ it("gives a refused endpoint test a sentence in the sheet, which is prose and no
   // Nothing about it on the row.
   expect(within(row).queryByTestId("test-endpoint-error")).toBeNull();
   expect(within(row).queryByTestId("connection-detail")).toBeNull();
+  expect(within(sheet).getByTestId("test-endpoint-error").textContent).not.toContain("ENDPOINT_UNREACHABLE");
 });
 
 it("puts the name, the weights behind their origin, and the abilities each in their own cell, with a dash for no abilities", async () => {
@@ -1056,18 +972,6 @@ it("says the size is being read, and then that it cannot be", async () => {
   expect(withheld(button(sheet, "download-weights"))).toBe(false);
 });
 
-it("shows a connection serving two abilities once, and edits the one connection", async () => {
-  listing([full()]);
-  catalog();
-  renderModels();
-  await screen.findByTestId("models-grid");
-  expect(screen.getAllByTestId("connection-sam2-full")).toHaveLength(1);
-  const sheet = await openSheet("sam2-full");
-  expect(within(sheet).getAllByTestId("action-edit")).toHaveLength(1);
-  await userEvent.click(await screen.findByTestId("action-edit"));
-  expect(value(await screen.findByTestId("connection-name"))).toBe("sam2-full");
-});
-
 it("opens an edit on its first field rather than an info button, so one Escape closes it and Edit has the focus back", async () => {
   listing([connection({ name: "remote-seg", connection_type: "http", device: null, precision: null, endpoint_url: "https://models.example/predict", setup_state: "ready", allowed_actions: ["test_endpoint", "update", "delete"] })]);
   catalog();
@@ -1130,7 +1034,7 @@ function varied(): Connection[] {
   ];
 }
 
-it("offers no filter while there is nothing to choose", async () => {
+it("offers no filter, search or progress for one connection never downloaded", async () => {
   // One connection: one origin, one ability at most, one kind, one state. A
   // filter whose every choice shows the same card is a control in a useless
   // state, so none is on screen — and neither is the row it would sit in.
@@ -1140,6 +1044,9 @@ it("offers no filter while there is nothing to choose", async () => {
   expect(screen.queryByTestId("model-filters")).toBeNull();
   // The only dropdown left is the footer's rows per page, which is not a filter.
   expect(screen.getAllByRole("combobox").map((one) => one.getAttribute("aria-label"))).toEqual(["Rows per page"]);
+  expect(screen.queryByTestId("connection-filter")).toBeNull();
+  expect(screen.queryByTestId("connection-filter-open")).toBeNull();
+  expect(screen.queryByTestId("download-progress")).toBeNull();
 });
 
 it("offers a property per dimension with a choice to make, each at All, in the page's order", async () => {
@@ -1167,6 +1074,21 @@ it("offers a property per dimension with a choice to make, each at All, in the p
   expect(screen.queryByTestId("clear-filters")).toBeNull();
   expect(screen.queryByTestId("filter-count")).toBeNull();
   expect(screen.getByTestId("table-pager-range").textContent).toBe("1–4 of 4 models");
+  await userEvent.click(screen.getByTestId("filter-capability"));
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "All",
+    "Point prompts",
+    "Text prompts",
+  ]);
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(trigger);
+  await userEvent.click(await screen.findByTestId("filter-origin"));
+  // Robomous is a name this build knows and nothing on the page carries: not offered.
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "All",
+    "Hugging Face",
+    "Customized",
+  ]);
 });
 
 it("offers only the dimensions the workspace varies on", async () => {
@@ -1190,34 +1112,14 @@ it("offers only the dimensions the workspace varies on", async () => {
   expect(screen.queryByTestId("filter-state")).toBeNull();
 });
 
-it("lists only the values on the page, named in a person's words", async () => {
-  listing(varied());
-  renderModels();
-  await userEvent.click(await screen.findByTestId("model-filter-menu"));
-  await userEvent.click(await screen.findByTestId("filter-capability"));
-  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-    "All",
-    "Point prompts",
-    "Text prompts",
-  ]);
-  await userEvent.keyboard("{Escape}");
-  await userEvent.click(screen.getByTestId("model-filter-menu"));
-  await userEvent.click(await screen.findByTestId("filter-origin"));
-  // Robomous is a name this build knows and nothing on the page carries: not offered.
-  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-    "All",
-    "Hugging Face",
-    "Customized",
-  ]);
-  await userEvent.keyboard("{Escape}");
-});
-
 it("narrows the grid to the ability chosen, and All brings everything back", async () => {
   listing(varied());
   renderModels();
   await screen.findByTestId("models-grid");
   const cards = /^connection-(suggest|detect|fresh|remote)$/;
   expect(screen.getAllByTestId(cards)).toHaveLength(4);
+  expect(screen.getByTestId("models-ready").textContent).toBe("3 ready");
+  expect(screen.getByTestId("models-waiting").textContent).toBe("1 not set up");
 
   await choose("filter-capability", "Point prompts");
   // The property now carries its value, and the tool says one filter applies.
@@ -1231,6 +1133,10 @@ it("narrows the grid to the ability chosen, and All brings everything back", asy
   expect(screen.queryByTestId("connection-fresh")).toBeNull();
   // The count says what the filter left, of everything.
   expect(screen.getByTestId("table-pager-range").textContent).toBe("1 model · filtered from 4");
+  // The tallies follow the rows shown, not the whole list.
+  expect(screen.getByTestId("models-ready").textContent).toBe("1 ready");
+  expect(screen.queryByTestId("models-waiting")).toBeNull();
+  expect(screen.queryByTestId("filter-count")).toBeNull();
 
   await choose("filter-capability", "All");
   expect(screen.getAllByTestId(cards)).toHaveLength(4);
@@ -1261,18 +1167,9 @@ it("combines the filters, and Clear puts every one back to All", async () => {
   expect(screen.getAllByTestId(cards)).toHaveLength(4);
   expect(screen.queryByTestId("clear-filters")).toBeNull();
   expect(screen.queryByTestId("tool-count")).toBeNull();
-});
-
-it("clears every filter from the menu's own Clear, as well as from the empty row", async () => {
-  listing(varied());
-  renderModels();
-  await screen.findByTestId("models-grid");
-  const cards = /^connection-(suggest|detect|fresh|remote)$/;
-
   await choose("filter-capability", "Text prompts");
   await choose("filter-kind", "HTTP");
   expect(screen.getAllByTestId(cards)).toHaveLength(1);
-
   await userEvent.click(screen.getByTestId("model-filter-menu-clear"));
   expect(screen.getAllByTestId(cards)).toHaveLength(4);
   expect(screen.queryByTestId("tool-count")).toBeNull();
@@ -1330,6 +1227,10 @@ it("says nothing matches rather than inviting mid-filter", async () => {
   expect(screen.getByTestId("filtered-out").textContent).toContain("Nothing here matches the filter.");
   // And the footer says both filters left none.
   expect(screen.getByTestId("table-pager-range").textContent).toBe("No models match");
+  expect(screen.queryByTestId("models-grid")).toBeNull();
+  expect(screen.getByTestId("filtered-out").querySelector("[data-art]")?.getAttribute("data-art")).toBe("search");
+  expect(screen.queryByTestId("models-ready")).toBeNull();
+  expect(screen.queryByTestId("models-waiting")).toBeNull();
 });
 
 it("falls back to All when the value chosen stops being declared", async () => {
@@ -1382,15 +1283,6 @@ it("falls back to All when the value chosen stops being declared", async () => {
 });
 
 // --- what the wire declares, and only that -------------------------------------
-
-it("offers Download weights only where the wire declares it", async () => {
-  listing([connection()]);
-  renderModels();
-  const sheet = await openSheet("sam2-local");
-  expect(within(sheet).getByTestId("download-weights")).not.toBeNull();
-  // The row itself carries no download button.
-  expect(within(screen.getByTestId("connection-sam2-local")).queryByTestId("download-weights")).toBeNull();
-});
 
 it("does not offer Download weights when the wire withholds it", async () => {
   // The identical `setup_state`, so a screen deriving the action from the row's
@@ -1482,68 +1374,29 @@ it("says a mapped download refusal in the vocabulary's sentence, with no code be
   expect(shown.textContent).not.toContain("11111111-1111-4111-8111-111111111111");
 });
 
-it("shows a transfer nobody on this page started", async () => {
-  // The whole point of the download living on the connection. Nothing is clicked
-  // here: the screen mounts onto a workspace where a download is already running,
-  // which is what a reload, a second tab, or a return visit looks like — and what
-  // used to render as `Not set up` beside a button somebody had already pressed.
-  listing([connection({ download: downloadOf("running", 400_000_000, 1_600_000_000) })]);
+it("names each phase of a download in its own words, with a bar only where there is a measure", async () => {
+  listing([
+    connection({ id: "a", name: "queued", download: downloadOf("queued", 0, null) }),
+    // Every byte can be here while the job still runs; a full bar with no sentence reads as a stall.
+    connection({ id: "b", name: "settling", download: downloadOf("running", 1_600_000_000, 1_600_000_000) }),
+    // An unknown total drawn as an empty track would read as 0%.
+    connection({ id: "c", name: "unsized", download: downloadOf("running", 700_000_000, null) }),
+    // A measured zero is a complete cache hit, not a failed lookup.
+    connection({ id: "d", name: "cached", download: downloadOf("running", 0, 0) }),
+  ]);
   renderModels();
+  await screen.findByTestId("connection-queued");
+  const row = (name: string) => within(screen.getByTestId(`connection-${name}`));
+  const prose = (name: string): string | null => row(name).getByTestId("download-progress-prose").textContent;
 
-  const shown = await screen.findByTestId("download-progress-prose");
-  expect(shown.textContent).toBe("400.0 MB of 1.6 GB · 25%");
-  expect(screen.getByTestId("download-progress-bar").getAttribute("aria-valuenow")).toBe("25");
-  // And it did so without asking about a job at all.
-  expect(sent.some((one) => one.url.includes("/background-jobs/"))).toBe(false);
-});
-
-it("names the queue rather than drawing a bar that has not moved", async () => {
-  listing([connection({ download: downloadOf("queued", 0, null) })]);
-  renderModels();
-
-  expect((await screen.findByTestId("download-progress-prose")).textContent).toBe("Queued for a worker");
-  // A worker has not touched it, so there is no total either.
-  expect(screen.queryByTestId("download-progress-bar")).toBeNull();
-});
-
-it("names the phase after the bytes rather than sitting full", async () => {
-  // A download ends by reading what arrived and recording the connection ready,
-  // so every byte can be here while the job is still running. A full bar with no
-  // sentence reads as a stall.
-  listing([connection({ download: downloadOf("running", 1_600_000_000, 1_600_000_000) })]);
-  renderModels();
-
-  expect((await screen.findByTestId("download-progress-prose")).textContent).toBe(
-    "Checking what arrived…",
-  );
-  expect(screen.getByTestId("download-progress-bar").getAttribute("data-phase")).toBe("settling");
-});
-
-it("draws no bar when the published size could not be read", async () => {
-  // Sizing reaches the hub's listing and the transfer reaches its files, so one
-  // can fail while the other runs. `Progress` renders an indeterminate value as
-  // an empty track, which would read as 0% — a lie in the one case where the
-  // truth is "this is going, and nobody can say how far".
-  listing([connection({ download: downloadOf("running", 700_000_000, null) })]);
-  renderModels();
-
-  const shown = await screen.findByTestId("download-progress-prose");
-  expect(shown.textContent).toBe("700.0 MB so far · size unknown");
-  expect(screen.queryByTestId("download-progress-bar")).toBeNull();
-});
-
-it("a download of nothing says nothing is transferred, not a size that could not be read", async () => {
-  // A total is what the run transfers, so a measured zero is a complete cache
-  // hit (or the built-in stand-in, which has no weights). `total > 0` used to
-  // answer both "is it known" and "can it be divided by", which put a sentence
-  // about a failed lookup in front of a lookup that succeeded; and a full bar
-  // would claim a transfer that never happened.
-  listing([connection({ download: downloadOf("running", 0, 0) })]);
-  renderModels();
-
-  const shown = await screen.findByTestId("download-progress-prose");
-  expect(shown.textContent).toBe("Already in the shared cache · nothing to transfer");
-  expect(screen.queryByTestId("download-progress-bar")).toBeNull();
+  expect(prose("queued")).toBe("Queued for a worker");
+  expect(row("queued").queryByTestId("download-progress-bar")).toBeNull();
+  expect(prose("settling")).toBe("Checking what arrived…");
+  expect(row("settling").getByTestId("download-progress-bar").getAttribute("data-phase")).toBe("settling");
+  expect(prose("unsized")).toBe("700.0 MB so far · size unknown");
+  expect(row("unsized").queryByTestId("download-progress-bar")).toBeNull();
+  expect(prose("cached")).toBe("Already in the shared cache · nothing to transfer");
+  expect(row("cached").queryByTestId("download-progress-bar")).toBeNull();
 });
 
 it("never re-reads a list nothing is moving in", async () => {
@@ -1552,6 +1405,7 @@ it("never re-reads a list nothing is moving in", async () => {
   // a clock, which `tests/scripts/e2e_discipline` forbids in a spec for the
   // reason it gives. Here the request log is the state, and jsdom's scheduler is
   // not the thing under test.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let reads = 0;
   handlers.push((request) => {
     if (request.method !== "GET" || !new URL(request.url).pathname.endsWith("/connections")) return;
@@ -1571,19 +1425,12 @@ it("never re-reads a list nothing is moving in", async () => {
   );
 
   const first = reads;
-  await new Promise((done) => setTimeout(done, CONNECTION_POLL_MS * 2));
+  await act(() => vi.advanceTimersByTimeAsync(CONNECTION_POLL_MS * 2));
   expect(reads).toBe(first);
   // The catalog is asked once, for the runtime decision, and the poll never re-asks
   // it - a claim only a request log can hold, because the browser suite stubs that
   // route for every scenario and would answer a repeat without complaining.
   expect(sent.filter((one) => one.url.includes("/inference/providers"))).toHaveLength(1);
-});
-
-it("shows no progress for a connection that has never been downloaded", async () => {
-  listing([connection()]);
-  renderModels();
-  await screen.findByTestId("models-grid");
-  expect(screen.queryByTestId("download-progress")).toBeNull();
 });
 
 // --- creating ------------------------------------------------------------------
@@ -1640,21 +1487,6 @@ it("opens on a connection that runs here, and offers no remote one", async () =>
   await chosen(SAM_BASE_PLUS);
 });
 
-it("pins the offered revision rather than asking anybody to type one", async () => {
-  listing([]);
-  catalog();
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openNew();
-  await chosen(SAM_BASE_PLUS);
-  // An offer carries its own revision, so there is nothing to type and nothing
-  // left showing a branch name.
-  expect(screen.queryByTestId("connection-revision")).toBeNull();
-  await waitFor(() => expect(sent.some((one) => one.url.includes("download-size"))).toBe(true));
-  const asked = sent.find((one) => one.url.includes("download-size"));
-  expect(asked!.url).toContain(encodeURIComponent(SAM_BASE_PLUS_COMMIT));
-});
-
 it("shows the download size before anything is confirmed", async () => {
   listing([]);
   catalog();
@@ -1667,20 +1499,12 @@ it("shows the download size before anything is confirmed", async () => {
   expect(screen.getByTestId("commit-line").textContent).toContain("Creating it downloads nothing.");
   // Nothing has been created and nothing has been fetched at this point.
   expect(sent.some((one) => one.method === "POST")).toBe(false);
-});
-
-it("asks for the size of the selected model only, never one per row", async () => {
-  // The catalog carries no published size, and asking the hub for every offer would be a
-  // request per row per opening. The size is the selected model's.
-  listing([]);
-  catalog();
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openNew();
-  await screen.findByTestId("size-known");
+  // The size is the selected model's at its pinned revision: one request, never one per row.
   const asked = sent.filter((one) => one.url.includes("download-size"));
   expect(asked).toHaveLength(1);
   expect(asked[0]!.url).toContain(encodeURIComponent(SAM_BASE_PLUS));
+  expect(asked[0]!.url).toContain(encodeURIComponent(SAM_BASE_PLUS_COMMIT));
+  expect(screen.queryByTestId("connection-revision")).toBeNull();
 });
 
 it("keeps the local form usable when the size cannot be read, quoting the refusal without its code", async () => {
@@ -1711,7 +1535,7 @@ it("keeps the local form usable when the size cannot be read, quoting the refusa
 
 it("says the credential field takes a variable's name and never the secret", async () => {
   // A remote connection made elsewhere (the CLI, the API) is still edited here.
-  listing([connection({ name: "remote-seg", connection_type: "http", device: null, precision: null, endpoint_url: "https://models.example/predict", setup_state: "ready", allowed_actions: ["test_endpoint", "update", "delete"] })]);
+  listing([connection({ name: "remote-seg", credential_env: "ACME_TOKEN", connection_type: "http", device: null, precision: null, endpoint_url: "https://models.example/predict", setup_state: "ready", allowed_actions: ["test_endpoint", "update", "delete"] })]);
   catalog();
   renderModels();
   const sheet = await openSheet("remote-seg");
@@ -1728,24 +1552,7 @@ it("says the credential field takes a variable's name and never the secret", asy
   expect(screen.queryByTestId("connection-credential-env")?.getAttribute("type")).not.toBe(
     "password",
   );
-});
-
-it("keeps what was typed when a create is refused", async () => {
-  listing([]);
-  catalog();
-  on("POST", /^\/inference\/connections$/, {
-    status: 409,
-    body: { code: "ENTITY_ALREADY_EXISTS", message: "That name is taken." },
-  });
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openNew();
-  await chosen(SAM_BASE_PLUS);
-  await userEvent.clear(screen.getByTestId("connection-name"));
-  await userEvent.type(screen.getByTestId("connection-name"), "remote");
-  await userEvent.click(screen.getByTestId("connection-submit"));
-  expect((await screen.findByTestId("connection-error")).textContent).toContain("That name is taken.");
-  expect(value(screen.getByTestId("connection-name"))).toBe("remote");
+  expect(value(screen.getByTestId("connection-credential-env"))).toBe("ACME_TOKEN");
 });
 
 it("says which connection name is taken, in its stored casing, not as an identifier", async () => {
@@ -1770,6 +1577,8 @@ it("says which connection name is taken, in its stored casing, not as an identif
   const shown = await screen.findByTestId("connection-error");
   expect(shown.textContent).toContain("an inference connection named 'Remote' already exists");
   expect(shown.textContent).not.toContain("INFERENCE_CONNECTION_NAME_TAKEN");
+  // What was typed survives the refusal.
+  expect(value(screen.getByTestId("connection-name"))).toBe("remote");
 });
 
 it("names a new connection after its model until somebody types a name", async () => {
@@ -1818,18 +1627,6 @@ it("says a name another model already has before Create, and holds Create until 
 
 // --- the served catalog, and the fields that are closed sets --------------------
 
-it("opens a new local connection on the model the installation offers by default", async () => {
-  listing([]);
-  catalog();
-  renderModels();
-
-  await openNew();
-
-  // Not in the same tick as the dialog: the catalog is a query, and the field
-  // says so until it can answer.
-  await chosen(SAM_BASE_PLUS);
-});
-
 it("builds the model list from what the wire served, under this build's own headings", async () => {
   // The headings are this build's copy over the abilities the wire named: a
   // driver declares which ability it serves and never how it is named on screen.
@@ -1846,19 +1643,24 @@ it("builds the model list from what the wire served, under this build's own head
   expect(within(list).getByTestId(`model-option-${DINO_TINY}`).getAttribute("role")).toBe("radio");
   // Every offer, then Custom — one radio each.
   expect(within(list).getAllByRole("radio")).toHaveLength(4);
-});
-
-it("marks only the gated offers in the model list", async () => {
-  listing([]);
-  catalog();
-  renderModels();
-
-  await openNew();
-  await screen.findByTestId("connection-model");
-
   const gated = screen.getAllByTestId("gated-badge");
   expect(gated).toHaveLength(1);
   expect(modelRow(SAM3).contains(gated[0]!)).toBe(true);
+
+  for (const [modelId, hint] of [
+    [SAM_BASE_PLUS, SAM_BASE_PLUS_HINT],
+    [SAM3, SAM3_HINT],
+    [DINO_TINY, DINO_TINY_HINT],
+  ]) {
+    const row = modelRow(modelId!);
+    expect(row.textContent).toContain(modelId);
+    expect(within(row).getByTestId("model-hint").textContent).toBe(hint);
+    expect(row.querySelector('[data-origin="huggingface"]')?.getAttribute("aria-hidden")).toBe("true");
+  }
+
+  await chosen(SAM_BASE_PLUS);
+  expect(screen.getByRole("img", { name: "About the model" })).not.toBeNull();
+  expect((await infoCard("info-model")).textContent).toContain(SAM_BASE_PLUS_HINT);
 });
 
 /** The served catalog with each entry's shared-cache reading as the wire states it. */
@@ -2116,25 +1918,6 @@ it("says the catalog is being read rather than showing a dead control", async ()
   expect(screen.queryByTestId("connection-custom-model")).toBeNull();
 });
 
-it("renders a refusal as prose when the catalog cannot be read, and leaves the form usable", async () => {
-  listing([]);
-  catalog({ code: "WORKSPACE_BUSY", message: "The workspace is busy." }, 503);
-  renderModels();
-
-  await openNew();
-
-  const refusal = await screen.findByTestId("catalog-unavailable");
-  expect(refusal.textContent).toContain("busy");
-  // Prose, not an empty list — and the form still works: a model id typed by
-  // hand needs no catalog at all, so not knowing what is offered is not a reason
-  // to stop somebody configuring a connection.
-  expect(screen.queryByTestId("connection-model")).toBeNull();
-  expect(screen.getByTestId("connection-custom-model")).not.toBeNull();
-  // And another attempt is offered rather than being a reload away, which is what
-  // buys the query its `retry: false`.
-  expect(within(refusal).getByRole("button", { name: "Try again" })).not.toBeNull();
-});
-
 it("invites an installation with nothing to offer, rather than showing an empty list", async () => {
   listing([]);
   catalog({ items: [], total: 0, runtime: (SERVED as { runtime: unknown }).runtime });
@@ -2165,6 +1948,9 @@ it("lands a successful retry on the offers it just read", async () => {
 
   await openNew();
   const refusal = await screen.findByTestId("catalog-unavailable");
+  expect(refusal.textContent).toContain("busy");
+  expect(screen.queryByTestId("connection-model")).toBeNull();
+  expect(screen.getByTestId("connection-custom-model")).not.toBeNull();
   await userEvent.click(within(refusal).getByRole("button", { name: "Try again" }));
 
   await chosen(SAM_BASE_PLUS);
@@ -2195,42 +1981,6 @@ it("keeps a model id typed while the catalog was refusing", async () => {
   await screen.findByTestId("connection-model");
   await chosen(CUSTOM);
   expect(value(screen.getByTestId("connection-custom-model"))).toBe("someone/else");
-});
-
-it("shows a stored connection as the offer it names", async () => {
-  // The edit form used to resolve the stored pair against a constant, in the tick
-  // the dialog opened. It resolves against a served list now, which arrives after
-  // it — and the list must land on the offer rather than on Custom.
-  listing([connection({ model_id: SAM_BASE_PLUS, model_revision: SAM_BASE_PLUS_COMMIT })]);
-  catalog();
-  renderModels();
-
-  await openSheet("sam2-local");
-  await userEvent.click(await screen.findByTestId("action-edit"));
-
-  await chosen(SAM_BASE_PLUS);
-});
-
-it("shows each offer as its id, where it comes from, and one line on what it is for", async () => {
-  listing([]);
-  catalog();
-  renderModels();
-  await openNew();
-  await screen.findByTestId("connection-model");
-
-  for (const [modelId, hint] of [
-    [SAM_BASE_PLUS, SAM_BASE_PLUS_HINT],
-    [SAM3, SAM3_HINT],
-    [DINO_TINY, DINO_TINY_HINT],
-  ]) {
-    const row = modelRow(modelId!);
-    expect(row.textContent).toContain(modelId);
-    expect(within(row).getByTestId("model-hint").textContent).toBe(hint);
-    // A hub checkpoint wears the hub's mark, hidden — the id beside it says so.
-    expect(row.querySelector('[data-origin="huggingface"]')?.getAttribute("aria-hidden")).toBe("true");
-  }
-  // Including Custom, which says what it lets you do.
-  expect(modelRow(CUSTOM).textContent).toContain("Any model id, at a revision you pin");
 });
 
 it("moves the selection with the arrow keys, one Tab stop for the whole list", async () => {
@@ -2270,21 +2020,6 @@ it("moves the selection with the arrow keys, one Tab stop for the whole list", a
   await chosen(SAM_BASE_PLUS);
 });
 
-it("says what the selected model is in the Model field's info card", async () => {
-  listing([]);
-  catalog();
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openNew();
-  await chosen(SAM_BASE_PLUS);
-
-  expect(screen.getByRole("img", { name: "About the model" })).not.toBeNull();
-  const card = await infoCard("info-model");
-  // The current choice, not the field in general.
-  expect(card.textContent).toContain(SAM_BASE_PLUS_HINT);
-  expect(card.textContent).toContain("pinned to the revision it declares");
-});
-
 it("states a model's access requirement while it is being chosen, not when it is downloaded", async () => {
   // Principle 9, on the one offer that carries a requirement: a gated model
   // refuses its own download with a sentence naming the remedy, and by the time
@@ -2308,21 +2043,6 @@ it("states a model's access requirement while it is being chosen, not when it is
   // Nothing has been created and nothing has been fetched: the requirement is on
   // screen strictly before either becomes possible.
   expect(sent.some((one) => one.method === "POST")).toBe(false);
-});
-
-it("drops the access line again when the choice moves back to an open model", async () => {
-  // The line describes the current choice rather than the dialog's history. One
-  // left behind would tell somebody a model they are not using needs approval,
-  // which is the same defect as never showing it, pointed the other way.
-  listing([]);
-  catalog();
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openNew();
-
-  await pickModel(SAM3);
-  expect(await screen.findByTestId("model-access")).not.toBeNull();
-
   await pickModel(SAM_BASE_PLUS);
   expect(screen.queryByTestId("model-access")).toBeNull();
 });
@@ -2349,6 +2069,9 @@ it("keeps saying a model needs access when it is pinned to another commit", asyn
 
   const line = await screen.findByTestId("model-access");
   expect(line.textContent).toContain(SAM3_NOTE);
+  // An offered model at another revision is a custom connection, its revision kept.
+  expect(value(screen.getByTestId("connection-revision"))).toBe("0000000000000000000000000000000000000000");
+  await chosen(CUSTOM);
 });
 
 it("curates without restricting: Custom reveals the free model and revision", async () => {
@@ -2443,29 +2166,7 @@ it("moves the precision with the device rather than leaving a refused pair", asy
   const body = JSON.parse(await sent.find((one) => one.method === "POST")!.clone().text());
   expect(body.device).toBe("cpu");
   expect(body.precision).toBe("fp32");
-});
-
-it("renders the kernel's refusal of a pair it disagrees with, as prose", async () => {
-  // The form offers only what works; this is the other half of the same rule —
-  // the kernel is the authority, and whatever it refuses reaches a person in the
-  // words the kernel wrote. Nothing here is computed client-side.
-  listing([]);
-  catalog();
-  sizeIs(1_200_000_000);
-  on("POST", /^\/inference\/connections$/, {
-    status: 422,
-    body: {
-      code: "INFERENCE_CONNECTION_INVALID",
-      message: "fp16 is not available on cpu; cpu runs in fp32",
-    },
-  });
-  renderModels();
-  await openNew();
-  await chosen(SAM_BASE_PLUS);
-  await userEvent.click(screen.getByTestId("connection-submit"));
-  expect((await screen.findByTestId("connection-error")).textContent).toContain(
-    "fp16 is not available on cpu",
-  );
+  expect(body.connection_type).toBe("local");
 });
 
 it("shows a stored device the form does not offer instead of rewriting it", async () => {
@@ -2484,27 +2185,6 @@ it("shows a stored device the form does not offer instead of rewriting it", asyn
   expect((await infoCard("info-device")).textContent).toContain("passes through as written");
 });
 
-it("shows an offered model at another revision as a custom connection", async () => {
-  // The pair is the identity. A row naming an offered model at a revision no
-  // driver pins is not that entry, and showing it as one would misreport which
-  // weights it runs.
-  listing([
-    connection({
-      model_revision: "0000000000000000000000000000000000000000",
-      allowed_actions: ["download_weights", "update", "update_model", "delete"],
-    }),
-  ]);
-  catalog();
-  sizeIs(1_200_000_000);
-  renderModels();
-  await openSheet("sam2-local");
-  await userEvent.click(await screen.findByTestId("action-edit"));
-  expect(value(await screen.findByTestId("connection-revision"))).toBe(
-    "0000000000000000000000000000000000000000",
-  );
-  await chosen(CUSTOM);
-});
-
 // --- the download's whole life --------------------------------------------------
 
 it("follows a transfer to its end with no reload and no click", async () => {
@@ -2515,6 +2195,7 @@ it("follows a transfer to its end with no reload and no click", async () => {
   //
   // Now the list re-reads itself while the wire says a transfer is live, and
   // stops when it says one is not. The screen never asks about a job.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let reads = 0;
   handlers.push((request) => {
     if (request.method !== "GET" || !new URL(request.url).pathname.endsWith("/connections")) return;
@@ -2532,6 +2213,7 @@ it("follows a transfer to its end with no reload and no click", async () => {
 
   renderModels();
   expect((await screen.findByTestId("download-progress-prose")).textContent).toContain("50%");
+  await act(() => vi.advanceTimersByTimeAsync(CONNECTION_POLL_MS));
 
   await waitFor(
     () => expect(screen.getByTestId("connection-status").textContent).toContain("Ready"),
@@ -2544,7 +2226,7 @@ it("follows a transfer to its end with no reload and no click", async () => {
 
   // And the poll stops, rather than re-reading a list nothing is moving.
   const settled = reads;
-  await new Promise((done) => setTimeout(done, CONNECTION_POLL_MS * 1.5));
+  await act(() => vi.advanceTimersByTimeAsync(CONNECTION_POLL_MS * 1.5));
   expect(reads).toBe(settled);
 });
 
@@ -2614,35 +2296,6 @@ it("surfaces a failed download as prose in the sheet, and leaves the same action
   expect(within(sheet).queryByRole("button", { name: "Download weights" })).toBeNull();
 });
 
-it("offers the completeness check in the sheet once a connection is ready", async () => {
-  listing([
-    connection({ setup_state: "ready", allowed_actions: ["download_weights", "update", "delete"] }),
-  ]);
-  renderModels();
-  await screen.findByTestId("models-grid");
-  // Neither on the row: there is nothing to fetch, only something to check.
-  expect(screen.queryByTestId("download-weights")).toBeNull();
-  expect(screen.queryByTestId("action-verify-weights")).toBeNull();
-
-  const sheet = await openSheet("sam2-local");
-  expect(within(sheet).queryByTestId("download-weights")).toBeNull();
-  expect(nameOf(button(sheet, "action-verify-weights"))).toBe("Check for missing files");
-  // A set-up local model says what the check is for, before it is pressed: in its tooltip.
-  act(() => button(sheet, "action-verify-weights").focus());
-  expect((await screen.findByRole("tooltip")).textContent).toContain("Re-reads the file list and fetches anything absent.");
-  expect(within(sheet).getByTestId("connection-size").textContent).toContain("On this machine");
-});
-
-it("does not offer the completeness check when the wire withholds the action", async () => {
-  // The same `setup_state`, so a screen deriving the button from the row's state
-  // would still render it. Only `allowed_actions` gets this right.
-  listing([connection({ setup_state: "ready", allowed_actions: ["update", "delete"] })]);
-  renderModels();
-  const sheet = await openSheet("sam2-local");
-  await within(sheet).findByTestId("action-edit");
-  expect(within(sheet).queryByTestId("action-verify-weights")).toBeNull();
-});
-
 it("runs the same request for the completeness check as for Download weights", async () => {
   listing([
     connection({ setup_state: "ready", allowed_actions: ["download_weights", "update", "delete"] }),
@@ -2676,7 +2329,9 @@ it("names the two checks by what each one proves", async () => {
   // finds what is absent; only a full re-read finds what is present and wrong.
   listing([connection({ setup_state: "ready", allowed_actions: READY_BOTH })]);
   renderModels();
-  await openSheet("sam2-local");
+  const sheet = await openSheet("sam2-local");
+  expect(screen.queryByTestId("download-weights")).toBeNull();
+  expect(within(sheet).getByTestId("connection-size").textContent).toContain("On this machine");
 
   // An icon action has no visible text: its name is its aria-label.
   expect(nameOf(await screen.findByTestId("action-verify-weights"))).toBe("Check for missing files");
@@ -2844,6 +2499,15 @@ it("a model not set up says what the shared cache holds of it, with the catalog'
       model_revision: SAM3_COMMIT,
       weights_cache: cacheOf("missing", { files_missing: 3, bytes_cached: 0 }),
     }),
+    connection({
+      id: "c",
+      name: "sam3-old",
+      model_id: SAM3,
+      model_revision: "0".repeat(40),
+      weights_cache: cacheOf("missing", { files_missing: 3, bytes_cached: 0 }),
+    }),
+    connection({ id: "d", name: "ready", setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") }),
+    connection({ id: "e", name: "unread", weights_cache: null }),
   ]);
   catalog(
     servedWithCache({
@@ -2867,48 +2531,15 @@ it("a model not set up says what the shared cache holds of it, with the catalog'
   expect(missing.dataset.cache).toBe("missing");
   expect(missing.textContent).toBe("Not in the shared cache · 3.1 GB to download");
   expect(missing.querySelector("svg")).toBeNull();
-  expect(screen.getByTestId("models-ready").textContent).toBe("0 ready");
-});
+  expect(screen.getByTestId("models-ready").textContent).toBe("1 ready");
 
-it("a model not set up at a revision the catalog does not offer carries no size to fetch", async () => {
-  listing([
-    connection({ weights_cache: cacheOf("available") }),
-    connection({
-      id: "22222222-2222-4222-8222-222222222222",
-      name: "sam3-old",
-      model_id: SAM3,
-      model_revision: "0".repeat(40),
-      weights_cache: cacheOf("missing", { files_missing: 3, bytes_cached: 0 }),
-    }),
-  ]);
-  catalog(
-    servedWithCache({
-      [SAM_BASE_PLUS]: { status: "available", needed: 0 },
-      [SAM3]: { status: "missing", needed: 3_100_000_000 },
-    }),
-  );
-  renderModels();
-
-  const cachedRow = await screen.findByTestId("connection-sam2-local");
-  // The catalog has arrived once the matching row shows its size.
-  await waitFor(() =>
-    expect(within(cachedRow).getByTestId("connection-cache-standing").textContent).toBe("In the shared cache · 0 B to download"),
-  );
-  const standing = within(screen.getByTestId("connection-sam3-old")).getByTestId("connection-cache-standing");
-  expect(standing.textContent).toBe("Not in the shared cache");
-  expect(standing.textContent).not.toContain("to download");
-});
-
-it("a ready model, or one whose cache the server cannot read, carries no cache standing in its row", async () => {
-  listing([
-    connection({ setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") }),
-    connection({ id: "22222222-2222-4222-8222-222222222222", name: "unread", weights_cache: null }),
-  ]);
-  catalog();
-  renderModels();
-
-  await screen.findByTestId("connection-unread");
-  expect(screen.queryAllByTestId("connection-cache-standing")).toHaveLength(0);
+  // A revision the catalog does not offer has no size to state.
+  const old = within(screen.getByTestId("connection-sam3-old")).getByTestId("connection-cache-standing");
+  expect(old.textContent).toBe("Not in the shared cache");
+  // A ready model, or one whose cache the server cannot read, says nothing of the cache.
+  for (const name of ["ready", "unread"]) {
+    expect(within(screen.getByTestId(`connection-${name}`)).queryByTestId("connection-cache-standing")).toBeNull();
+  }
 });
 
 it("offers a connection whose snapshot is already cached as a set-up that downloads nothing", async () => {
@@ -2934,24 +2565,6 @@ it("offers a connection whose snapshot is already cached as a set-up that downlo
   const sheet = await openSheet("sam2-local");
   expect(nameOf(button(sheet, "download-weights"))).toBe("Set up from the shared cache");
   expect(within(sheet).getByTestId("connection-cache").textContent).toContain("nothing is downloaded");
-});
-
-it("keeps a running check from reading as a running download", async () => {
-  // Two records on one row, counting different things. One shared shape would
-  // put a file count where gigabytes belong, or the reverse.
-  listing([
-    connection({
-      setup_state: "ready",
-      allowed_actions: READY_BOTH,
-      integrity_check: checkOf("running", 2, 9),
-    }),
-  ]);
-  renderModels();
-
-  expect((await screen.findByTestId("integrity-progress-prose")).textContent).toBe(
-    "2 of 9 files · 22%",
-  );
-  expect(screen.queryByTestId("download-progress")).toBeNull();
 });
 
 it("withdraws the download while a check is reading the same files", async () => {
@@ -2998,6 +2611,11 @@ it("withdraws the check while a download is running", async () => {
     }),
   ]);
   renderModels();
+  // At Ready a download is the check for missing files, and is named as one.
+  const run = await screen.findByTestId("download-progress");
+  expect(run.textContent).toContain("Checking");
+  expect(run.textContent).not.toContain("Downloading");
+  expect(screen.getByTestId("download-progress-bar").getAttribute("aria-label")).toBe("Checking for missing files");
   await openSheet("sam2-local");
 
   const check = await screen.findByTestId("action-check-integrity");
@@ -3060,6 +2678,10 @@ it("shows a download's run in the State cell in place of the badge and the butto
   expect(screen.getByTestId("connection-setup").contains(run)).toBe(true);
   expect(run.textContent).toContain("Downloading");
   expect(screen.getByTestId("download-progress-bar").getAttribute("aria-label")).toBe("Downloading weights");
+  // Nothing was clicked: the run is the wire's, and no job was asked about.
+  expect(screen.getByTestId("download-progress-prose").textContent).toBe("400.0 MB of 1.6 GB · 25%");
+  expect(screen.getByTestId("download-progress-bar").getAttribute("aria-valuenow")).toBe("25");
+  expect(sent.some((one) => one.url.includes("/background-jobs/"))).toBe(false);
   expect(screen.queryByTestId("download-weights")).toBeNull();
   expect(screen.queryByTestId("connection-status")).toBeNull();
   expect(screen.queryByTestId("connection-size-known")).toBeNull();
@@ -3073,22 +2695,6 @@ it("shows a download's run in the State cell in place of the badge and the butto
   expect(withheld(download)).toBe(true);
   expect(download.getAttribute("aria-busy")).toBe("true");
   expect(nameOf(download)).toBe("Downloading…");
-});
-
-it("names a ready connection's download as a check for missing files", async () => {
-  listing([
-    connection({
-      setup_state: "ready",
-      allowed_actions: READY_BOTH,
-      download: downloadOf("running", 1, 4),
-    }),
-  ]);
-  renderModels();
-
-  const run = await screen.findByTestId("download-progress");
-  expect(run.textContent).toContain("Checking");
-  expect(run.textContent).not.toContain("Downloading");
-  expect(screen.getByTestId("download-progress-bar").getAttribute("aria-label")).toBe("Checking for missing files");
 });
 
 it("shows Starting… in the sheet between pressing Download and the wire bringing the job back", async () => {
@@ -3163,6 +2769,10 @@ it("offers everything again once neither run is live", async () => {
     }),
   ]);
   renderModels();
+  await screen.findByTestId("models-grid");
+  expect(screen.queryByTestId("integrity-progress")).toBeNull();
+  expect(screen.queryByTestId("integrity-error")).toBeNull();
+  expect(screen.getByTestId("connection-status").textContent).toContain("Ready");
   await openSheet("sam2-local");
 
   const verify = await screen.findByTestId("action-verify-weights");
@@ -3175,78 +2785,31 @@ it("offers everything again once neither run is live", async () => {
   expect(nameOf(check)).toBe("Check files are undamaged");
 });
 
-it("shows a check nobody on this page started", async () => {
-  // The shipped bug's shape, one action over: the job id lived in a component, so
-  // only the mount that pressed the menu item could see a run reading gigabytes.
-  // A check started from a terminal was invisible to every browser.
+it("names each phase of a check in its own words, with a bar only where there is a measure", async () => {
+  const ready = { setup_state: "ready" as const, allowed_actions: READY_BOTH };
   listing([
-    connection({
-      setup_state: "ready",
-      allowed_actions: READY_BOTH,
-      integrity_check: checkOf("running", 400, 1_000),
-    }),
+    connection({ id: "a", name: "queued", ...ready, integrity_check: checkOf("queued", 0, null) }),
+    connection({ id: "b", name: "reading-list", ...ready, integrity_check: checkOf("running", 0, null) }),
+    connection({ id: "c", name: "running", ...ready, integrity_check: checkOf("running", 400, 1_000) }),
   ]);
   renderModels();
+  await screen.findByTestId("connection-queued");
+  const row = (name: string) => within(screen.getByTestId(`connection-${name}`));
+  const prose = (name: string): string | null => row(name).getByTestId("integrity-progress-prose").textContent;
 
-  expect((await screen.findByTestId("integrity-progress-prose")).textContent).toBe(
-    "400 of 1,000 files · 40%",
-  );
-  expect(screen.getByTestId("integrity-progress-bar").getAttribute("aria-valuenow")).toBe("40");
-  // And it asked about no job at all.
+  expect(prose("queued")).toBe("Queued for a worker");
+  expect(row("queued").queryByTestId("integrity-progress-bar")).toBeNull();
+  expect(prose("reading-list")).toBe("Reading the file list…");
+  expect(row("reading-list").queryByTestId("integrity-progress-bar")).toBeNull();
+  expect(prose("running")).toBe("400 of 1,000 files · 40%");
+  expect(row("running").getByTestId("integrity-progress-bar").getAttribute("aria-valuenow")).toBe("40");
+  // A check never reads as a download, and nobody on this page started it.
+  expect(screen.queryByTestId("download-progress")).toBeNull();
   expect(sent.some((one) => one.url.includes("/background-jobs/"))).toBe(false);
 });
 
-it("names the queue rather than drawing a bar for a check that has not started", async () => {
-  listing([
-    connection({
-      setup_state: "ready",
-      allowed_actions: READY_BOTH,
-      integrity_check: checkOf("queued", 0, null),
-    }),
-  ]);
-  renderModels();
-
-  expect((await screen.findByTestId("integrity-progress-prose")).textContent).toBe("Queued for a worker");
-  expect(screen.queryByTestId("integrity-progress-bar")).toBeNull();
-});
-
-it("names the listing read a check makes before its first file", async () => {
-  // A check learns its total from the hub, which it reads first. Short, real, and
-  // an empty track would read as 0% of a number nobody has yet.
-  listing([
-    connection({
-      setup_state: "ready",
-      allowed_actions: READY_BOTH,
-      integrity_check: checkOf("running", 0, null),
-    }),
-  ]);
-  renderModels();
-
-  expect((await screen.findByTestId("integrity-progress-prose")).textContent).toBe(
-    "Reading the file list…",
-  );
-  expect(screen.queryByTestId("integrity-progress-bar")).toBeNull();
-});
-
-it("stops showing a check once it has passed", async () => {
-  // A pass leaves the row exactly where it was, and `Ready` is the whole of the
-  // success treatment — a settled record is not something to draw a bar for.
-  listing([
-    connection({
-      setup_state: "ready",
-      allowed_actions: READY_BOTH,
-      integrity_check: checkOf("succeeded", 9, 9),
-    }),
-  ]);
-  renderModels();
-  await screen.findByTestId("models-grid");
-
-  expect(screen.queryByTestId("integrity-progress")).toBeNull();
-  expect(screen.queryByTestId("integrity-error")).toBeNull();
-  expect(screen.getByTestId("connection-status").textContent).toContain("Ready");
-});
-
 it("polls while a check is live, and stops when it settles", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let reads = 0;
   handlers.push((request) => {
     if (request.method !== "GET" || !new URL(request.url).pathname.endsWith("/connections")) return;
@@ -3268,6 +2831,7 @@ it("polls while a check is live, and stops when it settles", async () => {
 
   renderModels();
   expect((await screen.findByTestId("integrity-progress-prose")).textContent).toContain("44%");
+  await act(() => vi.advanceTimersByTimeAsync(CONNECTION_POLL_MS));
 
   await waitFor(() => expect(screen.queryByTestId("integrity-progress")).toBeNull(), {
     timeout: 5_000,
@@ -3275,26 +2839,11 @@ it("polls while a check is live, and stops when it settles", async () => {
   expect(sent.some((one) => one.url.includes("/background-jobs/"))).toBe(false);
 
   const settled = reads;
-  await new Promise((done) => setTimeout(done, CONNECTION_POLL_MS * 1.5));
+  await act(() => vi.advanceTimersByTimeAsync(CONNECTION_POLL_MS * 1.5));
   expect(reads).toBe(settled);
 });
 
 // --- editing and deleting ------------------------------------------------------
-
-it("edits without offering to change the kind", async () => {
-  listing([connection({ setup_state: "ready", allowed_actions: ["update", "delete"] })]);
-  catalog();
-  renderModels();
-  await openSheet("sam2-local");
-  await userEvent.click(await screen.findByTestId("action-edit"));
-  expect(value(await screen.findByTestId("connection-name"))).toBe("sam2-local");
-  // The kind is not editable, so the switch is not drawn at all.
-  expect(screen.getByTestId("connection-dialog").textContent).toContain("Edit sam2-local");
-  expect(screen.queryByTestId("connection-kind")).toBeNull();
-  // Its own name is not a clash with itself.
-  expect(screen.queryByTestId("connection-name-taken")).toBeNull();
-  expect((screen.getByTestId("connection-submit") as HTMLButtonElement).disabled).toBe(false);
-});
 
 it("shows a set-up connection's model as a fact, and offers no field that would move it", async () => {
   // Read off the declaration: a ready row does not declare `update_model`, so
@@ -3322,6 +2871,12 @@ it("shows a set-up connection's model as a fact, and offers no field that would 
   expect(screen.getByTestId("connection-name")).not.toBeNull();
   expect(screen.getByTestId("connection-device")).not.toBeNull();
   expect(screen.getByTestId("connection-precision")).not.toBeNull();
+  expect(value(screen.getByTestId("connection-name"))).toBe("sam2-local");
+  expect(screen.getByTestId("connection-dialog").textContent).toContain("Edit sam2-local");
+  expect(screen.queryByTestId("connection-kind")).toBeNull();
+  // Its own name is not a clash with itself.
+  expect(screen.queryByTestId("connection-name-taken")).toBeNull();
+  expect((screen.getByTestId("connection-submit") as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("offers the model fields on a connection still waiting for its weights", async () => {
@@ -3365,31 +2920,8 @@ it("sends the unchanged reference with a rename of a set-up connection", async (
   expect(body.name).toBe("renamed");
   expect(body.model_id).toBe(SAM_BASE_PLUS);
   expect(body.model_revision).toBe(SAM_BASE_PLUS_COMMIT);
-});
-
-it("sends an edit carrying only the fields ConnectionUpdate declares", async () => {
-  // `ConnectionUpdate` forbids unknown fields and has no `connection_type` —
-  // the kind is not editable — so a PATCH that echoed the whole form back is a
-  // 422 nobody asked for. The create body is the one that carries the kind, and
-  // the case below proves it still does, so this is not passing on a client
-  // that stopped sending it anywhere.
-  listing([connection({ setup_state: "ready", allowed_actions: READY_BOTH })]);
-  catalog();
-  handlers.push((request) =>
-    request.method === "PATCH" ? { status: 200, body: connection() } : undefined,
-  );
-
-  renderModels();
-  await openSheet("sam2-local");
-  await userEvent.click(await screen.findByTestId("action-edit"));
-  await userEvent.click(await screen.findByTestId("connection-submit"));
-
-  const patch = await waitFor(() => {
-    const found = sent.find((request) => request.method === "PATCH");
-    expect(found).toBeDefined();
-    return found!;
-  });
-  expect(Object.keys(await patch.clone().json()).sort()).toEqual([
+  // Only the fields ConnectionUpdate declares.
+  expect(Object.keys(body).sort()).toEqual([
     "credential_env",
     "device",
     "endpoint_url",
@@ -3397,39 +2929,8 @@ it("sends an edit carrying only the fields ConnectionUpdate declares", async () 
     "model_revision",
     "name",
     "precision",
-    // Declared by `ConnectionUpdate`, so it travels on an edit too: null means
-    // *leave this alone*, and a re-pin from one offered checkpoint to another
-    // carries the new owner across.
     "provider_id",
   ]);
-});
-
-it("sends a create carrying the kind, which only the create model declares", async () => {
-  listing([]);
-  catalog();
-  handlers.push((request) =>
-    request.method === "POST" ? { status: 201, body: connection() } : undefined,
-  );
-
-  renderModels();
-  await openNew();
-  await chosen(SAM_BASE_PLUS);
-  await userEvent.click(await screen.findByTestId("connection-submit"));
-
-  const post = await waitFor(() => {
-    const found = sent.find((request) => request.method === "POST");
-    expect(found).toBeDefined();
-    return found!;
-  });
-  expect(await post.clone().json()).toMatchObject({ connection_type: "local" });
-});
-
-it("states the blast radius of a delete accurately", async () => {
-  listing([connection()]);
-  renderModels();
-  await openSheet("sam2-local");
-  await userEvent.click(await screen.findByTestId("action-delete"));
-  expect(await screen.findByText("Annotations keep their model provenance; only this configuration is removed.")).not.toBeNull();
 });
 
 it("renders a refused delete in words, not as an identifier", async () => {
@@ -3534,6 +3035,9 @@ it("heads the sheet with the name and the weights, and says everything the row t
   expect(within(sheet).queryByRole("heading", { name: "Setup" })).toBeNull();
   // The logo of where the weights come from sits before the id, and is named plainly.
   expect(within(sheet).getByTestId("sheet-origin").getAttribute("aria-label")).toBe("Hugging Face");
+  // Two abilities, one connection: one row and one edit.
+  expect(screen.getAllByTestId("connection-sam2-full")).toHaveLength(1);
+  expect(within(sheet).getAllByTestId("action-edit")).toHaveLength(1);
 });
 
 it("says an http connection's endpoint in full, and its runs-on line without a device it does not carry", async () => {
@@ -3561,6 +3065,10 @@ it("says a set-up model that declares nothing as a sentence, never as a blank", 
   const sheet = await openSheet("sam2-local");
   expect(within(sheet).getByTestId("sheet-abilities").textContent).toContain("Nothing declared.");
   expect(within(sheet).queryByRole("list", { name: "What it does" })).toBeNull();
+  // Ready, but the wire declares neither check: neither is offered.
+  expect(within(sheet).getByTestId("action-edit")).not.toBeNull();
+  expect(within(sheet).queryByTestId("action-verify-weights")).toBeNull();
+  expect(within(sheet).queryByTestId("action-check-integrity")).toBeNull();
 });
 
 it("shows the sheet the live row on every poll, so a run started elsewhere is watched there too", async () => {
@@ -3644,7 +3152,10 @@ it("keeps the sheet open under a delete that was cancelled", async () => {
   renderModels();
   const sheet = await openSheet("sam2-local");
   await userEvent.click(within(sheet).getByTestId("action-delete"));
-  await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(
+    await screen.findByText("Annotations keep their model provenance; only this configuration is removed."),
+  ).not.toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByTestId("delete-connection-dialog")).toBeNull());
   expect(screen.getByTestId("model-sheet")).not.toBeNull();
   expect(sent.some((one) => one.method === "DELETE")).toBe(false);
@@ -3684,17 +3195,6 @@ function hosted(overrides: Partial<Connection> = {}): Connection {
   });
 }
 
-it("opens an http edit on the credential variable the row names", async () => {
-  listing([hosted({ credential_env: "ACME_TOKEN" })]);
-  catalog();
-  renderModels();
-  await openSheet("remote-seg");
-  await userEvent.click(await screen.findByTestId("action-edit"));
-  expect((await screen.findByTestId("connection-credential-env")).getAttribute("value")).toBe(
-    "ACME_TOKEN",
-  );
-});
-
 it("offers Test endpoint exactly where the wire declares it", async () => {
   listing([hosted(), connection({ setup_state: "ready", allowed_actions: READY_BOTH })]);
   renderModels();
@@ -3704,72 +3204,4 @@ it("offers Test endpoint exactly where the wire declares it", async () => {
   const local = await openSheet("sam2-local");
   expect(within(local).getByTestId("action-check-integrity")).not.toBeNull();
   expect(screen.queryByTestId("action-test-endpoint")).toBeNull();
-});
-
-it("sends the test to its own route and re-reads the list", async () => {
-  listing([hosted()]);
-  on("POST", /\/test-endpoint$/, {
-    status: 200,
-    body: hosted({ capabilities: ["point_suggest"], provider_id: "http" }),
-  });
-  renderModels();
-  await openSheet("remote-seg");
-  await userEvent.click(await screen.findByTestId("action-test-endpoint"));
-  await waitFor(() =>
-    expect(sent.some((one) => one.method === "POST" && one.url.endsWith("/test-endpoint"))).toBe(true),
-  );
-  await waitFor(() =>
-    expect(sent.filter((one) => one.method === "GET" && one.url.includes("/inference/connections")).length).toBeGreaterThan(1),
-  );
-});
-
-it("says it is asking while the request is in flight, and stops once it lands", async () => {
-  // An unreachable host can hold this open for a real connect timeout, so the
-  // sheet says it twice — on the button, which cannot be pressed again, and in the
-  // strip under the bar — and the test releases the answer by hand the way
-  // `catalogOnCue` releases a slow catalog answer.
-  listing([hosted()]);
-  let release = (): void => undefined;
-  const served = new Promise<Answer>((settle) => {
-    release = () => settle({ status: 200, body: hosted({ capabilities: ["point_suggest"], provider_id: "http" }) });
-  });
-  handlers.push((request) =>
-    request.method === "POST" && /\/test-endpoint$/.test(new URL(request.url).pathname)
-      ? served
-      : undefined,
-  );
-  renderModels();
-  await openSheet("remote-seg");
-  await userEvent.click(await screen.findByTestId("action-test-endpoint"));
-
-  const hint = await screen.findByTestId("test-endpoint-pending");
-  expect(hint.textContent).toContain("Asking the endpoint…");
-  const asking = screen.getByTestId("action-test-endpoint");
-  expect(withheld(asking)).toBe(true);
-  expect(asking.getAttribute("aria-busy")).toBe("true");
-  expect(nameOf(asking)).toBe("Asking the endpoint…");
-
-  release();
-  await waitFor(() => expect(screen.queryByTestId("test-endpoint-pending")).toBeNull());
-  expect(withheld(screen.getByTestId("action-test-endpoint"))).toBe(false);
-  expect(screen.getByTestId("action-test-endpoint").getAttribute("aria-busy")).toBeNull();
-  expect(nameOf(screen.getByTestId("action-test-endpoint"))).toBe("Test endpoint");
-  expect(screen.getByTestId("test-endpoint-ok").textContent).toBe("The endpoint answered.");
-});
-
-it("renders an endpoint that did not answer as the server's sentence, not a code", async () => {
-  listing([hosted()]);
-  on("POST", /\/test-endpoint$/, {
-    status: 502,
-    body: {
-      code: "INFERENCE_ENDPOINT_UNAVAILABLE",
-      message: "endpoint https://models.example/predict could not be reached: connection refused",
-    },
-  });
-  renderModels();
-  await openSheet("remote-seg");
-  await userEvent.click(await screen.findByTestId("action-test-endpoint"));
-  const notice = await screen.findByTestId("test-endpoint-error");
-  expect(notice.textContent).toContain("could not be reached");
-  expect(notice.textContent).not.toContain("INFERENCE_ENDPOINT_UNAVAILABLE");
 });

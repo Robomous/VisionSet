@@ -255,102 +255,61 @@ def answering(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 # --- refusals, and their order ------------------------------------------------
 
 
-def test_an_unknown_connection_is_not_found(client: TestClient, project: str) -> None:
-    answer = ask(client, project=project, asset=str(uuid4()), connection=str(uuid4()))
-    assert answer.status_code == 404
-    assert answer.json()["code"] == "INFERENCE_CONNECTION_NOT_FOUND"
-
-
-def test_a_connection_without_weights_is_refused_with_what_to_do(
+def test_a_connection_that_cannot_answer_is_refused_before_the_asset_is_looked_up(
     client: TestClient, project: str
 ) -> None:
-    """409 rather than 500: the caller changes something and resubmits."""
-    connection = a_connection(client, ready=False)
-    answer = ask(client, project=project, asset=str(uuid4()), connection=connection)
-    assert answer.status_code == 409
-    assert answer.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
-    assert "download_weights" in answer.json()["message"]
+    """Every request here names an asset that does not exist, and none is told about it:
+    somebody part-way through setting a connection up should hear about the connection.
+    409 rather than 500, because a state change — a download, or asking the endpoint —
+    makes the identical request succeed."""
+    for connection, status, code, remedy in (
+        (str(uuid4()), 404, "INFERENCE_CONNECTION_NOT_FOUND", ""),
+        (
+            a_connection(client, ready=False),
+            409,
+            "INFERENCE_CONNECTION_NOT_SET_UP",
+            "download_weights",
+        ),
+        (
+            a_connection(client, kind="http"),
+            409,
+            "INFERENCE_CONNECTION_NOT_SET_UP",
+            "test_endpoint",
+        ),
+    ):
+        answer = ask(client, project=project, asset=str(uuid4()), connection=connection)
+        assert answer.status_code == status
+        assert answer.json()["code"] == code
+        assert remedy in answer.json()["message"]
 
 
-def test_an_http_connection_nobody_asked_is_told_to_test_its_endpoint(
-    client: TestClient, project: str
+def test_a_request_the_contract_refuses_is_unprocessable_and_asks_no_model(
+    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
 ) -> None:
-    """409 rather than 500: a state change — asking the endpoint — makes the identical
-    request succeed."""
-    connection = a_connection(client, kind="http")
-    answer = ask(client, project=project, asset=str(uuid4()), connection=connection)
-    assert answer.status_code == 409
-    assert answer.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
-    assert "test_endpoint" in answer.json()["message"]
-
-
-def test_the_connection_is_resolved_before_the_asset(client: TestClient, project: str) -> None:
-    """A connection problem and a nonexistent asset together answer about the connection.
-
-    The order the orchestration documents, pinned: somebody part-way through
-    setting a connection up should not be told their asset is missing instead.
-    """
-    connection = a_connection(client, ready=False)
-    answer = ask(client, project=project, asset=str(uuid4()), connection=connection)
-    assert answer.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
-
-
-def test_an_unknown_asset_is_not_found_once_the_connection_is_fine(
-    client: TestClient, project: str, answering: list[Any]
-) -> None:
+    """A gesture is the one call a client is most likely to grow a field on, and accepting
+    one this build does not implement would answer 200 having ignored it. The retired
+    settings (#557) are unknown fields too, so a client still sending one is told plainly.
+    Everything else about the request is good, so only the named fault can refuse it."""
     connection = a_connection(client)
-    answer = ask(client, project=project, asset=str(uuid4()), connection=connection)
-    assert answer.status_code == 404
-    assert answer.json()["code"] == "ASSET_NOT_FOUND"
-
-
-def test_a_gesture_with_no_positive_point_is_unprocessable(
-    client: TestClient, project: str
-) -> None:
-    """Negatives refine an answer; they cannot be the whole of a question."""
-    answer = ask(client, project=project, asset=str(uuid4()), connection=str(uuid4()), positive=[])
-    assert answer.status_code == 422
-
-
-def test_a_request_naming_no_geometry_kinds_is_unprocessable(
-    client: TestClient, project: str
-) -> None:
-    answer = ask(client, project=project, asset=str(uuid4()), connection=str(uuid4()), allowed=[])
-    assert answer.status_code == 422
-
-
-def test_an_unknown_field_on_the_request_is_unprocessable(client: TestClient, project: str) -> None:
-    """`SuggestRequest` forbids unknown fields, as every other request model does.
-
-    A gesture is the one call a client is most likely to grow a field on — a
-    threshold, a hint, a mode — and accepting one this build does not implement
-    would answer 200 having ignored it.
-    """
-    answer = client.post(
-        "/inference/suggest",
-        json={
-            "project_id": project,
-            "asset_id": str(uuid4()),
-            "connection_id": str(uuid4()),
-            "positive": [{"x": 32.0, "y": 32.0}],
-            "negative": [],
-            "allowed_geometries": ["polygon"],
-            "threshold": 0.5,
-        },
-    )
-    assert answer.status_code == 422, answer.text
-
-
-def test_an_unknown_field_on_a_point_is_unprocessable(client: TestClient, project: str) -> None:
-    """`SuggestPoint` too: it is nested, and the rule is about the shape not the route."""
-    answer = ask(
-        client,
-        project=project,
-        asset=str(uuid4()),
-        connection=str(uuid4()),
-        positive=[{"x": 32.0, "y": 32.0, "z": 1.0}],
-    )
-    assert answer.status_code == 422, answer.text
+    asset = an_asset(client, runner, project, tmp_path)
+    refusals: list[dict[str, Any]] = [
+        # Negatives refine an answer; they cannot be the whole of a question.
+        {"positive": []},
+        {"allowed": []},
+        {"threshold": 0.5},
+        {"positive": [{"x": 16.0, "y": 12.0, "z": 1.0}]},
+        {"fill_holes": 0.5},
+        {"fragments": "all"},
+        {"detail": "fine"},
+        # Out of range is refused, never clamped.
+        {"tolerance": 0.1},
+        {"tolerance": 17},
+    ]
+    for fault in refusals:
+        answer = ask(client, project=project, asset=asset, connection=connection, **fault)
+        assert answer.status_code == 422, fault
+        assert answer.json()["code"] == "VALIDATION_ERROR"
+    assert answering == []
 
 
 # --- a point that is not on the asset -----------------------------------------
@@ -360,59 +319,34 @@ def test_an_unknown_field_on_a_point_is_unprocessable(client: TestClient, projec
 # coordinates reaches the same route.
 
 
-def test_a_point_past_the_edge_is_refused_rather_than_answered(
+def test_a_point_off_the_asset_is_refused_as_prose_and_the_far_edge_is_still_on_it(
     client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
 ) -> None:
+    """A caller with no picture in front of it debugs from the sentence alone, so it carries
+    both halves: the coordinate that was sent, and the size that would have accepted one.
+
+    The inclusive far edge is the half that agrees with the editor's hit test. If the
+    server ever became exclusive, a press the editor allows on the last row of pixels
+    would start answering 422 and the two would disagree about the same click.
+    """
     connection = a_connection(client)
     asset = an_asset(client, runner, project, tmp_path)
 
-    answer = ask(
+    past = ask(
         client,
         project=project,
         asset=asset,
         connection=connection,
         positive=[{"x": 900.0, "y": 700.0}],
     )
-
-    assert answer.status_code == 422, answer.text
-    assert answer.json()["code"] == "PROMPT_POINT_OUT_OF_BOUNDS"
-    assert not answering, "the provider must never be asked about a place that is not there"
-
-
-def test_the_refusal_reaches_a_scripted_caller_as_prose(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """The whole error body, as anything that is not a canvas receives it.
-
-    A caller with no picture in front of it debugs from this sentence alone, so
-    it has to carry both halves: the coordinate that was sent, and the size that
-    would have accepted one.
-    """
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    body = ask(
-        client,
-        project=project,
-        asset=asset,
-        connection=connection,
-        positive=[{"x": 900.0, "y": 700.0}],
-    ).json()
-
+    assert past.status_code == 422, past.text
+    body = past.json()
     assert body["code"] == "PROMPT_POINT_OUT_OF_BOUNDS"
     assert "900" in body["message"] and "700" in body["message"]
     assert "32" in body["message"] and "24" in body["message"]
     assert body["detail"] is None
 
-
-def test_a_negative_point_off_the_asset_refuses_the_gesture(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """Checked like a positive, and it takes the whole request with it."""
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    answer = ask(
+    negative = ask(
         client,
         project=project,
         asset=asset,
@@ -420,33 +354,18 @@ def test_a_negative_point_off_the_asset_refuses_the_gesture(
         positive=[{"x": 16.0, "y": 12.0}],
         negative=[{"x": -4.0, "y": 12.0}],
     )
-
-    assert answer.json()["code"] == "PROMPT_POINT_OUT_OF_BOUNDS"
+    assert negative.json()["code"] == "PROMPT_POINT_OUT_OF_BOUNDS"
     assert not answering, "one bad point is not dropped so the rest can be answered"
 
-
-def test_the_far_edge_of_the_asset_is_still_on_it(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """The inclusive boundary, over the wire, in the direction that can silently break.
-
-    This is the half that agrees with the editor's hit test. If the server ever
-    became exclusive, a press the editor allows on the last row of pixels would
-    start answering 422 and the two would disagree about the same click.
-    """
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    answer = ask(
+    edge = ask(
         client,
         project=project,
         asset=asset,
         connection=connection,
         positive=[{"x": 32.0, "y": 24.0}],
     )
-
-    assert answer.status_code == 200, answer.text
-    assert answer.json()["regions"] != []
+    assert edge.status_code == 200, edge.text
+    assert edge.json()["regions"] != []
     assert answering[0].prompt.positive == ((32.0, 24.0),)
 
 
@@ -509,19 +428,47 @@ def test_without_the_runtime_suggesting_is_refused_and_manual_labeling_is_not(
 # --- the answer ---------------------------------------------------------------
 
 
-def test_a_click_comes_back_as_a_polygon_with_its_confidence_and_model(
+def test_a_click_comes_back_as_a_polygon_with_everything_the_editor_renders(
     client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
 ) -> None:
+    """A suggestion is a proposal: accepting it is a separate write, so asking stores nothing.
+
+    Every parameter is optional and `applied` says what was actually given, so a client
+    that sent nothing can still render the controls at their positions. The contour is
+    what lets the editor re-run the tolerance locally. The provider is handed bytes, not a
+    path: a hosted one shares no filesystem.
+    """
     connection = a_connection(client)
     asset = an_asset(client, runner, project, tmp_path)
+    before = client.get(f"/projects/{project}/assets/{asset}").json()
 
-    body = ask(client, project=project, asset=asset, connection=connection).json()
+    body = ask(
+        client,
+        project=project,
+        asset=asset,
+        connection=connection,
+        negative=[{"x": 3.0, "y": 4.0}],
+    ).json()
 
     assert body["model_ref"] == "some/segmenter@abc123"
     assert body["confidence"] == pytest.approx(0.82)
     (region,) = body["regions"]
     assert region["geometry"]["type"] == "polygon"
     assert region["geometry"]["points"] == [[2.25, 3.0], [12.75, 3.0], [13.0, 9.75], [2.25, 10.0]]
+    assert len(region["contour"]) >= len(region["geometry"]["points"])
+    assert region["contour"][0] == [2.25, 3.0], "the traced boundary, in the asset's own pixels"
+    assert body["parameters"] == ["tolerance"]
+    assert body["applied"] == {"tolerance": 1.0}
+    assert client.get(f"/projects/{project}/assets/{asset}").json() == before
+
+    (target,) = answering[0].targets
+    assert isinstance(target.content, bytes) and target.content[:4] == b"\x89PNG"
+    assert target.media_type == "image/png"
+    assert answering[0].prompt.positive == ((16.0, 12.0),)
+    assert answering[0].prompt.negative == ((3.0, 4.0),)
+
+    coarse = ask(client, project=project, asset=asset, connection=connection, tolerance=4.0)
+    assert coarse.json()["applied"] == {"tolerance": 4.0}
 
 
 def test_a_tested_http_connection_suggests_through_its_endpoint(
@@ -551,20 +498,17 @@ def test_a_tested_http_connection_suggests_through_its_endpoint(
     assert region["geometry"]["type"] == "polygon"
 
 
-def test_a_box_only_class_is_offered_the_outlines_extent(
+def test_a_class_that_holds_no_polygon_is_offered_only_what_it_can_hold(
     client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
 ) -> None:
-    """D3's fallback over HTTP, and the test the PR body names for the geometry mutation.
-
-    Stop respecting ``allowed_geometries`` — return the polygon regardless — and
-    this goes red while every other assertion in the file stays green, because a
-    polygon is a perfectly valid answer to every *other* question asked here.
+    """A box class gets the outline's extent and a tag class gets nothing, which is not an
+    error — the gesture simply has nothing to propose. Neither has a parameter to adjust:
+    a client works none of this out, and an empty list is what tells it to render none.
     """
     connection = a_connection(client)
     asset = an_asset(client, runner, project, tmp_path)
 
     body = ask(client, project=project, asset=asset, connection=connection, allowed=["bbox"]).json()
-
     (region,) = body["regions"]
     assert region["geometry"] == {
         "type": "bbox",
@@ -574,177 +518,21 @@ def test_a_box_only_class_is_offered_the_outlines_extent(
         "height": 7.0,
     }
     assert region["contour"] == [], "a box is an extent, not something reduced from a contour"
+    assert body["parameters"] == []
 
-
-def test_a_tag_only_class_is_offered_nothing_rather_than_a_shape_it_cannot_hold(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """D3's third case. Not an error — the gesture simply has nothing to propose."""
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    body = ask(
+    tag = ask(
         client,
         project=project,
         asset=asset,
         connection=connection,
         allowed=["classification_tag"],
     ).json()
-
-    assert body["regions"] == []
-    assert body["model_ref"] == "some/segmenter@abc123", "still says who was asked"
-
-
-def test_negative_points_travel_to_the_provider(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    ask(
-        client,
-        project=project,
-        asset=asset,
-        connection=connection,
-        positive=[{"x": 1.0, "y": 2.0}],
-        negative=[{"x": 3.0, "y": 4.0}],
-    )
-
-    prompt = answering[0].prompt
-    assert prompt.positive == ((1.0, 2.0),)
-    assert prompt.negative == ((3.0, 4.0),)
-
-
-def test_the_provider_is_handed_bytes_rather_than_a_path(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """The port's dual test, observed end to end: a hosted provider shares no filesystem."""
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    ask(client, project=project, asset=asset, connection=connection)
-
-    (target,) = answering[0].targets
-    assert isinstance(target.content, bytes) and target.content[:4] == b"\x89PNG"
-    assert target.media_type == "image/png"
-
-
-def test_nothing_is_written_by_asking(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """A suggestion is a proposal. Accepting it is a separate, ordinary annotation write."""
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-    before = client.get(f"/projects/{project}/assets/{asset}").json()
-
-    ask(client, project=project, asset=asset, connection=connection)
-
-    assert client.get(f"/projects/{project}/assets/{asset}").json() == before
+    assert tag["regions"] == []
+    assert tag["parameters"] == []
+    assert tag["model_ref"] == "some/segmenter@abc123", "still says who was asked"
 
 
 # --- the parameters, and what the answer declares about them -------------------
-
-
-def test_a_request_that_sends_no_parameters_gets_the_defaults_back(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """Every parameter is optional, and the answer says what it was actually given.
-
-    A client that sent nothing still has to be able to render the controls at
-    their current positions, which is what makes ``applied`` worth carrying
-    rather than leaving the caller to remember what it omitted.
-    """
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    body = ask(client, project=project, asset=asset, connection=connection).json()
-
-    assert body["applied"] == {"tolerance": 1.0}
-
-
-def test_the_answer_echoes_the_parameters_it_was_given(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    body = ask(
-        client,
-        project=project,
-        asset=asset,
-        connection=connection,
-        tolerance=4.0,
-    ).json()
-
-    assert body["applied"] == {"tolerance": 4.0}
-
-
-def test_a_polygon_class_is_told_the_one_parameter_applies(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    body = ask(client, project=project, asset=asset, connection=connection).json()
-
-    assert body["parameters"] == ["tolerance"]
-
-
-def test_a_box_class_is_told_nothing_applies(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """What the editor renders on a box class, and the whole of why it renders it.
-
-    A client works none of this out: an empty list is what tells it to render no
-    adjustments at all. Remove `tolerance` from the polygon row of
-    `PARAMETER_APPLIES_TO` and the assertion above goes red; declare it for a box
-    and this one does.
-    """
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    body = ask(client, project=project, asset=asset, connection=connection, allowed=["bbox"]).json()
-
-    assert body["parameters"] == []
-
-
-def test_an_answer_with_nothing_in_it_still_carries_its_controls(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """The way back out of an empty result.
-
-    A caller that adjusted its way into nothing must not lose the controls that
-    would undo the adjustment, so `parameters` is read from what was asked for
-    rather than from what came back.
-    """
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    body = ask(client, project=project, asset=asset, connection=connection).json()
-    empty = ask(
-        client,
-        project=project,
-        asset=asset,
-        connection=connection,
-        allowed=["classification_tag"],
-    ).json()
-
-    assert body["parameters"] != []
-    assert empty["regions"] == []
-    assert empty["parameters"] == [], "a tag class has no shape to adjust in the first place"
-
-
-def test_a_polygon_carries_the_contour_it_was_reduced_from(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """What lets the editor re-run the tolerance locally instead of asking again."""
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    (region,) = ask(client, project=project, asset=asset, connection=connection).json()["regions"]
-
-    assert len(region["contour"]) >= len(region["geometry"]["points"])
-    assert region["contour"][0] == [2.25, 3.0], "the traced boundary, in the asset's own pixels"
 
 
 def test_a_coarser_setting_comes_back_with_no_more_vertices(
@@ -803,57 +591,6 @@ def test_a_split_mask_is_one_polygon_and_one_union_box(
     outline = outlined["regions"][0]["geometry"]["points"]
     assert box["width"] > max(x for x, _ in outline) - min(x for x, _ in outline), (
         "the box spans both pieces, so it is wider than the piece the outline traced"
-    )
-
-
-def test_a_setting_the_request_no_longer_takes_is_refused(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    """`extra="forbid"`, doing the work of the deprecation nobody has to write.
-
-    A client still sending the two settings that came out (#557) is told plainly
-    rather than having them silently ignored.
-    """
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    assert (
-        ask(client, project=project, asset=asset, connection=connection, fill_holes=0.5).status_code
-        == 422
-    )
-    assert (
-        ask(
-            client, project=project, asset=asset, connection=connection, fragments="all"
-        ).status_code
-        == 422
-    )
-
-
-def test_a_tolerance_outside_the_range_is_refused_rather_than_clamped(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    assert (
-        ask(client, project=project, asset=asset, connection=connection, tolerance=0.1).status_code
-        == 422
-    )
-    assert (
-        ask(client, project=project, asset=asset, connection=connection, tolerance=17).status_code
-        == 422
-    )
-
-
-def test_the_retired_setting_is_an_unknown_field(
-    client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path, answering: list[Any]
-) -> None:
-    connection = a_connection(client)
-    asset = an_asset(client, runner, project, tmp_path)
-
-    assert (
-        ask(client, project=project, asset=asset, connection=connection, detail="fine").status_code
-        == 422
     )
 
 

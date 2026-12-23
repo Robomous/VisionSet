@@ -46,10 +46,16 @@ def test_unsupported_engines_are_refused_before_any_io(
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("name", ["postgresql", "mysql", "mariadb", "oracle"])
-def test_require_refuses_every_name_but_sqlite(name: str) -> None:
-    with pytest.raises(UnsupportedDialect, match=name):
-        require(make_url(f"{name}://u@h/db"))
+def test_require_refuses_every_name_but_sqlite() -> None:
+    for name in (
+        "postgresql",
+        "mysql",
+        "mariadb",
+        "oracle",
+    ):
+        with pytest.raises(UnsupportedDialect, match=name):
+            require(make_url(f"{name}://u@h/db"))
+            pytest.fail(f"{name!r} was accepted")
 
 
 def test_a_dialect_without_transactional_ddl_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

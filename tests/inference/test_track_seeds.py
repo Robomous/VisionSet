@@ -384,22 +384,17 @@ def test_a_seed_of_a_class_the_run_does_not_ask_is_refused(
         seeded(clip, seed)
 
 
-@pytest.mark.parametrize(
-    ("field", "value", "refusal"),
-    [
+def test_a_keyframe_that_misdescribes_its_label_is_refused(clip: Clip) -> None:
+    for field, value, refusal in [
         ("label_class", "person", KeyframeClassMismatch),
         ("position", 3, ProposalStale),
         ("asset_id", UUID(int=9), ProposalStale),
         ("geometry_type", GeometryType.POLYGON, ProposalStale),
-    ],
-)
-def test_a_keyframe_that_misdescribes_its_label_is_refused(
-    clip: Clip, field: str, value: object, refusal: type[Exception]
-) -> None:
-    seed = keyframe(clip, 0)
+    ]:
+        seed = keyframe(clip, 0)
 
-    with pytest.raises(refusal):
-        seeded(clip, seed.model_copy(update={field: value}))
+        with pytest.raises(refusal):
+            seeded(clip, seed.model_copy(update={field: value}))
 
 
 def test_a_seed_too_far_before_the_run_s_first_frame_is_refused(clip: Clip) -> None:

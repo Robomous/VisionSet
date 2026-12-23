@@ -169,26 +169,21 @@ def test_a_curated_metric_checkpoint_is_offered_depth(monkeypatch: pytest.Monkey
     assert offers_for(connection()) == (DEPTH,)
 
 
-@pytest.mark.parametrize(
-    ("depth", "state"),
-    [
+def test_a_checkpoint_not_declared_metric_keeps_its_other_offers_and_loses_depth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for depth, state in [
         (None, AdmissionState.PENDING),
         (declaration(DepthSemantics.RELATIVE), AdmissionState.DENIED),
         (declaration(DepthSemantics.INVERSE), AdmissionState.DENIED),
-    ],
-    ids=["undeclared", "relative", "inverse"],
-)
-def test_a_checkpoint_not_declared_metric_keeps_its_other_offers_and_loses_depth(
-    monkeypatch: pytest.MonkeyPatch, depth: DepthDeclaration | None, state: AdmissionState
-) -> None:
-    install(monkeypatch, DepthDriver(depth, offers=(DEPTH, DETECT)))
-    assert depth_admission_of(connection()).state is state
-    assert offers_for(connection()) == (DETECT,)
+    ]:
+        install(monkeypatch, DepthDriver(depth, offers=(DEPTH, DETECT)))
+        assert depth_admission_of(connection()).state is state
+        assert offers_for(connection()) == (DETECT,)
 
 
-@pytest.mark.parametrize(
-    "overrides",
-    [
+def test_only_the_exact_local_checkpoint_is_offered_depth(monkeypatch: pytest.MonkeyPatch) -> None:
+    for overrides in [
         {"model_revision": "0" * 40},
         {"model_id": "acme/depth-typed-in"},
         {"model_family": "other"},
@@ -199,16 +194,11 @@ def test_a_checkpoint_not_declared_metric_keeps_its_other_offers_and_loses_depth
             "device": None,
             "precision": None,
         },
-    ],
-    ids=["another revision", "another model", "another family", "an endpoint"],
-)
-def test_only_the_exact_local_checkpoint_is_offered_depth(
-    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, object]
-) -> None:
-    install(monkeypatch, DepthDriver(declaration(), offers=(DEPTH, DETECT)))
-    elsewhere = connection(**overrides)
-    assert depth_admission_of(elsewhere).state is not AdmissionState.ADMITTED
-    assert DEPTH not in offers_for(elsewhere)
+    ]:
+        install(monkeypatch, DepthDriver(declaration(), offers=(DEPTH, DETECT)))
+        elsewhere = connection(**overrides)
+        assert depth_admission_of(elsewhere).state is not AdmissionState.ADMITTED
+        assert DEPTH not in offers_for(elsewhere)
 
 
 # --- pre-labeling never asks for depth ------------------------------------------

@@ -60,19 +60,21 @@ def test_a_frozen_view_round_trips_and_reviews_without_writing_elsewhere(
     assert [one["name"] for one in client.get(path).json()["items"]] == ["again"]
 
 
-@pytest.mark.parametrize(
-    "params",
-    [{"limit": 0}, {"limit": 501}, {"offset": -1}, {"revision": 0}, {"status": "done"}],
-)
 def test_a_window_out_of_bounds_is_a_validation_error(
-    client: TestClient, views: tuple[str, dict[str, Any]], params: dict[str, Any]
+    client: TestClient, views: tuple[str, dict[str, Any]]
 ) -> None:
     path, spec = views
     client.post(path, json={"name": "signs", "spec": spec})
-
-    answer = client.get(f"{path}/signs", params=params)
-
-    assert (answer.status_code, answer.json()["code"]) == (422, "VALIDATION_ERROR")
+    windows: list[dict[str, Any]] = [
+        {"limit": 0},
+        {"limit": 501},
+        {"offset": -1},
+        {"revision": 0},
+        {"status": "done"},
+    ]
+    for params in windows:
+        answer = client.get(f"{path}/signs", params=params)
+        assert (answer.status_code, answer.json()["code"]) == (422, "VALIDATION_ERROR"), params
 
 
 def test_a_body_the_wire_refuses_and_a_spec_the_kind_refuses_are_both_422(

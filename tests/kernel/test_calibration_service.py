@@ -101,31 +101,31 @@ def test_distortion_is_optional_and_extrinsics_are_not() -> None:
         Calibration.model_validate(document)
 
 
-@pytest.mark.parametrize(
-    "rotation",
-    [
+def test_a_rotation_that_is_not_proper_is_refused() -> None:
+    for rotation in (
         [[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
         [[1.0, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-    ],
-    ids=["scaled", "reflection", "sheared"],
-)
-def test_a_rotation_that_is_not_proper_is_refused(rotation: list[list[float]]) -> None:
-    document = calibration_document()
-    document["extrinsics"]["rotation"] = rotation
-    with pytest.raises(ValidationError, match="rotation must"):
-        Calibration.model_validate(document)
+    ):
+        document = calibration_document()
+        document["extrinsics"]["rotation"] = rotation
+        with pytest.raises(ValidationError, match="rotation must"):
+            Calibration.model_validate(document)
+            pytest.fail(f"{rotation!r} was accepted")
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [("fx", 0.0), ("fy", -1.0), ("width", 0), ("cx", float("nan"))],
-)
-def test_impossible_intrinsics_are_refused(field: str, value: float) -> None:
-    document = calibration_document()
-    document["intrinsics"][field] = value
-    with pytest.raises(ValidationError):
-        Calibration.model_validate(document)
+def test_impossible_intrinsics_are_refused() -> None:
+    for field, value in (
+        ("fx", 0.0),
+        ("fy", -1.0),
+        ("width", 0),
+        ("cx", float("nan")),
+    ):
+        document = calibration_document()
+        document["intrinsics"][field] = value
+        with pytest.raises(ValidationError):
+            Calibration.model_validate(document)
+            pytest.fail(f"{(field, value)!r} was accepted")
 
 
 def test_the_override_wins_then_the_source() -> None:

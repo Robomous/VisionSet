@@ -24,7 +24,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
-import { expectSection, openSection } from "./_sections";
+import { expectSection } from "./_sections";
 import { assetActions, batchActions, jobActions, projectDigest, type Wire } from "./_wire";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -249,6 +249,8 @@ test("the old ingest URL opens Add images over the Overview, and closing it stay
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview\\?add=images$`));
   const dialog = page.getByRole("dialog", { name: "Add images" });
   await expect(dialog).toBeVisible();
+  // The dialog stands over the project, so it says which one: the name, not "this project".
+  await expect(dialog).toContainText("to road-signs");
   await expectSection(page, "overview");
 
   await page.getByTestId("add-images-close").click();
@@ -304,112 +306,4 @@ test("the annotator's grid button stays in the editor and the URL does not move"
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("frame-gallery")).toHaveCount(0);
   expect(page.url()).toBe(before);
-});
-
-test("a batch's old URL redirects to its panel on the Overview, and says which batch it is", async ({
-  page,
-}) => {
-  // A batch had a page of its own at this address; a bookmark of it is a promise, so it
-  // lands where the batch now is. A pasted link must still say which batch it is —
-  // the panel's heading is that, with no row to have remembered pressing.
-  await openCold(page, `/projects/${PROJECT}/batches/${BATCH}`);
-
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview\\?batch=${BATCH}$`));
-  const panel = page.getByTestId("batch-sheet");
-  await expect(panel).toHaveAttribute("aria-label", "Batch");
-  await expect(panel.getByRole("heading", { level: 2, name: "drive-01" })).toBeVisible();
-  // The Overview is lit and showing its batches: the batch is a thing on it, not a
-  // place of its own — so there is no page to leave, and no gallery.
-  await expectSection(page, "overview");
-  await expect(page.getByTestId("overview-batches")).toBeVisible();
-  await expect(page.getByTestId("back-link")).toHaveCount(0);
-  await expect(page.getByTestId("gallery")).toHaveCount(0);
-});
-
-test("Add images names the project it adds to", async ({ page }) => {
-  // The dialog stands over the project, so it says which one — the name, not
-  // "this project", once the project has answered.
-  await openCold(page, `/projects/${PROJECT}/ingest`);
-  await expect(page.getByRole("dialog", { name: "Add images" })).toContainText("to road-signs");
-});
-
-test("a section has no way out of its own: the toolbar, the tabs and the rail are it", async ({ page }) => {
-  await openCold(page, `/projects/${PROJECT}/overview`);
-  await expect(page.getByTestId("project-screen")).toBeVisible();
-  await expect(page.getByTestId("back-link")).toHaveCount(0);
-});
-
-/**
- * The dataset's old address, kept as a promise — and now its own again.
- *
- * It was `/projects/:id/dataset` — a route reachable only through an overflow
- * menu, an Overview link, and the last step of an onboarding checklist. That is
- * three indirect doors onto the product's central object, which is what made it
- * a first-class thing nobody could find. It became a tab behind `?tab=dataset`
- * with the old URL redirecting; with sections as path segments the old URL *is*
- * the section, and the promise is kept by the route rather than by a bounce.
- */
-test("the dataset's old URL is the Dataset section itself", async ({ page }) => {
-  await openCold(page, `/projects/${PROJECT}/dataset`);
-
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/dataset$`));
-  await expect(page.getByTestId("dataset-screen")).toBeVisible();
-  // And the navigation knows where it is.
-  await expectSection(page, "dataset");
-});
-
-test("a bookmarked ?tab=versions lands on Schema, with the history one press away", async ({
-  page,
-}) => {
-  // The history was a fourth tab — a read-only view *of* the second, offered as
-  // a peer of it, which is how "Schema history" and "Releases" became confusable
-  // enough that one of them had to be renamed. It nests inside Schema. And
-  // `?tab=` itself is an old address now: the section is a path segment, so the
-  // whole query form redirects, old links being the promise they always were.
-  await openCold(page, `/projects/${PROJECT}?tab=versions`);
-
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/schema$`));
-  await expect(page.getByTestId("schema-editor")).toBeVisible();
-  // The history is the section's sheet, opened from its band.
-  await page.getByTestId("open-history").click();
-  await expect(page.getByTestId("version-history")).toBeVisible();
-  // Versions is gone from the navigation, which is the half that matters: a
-  // redirect that left the entry in place would have moved nothing.
-  await expect(page.getByTestId("nav-versions")).toHaveCount(0);
-});
-
-test("a ?tab= address keeps its other query parameters across the redirect", async ({ page }) => {
-  await openCold(page, `/projects/${PROJECT}?tab=schema&ref=mail`);
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/schema\\?ref=mail$`));
-  await expect(page.getByTestId("schema-editor")).toBeVisible();
-});
-
-test("the old Batches section address, and ?tab=batches, land on the Overview", async ({ page }) => {
-  // `batches` was a bookmarkable section until its list moved onto the Overview;
-  // old links keep landing where the batches now are.
-  await openCold(page, `/projects/${PROJECT}/batches`);
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
-  await expectSection(page, "overview");
-  await expect(page.getByTestId("overview-batches")).toBeVisible();
-  await expect(page.getByTestId("batches-screen")).toHaveCount(0);
-
-  await page.goto(`/projects/${PROJECT}?tab=batches`);
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
-  await expect(page.getByTestId("overview-batches")).toBeVisible();
-});
-
-test("the dataset is one press from every other section", async ({ page }) => {
-  // The navigation rule this task exists for: the trunk is the
-  // product's central object and must be reachable in one click from any project
-  // section. It used to take an overflow menu.
-  await openCold(page, `/projects/${PROJECT}`);
-  await expect(page.getByTestId("project-screen")).toBeVisible();
-
-  // From the rail's project block, which is there on every section.
-  for (const from of ["overview", "images", "schema"] as const) {
-    await openSection(page, from);
-    await expectSection(page, from);
-  }
-  await openSection(page, "dataset");
-  await expect(page.getByTestId("dataset-screen")).toBeVisible();
 });

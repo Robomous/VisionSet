@@ -208,10 +208,15 @@ def test_the_weights_licence_is_the_card_at_the_pinned_commit_and_the_readme_is_
     assert "SAM 2" in lineage.note
 
 
-@pytest.mark.parametrize("size", ["Preview", "nano", "Base", "Atto"])
-def test_the_segmentation_evidence_builder_refuses_a_size_outside_the_six(size: str) -> None:
-    with pytest.raises(ValueError, match="not an Apache-2.0 RF-DETR-Seg size"):
-        evidence.rf_detr_seg("Roboflow/rf-detr-seg-x", "0" * 40, size)
+def test_the_segmentation_evidence_builder_refuses_a_size_outside_the_six() -> None:
+    for size in [
+        "Preview",
+        "nano",
+        "Base",
+        "Atto",
+    ]:
+        with pytest.raises(ValueError, match="not an Apache-2.0 RF-DETR-Seg size"):
+            evidence.rf_detr_seg("Roboflow/rf-detr-seg-x", "0" * 40, size)
 
 
 @pytest.mark.parametrize("size", ["XLarge", "2XLarge"])
@@ -259,9 +264,8 @@ def test_each_gate_refuses_the_other_head() -> None:
     require_segmentation_checkpoint(seg, model_ref="m@r")
 
 
-@pytest.mark.parametrize(
-    ("family", "selection", "refused"),
-    [
+def test_a_question_the_family_does_not_answer_is_refused_before_anything_is_built() -> None:
+    for family, selection, refused in [
         (SEG, OutputSelection(task=Task.DETECT), UnsupportedTask),
         (SEG, OutputSelection(geometries=frozenset({GeometryType.POLYGON})), GeometryNotProduced),
         (SEG, OutputSelection(geometries=frozenset({GeometryType.BBOX})), GeometryNotProduced),
@@ -272,13 +276,9 @@ def test_each_gate_refuses_the_other_head() -> None:
             OutputSelection(geometries=frozenset({GeometryType.MASK})),
             GeometryNotProduced,
         ),
-    ],
-)
-def test_a_question_the_family_does_not_answer_is_refused_before_anything_is_built(
-    family: ServedFamily, selection: OutputSelection, refused: type[Exception]
-) -> None:
-    with pytest.raises(refused):
-        resolve_offers(family, selection, connection_name="seg")
+    ]:
+        with pytest.raises(refused):
+            resolve_offers(family, selection, connection_name="seg")
 
 
 def test_an_unnarrowed_run_asks_for_masks_by_class_list() -> None:
@@ -307,29 +307,27 @@ def a_request(prompt: Prompt, **extra: Any) -> PredictionRequest:
     )
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [TextPrompt(phrases=("cat",)), PointPrompt(positive=((1.0, 1.0),)), NoPrompt()],
-    ids=["text", "points", "none"],
-)
-def test_the_runner_refuses_every_other_prompt_before_loading(prompt: Prompt) -> None:
-    with pytest.raises(UnsupportedPrompt, match="a class list"):
-        list(_Unloadable("m", "a" * 40, device="cpu", precision=None).predict(a_request(prompt)))
+def test_the_runner_refuses_every_other_prompt_before_loading() -> None:
+    for prompt in [
+        TextPrompt(phrases=("cat",)),
+        PointPrompt(positive=((1.0, 1.0),)),
+        NoPrompt(),
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="a class list"):
+            list(
+                _Unloadable("m", "a" * 40, device="cpu", precision=None).predict(a_request(prompt))
+            )
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
+def test_the_runner_refuses_another_task_or_shape_before_loading() -> None:
+    for extra in [
         {"task": Task.DETECT},
         {"geometries": frozenset({GeometryType.POLYGON})},
         {"geometries": frozenset({GeometryType.BBOX})},
-    ],
-    ids=["detect", "polygon", "bbox"],
-)
-def test_the_runner_refuses_another_task_or_shape_before_loading(extra: dict[str, Any]) -> None:
-    runner = _Unloadable("m", "a" * 40, device="cpu", precision=None)
-    with pytest.raises((UnsupportedTask, GeometryNotProduced)):
-        list(runner.predict(a_request(ClassListPrompt(classes=("cat",)), **extra)))
+    ]:
+        runner = _Unloadable("m", "a" * 40, device="cpu", precision=None)
+        with pytest.raises((UnsupportedTask, GeometryNotProduced)):
+            list(runner.predict(a_request(ClassListPrompt(classes=("cat",)), **extra)))
 
 
 # --- selection and masks, on hand-written tensors ------------------------------

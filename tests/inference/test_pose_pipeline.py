@@ -241,19 +241,14 @@ def world(tmp_path: Path) -> Iterator[World]:
 # --- the skeleton -------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("spelled", "read"),
-    [
+def test_a_joint_name_is_read_with_case_space_and_separators_folded() -> None:
+    for spelled, read in [
         ("left_shoulder", "left_shoulder"),
         ("Left Shoulder", "left_shoulder"),
         ("  LEFT-SHOULDER ", "left_shoulder"),
         ("left__shoulder", "left_shoulder"),
-    ],
-)
-def test_a_joint_name_is_read_with_case_space_and_separators_folded(
-    spelled: str, read: str
-) -> None:
-    assert joint_name(spelled) == read
+    ]:
+        assert joint_name(spelled) == read
 
 
 def test_a_spec_matches_only_the_same_joints_in_the_same_order() -> None:
@@ -279,28 +274,28 @@ def test_a_class_of_other_joints_is_left_out_naming_why(tmp_path: Path) -> None:
     made.fixture.close()
 
 
-@pytest.mark.parametrize(
-    "names",
-    [
-        (COCO_NAMES[1], COCO_NAMES[0], *COCO_NAMES[2:]),
-        COCO_NAMES[:-1],
-        (*COCO_NAMES, "neck"),
-    ],
-    ids=["reordered", "one-short", "one-extra"],
-)
 def test_a_schema_whose_skeleton_is_not_the_models_is_refused_before_anything_runs(
-    tmp_path: Path, names: tuple[str, ...]
+    tmp_path: Path,
 ) -> None:
-    person = LabelClass(
-        name="person", geometries=(GeometryType.KEYPOINTS,), keypoints=KeypointSpec(names=names)
-    )
-    made = World(tmp_path, classes=(person,))
+    for case0, names in enumerate(
+        [
+            (COCO_NAMES[1], COCO_NAMES[0], *COCO_NAMES[2:]),
+            COCO_NAMES[:-1],
+            (*COCO_NAMES, "neck"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        person = LabelClass(
+            name="person", geometries=(GeometryType.KEYPOINTS,), keypoints=KeypointSpec(names=names)
+        )
+        made = World(case_dir, classes=(person,))
 
-    with pytest.raises(KeypointSkeletonMismatch, match="never reordered"):
-        made.propose()
-    assert made.pool.detector_asked == []
-    assert made.pool.estimator_asked == []
-    made.fixture.close()
+        with pytest.raises(KeypointSkeletonMismatch, match="never reordered"):
+            made.propose()
+        assert made.pool.detector_asked == []
+        assert made.pool.estimator_asked == []
+        made.fixture.close()
 
 
 def test_a_class_with_no_spec_is_refused_rather_than_given_the_models_joints(
@@ -557,70 +552,65 @@ def test_nothing_found_asks_the_estimator_nothing(tmp_path: Path) -> None:
     made.fixture.close()
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [
-        lambda prompt: estimated(prompt)[:1],
-        lambda prompt: estimated(prompt) * 2,
-        lambda prompt: tuple(
-            EstimatedPose(points=pose.points[:-1], scores=pose.scores[:-1])
-            for pose in estimated(prompt)
-        ),
-    ],
-    ids=["one-short", "one-too-many", "a-joint-short"],
-)
 def test_an_answer_out_of_step_with_the_boxes_or_the_joints_is_refused_whole(
-    tmp_path: Path, answer: Callable[[BoxPrompt], tuple[EstimatedPose, ...]]
+    tmp_path: Path,
 ) -> None:
-    made = World(tmp_path, answer=answer)
-    with pytest.raises(PoseAnswerMisaligned):
-        made.propose()
-    made.fixture.close()
+    for case0, answer in enumerate(
+        [
+            lambda prompt: estimated(prompt)[:1],
+            lambda prompt: estimated(prompt) * 2,
+            lambda prompt: tuple(
+                EstimatedPose(points=pose.points[:-1], scores=pose.scores[:-1])
+                for pose in estimated(prompt)
+            ),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        made = World(case_dir, answer=answer)
+        with pytest.raises(PoseAnswerMisaligned):
+            made.propose()
+        made.fixture.close()
 
 
 # --- what is refused before anything loads ---------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("pool", "change", "refusal"),
-    [
-        ({}, {"pose_connection_id": "detector"}, PipelineConnectionReused),
-        ({}, {"task": Task.SEGMENT}, UnsupportedTask),
-        ({}, {"prompt": ModelCapability.POINT_SUGGEST}, UnsupportedPrompt),
-        ({}, {"geometries": frozenset({GeometryType.BBOX})}, GeometryNotProduced),
-        ({}, {"class_geometries": {"person": frozenset({GeometryType.BBOX})}}, GeometryNotProduced),
-        ({}, {"label_policy": LabelPolicy.SINGLE_LABEL}, UnsupportedTask),
-        ({}, {"asset_id": "unknown"}, AssetNotInJob),
-        ({"detector_family": POSES}, {}, UnsupportedTask),
-        ({"estimator_family": OUTLINES}, {}, UnsupportedPrompt),
-        ({"estimator_family": DETECTS}, {}, UnsupportedPrompt),
-    ],
-    ids=[
-        "same-connection",
-        "segment-task",
-        "point-prompt",
-        "boxes",
-        "class-boxes",
-        "single-label",
-        "asset-not-in-job",
-        "detector-that-poses",
-        "estimator-that-segments",
-        "estimator-that-detects",
-    ],
-)
-def test_every_cheap_refusal_comes_before_a_runner_is_built(
-    tmp_path: Path, pool: dict[str, object], change: dict[str, object], refusal: type[Exception]
-) -> None:
-    made = World(tmp_path, **pool)
-    resolved = {
-        key: made.detector.id if value == "detector" else uuid4() if value == "unknown" else value
-        for key, value in change.items()
-    }
+def test_every_cheap_refusal_comes_before_a_runner_is_built(tmp_path: Path) -> None:
+    for case0, (pool, change, refusal) in enumerate(
+        [
+            ({}, {"pose_connection_id": "detector"}, PipelineConnectionReused),
+            ({}, {"task": Task.SEGMENT}, UnsupportedTask),
+            ({}, {"prompt": ModelCapability.POINT_SUGGEST}, UnsupportedPrompt),
+            ({}, {"geometries": frozenset({GeometryType.BBOX})}, GeometryNotProduced),
+            (
+                {},
+                {"class_geometries": {"person": frozenset({GeometryType.BBOX})}},
+                GeometryNotProduced,
+            ),
+            ({}, {"label_policy": LabelPolicy.SINGLE_LABEL}, UnsupportedTask),
+            ({}, {"asset_id": "unknown"}, AssetNotInJob),
+            ({"detector_family": POSES}, {}, UnsupportedTask),
+            ({"estimator_family": OUTLINES}, {}, UnsupportedPrompt),
+            ({"estimator_family": DETECTS}, {}, UnsupportedPrompt),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        made = World(case_dir, **pool)
+        resolved = {
+            key: made.detector.id
+            if value == "detector"
+            else uuid4()
+            if value == "unknown"
+            else value
+            for key, value in change.items()
+        }
 
-    with pytest.raises(refusal):
-        made.propose(**resolved)
-    assert made.pool.built == 0
-    made.fixture.close()
+        with pytest.raises(refusal):
+            made.propose(**resolved)
+        assert made.pool.built == 0
+        made.fixture.close()
 
 
 def jpeg(seed: str, orientation: int) -> bytes:
@@ -654,16 +644,23 @@ def photographs(orientation: int) -> type[World]:
     return Photographed
 
 
-@pytest.mark.parametrize("orientation", [3, 6, 8, 2])
-def test_a_photograph_whose_exif_turns_it_is_refused_before_any_model_runs(
-    tmp_path: Path, orientation: int
-) -> None:
-    made = photographs(orientation)(tmp_path)
-    with pytest.raises(UnsupportedMedia, match=f"EXIF orientation {orientation}"):
-        made.propose()
-    assert made.pool.built == 0
-    assert made.pool.detector_asked == []
-    made.fixture.close()
+def test_a_photograph_whose_exif_turns_it_is_refused_before_any_model_runs(tmp_path: Path) -> None:
+    for case0, orientation in enumerate(
+        [
+            3,
+            6,
+            8,
+            2,
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        made = photographs(orientation)(case_dir)
+        with pytest.raises(UnsupportedMedia, match=f"EXIF orientation {orientation}"):
+            made.propose()
+        assert made.pool.built == 0
+        assert made.pool.detector_asked == []
+        made.fixture.close()
 
 
 def test_an_upright_photograph_is_proposed_for(tmp_path: Path) -> None:

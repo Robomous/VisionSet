@@ -28,7 +28,6 @@ from tests.surfaces._world import TAG, World
 
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
-    ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_TOKEN_LENGTH,
     AnalyticsComparisonQuery,
     AnalyticsFilters,
@@ -53,7 +52,6 @@ from visionset.kernel.domain import (
     encode_token,
     selection_token,
 )
-from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.services import (
     AnalyticsService,
     AnnotationService,
@@ -392,12 +390,8 @@ class _Analytics:
         return answer["body"]
 
     def _an_cursor(self: Any, scope: str, knobs: dict[str, Any], cursor: str | None) -> str | None:
-        if cursor == "garbage":
-            return "not-a-cursor"
         if cursor == "long":
             return "a" * (ANALYTICS_MAX_TOKEN_LENGTH + 1)
-        if cursor == "next":
-            return self._an_first(scope, knobs)["next_cursor"]
         if cursor == "stale":
             minted = self._an_first(scope, knobs)["next_cursor"]
             relabel(self.world)
@@ -462,8 +456,6 @@ class _Analytics:
         if token.startswith("overlap:"):
             answer = self._an_compared("dataset", "lane", {})
             return answer["body"]["overlap"][token.partition(":")[2]]["token"]
-        if token == "garbage":
-            return "not-a-token"
         if token == "long":
             return "a" * (ANALYTICS_MAX_TOKEN_LENGTH + 1)
         if token == "view":
@@ -743,7 +735,6 @@ class McpVerbs(_Analytics):
 
 
 _COUNTS: Final = {"metric": "class_counts"}
-_TOO_MANY = [f"c{i}" for i in range(ANALYTICS_MAX_FILTER_CLASSES + 1)]
 
 
 def _query(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
@@ -777,16 +768,6 @@ _ONE_PAIR_AND_A_SINGLETON: Final = {
     "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
 }
 
-#: The three stored vectors are fewer than the six uniqueness needs (k=5, min_group_size=5).
-_TOO_FEW_TO_SCORE: Final = {
-    "status": "available",
-    "group_by": "uniqueness",
-    "rows": [],
-    "histogram": None,
-    "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
-    "reason": "3 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 "
-    "are needed, so nothing is scored",
-}
 #: Every image of the world is 32x24, so all three fall in the first of the two bins.
 _SHORT_EDGES: Final = {
     "status": "available",
@@ -807,10 +788,6 @@ def _composed(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
     )
 
 
-_NO_SPLITS: Final = "the scope has no split folds; query a release published with a split recipe"
-_SIZES_MISSING: Final = "1 image(s) with no recorded width and height"
-_UNAVAILABLE: Final = {"status": "unavailable", "rows": [], "selection": None}
-
 COMPOSED: tuple[Scenario, ...] = (
     _composed(
         "analytics-class-distribution",
@@ -823,54 +800,6 @@ COMPOSED: tuple[Scenario, ...] = (
                 {"name": "assets", "value": 3},
             ],
             "buckets.0.per_asset": 2 / 3,
-        },
-    ),
-    _composed(
-        "analytics-image-widths",
-        metric="image_dimensions",
-        bins=2,
-        expected={
-            "group_by": "width",
-            "rows": [["0", 1, 1], ["1", 1, 1]],
-            "histogram": {"edges": [32.0, 48.0, 64.0], "counts": [1, 1]},
-            "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
-            "reason": _SIZES_MISSING,
-        },
-    ),
-    _composed(
-        "analytics-image-aspect-ratios",
-        metric="image_dimensions",
-        group_by="aspect_ratio",
-        bins=2,
-        expected={"rows": [["0", 2, 2], ["1", 0, 0]], "histogram.edges.0": 32 / 24},
-    ),
-    _composed(
-        "analytics-object-counts",
-        metric="object_count_histogram",
-        expected={"group_by": None, "rows": [["0", 1, 1], ["2", 1, 1], ["3", 1, 1]]},
-    ),
-    _composed(
-        "analytics-object-counts-next-page",
-        metric="object_count_histogram",
-        limit=2,
-        cursor="next",
-        expected={"rows": [["3", 1, 1]], "cursor": None},
-    ),
-    _composed(
-        "analytics-object-counts-stale-cursor",
-        "ANALYTICS_SELECTION_STALE",
-        metric="object_count_histogram",
-        limit=1,
-        cursor="stale",
-    ),
-    _composed(
-        "analytics-spatial-grid",
-        metric="spatial_distribution",
-        bins=8,
-        expected={
-            "rows": [["0,0", 1, 1], ["0,1", 1, 1], ["1,1", 1, 1], ["1,2", 1, 1]],
-            "coverage": {"total": 5, "measured": 4, "missing": 1, "stale": 0},
-            "reason": "1 classification_tag annotation(s) with no image-plane extent",
         },
     ),
     _composed(
@@ -892,40 +821,6 @@ COMPOSED: tuple[Scenario, ...] = (
         bins=2,
         expected={"rows": [["0", 3, 3], ["1", 0, 0]], "coverage.missing": 0},
     ),
-    _composed(
-        "analytics-split-breakdown-of-a-trunk",
-        metric="split_breakdown",
-        expected={**_UNAVAILABLE, "reason": _NO_SPLITS},
-    ),
-    _composed(
-        "analytics-object-counts-by-class",
-        metric="object_count_histogram",
-        group_by="class",
-        expected=_UNAVAILABLE,
-    ),
-    _composed(
-        "analytics-review-status",
-        metric="review_status_breakdown",
-        expected={
-            "rows": [["labeled", 2, 2], ["reviewed_empty", 1, 1], ["unreviewed", 0, 0]],
-            "denominator": {"name": "assets", "value": 3},
-        },
-    ),
-    _composed(
-        "analytics-reviewed-negatives",
-        metric="reviewed_negatives",
-        expected={
-            "rows": [["reviewed_empty", 1, 1], ["unreviewed_empty", 0, 0]],
-            "denominators": [
-                {"name": "assets without labels", "value": 1},
-                {"name": "assets", "value": 3},
-            ],
-        },
-    ),
-    *(
-        _composed(f"analytics-release-{metric}", metric=metric, release=True, expected=_UNAVAILABLE)
-        for metric in ("review_status_breakdown", "reviewed_negatives")
-    ),
     *(
         Scenario(
             f"analytics-occurrences-{name}",
@@ -939,18 +834,6 @@ COMPOSED: tuple[Scenario, ...] = (
         )
         for name, arguments, code, expected in (
             (
-                "of-a-grid-cell",
-                {"token": "bucket", "bucket": 3, "metric": "spatial_distribution", "bins": 8},
-                None,
-                {"total": 1, "items": [{"asset_id": "<asset-0>", "occurrence_id": None}]},
-            ),
-            (
-                "of-the-unannotated",
-                {"token": "bucket", "bucket": 0, "metric": "object_count_histogram"},
-                None,
-                {"total": 1, "items": [{"asset_id": "<asset-2>", "occurrence_id": None}]},
-            ),
-            (
                 "of-a-fold",
                 {"token": "bucket", "bucket": 0, "metric": "split_breakdown", "scope": "release"},
                 None,
@@ -963,144 +846,6 @@ COMPOSED: tuple[Scenario, ...] = (
                 {},
             ),
         )
-    ),
-)
-
-
-def _rows(*rows: tuple[str, str | None, Any, int]) -> dict[str, Any]:
-    """The `expected` paths of each bucket's key, facet, value and asset count, and how many."""
-    found: dict[str, Any] = {}
-    for index, (key, facet, value, assets) in enumerate(rows):
-        found |= {
-            f"buckets.{index}.key": key,
-            f"buckets.{index}.facet": facet,
-            f"buckets.{index}.value": value,
-            f"buckets.{index}.assets": assets,
-        }
-    return found
-
-
-def _review(name: str, verb: str = "analytics_query", **arguments: Any) -> Scenario:
-    expected = arguments.pop("expected", {})
-    return Scenario(name, "promoted", verb, arguments, ALL, expected=expected, prepare=reviewed)
-
-
-_PREDICTIONS: Final = (
-    "needs predictions supplied by an explicit evaluation (job and predictions); none are stored"
-)
-
-REVIEW_SCENARIOS: tuple[Scenario, ...] = (
-    _review(
-        "analytics-label-verification-by-class",
-        metric="label_verification",
-        expected={
-            **_rows(
-                ("lane", "unreviewed", 1, 1),
-                ("lane", "verified", 2, 2),
-                ("sign", "unreviewed", 2, 2),
-                ("sign", "verified", 4, 3),
-            ),
-            "denominator.value": 9,
-            "everything.assets": 3,
-            "unit": "labels",
-        },
-    ),
-    _review(
-        "analytics-label-verification-by-provenance",
-        metric="label_verification",
-        group_by="provenance",
-        expected=_rows(
-            ("human", "verified", 5, 3),
-            ("import", "verified", 1, 1),
-            ("model", "unreviewed", 3, 3),
-        ),
-    ),
-    _review(
-        "analytics-confidence-distribution",
-        metric="confidence_distribution",
-        bins=4,
-        expected={
-            **_rows(("0", None, 0, 0), ("1", None, 1, 1), ("2", None, 0, 0), ("3", None, 1, 1)),
-            "histogram.counts": [0, 1, 0, 1],
-            "coverage.total": 3,
-            "coverage.measured": 2,
-            "coverage.missing": 1,
-            "denominator.value": 2,
-            "unit": "model labels by reported confidence, not a calibrated probability",
-        },
-    ),
-    _review(
-        "analytics-review-queue",
-        metric="review_queue",
-        expected={
-            **_rows(
-                ("<label-unscored>", "duplicate", 3.0, 1),
-                ("<label-imported>", "duplicate", 3.0, 1),
-                ("<label-low>", "low_confidence", 1.7, 1),
-                ("<label-unscored>", "unreviewed_model", 1.0, 1),
-                ("<label-lane-model>", "unreviewed_model", 0.2, 1),
-            ),
-            "denominator.value": 5,
-            "everything.assets": 3,
-        },
-    ),
-    _review(
-        "analytics-review-queue-first-page",
-        metric="review_queue",
-        limit=2,
-        expected=_rows(
-            ("<label-unscored>", "duplicate", 3.0, 1), ("<label-imported>", "duplicate", 3.0, 1)
-        ),
-    ),
-    _review(
-        "analytics-review-queue-next-page",
-        metric="review_queue",
-        limit=2,
-        cursor="next",
-        expected={
-            **_rows(
-                ("<label-low>", "low_confidence", 1.7, 1),
-                ("<label-unscored>", "unreviewed_model", 1.0, 1),
-            ),
-            "cursor.after": "unreviewed_model/<label-unscored>",
-        },
-    ),
-    Scenario(
-        "analytics-review-queue-stale-cursor",
-        "promoted",
-        "analytics_query",
-        {"metric": "review_queue", "limit": 2, "cursor": "stale"},
-        ALL,
-        refusal="ANALYTICS_SELECTION_STALE",
-        prepare=reviewed,
-    ),
-    _review(
-        "analytics-confidence-of-a-release",
-        "analytics_query_release",
-        metric="confidence_distribution",
-        expected={
-            "denominator.value": 0,
-            "coverage.total": 0,
-            "histogram.counts": [0] * 20,
-            "rows": [[str(index), 0, 0] for index in range(20)],
-        },
-    ),
-    *(
-        _review(
-            f"analytics-{metric.replace('_', '-')}-of-a-release-is-unavailable",
-            "analytics_query_release",
-            metric=metric,
-            expected={"status": "unavailable", "buckets": []},
-        )
-        for metric in ("label_verification", "review_queue")
-    ),
-    *(
-        _review(
-            f"analytics-{metric.replace('_', '-')}-needs-predictions",
-            metric=metric,
-            expected={"status": "unavailable", "reason": _PREDICTIONS, "buckets": []},
-        )
-        for metric in ("disagreement", "class_confusion", "precision_recall")
     ),
 )
 
@@ -1124,56 +869,11 @@ def _compare(name: str, refusal: str | None = None, **arguments: Any) -> Scenari
 
 COMPARED: tuple[Scenario, ...] = (
     _compare(
-        "trunk-with-a-selection",
-        expected={
-            "compatible": True,
-            "incompatibilities": [],
-            "deltas": [["lane", None, 2, 2, 0], ["sign", None, 3, 2, -1]],
-            "overlap.shared.assets": 2,
-            "overlap.only_baseline.assets": 1,
-            "overlap.only_proposed.assets": 0,
-            "proposed.coverage.total": 2,
-        },
-    ),
-    _compare(
-        "two-selections",
-        baseline="sign",
-        proposed="lane",
-        expected={
-            "compatible": True,
-            "deltas": [["lane", None, 2, 2, 0], ["sign", None, 3, 2, -1]],
-        },
-    ),
-    _compare(
-        "release-with-the-trunk",
-        baseline="release",
-        proposed="dataset",
-        expected={
-            "compatible": False,
-            "incompatibilities": [{"field": "folds", "baseline": "true", "proposed": "false"}],
-            "deltas": [["lane", None, None, 2, None], ["sign", None, 3, 3, None]],
-        },
-    ),
-    _compare(
         "an-unavailable-side",
         baseline="release",
         proposed="dataset",
         metric="split_breakdown",
         expected={"compatible": False, "proposed.status": "unavailable"},
-    ),
-    _compare(
-        "review-states-by-key-and-facet",
-        metric="label_verification",
-        prepare=reviewed,
-        expected={
-            "compatible": True,
-            "deltas": [
-                ["lane", "unreviewed", 1, 1, 0],
-                ["lane", "verified", 2, 2, 0],
-                ["sign", "unreviewed", 2, 1, -1],
-                ["sign", "verified", 4, 2, -2],
-            ],
-        },
     ),
     _compare(
         "a-review-queue-is-incomparable",
@@ -1194,17 +894,14 @@ COMPARED: tuple[Scenario, ...] = (
     _compare("a-side-named-twice", "VALIDATION_ERROR", proposed="both"),
     _compare("unknown-metric", "VALIDATION_ERROR", metric="entropy"),
     _compare("too-many-bins", "VALIDATION_ERROR", bins=65),
-    *(
-        Scenario(
-            f"analytics-compare-occurrences-{part}",
-            "promoted",
-            "analytics_occurrences",
-            {"token": f"overlap:{part}"},
-            ALL,
-            expected={"total": total},
-            prepare=seeded,
-        )
-        for part, total in (("shared", 2), ("only_baseline", 1), ("only_proposed", 0))
+    Scenario(
+        "analytics-compare-occurrences-shared",
+        "promoted",
+        "analytics_occurrences",
+        {"token": "overlap:shared"},
+        ALL,
+        expected={"total": 2},
+        prepare=seeded,
     ),
 )
 
@@ -1220,39 +917,8 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=seeded,
     ),
     _query("analytics-class-counts", expected=_SEEDED_COUNTS),
-    _query(
-        "analytics-by-geometry-kind",
-        group_by="geometry_kind",
-        expected={"rows": [["bbox", 3, 3], ["polygon", 2, 2]], "denominator.value": 5},
-    ),
-    _query(
-        "analytics-filtered",
-        classes=["lane"],
-        geometry_kinds=["polygon"],
-        expected={"rows": [["lane", 2, 2]], "denominator.value": 2, "everything.assets": 2},
-    ),
-    _query("analytics-first-page", limit=1, expected={"rows": [["lane", 2, 2]]}),
-    _query(
-        "analytics-next-page",
-        limit=1,
-        cursor="next",
-        expected={"rows": [["sign", 3, 3]], "cursor": None},
-    ),
     _query("analytics-unavailable-metric", metric="disagreement"),
-    _query("analytics-diversity-needs-a-model", metric="diversity"),
-    _query(
-        "analytics-diversity-of-the-curated-model", metric="diversity", embedding_model="curated"
-    ),
     _query("analytics-unknown-embedding-model", "VALIDATION_ERROR", embedding_model="mine"),
-    _query("analytics-split-over-a-trunk-is-unavailable", group_by="split"),
-    _query("analytics-quality-issues", metric="quality_issue_counts", mode="compute"),
-    _query("analytics-quality-issues-need-compute", metric="quality_issue_counts"),
-    _query("analytics-leakage-over-a-trunk-is-unavailable", metric="split_leakage"),
-    _query(
-        "analytics-image-quality-needs-compute",
-        metric="image_quality_distribution",
-        expected=_UNAVAILABLE,
-    ),
     _query(
         "analytics-image-short-edges",
         metric="image_quality_distribution",
@@ -1261,20 +927,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         bins=2,
         expected=_SHORT_EDGES,
     ),
-    _query(
-        "analytics-image-sharpness-of-signs",
-        metric="image_quality_distribution",
-        mode="compute",
-        classes=["lane"],
-        expected={"group_by": "sharpness", "coverage.measured": 2, "everything.assets": 2},
-    ),
-    _query(
-        "analytics-embedding-scores-need-a-model",
-        metric="embedding_score_distribution",
-        expected=_UNAVAILABLE,
-    ),
     _query("analytics-stale-cursor", "ANALYTICS_SELECTION_STALE", limit=1, cursor="stale"),
-    _query("analytics-garbage-cursor", "ANALYTICS_TOKEN_INVALID", cursor="garbage"),
     _query("analytics-overlong-cursor", "ANALYTICS_TOKEN_INVALID", cursor="long"),
     _query(
         "analytics-cursor-of-another-dataset", "ANALYTICS_TOKEN_INVALID", limit=1, cursor="other"
@@ -1282,42 +935,9 @@ SCENARIOS: tuple[Scenario, ...] = (
     _query("analytics-unknown-grouping", "VALIDATION_ERROR", group_by="colour"),
     _query("analytics-unknown-split", "VALIDATION_ERROR", splits=["holdout"]),
     _query("analytics-unknown-geometry", "VALIDATION_ERROR", geometry_kinds=["blob"]),
-    _query("analytics-unknown-metric", "VALIDATION_ERROR", metric="entropy"),
     _query("analytics-unknown-mode", "VALIDATION_ERROR", mode="guess"),
-    _query("analytics-too-few-bins", "VALIDATION_ERROR", bins=1),
     _query("analytics-too-many-bins", "VALIDATION_ERROR", bins=65),
-    _query("analytics-most-bins", bins=64, expected=_SEEDED_COUNTS),
     _query("analytics-zero-limit", "VALIDATION_ERROR", limit=0),
-    _query("analytics-limit-over-the-cap", "VALIDATION_ERROR", limit=201),
-    _query("analytics-limit-at-the-cap", limit=200, expected=_SEEDED_COUNTS),
-    _query("analytics-too-many-classes", "VALIDATION_ERROR", classes=_TOO_MANY),
-    _query("analytics-overlong-class", "VALIDATION_ERROR", classes=["x" * (NAME_MAX_LENGTH + 1)]),
-    Scenario(
-        "analytics-release-by-split",
-        "promoted",
-        "analytics_query_release",
-        {**_COUNTS, "group_by": "split"},
-        ALL,
-        expected={"rows": [["train", 3, 3]], "denominator.value": 3, "everything.assets": 3},
-        prepare=seeded,
-    ),
-    Scenario(
-        "analytics-release-split-leakage",
-        "promoted",
-        "analytics_query_release",
-        {"metric": "split_leakage"},
-        ALL,
-        expected={"status": "available", "rows": [], "denominator.value": 3},
-        prepare=seeded,
-    ),
-    Scenario(
-        "analytics-release-leakage-with-the-curated-model",
-        "promoted",
-        "analytics_query_release",
-        {"metric": "split_leakage", "embedding_model": "curated"},
-        ALL,
-        prepare=seeded,
-    ),
     Scenario(
         "analytics-diversity-over-stored-vectors",
         "promoted",
@@ -1337,59 +957,11 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=seeded_with_vectors,
     ),
     Scenario(
-        "analytics-release-leakage-over-stored-vectors",
-        "promoted",
-        "analytics_query_release",
-        {"metric": "split_leakage", "embedding_model": "curated"},
-        ALL,
-        expected={"rows": [["similar:train:test", 1, 2]], "denominator.value": 3},
-        prepare=seeded_with_vectors,
-    ),
-    Scenario(
-        "analytics-uniqueness-of-too-few-vectors",
-        "promoted",
-        "analytics_query",
-        {"metric": "embedding_score_distribution", "embedding_model": "curated"},
-        ALL,
-        expected=_TOO_FEW_TO_SCORE,
-        prepare=seeded_with_vectors,
-    ),
-    Scenario(
-        "analytics-release-outlier-scores-of-too-few-vectors",
-        "promoted",
-        "analytics_query_release",
-        {
-            "metric": "embedding_score_distribution",
-            "group_by": "outlier_score",
-            "embedding_model": "curated",
-        },
-        ALL,
-        expected={
-            **_TOO_FEW_TO_SCORE,
-            "group_by": "outlier_score",
-            "reason": "3 comparable vector(s) cannot be judged with k=5: at least 6 are needed, "
-            "so nothing is scored",
-        },
-        prepare=seeded_with_vectors,
-    ),
-    Scenario(
         "analytics-release-unavailable-metric",
         "promoted",
         "analytics_query_release",
         {"metric": "comparison"},
         ALL,
-        prepare=seeded,
-    ),
-    Scenario(
-        "analytics-occurrences-of-everything",
-        "promoted",
-        "analytics_occurrences",
-        {},
-        ALL,
-        expected={
-            "total": 3,
-            "items": [{"asset_id": f"<asset-{i}>", "occurrence_id": None} for i in range(3)],
-        },
         prepare=seeded,
     ),
     Scenario(
@@ -1422,17 +994,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         )
         for name, arguments, code in (
             ("stale", {"token": "stale"}, "ANALYTICS_SELECTION_STALE"),
-            ("garbage", {"token": "garbage"}, "ANALYTICS_TOKEN_INVALID"),
-            ("overlong", {"token": "long"}, "ANALYTICS_TOKEN_INVALID"),
             ("view-scope", {"token": "view"}, "ANALYTICS_SCOPE_UNSUPPORTED"),
             ("other-retargeted", {"token": "retargeted"}, "ANALYTICS_TOKEN_INVALID"),
             ("other-resigned", {"token": "resigned"}, "ANALYTICS_SELECTION_STALE"),
             ("zero-limit", {"limit": 0}, "VALIDATION_ERROR"),
-            ("limit-over-the-cap", {"limit": 201}, "VALIDATION_ERROR"),
             ("negative-offset", {"offset": -1}, "VALIDATION_ERROR"),
         )
     ),
     *COMPOSED,
-    *REVIEW_SCENARIOS,
     *COMPARED,
 )

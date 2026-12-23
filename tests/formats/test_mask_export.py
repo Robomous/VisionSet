@@ -7,8 +7,9 @@ read back before any export, so this is also the store and release round trip.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tests.fixtures.exporting import export_or_refused
@@ -77,17 +78,19 @@ WRITING_NO_LABEL = frozenset(
 )
 
 
-@pytest.fixture
-def labelled(tmp_path: Path) -> Fixture:
-    fixture = Fixture(tmp_path, classes=(*CLASSES, ROAD))
+@pytest.fixture(scope="module")
+def released(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    fixture = Fixture(tmp_path_factory.mktemp("released"), classes=(*CLASSES, ROAD))
     fixture.label({0: [_box(x=8, y=6, width=20, height=22), _road()], 1: [_road()]})
-    return fixture
+    yield fixture, fixture.publish()
+    fixture.close()
 
 
-def test_the_mask_survives_the_store_and_the_release_unchanged(labelled: Fixture) -> None:
-    release_id = labelled.publish()
-    manifest = labelled.releases.manifest(release_id)
-    labelled.close()
+def test_the_mask_survives_the_store_and_the_release_unchanged(
+    released: tuple[Fixture, UUID],
+) -> None:
+    fixture, release_id = released
+    manifest = fixture.releases.manifest(release_id)
 
     assert manifest.manifest_version == MASK_MANIFEST_VERSION
     held = [one.geometry for asset in manifest.assets for one in asset.annotations]
@@ -111,54 +114,48 @@ def test_a_mask_of_another_size_than_its_asset_is_refused(tmp_path: Path) -> Non
     fixture.close()
 
 
-@pytest.mark.parametrize("format_name", sorted(set(SHIPPED) - MASK_WRITERS))
-def test_no_other_exporter_declares_a_mask(format_name: str) -> None:
+def test_no_other_exporter_declares_a_mask() -> None:
     assert set(COUNTERS) <= set(SHIPPED)
-    plugin = exporters()[format_name]
-    assert GeometryType.MASK not in plugin.supported_geometries | plugin.degraded_geometries
+    for format_name in set(SHIPPED) - MASK_WRITERS:
+        plugin = exporters()[format_name]
+        declared = plugin.supported_geometries | plugin.degraded_geometries
+        assert GeometryType.MASK not in declared, format_name
 
 
 @pytest.mark.parametrize("format_name", sorted(MASK_WRITERS))
 def test_a_mask_writer_writes_every_mask_and_reports_it_supported(
-    tmp_path: Path, labelled: Fixture, format_name: str
+    tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
 ) -> None:
     plugin = exporters()[format_name]
     assert GeometryType.MASK in plugin.supported_geometries
-    release_id = labelled.publish()
+    fixture, release_id = released
     dest = tmp_path / f"out-{format_name}"
-    report = labelled.releases.export(release_id, plugin, dest, allow_lossy=True).compatibility
+    report = fixture.releases.export(release_id, plugin, dest, allow_lossy=True).compatibility
     written = COUNTERS[format_name](dest)
-    labelled.close()
 
     (road,) = [one for one in report.classes if one.label_class == "road"]
     assert road.status is ClassExportStatus.SUPPORTED
     assert written["road"] == road.annotations == 2
 
 
-@pytest.mark.parametrize("format_name", sorted(set(COUNTERS) - MASK_WRITERS))
-def test_every_writing_exporter_drops_the_mask_and_says_so(
-    tmp_path: Path, labelled: Fixture, format_name: str
+def test_every_other_exporter_drops_the_mask_and_says_so(
+    tmp_path: Path, released: tuple[Fixture, UUID]
 ) -> None:
-    release_id = labelled.publish()
-    dest = tmp_path / f"out-{format_name}"
-    report = export_or_refused(labelled.releases, release_id, exporters()[format_name], dest)
-    written = COUNTERS[format_name](dest) if dest.exists() else Counter()
-    assert dest.exists() is (format_name not in WRITING_NO_LABEL)
-    labelled.close()
+    fixture, release_id = released
+    for format_name in sorted(set(SHIPPED) - MASK_WRITERS):
+        plugin = exporters()[format_name]
+        if format_name not in COUNTERS:
+            report = fixture.releases.check_export(release_id, plugin)
+        else:
+            dest = tmp_path / f"out-{format_name}"
+            report = export_or_refused(fixture.releases, release_id, plugin, dest)
+            written = COUNTERS[format_name](dest) if dest.exists() else Counter()
+            assert dest.exists() is (format_name not in WRITING_NO_LABEL), format_name
+            assert written["road"] == 0, format_name
+            assert report.excluded_annotations >= 2, format_name
 
-    (road,) = [one for one in report.classes if one.label_class == "road"]
-    assert road.annotations == 2
-    assert road.status is ClassExportStatus.DROPPED
-    assert road.reason is not None and "mask" in road.reason
-    assert written["road"] == 0
-    assert report.excluded_annotations >= 2
-
-
-@pytest.mark.parametrize("format_name", sorted(set(SHIPPED) - set(COUNTERS)))
-def test_every_other_exporter_reports_the_mask_dropped(labelled: Fixture, format_name: str) -> None:
-    release_id = labelled.publish()
-    report = labelled.releases.check_export(release_id, exporters()[format_name])
-    labelled.close()
-
-    (road,) = [one for one in report.classes if one.label_class == "road"]
-    assert road.status is ClassExportStatus.DROPPED
+        (road,) = [one for one in report.classes if one.label_class == "road"]
+        assert road.status is ClassExportStatus.DROPPED, format_name
+        if format_name in COUNTERS:
+            assert road.annotations == 2, format_name
+            assert road.reason is not None and "mask" in road.reason, format_name

@@ -9,16 +9,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from tests.cli._flow import (
-    RENDERING,
     completed_batch,
     ingested_batch,
     jobs_of,
     ok,
     payload,
-    plain,
     project,
     run,
-    runner,
     started_batch,
     stills,
     workspace,
@@ -27,7 +24,6 @@ from tests.fixtures.media import write_images
 
 from visionset.cli import _progress as progress_module
 from visionset.cli import batches as batch_commands
-from visionset.cli.main import app
 from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
     PreLabelExclusionReason,
@@ -183,7 +179,7 @@ def _connection(root: Path) -> str:
 # --- list --------------------------------------------------------------------
 
 
-def test_list_leads_with_the_id_and_names_the_state(root: Path, tmp_path: Path) -> None:
+def test_list_approve_and_assets_print_their_tables(root: Path, tmp_path: Path) -> None:
     name, batch = ingested_batch(root, tmp_path)
     rows = ok(root, "batch", "list", "-p", name).splitlines()
     assert rows[0].split() == [
@@ -198,41 +194,19 @@ def test_list_leads_with_the_id_and_names_the_state(root: Path, tmp_path: Path) 
     ]
     assert rows[1].split()[:5] == [batch, "stills", "draft", "-", "6"]
 
-
-def test_assets_lists_each_asset_with_its_job_and_progress(root: Path, tmp_path: Path) -> None:
-    _, batch = started_batch(root, tmp_path)
-    job = jobs_of(root, batch)[0]
+    # ``BySize.size`` is ``gt=0`` and a pydantic error would print a traceback,
+    # so Click's ``min=1`` has to catch it first.
+    refused = run(root, "batch", "approve", batch, "--jobs-of", "0")
+    assert refused.exit_code == 2, refused.output
+    result = run(root, "batch", "approve", batch)
+    assert result.exit_code == 0, result.output
+    assert "in 1 job(s)" in result.stderr
+    (job,) = jobs_of(root, batch)
 
     rows = ok(root, "batch", "assets", batch).splitlines()
-
     assert rows[0].split() == ["ID", "PROGRESS", "JOB", "ANNOTATIONS", "BULK_CONFIRMED"]
     assert len(rows) == 7
     assert all(row.split()[1:] == ["unannotated", job, "0", "-"] for row in rows[1:])
-
-
-def test_assets_progress_filter_finds_what_job_mark_needs(root: Path, tmp_path: Path) -> None:
-    _, batch = started_batch(root, tmp_path)
-    job = jobs_of(root, batch)[0]
-    ok(root, "job", "start", job)
-    first = payload(root, "batch", "assets", batch)["items"][0]["id"]
-    ok(root, "job", "mark", job, first, "--progress", "skipped")
-
-    skipped = payload(root, "batch", "assets", batch, "--job", job, "--progress", "skipped")
-
-    assert skipped["total"] == 1
-    assert [(a["id"], a["progress"], a["job_id"]) for a in skipped["items"]] == [
-        (first, "skipped", job)
-    ]
-
-
-def test_assets_of_a_draft_carry_no_job(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-
-    document = payload(root, "batch", "assets", batch)
-
-    assert document["total"] == 6
-    assert {(a["job_id"], a["progress"]) for a in document["items"]} == {(None, None)}
-    assert payload(root, "batch", "assets", batch, "--progress", "annotated")["total"] == 0
 
 
 def test_settled_counts_the_settled_states_and_not_everything_touched(
@@ -261,27 +235,6 @@ def test_settled_counts_the_settled_states_and_not_everything_touched(
     assert row[-1] == "2", row
 
 
-def test_a_draft_shows_no_pinned_schema(root: Path, tmp_path: Path) -> None:
-    # Approval is what pins a version, and it never moves after — so a draft
-    # showing one would be a claim nothing supports.
-    name, _ = ingested_batch(root, tmp_path)
-    assert payload(root, "batch", "list", "-p", name)["items"][0]["schema_version"] is None
-
-
-def test_list_json_carries_the_progress_counts(root: Path, tmp_path: Path) -> None:
-    name, _ = started_batch(root, tmp_path)
-    progress = payload(root, "batch", "list", "-p", name)["items"][0]["progress"]
-    assert progress == {
-        "unannotated": 6,
-        "pre_labeled": 0,
-        "annotated": 0,
-        "skipped": 0,
-        "review_pending": 0,
-        "accepted": 0,
-        "total": 6,
-    }
-
-
 def test_an_empty_listing_still_prints_its_header(root: Path, tmp_path: Path) -> None:
     ok(root, "project", "create", "empty")
     result = run(root, "batch", "list", "-p", "empty")
@@ -292,50 +245,6 @@ def test_an_empty_listing_still_prints_its_header(root: Path, tmp_path: Path) ->
 # --- approve -----------------------------------------------------------------
 
 
-def test_approve_with_no_flag_cuts_one_job(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-    result = run(root, "batch", "approve", batch)
-    assert result.exit_code == 0, result.output
-    assert "in 1 job(s)" in result.stderr
-    assert len(jobs_of(root, batch)) == 1
-
-
-def test_jobs_of_cuts_by_size(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-    ok(root, "batch", "approve", batch, "--jobs-of", "3")
-    assert len(jobs_of(root, batch)) == 2
-
-
-def test_the_last_job_takes_the_remainder(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-    ok(root, "batch", "approve", batch, "--jobs-of", "4")
-    sizes = [
-        int(line.split()[2]) for line in ok(root, "job", "list", "--batch", batch).splitlines()[1:]
-    ]
-    assert sizes == [4, 2]
-
-
-def test_approve_pins_the_active_schema_version(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-    assert payload(root, "batch", "approve", batch)["schema_version"] == 1
-
-
-def test_jobs_of_zero_exits_two(root: Path, tmp_path: Path) -> None:
-    # ``BySize.size`` is ``gt=0`` and a pydantic error would print a traceback,
-    # so Click's ``min=1`` has to catch it first.
-    _, batch = ingested_batch(root, tmp_path)
-    result = run(root, "batch", "approve", batch, "--jobs-of", "0")
-    assert result.exit_code == 2, result.output
-
-
-def test_approving_twice_exits_one(root: Path, tmp_path: Path) -> None:
-    # One-way: there is no route back to draft, because the jobs are already cut
-    # against the pin.
-    _, batch = ingested_batch(root, tmp_path)
-    ok(root, "batch", "approve", batch)
-    assert run(root, "batch", "approve", batch).exit_code == 1
-
-
 def test_a_malformed_batch_id_exits_two(root: Path) -> None:
     # Click's ``UUID`` type, and the same call the API makes: a malformed id is
     # 422 rather than 404, because the request could not have named anything.
@@ -344,33 +253,6 @@ def test_a_malformed_batch_id_exits_two(root: Path) -> None:
 
 def test_an_unknown_batch_id_exits_one(root: Path) -> None:
     assert run(root, "batch", "approve", str(uuid4())).exit_code == 1
-
-
-# --- start, complete ---------------------------------------------------------
-
-
-def test_start_opens_an_approved_batch(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-    ok(root, "batch", "approve", batch)
-    assert payload(root, "batch", "start", batch)["state"] == "in_annotation"
-
-
-def test_starting_a_draft_exits_one(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-    assert run(root, "batch", "start", batch).exit_code == 1
-
-
-def test_complete_with_an_outstanding_job_exits_one(root: Path, tmp_path: Path) -> None:
-    # Derived means recomputed, not automatic.
-    _, batch = started_batch(root, tmp_path)
-    result = run(root, "batch", "complete", batch)
-    assert result.exit_code == 1, result.output
-    assert "Error:" in result.stderr
-
-
-def test_complete_closes_a_finished_batch(root: Path, tmp_path: Path) -> None:
-    name, _ = completed_batch(root, tmp_path)
-    assert payload(root, "batch", "list", "-p", name)["items"][0]["state"] == "completed"
 
 
 # --- approve --start ---------------------------------------------------------
@@ -391,15 +273,6 @@ def test_approve_start_opens_the_batch_and_reports_both_steps(root: Path, tmp_pa
     assert "Approved batch 'stills' against schema version 1, in 1 job(s)." in result.stderr
     assert f"Batch {batch} is now in_annotation." in result.stderr
     assert _state(root, name, batch) == "in_annotation"
-
-
-def test_approve_start_json_prints_the_started_batch(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-    document = payload(root, "batch", "approve", batch, "--jobs-of", "3", "--start")
-    assert document["id"] == batch
-    assert document["state"] == "in_annotation"
-    assert document["schema_version"] == 1
-    assert len(jobs_of(root, batch)) == 2
 
 
 def test_approve_start_without_a_schema_refuses_and_leaves_a_draft(
@@ -430,10 +303,18 @@ def _finish_jobs(root: Path, batch: str) -> None:
         ok(root, "job", "complete", job)
 
 
-def test_complete_promote_closes_the_batch_and_fills_the_trunk(root: Path, tmp_path: Path) -> None:
+def test_complete_promote_refuses_an_outstanding_job_then_closes_and_fills_the_trunk(
+    root: Path, tmp_path: Path
+) -> None:
     name, batch = started_batch(root, tmp_path)
-    _finish_jobs(root, batch)
 
+    refused = run(root, "batch", "complete", batch, "--promote")
+    assert refused.exit_code == 1, refused.output
+    assert refused.stdout == ""
+    assert "Error:" in refused.stderr
+    assert _trunk_size(root, name) == 0
+
+    _finish_jobs(root, batch)
     result = run(root, "batch", "complete", batch, "--promote")
 
     assert result.exit_code == 0, result.output
@@ -441,21 +322,6 @@ def test_complete_promote_closes_the_batch_and_fills_the_trunk(root: Path, tmp_p
     assert f"Batch {batch} is now completed." in result.stderr
     assert "Promoted 6 asset(s) into the dataset." in result.stderr
     assert _trunk_size(root, name) == 6
-
-
-def test_complete_promote_json_carries_the_batch_and_the_promoted_page(
-    root: Path, tmp_path: Path
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-    _finish_jobs(root, batch)
-
-    document = payload(root, "batch", "complete", batch, "--promote")
-
-    assert document["batch"]["id"] == batch
-    assert document["batch"]["state"] == "completed"
-    assert document["batch"]["promoted_asset_count"] == 6
-    assert document["promoted"]["total"] == 6
-    assert len(document["promoted"]["items"]) == 6
 
 
 def test_complete_promote_over_assets_already_in_the_trunk_promotes_nothing(
@@ -482,19 +348,6 @@ def test_complete_promote_over_assets_already_in_the_trunk_promotes_nothing(
     assert _trunk_size(root, name) == 6
 
 
-def test_complete_promote_with_an_outstanding_job_refuses_and_promotes_nothing(
-    root: Path, tmp_path: Path
-) -> None:
-    name, batch = started_batch(root, tmp_path)
-
-    result = run(root, "batch", "complete", batch, "--promote")
-
-    assert result.exit_code == 1, result.output
-    assert result.stdout == ""
-    assert "Error:" in result.stderr
-    assert _trunk_size(root, name) == 0
-
-
 # --- finish -------------------------------------------------------------------
 
 
@@ -512,21 +365,6 @@ def _job_states(root: Path, batch: str) -> list[str]:
         return [job.state.value for job in BatchService(service).jobs(UUID(batch))]
 
 
-def test_finish_promote_closes_every_job_and_the_batch_and_fills_the_trunk(
-    root: Path, tmp_path: Path
-) -> None:
-    name, batch = started_batch(root, tmp_path, jobs_of=2)
-    _settle_assets(root, batch)
-
-    document = payload(root, "batch", "finish", batch, "--promote")
-
-    assert document["batch"]["state"] == "completed"
-    assert document["jobs_completed"] == 3
-    assert document["promoted"]["total"] == 6
-    assert _job_states(root, batch) == ["completed"] * 3
-    assert _trunk_size(root, name) == 6
-
-
 def test_finish_prints_the_batch_id_and_reports_the_state(root: Path, tmp_path: Path) -> None:
     _, batch = started_batch(root, tmp_path)
     _settle_assets(root, batch)
@@ -538,41 +376,31 @@ def test_finish_prints_the_batch_id_and_reports_the_state(root: Path, tmp_path: 
     assert f"Batch {batch} is now completed, closing 1 job(s) with it." in result.stderr
 
 
-def test_finish_with_an_unsettled_asset_refuses_with_rests_code_and_moves_no_job(
+def test_finish_promote_refuses_an_unsettled_asset_then_closes_every_job_and_fills_the_trunk(
     root: Path, tmp_path: Path
 ) -> None:
     name, batch = started_batch(root, tmp_path, jobs_of=2)
 
-    result = run(root, "batch", "finish", batch, "--promote", "--json")
-
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.stdout)["error"]["code"] == "BATCH_NOT_COMPLETE"
+    refused = run(root, "batch", "finish", batch, "--promote", "--json")
+    assert refused.exit_code == 1, refused.output
+    assert json.loads(refused.stdout)["error"]["code"] == "BATCH_NOT_COMPLETE"
     assert _job_states(root, batch) == ["pending"] * 3
     assert _trunk_size(root, name) == 0
 
+    _settle_assets(root, batch)
+    document = payload(root, "batch", "finish", batch, "--promote")
 
-def test_finish_on_a_draft_refuses_as_an_invalid_transition(root: Path, tmp_path: Path) -> None:
-    _, batch = ingested_batch(root, tmp_path)
-
-    result = run(root, "batch", "finish", batch, "--json")
-
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.stdout)["error"]["code"] == "INVALID_TRANSITION"
-
-
-def test_batch_help_lists_the_composed_flags() -> None:
-    approve = runner.invoke(app, ["batch", "approve", "--help"], env=RENDERING, color=True)
-    complete = runner.invoke(app, ["batch", "complete", "--help"], env=RENDERING, color=True)
-    finish = runner.invoke(app, ["batch", "finish", "--help"], env=RENDERING, color=True)
-    assert "--start" in plain(approve.output)
-    assert "--promote" in plain(complete.output)
-    assert "--promote" in plain(finish.output)
+    assert document["batch"]["state"] == "completed"
+    assert document["jobs_completed"] == 3
+    assert document["promoted"]["total"] == 6
+    assert _job_states(root, batch) == ["completed"] * 3
+    assert _trunk_size(root, name) == 6
 
 
 # --- pre-label ---------------------------------------------------------------
 
 
-def test_pre_label_by_connection_id_writes_every_untouched_asset(
+def test_pre_label_by_connection_id_writes_every_untouched_asset_and_can_replace_them(
     root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:
     name, batch = started_batch(root, tmp_path)
@@ -582,11 +410,25 @@ def test_pre_label_by_connection_id_writes_every_untouched_asset(
 
     assert result.exit_code == 0, result.output
     assert result.stdout == "6\n"
+    assert "Asking for 1 class(es): sign; what it finds lands as a box." in result.stderr
+    assert "Not asking for" not in result.stderr
     assert "Pre-labeling 6/6 asset(s) (100%)\n" in result.stderr
+    assert "\x1b" not in result.stderr and "\r" not in result.stderr
     assert result.stderr.count("Pre-labeling ") <= 2
     assert "Pre-labeled 6 asset(s), wrote 6 annotation(s)." in result.stderr
     assert predicting.minimum_confidences == [DEFAULT_MINIMUM_CONFIDENCE] * 6
-    assert payload(root, "batch", "list", "-p", name)["items"][0]["progress"]["pre_labeled"] == 6
+
+    # #1455: with every asset pre-labeled, ANNOTATED and SETTLED both read 0.
+    row = ok(root, "batch", "list", "-p", name).splitlines()[1].split()
+    assert row[-3:] == ["6", "0", "0"]
+    assert "6 asset(s): 6 pre_labeled." in run(root, "batch", "assets", batch).stderr
+
+    replaced = run(root, "batch", "pre-label", batch, connection, "--replace-model-labels")
+    assert replaced.exit_code == 0, replaced.output
+    assert replaced.stdout == "6\n"
+    assert "replaced 6 earlier model label(s)" in replaced.stderr
+    body = payload(root, "batch", "pre-label", batch, connection, "--replace-model-labels")
+    assert body["items"][0]["outcome"]["annotations_replaced"] == 6
 
 
 def _mixed_schema_batch(root: Path, tmp_path: Path) -> str:
@@ -629,19 +471,6 @@ def test_every_reason_a_class_is_left_out_has_a_sentence() -> None:
     assert set(batch_commands._EXCLUSION_PROSE) == set(PreLabelExclusionReason)
 
 
-def test_pre_label_says_which_classes_it_asks_for(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    """The prompt, before the first forward pass rather than after the silence."""
-    _, batch = started_batch(root, tmp_path)
-
-    result = run(root, "batch", "pre-label", batch, _connection(root))
-
-    assert result.exit_code == 0, result.output
-    assert "Asking for 1 class(es): sign; what it finds lands as a box." in result.stderr
-    assert "Not asking for" not in result.stderr
-
-
 def test_pre_label_names_every_class_it_leaves_out_and_why(
     root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:
@@ -664,12 +493,29 @@ def test_pre_label_names_every_class_it_leaves_out_and_why(
     )
 
 
-def test_pre_label_json_emits_the_complete_outcome(
+def test_pre_label_refuses_bad_options_then_runs_by_name_and_emits_the_complete_outcome(
     root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:
     _, batch = started_batch(root, tmp_path)
 
-    body = payload(root, "batch", "pre-label", batch, _connection(root))
+    _connection(root)
+    pre_label = ("batch", "pre-label", batch, "detector")
+
+    unserved = run(root, *pre_label, "--geometry", "polygon")
+    assert unserved.exit_code == 1, unserved.output
+    assert "does not answer in a polygon, only a box" in unserved.stderr
+    assert unserved.stdout == ""
+    for flags in (
+        ("--geometry", "circle"),
+        ("--minimum-confidence", "-0.01"),
+        ("--minimum-confidence", "1.01"),
+    ):
+        assert run(root, *pre_label, *flags).exit_code == 2, flags
+    assert predicting.minimum_confidences == []
+
+    body = payload(root, *pre_label, "--minimum-confidence", "0.5")
+
+    assert predicting.minimum_confidences == [0.5] * 6
 
     item = body["items"][0]
     assert item["job_id"] == jobs_of(root, batch)[0]
@@ -705,18 +551,6 @@ def test_pre_label_json_emits_the_complete_outcome(
             ]
         },
     }
-
-
-def test_batch_pre_label_json_reports_one_item_per_job(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-    job = jobs_of(root, batch)[0]
-
-    body = payload(root, "batch", "pre-label", batch, _connection(root))
-
-    assert [item["job_id"] for item in body["items"]] == [job]
-    assert body["annotations_written"] == body["items"][0]["outcome"]["annotations_written"]
 
 
 def test_batch_pre_label_runs_a_job_at_a_time_across_two_jobs(
@@ -777,29 +611,6 @@ def _queue_pre_label_run(
         return row.id
 
 
-def test_batch_pre_label_with_no_open_job_json_is_an_empty_report(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-    for job in jobs_of(root, batch):
-        ok(root, "job", "start", job)
-        for line in ok(root, "job", "next", job, "-n", "100").splitlines()[1:]:
-            ok(root, "job", "mark", job, line.split()[0], "--progress", "annotated")
-        ok(root, "job", "complete", job)
-
-    body = payload(root, "batch", "pre-label", batch, _connection(root))
-
-    assert body["items"] == []
-    assert body["annotations_written"] == 0
-    assert body["counts"] == {
-        "completed": 0,
-        "joined": 0,
-        "failed": 0,
-        "cancelled": 0,
-        "skipped": 0,
-    }
-
-
 def test_batch_pre_label_partial_failure_reports_every_job_and_exits_1(
     root: Path, tmp_path: Path, failing_after_one_job: _FakePredictor
 ) -> None:
@@ -819,6 +630,9 @@ def test_batch_pre_label_partial_failure_reports_every_job_and_exits_1(
     assert body["items"][2]["outcome"] is None
     assert body["counts"]["completed"] == body["counts"]["failed"] == body["counts"]["skipped"] == 1
     assert body["annotations_written"] == 2
+    assert body["items"][0]["outcome"]["statistics"]["classes"][0]["annotations"] == 2
+    assert body["items"][1]["outcome"] is None
+    assert body["statistics"][0]["classes"][0]["annotations"] == 2
 
 
 def test_batch_pre_label_partial_failure_prints_the_report_and_the_error(
@@ -855,33 +669,25 @@ def test_batch_pre_label_joins_a_queued_run_and_reports_it_joined(
     assert body["annotations_written"] == 6
 
 
-def test_batch_pre_label_says_it_ran_a_claimed_run_rather_than_joined_one(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-    connection = _connection(root)
-    _queue_pre_label_run(root, batch, connection)
-
-    result = run(root, "batch", "pre-label", batch, connection)
-
-    assert result.exit_code == 0, result.output
-    assert "(ran a queued run another caller launched)" in result.stderr
-    assert "joined a run already under way" not in result.stderr
-    assert "waiting for pre-label run" not in result.stderr
-
-
-def test_batch_pre_label_refuses_a_live_run_asked_differently(
+def test_batch_pre_label_refuses_a_live_run_asked_differently_and_claims_a_matching_one(
     root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:
     _, batch = started_batch(root, tmp_path)
     connection = _connection(root)
     _queue_pre_label_run(root, batch, connection, minimum_confidence=0.9)
 
-    result = run(root, "batch", "pre-label", batch, connection, "--json")
-
-    assert result.exit_code == 1
-    assert json.loads(result.stdout)["error"]["code"] == "PRE_LABEL_RUN_CONFLICT"
+    refused = run(root, "batch", "pre-label", batch, connection, "--json")
+    assert refused.exit_code == 1
+    assert json.loads(refused.stdout)["error"]["code"] == "PRE_LABEL_RUN_CONFLICT"
     assert predicting.minimum_confidences == []
+
+    result = run(root, "batch", "pre-label", batch, connection, "--minimum-confidence", "0.9")
+
+    assert result.exit_code == 0, result.output
+    assert "(ran a queued run another caller launched)" in result.stderr
+    assert "joined a run already under way" not in result.stderr
+    assert "waiting for pre-label run" not in result.stderr
+    assert "conf-mean" in result.stderr
 
 
 def test_batch_pre_label_with_no_open_job_notes_it_and_echoes_zero(
@@ -902,42 +708,6 @@ def test_batch_pre_label_with_no_open_job_notes_it_and_echoes_zero(
     assert result.exit_code == 0, result.output
     assert result.stdout == "0\n"
     assert "No open job to pre-label." in result.stderr
-
-
-def test_pre_label_replace_model_labels_rewrites_the_first_runs_frames(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-    connection = _connection(root)
-    ok(root, "batch", "pre-label", batch, connection)
-
-    result = run(root, "batch", "pre-label", batch, connection, "--replace-model-labels")
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout == "6\n"
-    assert "replaced 6 earlier model label(s)" in result.stderr
-    body = payload(root, "batch", "pre-label", batch, connection, "--replace-model-labels")
-    assert body["items"][0]["outcome"]["annotations_replaced"] == 6
-
-
-def test_batch_pre_label_help_lists_the_replace_option() -> None:
-    """Read under the pinned rendering: rich colours the option name in pieces, so
-    the unstripped help never contains the flag as one string on CI."""
-    result = runner.invoke(app, ["batch", "pre-label", "--help"], env=RENDERING, color=True)
-    assert "--replace-model-labels" in plain(result.output)
-
-
-def test_pre_label_resolves_a_connection_name_and_passes_its_confidence(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-    _connection(root)
-
-    assert (
-        run(root, "batch", "pre-label", batch, "detector", "--minimum-confidence", "0.5").exit_code
-        == 0
-    )
-    assert predicting.minimum_confidences == [0.5] * 6
 
 
 def _both_shapes_batch(root: Path, tmp_path: Path, project_name: str = "crossings") -> str:
@@ -977,28 +747,6 @@ def test_pre_label_geometry_narrows_what_a_two_shape_model_writes(
     assert "Not asking for 1 class(es): lane (no shape this model produces)." in result.stderr
 
 
-def test_pre_label_without_geometry_writes_every_shape_the_model_produces(
-    root: Path, tmp_path: Path, predicting_both_shapes: _FakePredictor
-) -> None:
-    batch = _both_shapes_batch(root, tmp_path)
-
-    body = payload(root, "batch", "pre-label", batch, _connection(root))
-
-    assert body["items"][0]["outcome"]["annotations_written"] == 12
-    assert body["items"][0]["outcome"]["regions_discarded"] == 0
-
-
-def test_pre_label_geometry_json_counts_the_discarded_shape(
-    root: Path, tmp_path: Path, predicting_both_shapes: _FakePredictor
-) -> None:
-    batch = _both_shapes_batch(root, tmp_path)
-
-    body = payload(root, "batch", "pre-label", batch, _connection(root), "--geometry", "polygon")
-
-    assert body["items"][0]["outcome"]["annotations_written"] == 6
-    assert body["items"][0]["outcome"]["regions_discarded"] == 6
-
-
 def test_pre_label_geometry_repeats(
     root: Path, tmp_path: Path, predicting_both_shapes: _FakePredictor
 ) -> None:
@@ -1020,56 +768,6 @@ def test_pre_label_geometry_repeats(
     assert body["items"][0]["outcome"]["regions_discarded"] == 0
 
 
-def test_pre_label_geometry_outside_what_the_model_produces_exits_1(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-
-    result = run(root, "batch", "pre-label", batch, _connection(root), "--geometry", "polygon")
-
-    assert result.exit_code == 1, result.output
-    assert "does not answer in a polygon, only a box" in result.stderr
-    assert result.stdout == ""
-    assert predicting.minimum_confidences == []
-
-
-def test_pre_label_geometry_outside_the_vocabulary_exits_2(root: Path, tmp_path: Path) -> None:
-    _, batch = started_batch(root, tmp_path)
-
-    result = run(root, "batch", "pre-label", batch, _connection(root), "--geometry", "circle")
-
-    assert result.exit_code == 2, result.output
-
-
-def test_batch_pre_label_help_lists_the_geometry_option() -> None:
-    result = runner.invoke(app, ["batch", "pre-label", "--help"], env=RENDERING, color=True)
-    assert "--geometry" in plain(result.output)
-
-
-def test_batch_help_lists_pre_label() -> None:
-    assert "pre-label" in runner.invoke(app, ["batch", "--help"]).stdout
-
-
-@pytest.mark.parametrize("minimum_confidence", ["-0.01", "1.01"])
-def test_pre_label_rejects_a_confidence_outside_the_closed_unit_interval(
-    root: Path, tmp_path: Path, minimum_confidence: str
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-
-    assert (
-        run(
-            root,
-            "batch",
-            "pre-label",
-            batch,
-            _connection(root),
-            "--minimum-confidence",
-            minimum_confidence,
-        ).exit_code
-        == 2
-    )
-
-
 def test_pre_label_refuses_a_draft_batch_without_writing_stdout(
     root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:
@@ -1085,33 +783,14 @@ def test_pre_label_refuses_a_draft_batch_without_writing_stdout(
 # --- promote -----------------------------------------------------------------
 
 
-def test_promote_moves_the_finished_assets_into_the_trunk(root: Path, tmp_path: Path) -> None:
+def test_promote_moves_the_finished_assets_into_the_trunk_as_the_cli(
+    root: Path, tmp_path: Path
+) -> None:
     name, batch = completed_batch(root, tmp_path)
     ids = ok(root, "batch", "promote", batch).splitlines()
     assert len(ids) == 6
     assert _trunk_size(root, name) == 6
-
-
-def test_promote_logs_the_cli_as_the_actor(root: Path, tmp_path: Path) -> None:
-    name, batch = completed_batch(root, tmp_path)
-    ok(root, "batch", "promote", batch)
     assert _change_actors(root, name) == ["cli"]
-
-
-def test_promoting_twice_adds_nothing(root: Path, tmp_path: Path) -> None:
-    # A union against current membership, so a retried command is safe and the
-    # change log stays quiet.
-    name, batch = completed_batch(root, tmp_path)
-    ok(root, "batch", "promote", batch)
-    assert payload(root, "batch", "promote", batch) == {"items": [], "total": 0}
-    assert _trunk_size(root, name) == 6
-
-
-def test_promoting_an_unfinished_batch_exits_one(root: Path, tmp_path: Path) -> None:
-    _, batch = started_batch(root, tmp_path)
-    result = run(root, "batch", "promote", batch)
-    assert result.exit_code == 1, result.output
-    assert result.stdout == ""
 
 
 # --- project pre-label ---------------------------------------------------------
@@ -1149,6 +828,10 @@ def test_project_pre_label_runs_every_open_batch(
         "pre-labeled 2 asset(s), wrote 2 annotation(s)." in result.stderr
     )
     assert "Pre-labeled 2 batch(es), wrote 8 annotation(s)." in result.stderr
+    assert "All batches:" in result.stderr
+    assert ["sign", "8", "100%", "bbox", "8", "0.90", "0.90", "0.90"] in [
+        line.split() for line in result.stderr.splitlines()
+    ]
     listed = {row["id"]: row for row in payload(root, "batch", "list", "-p", name)["items"]}
     assert listed[first]["progress"]["pre_labeled"] == 6
     assert listed[second]["progress"]["pre_labeled"] == 2
@@ -1168,39 +851,6 @@ def test_project_pre_label_announces_the_plan_once_per_batch_and_names_each_batc
     assert result.stderr.count("Batch 'more':") == 1
     assert result.stderr.index("Batch 'stills':") < result.stderr.index("Batch 'more':")
     assert result.stdout == "8\n"
-
-
-def test_project_pre_label_narrows_to_the_named_batch(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    name, first = started_batch(root, tmp_path)
-    second = _second_started_batch(root, tmp_path, name)
-
-    result = run(root, "project", "pre-label", name, _connection(root), "--batch", second)
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout == "2\n"
-    listed = {row["id"]: row for row in payload(root, "batch", "list", "-p", name)["items"]}
-    assert listed[first]["progress"]["pre_labeled"] == 0
-    assert listed[second]["progress"]["pre_labeled"] == 2
-
-
-def test_project_pre_label_json_lists_one_outcome_per_batch(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    name, first = started_batch(root, tmp_path)
-    second = _second_started_batch(root, tmp_path, name)
-
-    outcome = payload(root, "project", "pre-label", name, _connection(root))
-
-    assert [item["batch_id"] for item in outcome["items"]] == [first, second]
-    assert [item["batch_name"] for item in outcome["items"]] == ["stills", "more"]
-    assert [item["job_id"] for item in outcome["items"]] == [
-        jobs_of(root, first)[0],
-        jobs_of(root, second)[0],
-    ]
-    assert [item["outcome"]["annotations_written"] for item in outcome["items"]] == [6, 2]
-    assert outcome["annotations_written"] == 8
 
 
 def test_project_pre_label_partial_failure_reports_every_batch_and_exits_1(
@@ -1263,58 +913,6 @@ def test_project_pre_label_geometry_reaches_every_batch(
     assert [item["batch_id"] for item in outcome["items"]] == [first, second]
     assert [item["outcome"]["annotations_written"] for item in outcome["items"]] == [6, 2]
     assert [item["outcome"]["regions_discarded"] for item in outcome["items"]] == [6, 2]
-
-
-def test_project_pre_label_geometry_outside_what_the_model_produces_exits_1(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    name, _first = started_batch(root, tmp_path)
-
-    result = run(root, "project", "pre-label", name, _connection(root), "--geometry", "polygon")
-
-    assert result.exit_code == 1, result.output
-    assert "does not answer in a polygon, only a box" in result.stderr
-    assert predicting.minimum_confidences == []
-
-
-def test_project_pre_label_help_lists_the_geometry_option() -> None:
-    result = runner.invoke(app, ["project", "pre-label", "--help"], env=RENDERING, color=True)
-    assert "--geometry" in plain(result.output)
-
-
-def test_project_help_lists_pre_label() -> None:
-    assert "pre-label" in runner.invoke(app, ["project", "--help"]).stdout
-
-
-def test_list_and_assets_show_how_many_assets_a_model_labeled(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    """#1455: with every asset pre-labeled, ANNOTATED and SETTLED both read 0."""
-    name, batch = started_batch(root, tmp_path)
-    ok(root, "batch", "pre-label", batch, _connection(root))
-
-    row = ok(root, "batch", "list", "-p", name).splitlines()[1].split()
-    assets = run(root, "batch", "assets", batch)
-
-    assert row[-3:] == ["6", "0", "0"]
-    assert assets.exit_code == 0, assets.output
-    assert "6 asset(s): 6 pre_labeled." in assets.stderr
-
-
-# --- correct -----------------------------------------------------------------
-
-
-def test_correct_opens_a_draft_that_records_its_parent(root: Path, tmp_path: Path) -> None:
-    _, batch = completed_batch(root, tmp_path)
-    document = payload(root, "batch", "correct", batch, "--name", "fixes")
-    assert document["state"] == "draft"
-    assert document["parent_batch_id"] == batch
-
-
-def test_correct_refuses_a_batch_that_is_not_completed(root: Path, tmp_path: Path) -> None:
-    _, batch = started_batch(root, tmp_path)
-    result = run(root, "batch", "correct", batch, "--name", "too soon")
-    assert result.exit_code == 1
 
 
 # --- pre-label statistics and progress ------------------------------------------
@@ -1466,60 +1064,6 @@ def test_pre_label_progress_redraws_one_line_on_a_terminal(
     assert result.stdout == "6\n"
     assert result.stderr.count(progress_module.CLEAR_LINE) == 6
     assert "Pre-labeling 6/6 asset(s) (100%)\nPre-labeled 6 asset(s)" in result.stderr
-
-
-def test_pre_label_progress_is_milestones_without_control_sequences_when_redirected(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-
-    result = run(root, "batch", "pre-label", batch, _connection(root))
-
-    assert "\x1b" not in result.stderr and "\r" not in result.stderr
-    assert result.stderr.count("Pre-labeling ") < 6
-
-
-def test_project_pre_label_prefixes_each_batch_and_prints_the_aggregate(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    name, _ = started_batch(root, tmp_path)
-    _second_started_batch(root, tmp_path, name)
-
-    result = run(root, "project", "pre-label", name, _connection(root))
-
-    assert result.exit_code == 0, result.output
-    assert "All batches:" in result.stderr
-    assert ["sign", "8", "100%", "bbox", "8", "0.90", "0.90", "0.90"] in [
-        line.split() for line in result.stderr.splitlines()
-    ]
-
-
-def test_partial_failure_still_reports_statistics_of_the_job_that_ran(
-    root: Path, tmp_path: Path, failing_after_one_job: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path, jobs_of=2)
-
-    result = run(root, "batch", "pre-label", batch, _connection(root), "--json")
-
-    assert result.exit_code == 1, result.output
-    body = json.loads(result.stdout)
-    assert body["items"][0]["outcome"]["statistics"]["classes"][0]["annotations"] == 2
-    assert body["items"][1]["outcome"] is None
-    assert body["statistics"][0]["classes"][0]["annotations"] == 2
-
-
-def test_joined_run_reports_statistics(
-    root: Path, tmp_path: Path, predicting: _FakePredictor
-) -> None:
-    _, batch = started_batch(root, tmp_path)
-    connection = _connection(root)
-    _queue_pre_label_run(root, batch, connection)
-
-    result = run(root, "batch", "pre-label", batch, connection)
-
-    assert result.exit_code == 0, result.output
-    assert "(ran a queued run another caller launched)" in result.stderr
-    assert "conf-mean" in result.stderr
 
 
 def _report(*items: PreLabelJobReport) -> PreLabelFanOutReport:

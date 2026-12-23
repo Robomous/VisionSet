@@ -7,6 +7,7 @@ effects are known exactly: assisted minus baseline, per frame, in expectation.
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import json
 import math
@@ -103,7 +104,8 @@ def test_the_same_seed_writes_the_same_bytes_and_another_seed_does_not(tmp_path:
     stem = tmp_path / "report"
 
     def run(seed: str) -> bytes:
-        assert main(["report", str(study), "--out", str(stem), "--seed", seed]) == 0
+        args = ["report", str(study), "--out", str(stem), "--resamples", "400"]
+        assert main([*args, "--seed", seed]) == 0
         return stem.with_suffix(".json").read_bytes()
 
     first = run("11")
@@ -187,9 +189,8 @@ def test_no_effect_rarely_claims() -> None:
 LENIENT = {"accuracy_margin": 1.0, "exclusion_margin": 1.0}
 
 
-@pytest.mark.parametrize(
-    ("kwargs", "overrides", "reasons"),
-    [
+def test_a_claim_needs_sample_direction_and_quality() -> None:
+    for kwargs, overrides, reasons in [
         (
             {"frames": 12, "seconds_effect": -8},
             LENIENT,
@@ -220,17 +221,13 @@ LENIENT = {"accuracy_margin": 1.0, "exclusion_margin": 1.0}
             {"accuracy_margin": 1.0},
             ["the assisted arm fails the quality bar on"],
         ),
-    ],
-)
-def test_a_claim_needs_sample_direction_and_quality(
-    kwargs: dict[str, Any], overrides: dict[str, float], reasons: list[str]
-) -> None:
-    doc = synthesize(5, reject_rate=0.0, runtime_samples=0, **kwargs)
-    claim = _report(doc, Protocol(resamples=400, **overrides))["claim"]
-    assert claim["status"] == "no_claim"
-    assert len(claim["reasons"]) == len(reasons), claim
-    for expected, actual in zip(reasons, claim["reasons"], strict=True):
-        assert expected in actual
+    ]:
+        doc = synthesize(5, reject_rate=0.0, runtime_samples=0, **kwargs)
+        claim = _report(doc, Protocol(resamples=400, **overrides))["claim"]
+        assert claim["status"] == "no_claim"
+        assert len(claim["reasons"]) == len(reasons), claim
+        for expected, actual in zip(reasons, claim["reasons"], strict=True):
+            assert expected in actual
 
 
 def test_a_true_effect_is_claimed() -> None:
@@ -341,22 +338,22 @@ INVALID = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("mutate", "message"), [c[1:] for c in INVALID], ids=[c[0] for c in INVALID]
-)
 def test_invalid_input_is_refused_by_name(
-    mutate: Any, message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    doc = _invalid(mutate)
-    with pytest.raises(CorrectionEffortError) as raised:
-        parse_inputs([("study.json", doc)])
-    assert message in str(raised.value)
+    for case0, (mutate, message) in enumerate([c[1:] for c in INVALID]):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        doc = _invalid(mutate)
+        with pytest.raises(CorrectionEffortError) as raised:
+            parse_inputs([("study.json", doc)])
+        assert message in str(raised.value)
 
-    path = tmp_path / "study.json"
-    path.write_text(json.dumps(doc, allow_nan=True))
-    assert main(["report", str(path), "--out", str(tmp_path / "r")]) == 2
-    assert message in capsys.readouterr().err
-    assert not (tmp_path / "r.json").exists()
+        path = case_dir / "study.json"
+        path.write_text(json.dumps(doc, allow_nan=True))
+        assert main(["report", str(path), "--out", str(case_dir / "r")]) == 2
+        assert message in capsys.readouterr().err
+        assert not (case_dir / "r.json").exists()
 
 
 def test_a_missing_or_malformed_file_exits_2(
@@ -384,7 +381,8 @@ def test_runtime_is_summarised_separately_from_review_effort() -> None:
     assert effort_only["runtime"] == [] and effort_only["arms"]
 
 
-def _runs(factor: float = 1.0, seeds: range = range(1, 4)) -> list[tuple[str, dict[str, Any]]]:
+@functools.cache
+def _measured(factor: float, seeds: range) -> list[tuple[str, dict[str, Any]]]:
     runs = []
     for seed in seeds:
         doc = synthesize(seed, frames=90, seconds_effect=-5)
@@ -393,6 +391,10 @@ def _runs(factor: float = 1.0, seeds: range = range(1, 4)) -> list[tuple[str, di
                 frame["seconds"] *= factor
         runs.append((f"run{seed}.json", _report(doc)))
     return runs
+
+
+def _runs(factor: float = 1.0, seeds: range = range(1, 4)) -> list[tuple[str, dict[str, Any]]]:
+    return copy.deepcopy(_measured(factor, seeds))
 
 
 def test_thresholds_come_from_repeat_runs_and_hold_a_new_one() -> None:
@@ -493,10 +495,8 @@ def test_compare_exits_1_past_a_threshold_and_0_within(
     assert main([*clash, "--compare", str(limits)]) == 2
 
 
-@pytest.mark.parametrize("value", ["nan", "inf", "-0.1", "1.5"])
-@pytest.mark.parametrize("flag", ["--accuracy-margin", "--exclusion-margin"])
 def test_a_margin_that_would_switch_a_quality_gate_off_is_refused(
-    flag: str, value: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     study = tmp_path / "study.json"
     synth = ["--frames", "150", "--seconds-effect", "-5", "--accuracy-shift", "-0.04"]
@@ -504,10 +504,12 @@ def test_a_margin_that_would_switch_a_quality_gate_off_is_refused(
     out = ["--out", str(tmp_path / "r"), "--resamples", "400"]
     assert main(["report", str(study), *out]) == 0
     assert json.loads((tmp_path / "r.json").read_text())["claim"]["status"] == "no_claim"
-    assert main(["report", str(study), *out, flag, value]) == 2
-    assert "must be a finite number within [0, 1]" in capsys.readouterr().err
-    with pytest.raises(CorrectionEffortError):
-        Protocol(**{flag[2:].replace("-", "_"): float(value)}).check()
+    for flag in ("--accuracy-margin", "--exclusion-margin"):
+        for value in ("nan", "inf", "-0.1", "1.5"):
+            assert main(["report", str(study), *out, flag, value]) == 2, (flag, value)
+            assert "must be a finite number within [0, 1]" in capsys.readouterr().err
+            with pytest.raises(CorrectionEffortError):
+                Protocol(**{flag[2:].replace("-", "_"): float(value)}).check()
     assert not math.isnan(Protocol().accuracy_margin)
 
 
@@ -537,50 +539,46 @@ def test_no_output_may_overwrite_an_input(
     assert capsys.readouterr().err.count("would overwrite an input") == 4
 
 
-@pytest.mark.parametrize(
-    ("command", "content", "message"),
-    [
-        ("compare", {"schema": 1, "limits": {}}, "thresholds: has no protocol"),
-        ("compare", [], "not a schema 1 thresholds file"),
-        (
-            "compare",
-            {
-                "schema": 1,
-                "protocol": dict.fromkeys(
-                    ("quality_bar", "min_pairs", "min_sessions", "runtime_min_samples"), 1
-                ),
-                "limits": {"x": {"better": "lower"}},
-            },
-            "limit x needs better and a finite limit",
-        ),
-        ("thresholds", {"schema": 1}, "bad.json: has no protocol"),
-        ("thresholds", [], "bad.json: not a schema 1 report"),
-        ("input", "HUGE", "is too large to be a finite number"),
-    ],
-)
-def test_a_malformed_file_exits_2_not_1(
-    command: str, content: Any, message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    study = _write(tmp_path / "s1.json", synthesize(1, frames=90, seconds_effect=-5))
-    bad = tmp_path / "bad.json"
-    if content == "HUGE":
-        doc = json.loads(study.read_text())
-        doc["sessions"][0]["frames"][0]["seconds"] = 10**400
-        bad.write_text(json.dumps(doc))
-    else:
-        _write(bad, content)
-    out = ["--out", str(tmp_path / "out"), "--resamples", "400"]
-    if command == "compare":
-        argv = ["report", str(study), *out, "--compare", str(bad)]
-    elif command == "thresholds":
-        reports = []
-        for seed in (2, 3):
-            doc = _write(tmp_path / f"s{seed}.json", synthesize(seed, frames=90, seconds_effect=-5))
-            stem = tmp_path / f"r{seed}"
-            assert main(["report", str(doc), "--out", str(stem), "--resamples", "400"]) == 0
-            reports.append(str(stem.with_suffix(".json")))
-        argv = ["thresholds", *reports, str(bad), "--out", str(tmp_path / "t.json")]
-    else:
-        argv = ["report", str(bad), *out]
-    assert main(argv) == 2
-    assert message in capsys.readouterr().err
+def test_a_malformed_file_exits_2_not_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    for case0, (command, content, message) in enumerate(
+        [
+            ("compare", {"schema": 1, "limits": {}}, "thresholds: has no protocol"),
+            ("compare", [], "not a schema 1 thresholds file"),
+            (
+                "compare",
+                {
+                    "schema": 1,
+                    "protocol": dict.fromkeys(
+                        ("quality_bar", "min_pairs", "min_sessions", "runtime_min_samples"), 1
+                    ),
+                    "limits": {"x": {"better": "lower"}},
+                },
+                "limit x needs better and a finite limit",
+            ),
+            ("thresholds", {"schema": 1}, "bad.json: has no protocol"),
+            ("thresholds", [], "bad.json: not a schema 1 report"),
+            ("input", "HUGE", "is too large to be a finite number"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        study = _write(case_dir / "s1.json", synthesize(1, frames=90, seconds_effect=-5))
+        bad = case_dir / "bad.json"
+        if content == "HUGE":
+            doc = json.loads(study.read_text())
+            doc["sessions"][0]["frames"][0]["seconds"] = 10**400
+            bad.write_text(json.dumps(doc))
+        else:
+            _write(bad, content)
+        out = ["--out", str(case_dir / "out"), "--resamples", "400"]
+        if command == "compare":
+            argv = ["report", str(study), *out, "--compare", str(bad)]
+        elif command == "thresholds":
+            reports = []
+            for name, report in _runs()[:2]:
+                reports.append(str(_write(case_dir / name, report)))
+            argv = ["thresholds", *reports, str(bad), "--out", str(case_dir / "t.json")]
+        else:
+            argv = ["report", str(bad), *out]
+        assert main(argv) == 2
+        assert message in capsys.readouterr().err

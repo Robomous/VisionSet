@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -91,13 +90,5 @@ def test_the_mcp_snapshot_is_not_empty_and_names_known_tools(script: ModuleType)
     assert "properties" in tools["create_batch"]["input_schema"]
 
 
-def test_the_script_check_passes() -> None:
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--check"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
+def test_the_script_check_passes(script: ModuleType) -> None:
+    assert script.main(["--check"]) == 0

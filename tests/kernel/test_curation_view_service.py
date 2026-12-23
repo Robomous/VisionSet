@@ -169,10 +169,12 @@ def test_an_analytics_selection_holds_the_occurrences_its_bucket_resolves_to(
 def test_a_review_queue_ranks_by_weighted_score_and_names_each_label(
     world: CurationWorld, views: CurationViewService
 ) -> None:
-    views.create(world.project.id, "queue", world.spec("review_queue"))
-    views.run(world.project.id, "queue")
-    items = views.show(world.project.id, "queue").items
+    def ran(name: str, **fields: Any) -> Any:
+        views.create(world.project.id, name, world.spec("review_queue", **fields))
+        views.run(world.project.id, name)
+        return views.show(world.project.id, name).items
 
+    items = ran("queue")
     twin, box_c = world.extra["twin"].id, world.boxes["C"].id
     assert [(one.group, one.annotation_id, one.score) for one in items] == [
         ("duplicate", min(twin, box_c, key=str), 3.0),
@@ -182,19 +184,14 @@ def test_a_review_queue_ranks_by_weighted_score_and_names_each_label(
     ]
     assert [world.name(one.asset_id) for one in items] == ["C", "C", "A", "B"]
 
-
-def test_review_weights_rerank_and_a_zero_weight_drops_a_reason(
-    world: CurationWorld, views: CurationViewService
-) -> None:
-    spec = world.spec("review_queue", weights={"duplicate": 0, "unreviewed_model": 10})
-    views.create(world.project.id, "weighted", spec)
-    views.run(world.project.id, "weighted")
-    items = views.show(world.project.id, "weighted").items
-
-    assert [(one.group, one.score) for one in items] == [
+    weighted = ran("weighted", weights={"duplicate": 0, "unreviewed_model": 10})
+    assert [(one.group, one.score) for one in weighted] == [
         ("unreviewed_model", 2.5),
         ("low_confidence", 1.7),
     ]
+
+    by_asset = [str(one.asset_id) for one in ran("sorted", sort="asset")]
+    assert by_asset == sorted(by_asset)
 
 
 def test_a_subset_view_holds_the_previews_picks_in_order(
@@ -249,48 +246,40 @@ def test_a_split_leakage_view_lists_the_releases_cross_fold_pairs(
     ]
 
 
-def test_the_asset_sort_orders_by_asset_then_occurrence(
-    world: CurationWorld, views: CurationViewService
-) -> None:
-    views.create(world.project.id, "sorted", world.spec("review_queue", sort="asset"))
-    views.run(world.project.id, "sorted")
-    items = views.show(world.project.id, "sorted").items
-
-    assert [str(one.asset_id) for one in items] == sorted(str(one.asset_id) for one in items)
-
-
 # --- reproducibility -----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("kind", "fields"),
-    [
-        ("analytics_selection", {"parameters": {"metric": "class_counts"}}),
-        ("review_queue", {}),
-        ("subset_preview", {"parameters": {"budget": 3}}),
-        ("near_duplicates", {}),
-        (
-            "split_leakage",
-            {"release": True, "embedding_model": MODEL, "thresholds": {"similarity": 0.5}},
-        ),
-    ],
-)
 def test_running_unchanged_evidence_twice_reproduces_the_result(
-    world: CurationWorld, views: CurationViewService, kind: str, fields: dict[str, Any]
+    world: CurationWorld, views: CurationViewService
 ) -> None:
-    views.create(world.project.id, "again", world.spec(kind, **fields))
-    first = views.run(world.project.id, "again").revision
-    second = views.run(world.project.id, "again").revision
-    frozen = views.freeze(world.project.id, "again").revision
+    fields: dict[str, dict[str, Any]] = {
+        "analytics_selection": {"parameters": {"metric": "class_counts"}},
+        "review_queue": {},
+        "subset_preview": {"parameters": {"budget": 3}},
+        "near_duplicates": {},
+        "split_leakage": {
+            "release": True,
+            "embedding_model": MODEL,
+            "thresholds": {"similarity": 0.5},
+        },
+    }
+    for kind, given in fields.items():
+        name = kind.replace("_", "-")
+        views.create(world.project.id, name, world.spec(kind, **given))
+        first = views.run(world.project.id, name).revision
+        second = views.run(world.project.id, name).revision
+        frozen = views.freeze(world.project.id, name).revision
 
-    assert first.result_digest == second.result_digest == frozen.result_digest
-    assert first.evidence == second.evidence == frozen.evidence
-    assert first.items == second.items == frozen.items > 0
-    assert (first.number, second.number, frozen.number) == (2, 3, 4)
-    assert [_keys(views, world, "again", revision=n) for n in (2, 3)] == [
-        _keys(views, world, "again", revision=4)
-    ] * 2
-    assert views.show(world.project.id, "again").freshness is CurationFreshness.FRESH
+        assert (second.mode, frozen.mode) == (CurationViewMode.QUERY, FROZEN), kind
+        assert first.spec == second.spec == frozen.spec, kind
+        assert first.result_digest == second.result_digest == frozen.result_digest, kind
+        assert first.evidence == second.evidence == frozen.evidence, kind
+        assert first.items == second.items == frozen.items > 0, kind
+        assert (first.number, second.number, frozen.number) == (2, 3, 4), kind
+        assert [_keys(views, world, name, revision=n) for n in (2, 3)] == [
+            _keys(views, world, name, revision=4)
+        ] * 2, kind
+        assert views.show(world.project.id, name).freshness is CurationFreshness.FRESH, kind
 
 
 def test_a_revision_is_never_overwritten(world: CurationWorld, views: CurationViewService) -> None:
@@ -466,18 +455,6 @@ def test_a_frozen_view_keeps_its_ids_while_the_evidence_moves(
     assert refrozen.revision.items == 3 and refrozen.revision.number == 2
 
 
-def test_freezing_a_query_view_captures_what_a_run_would(
-    world: CurationWorld, views: CurationViewService
-) -> None:
-    views.create(world.project.id, "dups", world.spec("near_duplicates"))
-    run = views.run(world.project.id, "dups").revision
-    frozen = views.freeze(world.project.id, "dups").revision
-
-    assert frozen.mode is FROZEN and run.mode is CurationViewMode.QUERY
-    assert frozen.result_digest == run.result_digest
-    assert frozen.spec == run.spec
-
-
 # --- review status ---------------------------------------------------------------------------
 
 
@@ -650,63 +627,64 @@ def test_deleting_the_project_deletes_its_views(
 # --- refusals ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("kind", "fields", "match"),
-    [
-        ("review_queue", {"version": 2}, "spec version 2"),
-        ("review_queue", {"release": True}, "reads a dataset, not a release"),
-        ("split_leakage", {}, "reads a release, not a dataset"),
-        ("near_duplicates", {"filters": {"classes": ["thing"]}}, "takes no class"),
-        ("near_duplicates", {"seed": 3}, "takes no seed"),
-        (
-            "subset_preview",
-            {"parameters": {"budget": 2}, "embedding_model": None},
-            "needs an embedding model",
-        ),
-        ("review_queue", {"embedding_model": MODEL}, "reads no embedding model"),
-        ("near_duplicates", {"parameters": {"bogus": 1}}, "unknown parameter bogus"),
-        ("near_duplicates", {"thresholds": {"iou": 0.5}}, "unknown threshold iou"),
-        ("review_queue", {"weights": {"other": 1}}, "unknown weight other"),
-        ("analytics_selection", {}, "needs metric"),
-        ("subset_preview", {}, "needs budget"),
-        ("subset_preview", {"parameters": {"budget": 0}}, "budget must be between"),
-        ("near_duplicates", {"thresholds": {"similarity": 0.2}}, "threshold"),
-        ("near_duplicates", {"parameters": {"candidates": "ten"}}, "not an integer"),
-        (
-            "near_duplicates",
-            {"parameters": {"min_side": 8}},
-            "region rule applies to subject region",
-        ),
-        ("review_queue", {"weights": {"duplicate": -1}}, "a weight is between 0 and 100"),
-        (
-            "review_queue",
-            {"weights": {"duplicate": 0, "low_confidence": 0, "unreviewed_model": 0}},
-            "at least one reason",
-        ),
-        ("analytics_selection", {"parameters": {"metric": "geometry_distribution"}}, "not served"),
-        (
-            "analytics_selection",
-            {"parameters": {"metric": "class_counts", "group_by": "issue"}},
-            "cannot be grouped by issue",
-        ),
-        (
-            "analytics_selection",
-            {"parameters": {"metric": "class_counts", "bucket": 3}},
-            "bucket key",
-        ),
-        ("split_leakage", {"release": True, "parameters": {"evidence": []}}, "evidence"),
-    ],
-)
+INVALID_SPECS: list[tuple[str, dict[str, Any], str]] = [
+    ("review_queue", {"version": 2}, "spec version 2"),
+    ("review_queue", {"release": True}, "reads a dataset, not a release"),
+    ("split_leakage", {}, "reads a release, not a dataset"),
+    ("near_duplicates", {"filters": {"classes": ["thing"]}}, "takes no class"),
+    ("near_duplicates", {"seed": 3}, "takes no seed"),
+    (
+        "subset_preview",
+        {"parameters": {"budget": 2}, "embedding_model": None},
+        "needs an embedding model",
+    ),
+    ("review_queue", {"embedding_model": MODEL}, "reads no embedding model"),
+    ("near_duplicates", {"parameters": {"bogus": 1}}, "unknown parameter bogus"),
+    ("near_duplicates", {"thresholds": {"iou": 0.5}}, "unknown threshold iou"),
+    ("review_queue", {"weights": {"other": 1}}, "unknown weight other"),
+    ("analytics_selection", {}, "needs metric"),
+    ("subset_preview", {}, "needs budget"),
+    ("subset_preview", {"parameters": {"budget": 0}}, "budget must be between"),
+    ("near_duplicates", {"thresholds": {"similarity": 0.2}}, "threshold"),
+    ("near_duplicates", {"parameters": {"candidates": "ten"}}, "not an integer"),
+    (
+        "near_duplicates",
+        {"parameters": {"min_side": 8}},
+        "region rule applies to subject region",
+    ),
+    ("review_queue", {"weights": {"duplicate": -1}}, "a weight is between 0 and 100"),
+    (
+        "review_queue",
+        {"weights": {"duplicate": 0, "low_confidence": 0, "unreviewed_model": 0}},
+        "at least one reason",
+    ),
+    ("analytics_selection", {"parameters": {"metric": "geometry_distribution"}}, "not served"),
+    (
+        "analytics_selection",
+        {"parameters": {"metric": "class_counts", "group_by": "issue"}},
+        "cannot be grouped by issue",
+    ),
+    (
+        "analytics_selection",
+        {"parameters": {"metric": "class_counts", "bucket": 3}},
+        "bucket key",
+    ),
+    ("split_leakage", {"release": True, "parameters": {"evidence": []}}, "evidence"),
+    (
+        "analytics_selection",
+        {"parameters": {"metric": "class_counts", "bucket": "x" * 256}},
+        "1 to 255 characters",
+    ),
+]
+
+
 def test_each_invalid_spec_is_refused_before_anything_is_stored(
-    world: CurationWorld,
-    views: CurationViewService,
-    kind: str,
-    fields: dict[str, Any],
-    match: str,
+    world: CurationWorld, views: CurationViewService
 ) -> None:
-    with pytest.raises(CurationViewSpecInvalid, match=match):
-        views.create(world.project.id, "bad", world.spec(kind, **fields))
-    assert views.list(world.project.id) == []
+    for kind, fields, match in INVALID_SPECS:
+        with pytest.raises(CurationViewSpecInvalid, match=match):
+            views.create(world.project.id, "bad", world.spec(kind, **fields))
+        assert views.list(world.project.id) == [], match
 
 
 def test_a_value_the_spec_model_cannot_hold_is_a_validation_error(world: CurationWorld) -> None:
@@ -718,15 +696,12 @@ def test_a_value_the_spec_model_cannot_hold_is_a_validation_error(world: Curatio
         world.spec("clusters")
 
 
-@pytest.mark.parametrize("name", ["", "Has Caps", "with/slash", "x" * 65])
-def test_a_name_that_is_not_a_slug_is_refused(
-    world: CurationWorld, views: CurationViewService, name: str
+def test_a_name_that_is_not_a_slug_or_is_taken_is_refused(
+    world: CurationWorld, views: CurationViewService
 ) -> None:
-    with pytest.raises(InvalidName):
-        views.create(world.project.id, name, world.spec("review_queue"))
-
-
-def test_a_taken_name_is_refused(world: CurationWorld, views: CurationViewService) -> None:
+    for name in ("", "Has Caps", "with/slash", "x" * 65):
+        with pytest.raises(InvalidName):
+            views.create(world.project.id, name, world.spec("review_queue"))
     views.create(world.project.id, "queue", world.spec("review_queue"))
     with pytest.raises(CurationViewNameTaken):
         views.create(world.project.id, "queue", world.spec("near_duplicates"))
@@ -783,20 +758,22 @@ BY_VECTOR: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
-@pytest.mark.parametrize(("kind", "fields"), BY_VECTOR)
 def test_a_comparison_with_no_vectors_is_refused_and_stores_nothing(
-    world: CurationWorld, views: CurationViewService, kind: str, fields: dict[str, Any]
+    world: CurationWorld, views: CurationViewService
 ) -> None:
     other = MODEL.model_copy(update={"revision": "b" * 64})
-    spec = world.spec(kind, release=True, embedding_model=other, **fields)
-    views.create(world.project.id, "asked", spec)
+    for index, (kind, fields) in enumerate(BY_VECTOR):
+        spec = world.spec(kind, release=True, embedding_model=other, **fields)
+        views.create(world.project.id, f"asked-{index}", spec)
 
-    for compute in (views.run, views.freeze):
-        with pytest.raises(CurationViewSpecInvalid, match=r"not compared \(no_vectors\)"):
-            compute(world.project.id, "asked")
-    with pytest.raises(CurationViewSpecInvalid, match="no_vectors"):
-        views.create(world.project.id, "frozen", spec, mode=FROZEN)
-    assert [(one.name, one.revisions) for one in views.list(world.project.id)] == [("asked", 1)]
+        for compute in (views.run, views.freeze):
+            with pytest.raises(CurationViewSpecInvalid, match=r"not compared \(no_vectors\)"):
+                compute(world.project.id, f"asked-{index}")
+        with pytest.raises(CurationViewSpecInvalid, match="no_vectors"):
+            views.create(world.project.id, "frozen", spec, mode=FROZEN)
+    assert {one.name: one.revisions for one in views.list(world.project.id)} == {
+        f"asked-{index}": 1 for index in range(len(BY_VECTOR))
+    }
 
 
 def test_an_analytics_selection_that_ignores_vectors_needs_none(
@@ -882,48 +859,44 @@ def test_split_leakage_by_near_duplicate_needs_a_model_and_the_other_kinds_do_no
     assert (kept.revision.items, kept.revision.coverage) == (0, None)
 
 
-@pytest.mark.parametrize(
-    ("kind", "fields"),
-    [
-        ("near_duplicates", {}),
-        ("split_leakage", {"release": True, "embedding_model": MODEL}),
-        ("subset_preview", {"parameters": {"budget": 3}}),
-        (
-            "analytics_selection",
-            {
-                "embedding_model": MODEL,
-                "parameters": {"metric": "diversity", "group_by": "similarity"},
-            },
-        ),
-    ],
-)
 def test_a_vector_view_keeps_how_many_assets_it_could_not_compare(
-    world: CurationWorld, views: CurationViewService, kind: str, fields: dict[str, Any]
+    world: CurationWorld, views: CurationViewService
 ) -> None:
-    views.create(world.project.id, "partial", world.spec(kind, **fields), mode=FROZEN)
+    specs = {
+        "near": world.spec("near_duplicates"),
+        "leaks": world.spec("split_leakage", release=True, embedding_model=MODEL),
+        "subset": world.spec("subset_preview", parameters={"budget": 3}),
+        "diversity": world.spec(
+            "analytics_selection",
+            embedding_model=MODEL,
+            parameters={"metric": "diversity", "group_by": "similarity"},
+        ),
+    }
+    for name, spec in specs.items():
+        views.create(world.project.id, name, spec, mode=FROZEN)
     world.embed("U")
 
-    shown = views.show(world.project.id, "partial").revision.coverage
-    assert shown == CurationCoverage(vectors=6, unembedded=1)
-    assert views.freeze(world.project.id, "partial").revision.coverage == CurationCoverage(
-        vectors=7, unembedded=0
-    )
+    partial = CurationCoverage(vectors=6, unembedded=1)
+    whole = CurationCoverage(vectors=7, unembedded=0)
+    for name in specs:
+        assert views.show(world.project.id, name).revision.coverage == partial, name
+        assert views.freeze(world.project.id, name).revision.coverage == whole, name
 
 
-@pytest.mark.parametrize("kind", ["near_duplicates", "split_leakage"])
 def test_a_comparison_that_filled_its_candidates_says_so(
-    world: CurationWorld, views: CurationViewService, kind: str
+    world: CurationWorld, views: CurationViewService
 ) -> None:
-    spec = world.spec(
-        kind,
-        release=True,
-        embedding_model=MODEL,
-        parameters={"candidates": 1},
-        thresholds={"similarity": 0.5},
-    )
-    coverage = views.create(world.project.id, "tight", spec, mode=FROZEN).revision.coverage
+    for name, kind in (("near", "near_duplicates"), ("leaks", "split_leakage")):
+        spec = world.spec(
+            kind,
+            release=True,
+            embedding_model=MODEL,
+            parameters={"candidates": 1},
+            thresholds={"similarity": 0.5},
+        )
+        coverage = views.create(world.project.id, name, spec, mode=FROZEN).revision.coverage
 
-    assert coverage is not None and coverage.saturated > 0
+        assert coverage is not None and coverage.saturated > 0, kind
 
 
 def test_a_result_over_the_item_bound_is_refused_not_truncated(
@@ -1058,16 +1031,6 @@ def test_a_bucket_the_answer_does_not_hold_is_refused_not_stored_empty(
     ):
         views.run(world.project.id, "none")
     assert views.show(world.project.id, "none").view.revisions == 1
-
-
-def test_a_bucket_key_longer_than_the_wire_allows_is_refused(
-    world: CurationWorld, views: CurationViewService
-) -> None:
-    spec = world.spec(
-        "analytics_selection", parameters={"metric": "class_counts", "bucket": "x" * 256}
-    )
-    with pytest.raises(CurationViewSpecInvalid, match="1 to 255 characters"):
-        views.create(world.project.id, "long", spec)
 
 
 # --- reading never computes, and a computation never outlives its evidence -------------------

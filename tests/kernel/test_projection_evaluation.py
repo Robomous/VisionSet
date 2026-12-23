@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
+import pytest
 from tests.kernel.test_quality_signal_evaluation import MODEL, SEEDS, _direction, _near
 
 from visionset.kernel.domain import (
@@ -23,6 +24,7 @@ from visionset.kernel.domain import (
     EmbeddingSubjectKind,
     ProjectionParameters,
     RegionExtraction,
+    embedding_projection,
 )
 from visionset.kernel.domain.embedding_outliers import OutlierSubject, cosine_distances, unit_of
 from visionset.kernel.domain.embedding_projection import (
@@ -238,7 +240,9 @@ def test_a_500_vector_768_dimension_projection_stays_within_seconds() -> None:
     assert elapsed < RUNTIME_CEILING_SECONDS
 
 
-def test_a_500_vector_projection_holds_tens_of_mebibytes() -> None:
+def test_a_500_vector_projection_holds_tens_of_mebibytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every iteration drops the vector before it: the peak is the pairwise matrices, not the count.
+    monkeypatch.setattr(embedding_projection, "POWER_ITERATIONS", 10)
     subjects = _vectors(RUNTIME_VECTORS, 32)
     tracemalloc.start()
     report, _ = _project(subjects, ProjectionParameters())

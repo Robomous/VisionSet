@@ -10,8 +10,6 @@ somebody makes on purpose rather than a side effect.
 
 from __future__ import annotations
 
-import pytest
-
 from visionset.formats.matrix import is_built_in
 from visionset.formats.registry import exporters
 from visionset.kernel.domain import (
@@ -48,10 +46,7 @@ def test_the_catalog_includes_targets_that_train_tasks() -> None:
     assert any(target.tasks for _, target, _ in SHIPPED)
 
 
-@pytest.mark.parametrize(("name", "target", "modalities"), SHIPPED, ids=[row[0] for row in SHIPPED])
-def test_a_shipped_target_adds_no_refusal_to_any_registered_op(
-    name: str, target: ExportTarget, modalities: frozenset[str]
-) -> None:
+def _assert_adds_no_refusal(name: str, target: ExportTarget, modalities: frozenset[str]) -> None:
     carried = CarriedExport(
         split=True,
         modalities=tuple(
@@ -113,6 +108,11 @@ def test_a_shipped_target_adds_no_refusal_to_any_registered_op(
             for one in format_alone.conditional()
             if (one.label_class, one.geometry) not in refused_now
         ), (name, operation.op)
+
+
+def test_a_shipped_target_adds_no_refusal_to_any_registered_op() -> None:
+    for name, target, modalities in SHIPPED:
+        _assert_adds_no_refusal(name, target, modalities)
 
 
 def _refusing(reasons: tuple[ReasonCode, ...]) -> tuple[ReasonCode, ...]:

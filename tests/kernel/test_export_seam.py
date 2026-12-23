@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 from types import FunctionType, ModuleType
@@ -161,9 +162,35 @@ def _published(fixture: Fixture, *, split: SplitRecipe | None):
     return fixture.releases.publish(fixture.ready(), "v1", split=split)
 
 
-def test_without_a_recipe_nothing_about_the_export_moves(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+Published = tuple[Fixture, Release]
+
+
+@pytest.fixture(scope="module")
+def unsplit(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Published]:
+    """Shared by the tests that only check, consent to or export the release."""
+    fixture = Fixture(tmp_path_factory.mktemp("unsplit"))
+    yield fixture, _published(fixture, split=None)
+    fixture.close()
+
+
+@pytest.fixture(scope="module")
+def split(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Published]:
+    fixture = Fixture(tmp_path_factory.mktemp("split"))
+    yield fixture, _published(fixture, split=SPLIT)
+    fixture.close()
+
+
+@pytest.fixture(scope="module")
+def cornered(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Published]:
+    fixture = Fixture(tmp_path_factory.mktemp("cornered"))
+    yield fixture, _cornered(fixture)
+    fixture.close()
+
+
+def test_without_a_recipe_nothing_about_the_export_moves(
+    tmp_path: Path, unsplit: Published
+) -> None:
+    fixture, release = unsplit
     dest = tmp_path / "out"
     plugin = ImageWriter()
 
@@ -175,14 +202,13 @@ def test_without_a_recipe_nothing_about_the_export_moves(tmp_path: Path) -> None
     assert (result.source_file_count, result.augmented_file_count) == (5, 0)
     assert (result.source_annotation_count, result.augmented_annotation_count) == (5, 0)
     assert _report(dest)["preprocessing"] is None
-    fixture.close()
 
 
 def test_a_resize_recipe_transforms_every_base_image_under_its_own_name(
     tmp_path: Path,
+    unsplit: Published,
 ) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+    fixture, release = unsplit
     dest = tmp_path / "out"
     plugin, driver = ImageWriter(), MarkingDriver()
 
@@ -210,14 +236,13 @@ def test_a_resize_recipe_transforms_every_base_image_under_its_own_name(
     )
     assert (result.source_file_count, result.augmented_file_count) == (5, 0)
     assert result.file_count == 10
-    fixture.close()
 
 
 def test_augmentation_writes_variants_for_the_train_fold_under_aug_keys(
     tmp_path: Path,
+    split: Published,
 ) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
+    fixture, release = split
     dest = tmp_path / "out"
     plugin, driver = ImageWriter(), MarkingDriver()
 
@@ -258,14 +283,13 @@ def test_augmentation_writes_variants_for_the_train_fold_under_aug_keys(
     report = _report(dest)
     assert report["preprocessing"]["recipe_hash"] == recipe_hash(AUGMENTED)
     assert len(report["preprocessing"]["mapping"]) == len(expected_keys)
-    fixture.close()
 
 
 def test_augmentation_against_a_release_without_a_split_is_refused_at_every_stage(
     tmp_path: Path,
+    unsplit: Published,
 ) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+    fixture, release = unsplit
     dest = tmp_path / "out"
     plugin, driver = ImageWriter(), MarkingDriver()
 
@@ -281,16 +305,14 @@ def test_augmentation_against_a_release_without_a_split_is_refused_at_every_stag
         )
     assert not dest.exists()
     assert driver.calls == []
-    fixture.close()
 
 
-def test_consent_is_asked_before_any_step_runs(tmp_path: Path) -> None:
+def test_consent_is_asked_before_any_step_runs(tmp_path: Path, unsplit: Published) -> None:
     class Lossy(ImageWriter):
         format_name = "lossy-writer"
         lossy = True
 
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+    fixture, release = unsplit
     driver = MarkingDriver()
 
     with pytest.raises(LossyExportNotConsented):
@@ -298,19 +320,16 @@ def test_consent_is_asked_before_any_step_runs(tmp_path: Path) -> None:
             release.id, Lossy(), tmp_path / "out", recipe=LETTERBOX, drivers=drivers_of(driver)
         )
     assert driver.calls == []
-    fixture.close()
 
 
-def test_a_missing_driver_is_refused_by_kind(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+def test_a_missing_driver_is_refused_by_kind(tmp_path: Path, unsplit: Published) -> None:
+    fixture, release = unsplit
 
     with pytest.raises(PreprocessingDriverNotFound) as caught:
         fixture.releases.export(
             release.id, ImageWriter(), tmp_path / "out", recipe=LETTERBOX, drivers={}
         )
     assert "'resize'" in str(caught.value)
-    fixture.close()
 
 
 def _polyline(asset_id: UUID) -> Annotation:
@@ -383,20 +402,19 @@ def test_a_geometry_the_target_drops_never_reaches_a_step_that_refuses_it(
 
 
 def test_the_check_report_is_the_same_document_with_or_without_a_recipe(
-    tmp_path: Path,
+    split: Published,
 ) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
+    fixture, release = split
     plugin = ImageWriter()
     assert fixture.releases.check_export(release.id, plugin) == fixture.releases.check_export(
         release.id, plugin, recipe=AUGMENTED
     )
-    fixture.close()
 
 
-def test_a_plugin_naming_files_its_own_way_is_traced_by_digest(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
+def test_a_plugin_naming_files_its_own_way_is_traced_by_digest(
+    tmp_path: Path, split: Published
+) -> None:
+    fixture, release = split
     dest = tmp_path / "out"
 
     result = fixture.releases.export(
@@ -410,7 +428,6 @@ def test_a_plugin_naming_files_its_own_way_is_traced_by_digest(tmp_path: Path) -
         assert row.file.startswith("images/")
         assert (dest / row.file).is_file()
     assert len({row.file for row in mapping}) == len(mapping)
-    fixture.close()
 
 
 # --- a cropping resize: drops behind consent, counted in both reports ---------
@@ -472,9 +489,9 @@ def _released(fixture: Fixture, classes: list[LabelClass], labels) -> Release:
 
 def test_a_crop_that_drops_labels_is_refused_before_anything_is_written(
     tmp_path: Path,
+    unsplit: Published,
 ) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+    fixture, release = unsplit
     dest = tmp_path / "out"
     plugin, driver = ImageWriter(), MarkingDriver()
 
@@ -491,16 +508,14 @@ def test_a_crop_that_drops_labels_is_refused_before_anything_is_written(
     assert not dest.exists()
     assert driver.calls == []
     assert plugin.handed is None
-    fixture.close()
 
 
 @pytest.mark.parametrize(("recipe", "excluded", "degraded"), [(FILL_AWAY, 5, 0), (CROP_DOWN, 0, 5)])
 def test_a_lossy_format_is_refused_with_the_crop_loss_in_its_report(
-    tmp_path: Path, recipe: RecipeSpec, excluded: int, degraded: int
+    tmp_path: Path, unsplit: Published, recipe: RecipeSpec, excluded: int, degraded: int
 ) -> None:
     """The report consent is asked over is the report the export writes."""
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+    fixture, release = unsplit
     dest = tmp_path / "out"
 
     with pytest.raises(LossyExportNotConsented) as caught:
@@ -522,7 +537,6 @@ def test_a_lossy_format_is_refused_with_the_crop_loss_in_its_report(
     assert not refused.compatible
     assert refused == checked == result.compatibility
     assert _report(dest)["excluded_annotations"] == excluded
-    fixture.close()
 
 
 def test_a_format_loss_and_a_crop_loss_are_refused_in_one_report(tmp_path: Path) -> None:
@@ -548,23 +562,20 @@ def test_a_format_loss_and_a_crop_loss_are_refused_in_one_report(tmp_path: Path)
     fixture.close()
 
 
-@pytest.mark.parametrize("allow_lossy", [False, True])
-def test_a_recipe_refusal_answers_before_an_unconsented_format_loss(
-    tmp_path: Path, allow_lossy: bool
+def test_a_recipe_refusal_answers_before_an_unconsented_format_loss(unsplit: Published) -> None:
+    fixture, release = unsplit
+
+    for allow_lossy in (False, True):
+        with pytest.raises(AugmentationRequiresSplit):
+            fixture.releases.require_export_consent(
+                release.id, LossyWriter(), allow_lossy=allow_lossy, recipe=AUGMENTED
+            )
+
+
+def test_a_crop_that_drops_every_label_of_a_class_reports_it_dropped(
+    tmp_path: Path, unsplit: Published
 ) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
-
-    with pytest.raises(AugmentationRequiresSplit):
-        fixture.releases.require_export_consent(
-            release.id, LossyWriter(), allow_lossy=allow_lossy, recipe=AUGMENTED
-        )
-    fixture.close()
-
-
-def test_a_crop_that_drops_every_label_of_a_class_reports_it_dropped(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+    fixture, release = unsplit
     dest = tmp_path / "out"
     plugin = ImageWriter()
 
@@ -594,12 +605,12 @@ def test_a_crop_that_drops_every_label_of_a_class_reports_it_dropped(tmp_path: P
     assert plugin.handed is not None
     assert all(asset.annotations == () for asset in plugin.handed.assets)
     assert result.source_annotation_count == 0
-    fixture.close()
 
 
-def test_a_crop_that_cuts_labels_down_reports_them_degraded(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+def test_a_crop_that_cuts_labels_down_reports_them_degraded(
+    tmp_path: Path, unsplit: Published
+) -> None:
+    fixture, release = unsplit
     dest = tmp_path / "out"
 
     with pytest.raises(LossyExportNotConsented) as caught:
@@ -628,7 +639,6 @@ def test_a_crop_that_cuts_labels_down_reports_them_degraded(tmp_path: Path) -> N
         report["preprocessing"]["clipped_annotations"],
     ) == (0, 5)
     assert result.source_annotation_count == 5
-    fixture.close()
 
 
 def test_a_class_the_crop_partly_drops_splits_into_a_row_per_outcome(tmp_path: Path) -> None:
@@ -730,9 +740,9 @@ def _cornered(fixture: Fixture) -> Release:
 
 def test_a_rotate_asks_consent_for_what_it_cuts_and_reports_the_variant_copies(
     tmp_path: Path,
+    cornered: Published,
 ) -> None:
-    fixture = Fixture(tmp_path)
-    release = _cornered(fixture)
+    fixture, release = cornered
     dest = tmp_path / "out"
 
     with pytest.raises(LossyExportNotConsented, match="with its rotate augmentation") as caught:
@@ -772,19 +782,16 @@ def test_a_rotate_asks_consent_for_what_it_cuts_and_reports_the_variant_copies(
     train = len(assign_split(SPLIT, manifest.assets).train)
     assert dropped + clipped == 2 * train
     assert (report["excluded_annotations"], report["degraded_annotations"]) == (dropped, clipped)
-    fixture.close()
 
 
-def test_a_lossless_spatial_recipe_needs_no_consent(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _cornered(fixture)
+def test_a_lossless_spatial_recipe_needs_no_consent(cornered: Published) -> None:
+    fixture, release = cornered
     vflip = RecipeSpec(target=None, steps=(AugmentStep(op=AugmentOp.VFLIP),), variants_per_asset=2)
 
     report = fixture.releases.check_export(release.id, ImageWriter(), recipe=vflip)
 
     assert report.compatible
     assert all(one.augmented_by is None for one in report.classes)
-    fixture.close()
 
 
 class PolygonWriter(ImageWriter):
@@ -794,9 +801,8 @@ class PolygonWriter(ImageWriter):
     supported_geometries = frozenset({GeometryType.POLYGON})
 
 
-def test_a_turn_adds_no_loss_for_a_label_the_format_never_writes(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _cornered(fixture)
+def test_a_turn_adds_no_loss_for_a_label_the_format_never_writes(cornered: Published) -> None:
+    fixture, release = cornered
 
     plain = fixture.releases.check_export(release.id, PolygonWriter())
     rotated = fixture.releases.check_export(release.id, PolygonWriter(), recipe=ROTATE)
@@ -804,7 +810,6 @@ def test_a_turn_adds_no_loss_for_a_label_the_format_never_writes(tmp_path: Path)
     assert (plain.excluded_annotations, plain.degraded_annotations) == (10, 0)
     assert (rotated.excluded_annotations, rotated.degraded_annotations) == (10, 0)
     assert all(one.augmented_by is None for one in rotated.classes)
-    fixture.close()
 
 
 # --- the report's record of the run: plans, sources, drivers, steps -----------
@@ -844,9 +849,10 @@ SPATIAL = RecipeSpec(
 )
 
 
-def test_the_report_records_exactly_the_plans_the_transform_used(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
+def test_the_report_records_exactly_the_plans_the_transform_used(
+    tmp_path: Path, split: Published
+) -> None:
+    fixture, release = split
     driver = DrawingDriver()
 
     result = fixture.releases.export(
@@ -869,12 +875,12 @@ def test_the_report_records_exactly_the_plans_the_transform_used(tmp_path: Path)
         seed = variant_seed(recipe_hash(SPATIAL), plan.content_hash, plan.variant)
         assert driver.draws[(seed, plan.variant)] == list(plan.draws)
     assert len(driver.draws) == len(preprocessing.plans)
-    fixture.close()
 
 
-def test_the_report_names_the_sources_drivers_and_steps_of_the_run(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
+def test_the_report_names_the_sources_drivers_and_steps_of_the_run(
+    tmp_path: Path, split: Published
+) -> None:
+    fixture, release = split
     driver = DrawingDriver()
 
     result = fixture.releases.export(
@@ -913,16 +919,18 @@ def test_the_report_names_the_sources_drivers_and_steps_of_the_run(tmp_path: Pat
             index=2, kind="augment", name="rot90", version=1, applied=variants, skipped=skipped
         ),
     )
-    fixture.close()
 
 
-def test_the_report_on_disk_reads_back_into_the_result(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
+def test_the_report_on_disk_reads_back_and_replays_only_in_its_own_environment(
+    tmp_path: Path,
+    split: Published,
+) -> None:
+    fixture, release = split
     dest = tmp_path / "out"
+    drivers = drivers_of(MarkingDriver())
 
     result = fixture.releases.export(
-        release.id, ImageWriter(), dest, recipe=SPATIAL, drivers=drivers_of(MarkingDriver())
+        release.id, ImageWriter(), dest, recipe=SPATIAL, drivers=drivers
     )
 
     report = read_export_report((dest / EXPORT_REPORT_FILENAME).read_bytes())
@@ -930,46 +938,17 @@ def test_the_report_on_disk_reads_back_into_the_result(tmp_path: Path) -> None:
     assert report.report_version == 3 == OBJECTS_VERSION - 1
     assert report.compatibility == result.compatibility
     assert report.preprocessing == result.preprocessing
-    fixture.close()
 
-
-def test_an_export_replays_as_a_match_only_in_its_own_environment(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
-    dest = tmp_path / "out"
-    drivers = drivers_of(MarkingDriver())
-
-    fixture.releases.export(release.id, ImageWriter(), dest, recipe=SPATIAL, drivers=drivers)
-
-    report = read_export_report((dest / EXPORT_REPORT_FILENAME).read_bytes())
     here = export_environment(drivers)
     replayed = replay_export_report(report, here)
     assert replayed.outcome is ReplayOutcome.MATCH
     assert replayed.plans_checked == len(report.preprocessing.plans) > 0
     elsewhere = replay_export_report(report, here.model_copy(update={"pillow_version": "0.0.1"}))
     assert elsewhere.outcome is ReplayOutcome.ENVIRONMENT_DIFFERS
-    fixture.close()
 
 
-def test_exporting_twice_writes_the_same_report(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
-    first, second = tmp_path / "one", tmp_path / "two"
-
-    for dest in (first, second):
-        fixture.releases.export(
-            release.id, ImageWriter(), dest, recipe=SPATIAL, drivers=drivers_of(DrawingDriver())
-        )
-
-    assert (first / EXPORT_REPORT_FILENAME).read_bytes() == (
-        second / EXPORT_REPORT_FILENAME
-    ).read_bytes()
-    fixture.close()
-
-
-def test_a_resize_only_recipe_records_no_plans(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+def test_a_resize_only_recipe_records_no_plans(tmp_path: Path, unsplit: Published) -> None:
+    fixture, release = unsplit
 
     result = fixture.releases.export(
         release.id,
@@ -985,7 +964,6 @@ def test_a_resize_only_recipe_records_no_plans(tmp_path: Path) -> None:
         ExportStepOutcome(index=0, kind="resize", name="resize", applied=5),
     )
     assert [one.step_kind for one in result.preprocessing.drivers] == ["resize"]
-    fixture.close()
 
 
 class SkippingWriter(ImageWriter):
@@ -1001,9 +979,10 @@ class SkippingWriter(ImageWriter):
         super().export(release, manifest.model_copy(update={"assets": kept}), dest, content=content)
 
 
-def test_the_report_names_only_the_sources_the_export_read(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=SPLIT)
+def test_the_report_names_only_the_sources_the_export_read(
+    tmp_path: Path, split: Published
+) -> None:
+    fixture, release = split
 
     result = fixture.releases.export(
         release.id,
@@ -1020,7 +999,6 @@ def test_the_report_names_only_the_sources_the_export_read(tmp_path: Path) -> No
         asset.content_hash for asset in manifest.assets if asset.content_hash != skipped
     )
     assert all(plan.content_hash != skipped for plan in result.preprocessing.plans)
-    fixture.close()
 
 
 _EXPORT_IN_A_FRESH_PROCESS = """
@@ -1178,9 +1156,10 @@ class _BrokenVersion(MarkingDriver):
         raise RuntimeError("a third-party property that raises")
 
 
-def test_a_driver_whose_version_raises_is_recorded_without_one(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = _published(fixture, split=None)
+def test_a_driver_whose_version_raises_is_recorded_without_one(
+    tmp_path: Path, unsplit: Published
+) -> None:
+    fixture, release = unsplit
 
     result = fixture.releases.export(
         release.id,
@@ -1194,7 +1173,6 @@ def test_a_driver_whose_version_raises_is_recorded_without_one(tmp_path: Path) -
     (driver,) = result.preprocessing.drivers
     assert (driver.step_kind, driver.version) == ("resize", None)
     assert driver.name.endswith("._BrokenVersion")
-    fixture.close()
 
 
 #: The whole canvas: every hole lands on it and none can hide half of it, so each

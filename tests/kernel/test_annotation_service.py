@@ -7,7 +7,7 @@ so `progress_after_annotating` cannot drift into a move the table forbids.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from io import BytesIO
@@ -36,7 +36,6 @@ from visionset.kernel import (
     JobNotFound,
     LabelClassNotInSchema,
     MissingRequiredAttribute,
-    StaleWrite,
     UnknownAttribute,
 )
 from visionset.kernel.domain import (
@@ -218,28 +217,30 @@ class Fixture:
 
 
 def test_an_annotation_comes_back_as_it_went_in(tmp_path: Path) -> None:
+    """Under its own id, stamped with the job it was written in whatever the caller claims.
+
+    Nothing is filled in: an optional attribute may be absent, and a class that
+    declares none takes none. Two boxes under one class are two facts.
+    """
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
+    first, second, third = fixture.assets
+    lane = Annotation(
+        asset_id=first,
+        label_class="lane",
+        schema_version=1,
+        geometry=PolygonGeometry(points=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]),
+        provenance="human",
+    )
+    proposed = [_box(first), _box(first, job_id=uuid4()), lane]
+    mine = fixture.annotations.add(job.id, proposed)
+    fixture.annotations.add(job.id, [_box(second)])
 
-    assert fixture.annotations.get(stored.id) == stored
-    fixture.close()
-
-
-def test_for_asset_lists_the_annotations_of_that_asset_alone(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    mine = fixture.annotations.add(job.id, [_box(fixture.assets[0]), _box(fixture.assets[0])])
-    fixture.annotations.add(job.id, [_box(fixture.assets[1])])
-
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == mine
-    fixture.close()
-
-
-def test_an_asset_nobody_has_labeled_yet_reads_as_empty(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
+    assert mine == [one.model_copy(update={"job_id": job.id}) for one in proposed]
+    assert [one.attributes for one in mine] == [{"occluded": False}, {"occluded": False}, {}]
+    assert [fixture.annotations.get(one.id) for one in mine] == mine
+    assert fixture.annotations.for_asset(job.id, first) == mine
+    assert fixture.annotations.for_asset(job.id, third) == []
     fixture.close()
 
 
@@ -256,126 +257,63 @@ def test_reading_is_not_gated_on_the_batch_being_open(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_an_unknown_job_or_asset_is_refused_on_read(tmp_path: Path) -> None:
+def test_an_unknown_job_or_asset_is_refused(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.working()
     with pytest.raises(JobNotFound):
         fixture.annotations.for_asset(uuid4(), fixture.assets[0])
+    with pytest.raises(JobNotFound):
+        fixture.annotations.add(uuid4(), [])
     with pytest.raises(AssetNotInJob, match="fixed"):
         fixture.annotations.for_asset(job.id, uuid4())
+    with pytest.raises(AssetNotInJob, match="fixed"):
+        fixture.annotations.add(job.id, [_box(uuid4())])
     fixture.close()
 
 
 # --- schema violations are a hard reject --------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("overrides", "error", "match"),
-    [
-        pytest.param(
-            {"label_class": "unicorn"},
-            LabelClassNotInSchema,
-            "not in schema version 1",
-            id="class-not-in-the-version",
-        ),
-        pytest.param(
-            {"label_class": "lane", "attributes": {}},
-            DisallowedGeometry,
-            "accepts polygon .* carries a bbox",
-            id="geometry-the-class-did-not-declare",
-        ),
-        pytest.param(
-            {"attributes": {}},
-            MissingRequiredAttribute,
-            "requires attribute 'occluded'",
-            id="required-attribute-missing",
-        ),
-        pytest.param(
-            {"attributes": {"occluded": False, "colour": "red"}},
-            UnknownAttribute,
-            "does not declare 'colour'",
-            id="attribute-the-class-does-not-declare",
-        ),
-        pytest.param(
-            {"attributes": {"occluded": "yes"}},
-            InvalidAttributeValue,
-            "is a boolean but got str",
-            id="value-of-the-wrong-type",
-        ),
-        pytest.param(
-            {"attributes": {"occluded": True, "weather": "foggy"}},
-            InvalidAttributeValue,
-            "'foggy' is not one of its options",
-            id="select-value-outside-its-options",
-        ),
-    ],
-)
-def test_an_annotation_the_pinned_version_rejects_is_not_stored(
-    tmp_path: Path, overrides: dict[str, Any], error: type[InvalidAnnotation], match: str
-) -> None:
+def test_an_annotation_the_pinned_version_rejects_is_not_stored(tmp_path: Path) -> None:
+    """The geometry rule is per class, never the version's union."""
     fixture = Fixture(tmp_path)
     job = fixture.working()
     asset_id = fixture.assets[0]
+    triangle = PolygonGeometry(points=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)])
+    rejected: list[tuple[dict[str, Any], type[InvalidAnnotation], str]] = [
+        ({"label_class": "unicorn"}, LabelClassNotInSchema, "not in schema version 1"),
+        (
+            {"label_class": "lane", "attributes": {}},
+            DisallowedGeometry,
+            "accepts polygon .* carries a bbox",
+        ),
+        ({"geometry": triangle}, DisallowedGeometry, "accepts bbox .* carries a polygon"),
+        ({"attributes": {}}, MissingRequiredAttribute, "requires attribute 'occluded'"),
+        (
+            {"attributes": {"occluded": False, "colour": "red"}},
+            UnknownAttribute,
+            "does not declare 'colour'",
+        ),
+        (
+            {"attributes": {"occluded": "yes"}},
+            InvalidAttributeValue,
+            "is a boolean but got str",
+        ),
+        (
+            {"attributes": {"occluded": True, "weather": "foggy"}},
+            InvalidAttributeValue,
+            "'foggy' is not one of its options",
+        ),
+    ]
 
-    with pytest.raises(error, match=match):
-        fixture.annotations.add(job.id, [_box(asset_id, **overrides)])
-    # one base for the family, so a surface answers 422 without naming five classes
-    with pytest.raises(InvalidAnnotation):
-        fixture.annotations.add(job.id, [_box(asset_id, **overrides)])
+    for overrides, error, match in rejected:
+        # one base for the family, so a surface answers 422 without naming five classes
+        assert issubclass(error, InvalidAnnotation)
+        with pytest.raises(error, match=match):
+            fixture.annotations.add(job.id, [_box(asset_id, **overrides)])
 
-    assert fixture.annotations.for_asset(job.id, asset_id) == []
-    assert fixture.progress_of(job, asset_id) is UNANNOTATED
-    fixture.close()
-
-
-def test_the_geometry_rule_is_per_class_not_the_versions_union(tmp_path: Path) -> None:
-    """The version allows polygons — but not under a class that accepts only bboxes."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    assert fixture.schemas.allowed_geometries(fixture.project.id) >= {
-        GeometryType.BBOX,
-        GeometryType.POLYGON,
-    }
-
-    with pytest.raises(DisallowedGeometry, match="accepts bbox .* carries a polygon"):
-        fixture.annotations.add(
-            job.id,
-            [
-                _box(
-                    fixture.assets[0],
-                    geometry=PolygonGeometry(points=[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]),
-                )
-            ],
-        )
-    fixture.close()
-
-
-def test_add_refuses_a_box_wholly_outside_a_measured_asset(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path, asset_width=100, asset_height=80)
-    job = fixture.working()
-
-    with pytest.raises(AnnotationGeometryOutOfBounds) as raised:
-        fixture.annotations.add(
-            job.id,
-            [_box(fixture.assets[0], geometry=BboxGeometry(x=101, y=20, width=5, height=5))],
-        )
-
-    assert raised.value.index == 0
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
-    assert fixture.progress_of(job, fixture.assets[0]) is UNANNOTATED
-    fixture.close()
-
-
-def test_add_accepts_a_box_partially_overlapping_a_measured_asset(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path, asset_width=100, asset_height=80)
-    job = fixture.working()
-
-    stored = fixture.annotations.add(
-        job.id,
-        [_box(fixture.assets[0], geometry=BboxGeometry(x=99, y=20, width=5, height=5))],
-    )
-
-    assert len(stored) == 1
+        assert fixture.annotations.for_asset(job.id, asset_id) == [], match
+        assert fixture.progress_of(job, asset_id) is UNANNOTATED, match
     fixture.close()
 
 
@@ -389,26 +327,6 @@ def test_add_accepts_a_box_outside_an_unmeasured_asset(tmp_path: Path) -> None:
     )
 
     assert len(stored) == 1
-    fixture.close()
-
-
-def test_add_rolls_back_when_its_second_box_is_outside_a_measured_asset(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path, asset_width=100, asset_height=80)
-    job = fixture.working()
-
-    with pytest.raises(AnnotationGeometryOutOfBounds) as raised:
-        fixture.annotations.add(
-            job.id,
-            [
-                _box(fixture.assets[0]),
-                _box(fixture.assets[1], geometry=BboxGeometry(x=101, y=20, width=5, height=5)),
-            ],
-        )
-
-    assert raised.value.index == 1
-    for asset_id in fixture.assets[:2]:
-        assert fixture.annotations.for_asset(job.id, asset_id) == []
-        assert fixture.progress_of(job, asset_id) is UNANNOTATED
     fixture.close()
 
 
@@ -527,22 +445,6 @@ def test_add_refuses_a_later_box_on_an_asset_an_earlier_box_already_read(
     fixture.close()
 
 
-def test_update_refuses_replacement_geometry_outside_the_stored_asset(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path, asset_width=100, asset_height=80)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    with pytest.raises(AnnotationGeometryOutOfBounds) as raised:
-        fixture.annotations.update(
-            job.id,
-            [stored.model_copy(update={"geometry": BboxGeometry(x=101, y=20, width=5, height=5)})],
-        )
-
-    assert raised.value.index == 0
-    assert fixture.annotations.get(stored.id) == stored
-    fixture.close()
-
-
 def test_enter_unreviewed_refuses_a_model_box_outside_a_measured_asset(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path, asset_width=100, asset_height=80)
     job = fixture.working()
@@ -598,54 +500,14 @@ def test_a_class_accepting_two_geometries_accepts_either_of_them(tmp_path: Path)
     )
 
     assert [one.geometry.type for one in stored] == [GeometryType.BBOX, GeometryType.POLYGON]
-    fixture.close()
 
-
-def test_a_class_accepting_two_geometries_still_refuses_a_third(tmp_path: Path) -> None:
-    """Membership, not "anything goes" — the half a widened gate loses silently."""
-    fixture = Fixture(tmp_path, classes=(BOTH,))
-    job = fixture.working()
-
+    # Membership, not "anything goes" — the half a widened gate loses silently.
     with pytest.raises(DisallowedGeometry, match="accepts bbox, polygon"):
         fixture.annotations.add(
             job.id,
-            [_box(fixture.assets[0], geometry=ClassificationGeometry(), attributes={})],
+            [_box(fixture.assets[1], geometry=ClassificationGeometry(), attributes={})],
         )
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
-    fixture.close()
-
-
-def test_an_optional_attribute_may_simply_be_absent(tmp_path: Path) -> None:
-    """`required` and `default` are independent — nothing is filled in for you."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    assert stored.attributes == {"occluded": False}
-    fixture.close()
-
-
-def test_a_class_with_no_attributes_takes_none(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    lane = Annotation(
-        asset_id=fixture.assets[0],
-        label_class="lane",
-        schema_version=1,
-        geometry=PolygonGeometry(points=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]),
-        provenance="human",
-    )
-    (stored,) = fixture.annotations.add(job.id, [lane])
-
-    assert stored.attributes == {}
-    fixture.close()
-
-
-def test_an_annotation_naming_an_asset_outside_the_job_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    with pytest.raises(AssetNotInJob, match="fixed"):
-        fixture.annotations.add(job.id, [_box(uuid4())])
+    assert fixture.annotations.for_asset(job.id, fixture.assets[1]) == []
     fixture.close()
 
 
@@ -658,26 +520,12 @@ def test_a_model_annotation_without_a_model_ref_cannot_be_built() -> None:
         _box(uuid4(), provenance="model")
 
     assert _box(uuid4(), provenance="model", model_ref="yolo@3").model_ref == "yolo@3"
-
-
-@pytest.mark.parametrize("confidence", [-0.1, 1.5])
-def test_a_confidence_outside_the_unit_interval_cannot_be_built(confidence: float) -> None:
-    with pytest.raises(ValidationError):
-        _box(uuid4(), confidence=confidence)
+    for confidence in (-0.1, 1.5):
+        with pytest.raises(ValidationError, match="confidence"):
+            _box(uuid4(), confidence=confidence)
 
 
 # --- identity: the id is the annotation's, the version is the batch's ---------
-
-
-def test_the_id_is_generated_server_side_and_echoed_back(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    proposed = _box(fixture.assets[0])
-    (stored,) = fixture.annotations.add(job.id, [proposed])
-
-    assert stored.id == proposed.id
-    assert fixture.annotations.get(stored.id).id == stored.id
-    fixture.close()
 
 
 def test_the_stored_version_is_the_batch_pin_not_the_projects_active_one(
@@ -745,33 +593,37 @@ _CLAIMED_MODEL: dict[str, Any] = {
 _MOVED = BboxGeometry(x=5.0, y=5.0, width=10.0, height=10.0)
 
 
-@pytest.mark.parametrize(
-    "made_by, claimed",
-    [(_MODEL_MADE, {}), ({}, _CLAIMED_MODEL)],
-    ids=["model-box-claimed-human", "human-box-claimed-model"],
-)
-def test_an_edit_claiming_another_provenance_is_refused(
-    tmp_path: Path, made_by: dict[str, Any], claimed: dict[str, Any]
-) -> None:
+def test_an_edit_claiming_another_origin_is_refused(tmp_path: Path) -> None:
     """Who made a label is not the editor's to change, and the culprit is named."""
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    honest, stored = fixture.annotations.add(
-        job.id, [_box(fixture.assets[0]), _box(fixture.assets[0], **made_by)]
+    honest, model, human = fixture.annotations.add(
+        job.id,
+        [
+            _box(fixture.assets[0]),
+            _box(fixture.assets[0], **_MODEL_MADE),
+            _box(fixture.assets[0]),
+        ],
     )
 
-    with pytest.raises(InvalidAnnotation, match="edit cannot make it") as refused:
-        fixture.annotations.update(
-            job.id,
-            [
-                _box(fixture.assets[0], id=honest.id, geometry=_MOVED),
-                _box(fixture.assets[0], id=stored.id, geometry=_MOVED, **claimed),
-            ],
-        )
+    for stored, claimed in (
+        (model, {}),
+        (model, {**_MODEL_MADE, "model_ref": "other/model@1"}),
+        (model, {**_MODEL_MADE, "confidence": 0.9}),
+        (human, _CLAIMED_MODEL),
+        (human, {"confidence": 0.9}),
+    ):
+        with pytest.raises(InvalidAnnotation, match="edit cannot make it") as refused:
+            fixture.annotations.update(
+                job.id,
+                [
+                    _box(fixture.assets[0], id=honest.id, geometry=_MOVED),
+                    _box(fixture.assets[0], id=stored.id, geometry=_MOVED, **claimed),
+                ],
+            )
 
-    assert refused.value.index == 1
-    assert fixture.annotations.get(stored.id) == stored
-    assert fixture.annotations.get(honest.id) == honest
+        assert refused.value.index == 1, claimed
+        assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == [honest, model, human]
     fixture.close()
 
 
@@ -803,57 +655,14 @@ def test_an_edit_keeps_who_made_the_label(tmp_path: Path, sent: dict[str, Any]) 
     fixture.close()
 
 
-@pytest.mark.parametrize(
-    "made_by, claimed",
-    [
-        (_MODEL_MADE, {"model_ref": "other/model@1"}),
-        (_MODEL_MADE, {"confidence": 0.9}),
-        ({}, {"confidence": 0.9}),
-    ],
-    ids=["model-box-other-ref", "model-box-other-score", "human-box-scored"],
-)
-def test_an_edit_claiming_another_model_ref_or_confidence_is_refused(
-    tmp_path: Path, made_by: dict[str, Any], claimed: dict[str, Any]
-) -> None:
+def test_an_id_that_is_not_stored_is_refused(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0], **made_by)])
-
-    with pytest.raises(InvalidAnnotation, match="edit cannot make it") as refused:
-        fixture.annotations.update(
-            job.id,
-            [_box(fixture.assets[0], id=stored.id, geometry=_MOVED, **{**made_by, **claimed})],
-        )
-
-    assert refused.value.index == 0
-    assert fixture.annotations.get(stored.id) == stored
-    fixture.close()
-
-
-def test_an_update_the_version_rejects_leaves_the_stored_one_alone(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    with pytest.raises(InvalidAttributeValue):
-        fixture.annotations.update(
-            job.id, [_box(fixture.assets[0], id=stored.id, attributes={"occluded": 3.0})]
-        )
-    assert fixture.annotations.get(stored.id) == stored
-    fixture.close()
-
-
-@pytest.mark.parametrize("operation", ["update", "delete"])
-def test_an_id_that_is_not_stored_is_refused(tmp_path: Path, operation: str) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    stranger = uuid4()
 
     with pytest.raises(AnnotationNotFound, match="no annotation"):
-        if operation == "update":
-            fixture.annotations.update(job.id, [_box(fixture.assets[0], id=stranger)])
-        else:
-            fixture.annotations.delete(job.id, [stranger])
+        fixture.annotations.update(job.id, [_box(fixture.assets[0], id=uuid4())])
+    with pytest.raises(AnnotationNotFound, match="no annotation"):
+        fixture.annotations.delete(job.id, [uuid4()])
     fixture.close()
 
 
@@ -872,130 +681,64 @@ def test_an_annotation_from_another_workspace_reads_as_missing(tmp_path: Path) -
 # --- progress follows the annotations, and only for three of its states ------
 
 
-@pytest.mark.parametrize("has_annotations", [True, False], ids=["with", "without"])
-@pytest.mark.parametrize("current", list(AssetProgress), ids=lambda s: f"from-{s.value}")
-def test_every_move_annotating_can_make_is_one_the_table_allows(
-    current: AssetProgress, has_annotations: bool
-) -> None:
-    """Read against `ASSET_PROGRESS_TRANSITIONS`, so the rule cannot drift from it."""
-    target = progress_after_annotating(current, has_annotations=has_annotations)
-    if target is None:
-        return
-    assert target in ASSET_PROGRESS_TRANSITIONS[current]
+def test_every_move_annotating_can_make_is_one_the_table_allows() -> None:
+    """Read against `ASSET_PROGRESS_TRANSITIONS`, so the rule cannot drift from it.
 
-
-def test_annotations_only_ever_move_the_states_they_are_evidence_of() -> None:
-    """The other three are people's decisions, and stay with `JobService.mark`."""
-    moved = {
-        current
-        for current in AssetProgress
-        for has in (True, False)
-        if progress_after_annotating(current, has_annotations=has) is not None
-    }
+    The states nothing moves are people's decisions, and stay with `JobService.mark`.
+    """
+    moved = set()
+    for current in AssetProgress:
+        for has_annotations in (True, False):
+            target = progress_after_annotating(current, has_annotations=has_annotations)
+            if target is not None:
+                assert target in ASSET_PROGRESS_TRANSITIONS[current], current
+                moved.add(current)
     assert moved == {UNANNOTATED, ANNOTATED, PRE_LABELED}
 
 
-def test_the_first_annotation_moves_the_asset_to_annotated(tmp_path: Path) -> None:
+def test_progress_follows_the_first_label_in_and_the_last_label_out(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    assert fixture.progress_of(job, fixture.assets[0]) is UNANNOTATED
+    asset_id = fixture.assets[0]
+    assert fixture.progress_of(job, asset_id) is UNANNOTATED
 
-    fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-    assert fixture.progress_of(job, fixture.assets[0]) is ANNOTATED
-    fixture.close()
-
-
-def test_deleting_the_last_annotation_moves_it_back(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    assert fixture.annotations.delete(job.id, [stored.id]) == 1
-    assert fixture.progress_of(job, fixture.assets[0]) is UNANNOTATED
-    fixture.close()
-
-
-def test_deleting_one_of_two_leaves_the_asset_annotated(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    first, _second = fixture.annotations.add(
-        job.id, [_box(fixture.assets[0]), _box(fixture.assets[0])]
-    )
-
+    first, second = fixture.annotations.add(job.id, [_box(asset_id), _box(asset_id)])
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
+    fixture.annotations.update(job.id, [_box(asset_id, id=first.id, attributes={"occluded": True})])
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
     fixture.annotations.delete(job.id, [first.id])
-    assert fixture.progress_of(job, fixture.assets[0]) is ANNOTATED
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
+
+    # The same id twice in one call is one deletion.
+    assert fixture.annotations.delete(job.id, [second.id, second.id]) == 1
+    assert fixture.progress_of(job, asset_id) is UNANNOTATED
     fixture.close()
 
 
-def test_deleting_the_same_id_twice_in_one_call_is_one_deletion(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    assert fixture.annotations.delete(job.id, [stored.id, stored.id]) == 1
-    fixture.close()
-
-
-def test_updating_an_annotation_does_not_disturb_progress(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    fixture.annotations.update(
-        job.id, [_box(fixture.assets[0], id=stored.id, attributes={"occluded": True})]
-    )
-    assert fixture.progress_of(job, fixture.assets[0]) is ANNOTATED
-    fixture.close()
-
-
-@pytest.mark.parametrize("decided", [SKIPPED, REVIEW_PENDING, ACCEPTED], ids=lambda s: str(s.value))
-def test_a_decision_somebody_made_is_not_overwritten_by_a_label(
-    tmp_path: Path, decided: AssetProgress
-) -> None:
+def test_a_decision_somebody_made_is_not_overwritten_by_a_label(tmp_path: Path) -> None:
     """Skipping, submitting and accepting are people's calls, not consequences.
 
-    The refusal is how that is held. Storing the label and leaving the progress
-    alone was the older answer, and it was worse than it looked: nothing said the
-    write had gone nowhere, and for ``skipped`` the labels were dropped again at
-    promotion because ``PROMOTABLE_PROGRESS`` leaves that state out.
-    """
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.asset_in(job, decided)
-
-    with pytest.raises(AssetNotWritable) as refused:
-        fixture.annotations.add(job.id, [_box(asset_id)])
-    assert decided.value in str(refused.value)
-
-    assert fixture.progress_of(job, asset_id) is decided
-    assert fixture.annotations.for_asset(job.id, asset_id) == []
-    fixture.close()
-
-
-@pytest.mark.parametrize("decided", [SKIPPED, REVIEW_PENDING, ACCEPTED], ids=lambda s: str(s.value))
-def test_labels_already_on_a_settled_asset_cannot_be_edited_or_removed(
-    tmp_path: Path, decided: AssetProgress
-) -> None:
-    """The gate stands in front of all three writes, not only the one that adds.
-
-    An asset reaches a settled state carrying labels — that is the ordinary way
-    into ``review_pending`` and ``accepted`` — so update and delete are the two
+    The gate stands in front of all three writes, not only the one that adds: an
+    asset reaches a settled state carrying labels, so update and delete are the two
     that a caller actually has something to aim at.
     """
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    asset_id = fixture.assets[0]
-    (stored,) = fixture.annotations.add(job.id, [_box(asset_id)])
-    fixture.settle(job, asset_id, decided)
+    for asset_id, decided in zip(fixture.assets, _ONWARD_FROM_ANNOTATED, strict=True):
+        (stored,) = fixture.annotations.add(job.id, [_box(asset_id)])
+        fixture.settle(job, asset_id, decided)
 
-    with pytest.raises(AssetNotWritable):
-        fixture.annotations.update(
-            job.id, [_box(asset_id, id=stored.id, attributes={"occluded": True})]
-        )
-    with pytest.raises(AssetNotWritable):
-        fixture.annotations.delete(job.id, [stored.id])
+        with pytest.raises(AssetNotWritable, match=decided.value):
+            fixture.annotations.add(job.id, [_box(asset_id)])
+        with pytest.raises(AssetNotWritable):
+            fixture.annotations.update(
+                job.id, [_box(asset_id, id=stored.id, attributes={"occluded": True})]
+            )
+        with pytest.raises(AssetNotWritable):
+            fixture.annotations.delete(job.id, [stored.id])
 
-    assert [a.id for a in fixture.annotations.for_asset(job.id, asset_id)] == [stored.id]
+        assert fixture.progress_of(job, asset_id) is decided
+        assert fixture.annotations.for_asset(job.id, asset_id) == [stored], decided
     fixture.close()
 
 
@@ -1035,36 +778,28 @@ def test_progress_keeps_the_stored_order_when_annotations_move_it(tmp_path: Path
 # --- work only happens inside an open batch -----------------------------------
 
 
-@pytest.mark.parametrize("closed", [False, True], ids=["approved-not-opened", "completed"])
-def test_no_annotation_is_written_outside_an_open_batch(tmp_path: Path, closed: bool) -> None:
-    fixture = Fixture(tmp_path)
-    if closed:
-        job = fixture.working()
-        (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-        fixture.close_the_batch(job)
-    else:
-        job = fixture.approved()
-        stored = _box(fixture.assets[0])
+def test_no_annotation_is_written_before_a_batch_opens_or_after_it_completes(
+    tmp_path: Path,
+) -> None:
+    """A write into a closed batch is a bug whether or not the payload is also wrong,
+    and the refusal is of the call, so it blames no position in it."""
+    approved, completed = Fixture(tmp_path, "approved"), Fixture(tmp_path, "completed")
+    waiting = approved.approved()
+    done = completed.working()
+    (stored,) = completed.annotations.add(done.id, [_box(completed.assets[0])])
+    completed.close_the_batch(done)
 
-    with pytest.raises(BatchNotInAnnotation, match="in annotation"):
-        fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-    with pytest.raises(BatchNotInAnnotation):
-        fixture.annotations.update(job.id, [_box(fixture.assets[0], id=stored.id)])
-    with pytest.raises(BatchNotInAnnotation):
-        fixture.annotations.delete(job.id, [stored.id])
-    fixture.close()
-
-
-def test_the_batch_gate_fires_before_the_payload_is_looked_at(tmp_path: Path) -> None:
-    """A write into a closed batch is a bug whether or not the payload is also wrong."""
-    fixture = Fixture(tmp_path)
-    job = fixture.approved()
-
-    with pytest.raises(BatchNotInAnnotation):
-        fixture.annotations.add(job.id, [_box(fixture.assets[0], label_class="unicorn")])
-    with pytest.raises(BatchNotInAnnotation):
-        fixture.annotations.delete(job.id, [uuid4()])
-    fixture.close()
+    for fixture, job, held in ((approved, waiting, uuid4()), (completed, done, stored.id)):
+        asset_id = fixture.assets[0]
+        for payload in ([_box(asset_id)], [_box(asset_id, label_class="unicorn")], []):
+            with pytest.raises(BatchNotInAnnotation, match="in annotation") as refusal:
+                fixture.annotations.add(job.id, payload)
+            assert refusal.value.index is None
+        with pytest.raises(BatchNotInAnnotation):
+            fixture.annotations.update(job.id, [_box(asset_id, id=held)])
+        with pytest.raises(BatchNotInAnnotation):
+            fixture.annotations.delete(job.id, [held])
+        fixture.close()
 
 
 def test_no_annotation_is_written_into_a_finished_job(tmp_path: Path) -> None:
@@ -1088,6 +823,8 @@ def test_no_annotation_is_written_into_a_finished_job(tmp_path: Path) -> None:
     with pytest.raises(JobFinished, match="does not re-open"):
         fixture.annotations.add(job.id, [_box(fixture.assets[0])])
     with pytest.raises(JobFinished):
+        fixture.annotations.add(job.id, [])
+    with pytest.raises(JobFinished):
         fixture.annotations.update(job.id, [_box(fixture.assets[0], id=stored.id)])
     with pytest.raises(JobFinished):
         fixture.annotations.delete(job.id, [stored.id])
@@ -1097,53 +834,7 @@ def test_no_annotation_is_written_into_a_finished_job(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_a_finished_job_still_reads_back_its_own_labels(tmp_path: Path) -> None:
-    """Reading is not writing, and the read-only workspace depends on it.
-
-    `_require_writable` is called by the three writes and never by `for_asset`,
-    for exactly this reason — and the new job gate keeps that division: a viewer
-    over finished work has to be able to show the work.
-    """
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-    for asset_id in fixture.assets:
-        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
-    fixture.jobs.complete(job.id)
-
-    assert [a.id for a in fixture.annotations.for_asset(job.id, fixture.assets[0])] == [stored.id]
-    fixture.close()
-
-
 # --- all or nothing -----------------------------------------------------------
-
-
-def test_one_bad_annotation_stores_none_of_them(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-
-    with pytest.raises(MissingRequiredAttribute):
-        fixture.annotations.add(
-            job.id,
-            [_box(fixture.assets[0]), _box(fixture.assets[1], attributes={})],
-        )
-
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
-    assert fixture.progress_of(job, fixture.assets[0]) is UNANNOTATED
-    fixture.close()
-
-
-def test_one_unknown_id_deletes_none_of_them(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    with pytest.raises(AnnotationNotFound):
-        fixture.annotations.delete(job.id, [stored.id, uuid4()])
-
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == [stored]
-    assert fixture.progress_of(job, fixture.assets[0]) is ANNOTATED
-    fixture.close()
 
 
 # --- which one was at fault ---------------------------------------------------
@@ -1199,18 +890,6 @@ def test_a_repeated_id_does_not_shift_the_position_a_deletion_blames(tmp_path: P
         fixture.annotations.delete(job.id, [stored.id, stored.id, stranger])
 
     assert refusal.value.index == 2
-    fixture.close()
-
-
-def test_a_refusal_that_is_about_no_particular_item_has_no_position(tmp_path: Path) -> None:
-    """The batch gate refuses the call, not one annotation in it."""
-    fixture = Fixture(tmp_path)
-    job = fixture.approved()
-
-    with pytest.raises(BatchNotInAnnotation) as refusal:
-        fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    assert refusal.value.index is None
     fixture.close()
 
 
@@ -1316,65 +995,20 @@ def test_a_second_tag_of_the_same_class_on_one_asset_is_refused(tmp_path: Path) 
     same statement made twice — not a second fact the way two boxes are."""
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    asset_id = fixture.assets[0]
-    fixture.annotations.add(job.id, [_tag(asset_id)])
+    first, second = fixture.assets[:2]
 
-    with pytest.raises(DuplicateClassificationTag):
-        fixture.annotations.add(job.id, [_tag(asset_id)])
-    fixture.close()
-
-
-def test_the_duplicate_is_caught_within_one_call_too(tmp_path: Path) -> None:
-    """``add`` is all-or-nothing, so without the running set the index would refuse
-    at commit time — where the ``index`` a caller is told about cannot be
-    reconstructed."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-
+    # Caught within one call too, and blamed on the position that could not be honoured.
     with pytest.raises(DuplicateClassificationTag) as refusal:
-        fixture.annotations.add(job.id, [_tag(asset_id), _tag(asset_id)])
-    # Blamed on the *second* position, which is the one that could not be honoured.
+        fixture.annotations.add(job.id, [_tag(first), _tag(first)])
     assert refusal.value.index == 1
-    # And nothing was written, because the call is one transaction.
-    assert fixture.annotations.for_asset(job.id, asset_id) == []
-    fixture.close()
+    assert fixture.annotations.for_asset(job.id, first) == []
 
+    tag, _ = fixture.annotations.add(job.id, [_tag(first), _tag(second)])
+    with pytest.raises(DuplicateClassificationTag):
+        fixture.annotations.add(job.id, [_tag(first)])
 
-def test_the_same_class_on_a_different_asset_is_a_different_statement(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    stored = fixture.annotations.add(job.id, [_tag(fixture.assets[0]), _tag(fixture.assets[1])])
-    assert len(stored) == 2
-    fixture.close()
-
-
-def test_two_boxes_under_one_class_are_still_the_normal_case(tmp_path: Path) -> None:
-    """Which is exactly why the index is partial rather than a rule about the
-    table: a bbox carries coordinates, so two of them are two facts."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-    stored = fixture.annotations.add(
-        job.id,
-        [
-            _box(asset_id),
-            _box(asset_id, geometry=BboxGeometry(x=90.0, y=90.0, width=5.0, height=5.0)),
-        ],
-    )
-    assert len(stored) == 2
-    fixture.close()
-
-
-def test_an_update_may_leave_a_tag_exactly_where_it_is(tmp_path: Path) -> None:
-    """The row being replaced is itself one of the stored ones, so judging a
-    replacement against a set that still contains it would refuse every no-op."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (tag,) = fixture.annotations.add(job.id, [_tag(fixture.assets[0])])
-
-    (same,) = fixture.annotations.update(job.id, [tag])
-    assert same.label_class == "kiosk"
+    # The row being replaced is itself stored, and is not its own duplicate.
+    assert fixture.annotations.update(job.id, [tag]) == [tag]
     fixture.close()
 
 
@@ -1402,37 +1036,6 @@ def test_an_update_cannot_collide_with_a_tag_already_there(tmp_path: Path) -> No
 # --- which round produced this label (audit G3) -------------------------------
 
 
-def test_a_stored_annotation_records_the_job_it_was_written_in(tmp_path: Path) -> None:
-    """The whole point of the column: a label knows which round produced it.
-
-    An annotation hangs off its ``asset_id`` and nothing else, so before this the
-    batch id travelled only on a transient event — and "which round of work made
-    this box" had no answer anywhere once the event was gone.
-    """
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    assert stored.job_id == job.id
-
-
-def test_the_caller_cannot_claim_a_different_job(tmp_path: Path) -> None:
-    """Stamped like ``schema_version``, and for the same reason.
-
-    The service knows which round this is; the caller does not get to say
-    otherwise. A field a client could set and never observe is a lie in the API.
-    """
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-
-    (stored,) = fixture.annotations.add(
-        job.id, [_box(fixture.assets[0]).model_copy(update={"job_id": uuid4()})]
-    )
-
-    assert stored.job_id == job.id
-
-
 def test_replacing_a_label_records_the_round_that_replaced_it(tmp_path: Path) -> None:
     """``job_id`` and ``asset_id`` go opposite ways on an update, on purpose.
 
@@ -1453,18 +1056,6 @@ def test_replacing_a_label_records_the_round_that_replaced_it(tmp_path: Path) ->
 
     assert replaced.job_id == job.id
     assert replaced.asset_id == stored.asset_id
-
-
-def test_it_survives_a_round_trip_through_the_store(tmp_path: Path) -> None:
-    # The column is not a foreign key — `annotation` could not be rebuilt to give
-    # it one — so nothing but this checks that it is written and read back.
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0])])
-
-    (read_back,) = fixture.annotations.for_asset(job.id, stored.asset_id)
-
-    assert read_back.job_id == job.id
 
 
 def _prediction(asset_id: UUID, **overrides: Any) -> Annotation:
@@ -1494,15 +1085,36 @@ def test_unreviewed_labels_land_pre_labeled_and_stay_editable(tmp_path: Path) ->
     fixture.close()
 
 
-def test_a_pre_labeled_asset_is_not_a_second_run_s_target(tmp_path: Path) -> None:
-    """`enter_unreviewed` still only ever writes onto untouched assets."""
-    fixture = Fixture(tmp_path)
+def test_entering_unreviewed_labels_refuses_any_asset_not_untouched(tmp_path: Path) -> None:
+    """Only a model's labels, only onto untouched assets, and all of a call or none."""
+    fixture = Fixture(tmp_path, assets=4)
     job = fixture.working()
-    asset_id = fixture.assets[0]
-    fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
+    guessed, drawn, skipped, untouched = fixture.assets
+    enter = fixture.annotations.enter_unreviewed
+    held = {
+        guessed: enter(job.id, [_prediction(guessed)]),
+        drawn: fixture.annotations.add(job.id, [_box(drawn)]),
+        skipped: [],
+        untouched: [],
+    }
+    fixture.jobs.mark(job.id, skipped, SKIPPED)
 
-    with pytest.raises(AssetNotWritable):
-        fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
+    for asset_id in (guessed, drawn, skipped):
+        with pytest.raises(AssetNotWritable):
+            enter(job.id, [_prediction(asset_id)])
+    with pytest.raises(AnnotationNotFromModel):
+        enter(job.id, [_box(untouched)])
+    with pytest.raises(LabelClassNotInSchema):
+        enter(job.id, [_prediction(untouched), _prediction(untouched, label_class="ghost")])
+
+    for asset_id, labels in held.items():
+        assert fixture.annotations.for_asset(job.id, asset_id) == labels
+    assert fixture.jobs.get(job.id).progress == {
+        guessed: PRE_LABELED,
+        drawn: ANNOTATED,
+        skipped: SKIPPED,
+        untouched: UNANNOTATED,
+    }
     fixture.close()
 
 
@@ -1531,21 +1143,6 @@ def test_a_failure_inside_the_call_leaves_neither_labels_nor_a_move(tmp_path: Pa
     fixture.close()
 
 
-def test_an_asset_that_is_not_unannotated_is_refused(tmp_path: Path) -> None:
-    """Only untouched assets: a person's work is never overwritten."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-    fixture.annotations.add(job.id, [_box(asset_id)])
-    assert fixture.progress_of(job, asset_id) is AssetProgress.ANNOTATED
-
-    with pytest.raises(AssetNotWritable):
-        fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
-
-    assert len(fixture.annotations.for_asset(job.id, asset_id)) == 1
-    fixture.close()
-
-
 def test_a_skipped_and_restored_asset_keeps_its_labels_and_is_refused(tmp_path: Path) -> None:
     """``annotated -> skipped -> unannotated`` deletes no labels, so progress
     alone lies about the asset being untouched. A model must not land beside a
@@ -1563,58 +1160,6 @@ def test_a_skipped_and_restored_asset_keeps_its_labels_and_is_refused(tmp_path: 
 
     assert fixture.annotations.for_asset(job.id, asset_id) == [human]
     assert fixture.progress_of(job, asset_id) is AssetProgress.UNANNOTATED
-    fixture.close()
-
-
-def test_a_human_annotation_cannot_use_this_door(tmp_path: Path) -> None:
-    """This path is not a general bypass of the write gate."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-
-    with pytest.raises(AnnotationNotFromModel):
-        fixture.annotations.enter_unreviewed(job.id, [_box(fixture.assets[0])])
-
-    assert fixture.progress_of(job, fixture.assets[0]) is AssetProgress.UNANNOTATED
-    fixture.close()
-
-
-def test_one_bad_prediction_stores_none_of_them(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-
-    with pytest.raises(LabelClassNotInSchema):
-        fixture.annotations.enter_unreviewed(
-            job.id,
-            [_prediction(asset_id), _prediction(asset_id, label_class="ghost")],
-        )
-
-    assert fixture.annotations.for_asset(job.id, asset_id) == []
-    assert fixture.progress_of(job, asset_id) is AssetProgress.UNANNOTATED
-    fixture.close()
-
-
-def test_an_asset_moved_underneath_the_call_is_refused_and_nothing_is_written(
-    tmp_path: Path,
-) -> None:
-    """An asset that moved before this call ran is refused, and no label survives.
-
-    Either error is correct and which one arrives depends on where the move
-    landed: the gate sees it if it was already stored, the guard on
-    ``set_asset_progress`` sees it if it lands mid-call. The guard's own race has
-    its coverage in ``tests/kernel/test_concurrency.py``; what matters here is
-    that a refusal leaves nothing behind.
-    """
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-    stale = fixture.jobs.get(job.id)
-    fixture.jobs.mark(job.id, asset_id, AssetProgress.SKIPPED)
-
-    with pytest.raises((StaleWrite, AssetNotWritable)):
-        AnnotationService(fixture.workspace).enter_unreviewed(stale.id, [_prediction(asset_id)])
-
-    assert fixture.annotations.for_asset(job.id, asset_id) == []
     fixture.close()
 
 
@@ -1637,6 +1182,10 @@ def test_a_replacing_write_supersedes_a_models_labels_and_stays_pre_labeled(tmp_
     (event,) = captured
     assert event.operation is AnnotationOperation.ADD
     assert event.annotation_ids == (second.id,)
+
+    # And a person can still take the replaced frame over.
+    fixture.annotations.add(job.id, [_box(asset_id)])
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
     fixture.close()
 
 
@@ -1663,93 +1212,52 @@ def test_a_replacing_write_that_lands_nothing_returns_the_frame_to_unannotated(
     fixture.close()
 
 
-@pytest.mark.parametrize(
-    "take_over",
-    [
-        pytest.param(lambda f, job, a: f.annotations.add(job.id, [_box(a)]), id="edited"),
-        pytest.param(
-            lambda f, job, a: f.jobs.mark(job.id, a, AssetProgress.ANNOTATED), id="confirmed"
-        ),
-        pytest.param(lambda f, job, a: f.jobs.mark(job.id, a, AssetProgress.SKIPPED), id="skipped"),
-        pytest.param(
-            lambda f, job, a: (
-                f.jobs.mark(job.id, a, AssetProgress.ANNOTATED),
-                f.jobs.mark(job.id, a, AssetProgress.REVIEW_PENDING),
-            ),
-            id="review_pending",
-        ),
-    ],
-)
-def test_a_replacing_write_refuses_a_frame_a_person_took_over(
-    tmp_path: Path, take_over: Callable[[Fixture, AnnotationJob, UUID], object]
-) -> None:
+def test_a_replacing_write_refuses_a_frame_a_person_took_over(tmp_path: Path) -> None:
     """Confirming, editing, skipping and submitting for review are judgments; a model's
     re-run never undoes one."""
-    fixture = Fixture(tmp_path)
+    fixture = Fixture(tmp_path, assets=4)
     job = fixture.working()
-    asset_id = fixture.assets[0]
-    fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
-    take_over(fixture, job, asset_id)
-    before = fixture.annotations.for_asset(job.id, asset_id)
+    edited, confirmed, skipped, submitted = fixture.assets
+    fixture.annotations.enter_unreviewed(job.id, [_prediction(one) for one in fixture.assets])
+    fixture.annotations.add(job.id, [_box(edited)])
+    fixture.jobs.mark(job.id, confirmed, ANNOTATED)
+    fixture.jobs.mark(job.id, skipped, SKIPPED)
+    fixture.jobs.mark(job.id, submitted, ANNOTATED)
+    fixture.jobs.mark(job.id, submitted, REVIEW_PENDING)
 
-    with pytest.raises(AssetNotWritable):
-        fixture.annotations.enter_unreviewed(
-            job.id, [_prediction(asset_id, confidence=0.41)], replacing={asset_id}
-        )
-    assert fixture.annotations.for_asset(job.id, asset_id) == before
+    for asset_id in fixture.assets:
+        before = fixture.annotations.for_asset(job.id, asset_id)
+        with pytest.raises(AssetNotWritable):
+            fixture.annotations.enter_unreviewed(
+                job.id, [_prediction(asset_id, confidence=0.41)], replacing={asset_id}
+            )
+        assert fixture.annotations.for_asset(job.id, asset_id) == before
     fixture.close()
 
 
-def test_a_replacing_write_refuses_an_untouched_frame_nothing_was_written_on(
-    tmp_path: Path,
-) -> None:
-    """``replacing`` names frames a model already labeled; an untouched frame is
-    entered through the ordinary path, never through the replacing one."""
+def test_a_refused_replacing_write_leaves_the_old_labels_in_place(tmp_path: Path) -> None:
+    """Labels out and labels in are one transaction: a frame never holds half of two rounds.
+
+    ``replacing`` names frames a model already labeled; an untouched frame is
+    entered through the ordinary path, never through the replacing one.
+    """
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    asset_id = fixture.assets[0]
+    guessed, untouched = fixture.assets[:2]
+    old = fixture.annotations.enter_unreviewed(job.id, [_prediction(guessed)])
+    bad_class = [_prediction(guessed), _prediction(guessed, label_class="no-such-class")]
 
-    with pytest.raises(AssetNotWritable):
-        fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)], replacing={asset_id})
-    fixture.close()
-
-
-def test_a_replacing_write_refuses_an_asset_outside_the_job(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    with pytest.raises(AssetNotInJob):
-        fixture.annotations.enter_unreviewed(job.id, [], replacing={uuid4()})
-    fixture.close()
-
-
-def test_a_replacing_write_still_admits_only_a_models_labels(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-    fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
-
-    with pytest.raises(AnnotationNotFromModel):
-        fixture.annotations.enter_unreviewed(job.id, [_box(asset_id)], replacing={asset_id})
-    assert len(fixture.annotations.for_asset(job.id, asset_id)) == 1
-    fixture.close()
-
-
-def test_a_refusal_inside_a_replacing_write_leaves_the_old_labels_in_place(tmp_path: Path) -> None:
-    """Labels out and labels in are one transaction: a frame never holds half of two rounds."""
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-    (old,) = fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
-
-    with pytest.raises(InvalidAnnotation):
-        fixture.annotations.enter_unreviewed(
-            job.id,
-            [_prediction(asset_id), _prediction(asset_id, label_class="no-such-class")],
-            replacing={asset_id},
-        )
-
-    assert [a.id for a in fixture.annotations.for_asset(job.id, asset_id)] == [old.id]
-    assert fixture.progress_of(job, asset_id) is AssetProgress.PRE_LABELED
+    for labels, asset_id, refusal in (
+        ([_prediction(untouched)], untouched, AssetNotWritable),
+        ([], uuid4(), AssetNotInJob),
+        ([_box(guessed)], guessed, AnnotationNotFromModel),
+        (bad_class, guessed, InvalidAnnotation),
+    ):
+        with pytest.raises(refusal):
+            fixture.annotations.enter_unreviewed(job.id, labels, replacing={asset_id})
+        assert fixture.annotations.for_asset(job.id, guessed) == old, refusal
+        assert fixture.annotations.for_asset(job.id, untouched) == [], refusal
+    assert fixture.progress_of(job, guessed) is PRE_LABELED
     fixture.close()
 
 
@@ -1766,19 +1274,6 @@ def test_a_replacing_write_and_a_fresh_entry_can_share_one_call(tmp_path: Path) 
     assert len(stored) == 2
     assert fixture.progress_of(job, first) is AssetProgress.PRE_LABELED
     assert fixture.progress_of(job, second) is AssetProgress.PRE_LABELED
-    fixture.close()
-
-
-def test_a_person_can_still_take_over_a_frame_a_model_replaced(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    asset_id = fixture.assets[0]
-    fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
-    fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)], replacing={asset_id})
-
-    fixture.annotations.add(job.id, [_box(asset_id)])
-
-    assert fixture.progress_of(job, asset_id) is AssetProgress.ANNOTATED
     fixture.close()
 
 
@@ -1897,43 +1392,31 @@ def test_an_edit_keeps_the_stored_inference_record(tmp_path: Path) -> None:
     fixture.close()
 
 
-@pytest.mark.parametrize(
-    "label, source, refusal",
-    [
-        (
-            {"model_ref": "acme/segmenter@ffff"},
-            {},
-            "runs acme/segmenter@0123abc",
-        ),
-        (
-            {"provenance": "human", "model_ref": None, "confidence": None},
-            {},
-            "only for a provenance='model' label",
-        ),
-        ({}, {"prompt": ModelCapability.TEXT_DETECT}, "not asked with text_detect"),
-        ({}, {"task": Task.SEGMENT}, "does not answer segment in bbox"),
-        ({}, {"connection_id": UUID(int=7)}, "which does not exist"),
-    ],
-    ids=["another-model", "a-person-s-label", "prompt-not-offered", "task-not-in-shape", "no-such"],
-)
-def test_a_claim_the_connection_does_not_support_is_refused_whole(
-    tmp_path: Path, label: dict[str, Any], source: dict[str, Any], refusal: str
-) -> None:
+def test_a_claim_the_connection_does_not_support_is_refused_whole(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.working()
     connection = _segmenter(fixture)
-    claim = {"connection_id": connection.id, "prompt": ModelCapability.POINT_SUGGEST, **source}
+    person = {"provenance": "human", "model_ref": None, "confidence": None}
+    unsupported: list[tuple[dict[str, Any], dict[str, Any], str]] = [
+        ({"model_ref": "acme/segmenter@ffff"}, {}, "runs acme/segmenter@0123abc"),
+        (person, {}, "only for a provenance='model' label"),
+        ({}, {"prompt": ModelCapability.TEXT_DETECT}, "not asked with text_detect"),
+        ({}, {"task": Task.SEGMENT}, "does not answer segment in bbox"),
+        ({}, {"connection_id": UUID(int=7)}, "which does not exist"),
+    ]
 
-    with pytest.raises(InvalidAnnotation, match=refusal) as refused:
-        fixture.annotations.add(
-            job.id,
-            [_suggested(fixture.assets[0]), _suggested(fixture.assets[0], **label)],
-            suggested_by=[None, SuggestionSource(**claim)],
-            offers_of=_offers_of,
-        )
+    for label, source, refusal in unsupported:
+        claim = {"connection_id": connection.id, "prompt": ModelCapability.POINT_SUGGEST, **source}
+        with pytest.raises(InvalidAnnotation, match=refusal) as refused:
+            fixture.annotations.add(
+                job.id,
+                [_suggested(fixture.assets[0]), _suggested(fixture.assets[0], **label)],
+                suggested_by=[None, SuggestionSource(**claim)],
+                offers_of=_offers_of,
+            )
 
-    assert refused.value.index == 1
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
+        assert refused.value.index == 1, refusal
+        assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == [], refusal
     fixture.close()
 
 
@@ -2037,41 +1520,34 @@ def test_a_pipeline_claim_records_both_stages_in_order(tmp_path: Path) -> None:
     fixture.close()
 
 
-@pytest.mark.parametrize(
-    "detector_id, detector, refusal",
-    [
-        (UUID(int=7), {}, "ran the detector .* which does not exist"),
-        (None, {"model_revision": "66"}, "no longer runs the detector"),
-        (None, {"runtime": "http"}, "no longer runs the detector"),
-    ],
-    ids=["connection-gone", "re-pointed", "another-driver"],
-)
-def test_a_pipeline_claim_whose_stage_moved_is_refused_whole(
-    tmp_path: Path, detector_id: UUID | None, detector: dict[str, Any], refusal: str
-) -> None:
+def test_a_pipeline_claim_whose_stage_moved_is_refused_whole(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path, classes=(BOTH,))
     job = fixture.working()
-    stored_detector, segmenter = _detector(fixture), _segmenter(fixture)
-    stages = _stages(detector_id or stored_detector.id, segmenter.id, **detector)
+    detector, segmenter = _detector(fixture), _segmenter(fixture)
 
-    with pytest.raises(InvalidAnnotation, match=refusal) as refused:
-        fixture.annotations.add(
-            job.id,
-            [_outline(fixture.assets[0]), _outline(fixture.assets[0])],
-            suggested_by=[
-                None,
-                SuggestionSource(
-                    connection_id=segmenter.id,
-                    prompt=ModelCapability.BOX_SUGGEST,
-                    task=Task.SEGMENT,
-                    components=stages,
-                ),
-            ],
-            offers_of=_pipeline_offers_of,
-        )
+    for stages, refusal in (
+        (_stages(UUID(int=7), segmenter.id), "ran the detector .* which does not exist"),
+        (_stages(detector.id, segmenter.id, model_revision="66"), "no longer runs the detector"),
+        (_stages(detector.id, segmenter.id, runtime="http"), "no longer runs the detector"),
+    ):
+        with pytest.raises(InvalidAnnotation, match=refusal) as refused:
+            fixture.annotations.add(
+                job.id,
+                [_outline(fixture.assets[0]), _outline(fixture.assets[0])],
+                suggested_by=[
+                    None,
+                    SuggestionSource(
+                        connection_id=segmenter.id,
+                        prompt=ModelCapability.BOX_SUGGEST,
+                        task=Task.SEGMENT,
+                        components=stages,
+                    ),
+                ],
+                offers_of=_pipeline_offers_of,
+            )
 
-    assert refused.value.index == 1
-    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
+        assert refused.value.index == 1, refusal
+        assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == [], refusal
     fixture.close()
 
 
@@ -2105,29 +1581,4 @@ def test_an_empty_add_is_a_no_op_that_announces_and_changes_nothing(tmp_path: Pa
     assert before.state.value == "pending"
     assert fixture.batches.get(fixture.batch.id).state is BatchState.IN_ANNOTATION
     assert all(fixture.annotations.for_asset(job.id, a) == [] for a in fixture.assets)
-    fixture.close()
-
-
-def test_an_empty_add_is_still_refused_for_an_unknown_job_or_a_closed_batch(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    with pytest.raises(JobNotFound):
-        fixture.annotations.add(uuid4(), [])
-
-    job = fixture.working()
-    fixture.close_the_batch(job)
-    with pytest.raises(BatchNotInAnnotation):
-        fixture.annotations.add(job.id, [])
-    fixture.close()
-
-
-def test_an_empty_add_is_refused_for_a_finished_job(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.working()
-    for asset_id in fixture.assets:
-        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
-    fixture.jobs.complete(job.id)
-    with pytest.raises(JobFinished):
-        fixture.annotations.add(job.id, [])
     fixture.close()

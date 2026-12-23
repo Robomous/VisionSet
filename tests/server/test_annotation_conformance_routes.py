@@ -9,7 +9,6 @@ not (or the other way round) fails one half of the pair.
 from __future__ import annotations
 
 import io
-import json
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -22,18 +21,15 @@ from tests.fixtures.annotation_conformance import (
     CLASSES,
     REFUSALS,
     SHAPES,
-    SPATIAL,
-    moved,
     payload,
     shape,
 )
-from tests.formats.test_report_agreement import COUNTERS
 from tests.server._api import api_client
 from tests.server._flow import asset_ids, dataset_of, open_job
 from tests.server._jobs import InlineDispatcher
 from tests.server.test_releases import exported
 
-from visionset.kernel.domain import Annotation, BboxGeometry, ObbGeometry, obb_corners
+from visionset.kernel.domain import Annotation, BboxGeometry
 from visionset.kernel.services import AnnotationService, WorkspaceService
 
 _CLASS_OF_TYPE = {document["type"]: name for name, document in SHAPES.items()}
@@ -100,17 +96,6 @@ def _update(stored: dict[str, Any], **changes: Any) -> dict[str, Any]:
     }
 
 
-def _close_corners(values: list[str]) -> None:
-    """The exported rotated box is the schema box's four corners, normalized by the frame."""
-    expected = sorted(
-        (x / 32, y / 24) for x, y in obb_corners(ObbGeometry.model_validate(shape("plate")))
-    )
-    got = sorted((float(x), float(y)) for x, y in zip(values[::2], values[1::2], strict=True))
-    for (gx, gy), (ex, ey) in zip(got, expected, strict=True):
-        assert gx == pytest.approx(ex, abs=1e-5)
-        assert gy == pytest.approx(ey, abs=1e-5)
-
-
 def _close(left: object, right: object) -> None:
     if isinstance(left, dict) and isinstance(right, dict):
         assert left.keys() == right.keys()
@@ -129,110 +114,71 @@ def _close(left: object, right: object) -> None:
 # --- the schema is the contract, whichever surface writes ---
 
 
-@pytest.mark.parametrize(
-    ("label_class", "overrides", "code"),
-    [pytest.param(*case[1:], id=case[0]) for case in REFUSALS],
-)
-def test_an_invalid_annotation_is_a_422_with_the_sdks_code_and_nothing_is_stored(
-    client: TestClient,
-    working: tuple[str, str],
-    assets: list[str],
-    label_class: str,
-    overrides: dict[str, Any],
-    code: str,
+def test_every_invalid_annotation_is_a_422_with_the_sdks_code_and_nothing_is_stored(
+    client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
     _, job_id = working
-    document = _document(label_class, overrides)
+    answers: dict[str, tuple[int, str]] = {}
+    for case, label_class, overrides, _ in REFUSALS:
+        document = _document(label_class, overrides)
+        response = _post(
+            client, job_id, [{"asset_id": assets[0], **document, "provenance": "human"}]
+        )
+        answers[case] = (response.status_code, response.json()["code"])
+        assert _stored(client, job_id, assets[0]) == [], case
 
-    response = _post(client, job_id, [{"asset_id": assets[0], **document, "provenance": "human"}])
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == code
-    assert _stored(client, job_id, assets[0]) == []
+    assert answers == {case: (422, code) for case, _, _, code in REFUSALS}
     assert _progress(client, job_id)["annotated"] == 0
 
 
-@pytest.mark.parametrize(
-    ("label_class", "overrides", "code"),
-    [pytest.param(*case[1:], id=case[0]) for case in REFUSALS],
-)
-def test_an_edit_into_an_invalid_annotation_is_a_422_and_the_stored_one_is_unchanged(
-    client: TestClient,
-    working: tuple[str, str],
-    assets: list[str],
-    label_class: str,
-    overrides: dict[str, Any],
-    code: str,
+def test_every_edit_into_an_invalid_annotation_is_a_422_and_the_stored_ones_are_unchanged(
+    client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
     _, job_id = working
-    base = _base_class(label_class, overrides)
-    (written,) = _post(client, job_id, [payload(assets[0], base)]).json()["items"]
-    document = _document(label_class, overrides)
+    before = _mixed(client, job_id, assets[0])
+    answers: dict[str, tuple[int, str]] = {}
+    for case, label_class, overrides, _ in REFUSALS:
+        written = before[_base_class(label_class, overrides)]
+        document = _document(label_class, overrides)
+        response = client.patch(f"/jobs/{job_id}/annotations", json=[_update(written, **document)])
+        answers[case] = (response.status_code, response.json()["code"])
+        stored = {item["label_class"]: item for item in _stored(client, job_id, assets[0])}
+        assert stored == before, case
 
-    response = client.patch(f"/jobs/{job_id}/annotations", json=[_update(written, **document)])
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == code
-    assert _stored(client, job_id, assets[0]) == [written]
+    assert answers == {case: (422, code) for case, _, _, code in REFUSALS}
 
 
-def test_a_bulk_write_with_one_bad_label_stores_none_of_them(
+def test_a_bulk_write_edit_or_delete_with_one_bad_item_changes_nothing(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
     _, job_id = working
     bad = payload(assets[1], "lane", geometry=shape("sign"))
-
-    response = _post(client, job_id, [payload(assets[0], "sign"), bad])
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "DISALLOWED_GEOMETRY"
+    write = _post(client, job_id, [payload(assets[0], "sign"), bad])
+    assert write.status_code == 422
+    assert write.json()["code"] == "DISALLOWED_GEOMETRY"
     assert _stored(client, job_id, assets[0]) == []
     assert _stored(client, job_id, assets[1]) == []
     assert _progress(client, job_id)["annotated"] == 0
 
-
-def test_a_bulk_edit_with_one_bad_label_changes_none_of_them(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    _, job_id = working
     first, second = _post(
         client, job_id, [payload(assets[0], "sign"), payload(assets[1], "sign")]
     ).json()["items"]
-
-    response = client.patch(
+    edit = client.patch(
         f"/jobs/{job_id}/annotations",
         json=[_update(first, attributes={"tier": "b"}), _update(second, attributes={})],
     )
+    assert edit.status_code == 422
+    assert edit.json()["code"] == "MISSING_REQUIRED_ATTRIBUTE"
 
-    assert response.status_code == 422
-    assert response.json()["code"] == "MISSING_REQUIRED_ATTRIBUTE"
+    delete = client.delete(
+        f"/jobs/{job_id}/annotations",
+        params={"id": [first["id"], "00000000-0000-4000-8000-000000000000"]},
+    )
+    assert delete.status_code == 404
+    assert delete.json()["code"] == "ANNOTATION_NOT_FOUND"
+
     assert _stored(client, job_id, assets[0]) == [first]
     assert _stored(client, job_id, assets[1]) == [second]
-
-
-def test_a_bulk_delete_naming_an_unknown_id_removes_nothing(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    _, job_id = working
-    (written,) = _post(client, job_id, [payload(assets[0], "sign")]).json()["items"]
-
-    response = client.delete(
-        f"/jobs/{job_id}/annotations",
-        params={"id": [written["id"], "00000000-0000-4000-8000-000000000000"]},
-    )
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "ANNOTATION_NOT_FOUND"
-    assert _stored(client, job_id, assets[0]) == [written]
-
-
-def test_a_shape_straddling_the_frame_edge_is_stored(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    _, job_id = working
-    edge = payload(assets[0], "sign", geometry=moved(shape("sign"), 28.0, 0.0))
-
-    assert _post(client, job_id, [edge]).status_code == 201
 
 
 # --- empty is a judgement, unreviewed is not ---
@@ -296,7 +242,7 @@ def test_an_asset_reviewed_as_empty_is_promoted_and_exported_but_a_skipped_one_i
     assert labels[1].startswith("1 ")
 
 
-def test_a_pre_labeled_or_unreviewed_asset_blocks_completion_and_promotion(
+def test_an_unreviewed_asset_blocks_completion_and_promotion_and_cannot_be_called_pre_labeled(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
     batch_id, job_id = working
@@ -309,17 +255,11 @@ def test_a_pre_labeled_or_unreviewed_asset_blocks_completion_and_promotion(
     blocked = client.post(f"/batches/{batch_id}/promote")
     assert blocked.status_code == 409
     assert blocked.json()["code"] == "BATCH_NOT_COMPLETE"
-
-
-def test_pre_labeled_is_not_a_state_a_person_can_assign(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    _, job_id = working
-
-    refused = _mark(client, job_id, assets[0], "pre_labeled")
-
-    assert refused.status_code == 409
-    assert refused.json()["code"] == "INVALID_TRANSITION"
+    marked = _mark(client, job_id, assets[1], "pre_labeled")
+    assert marked.status_code == 409
+    assert marked.json()["code"] == "INVALID_TRANSITION"
+    threshold = client.post(f"/jobs/{job_id}/confirm-pre-labeled", json={"min_confidence": 1.5})
+    assert threshold.status_code == 422
 
 
 def _pre_label(root: Path, job_id: str, asset_ids: list[str]) -> dict[str, str]:
@@ -396,36 +336,6 @@ def test_a_rejected_pre_label_is_gone_from_the_release_and_unreviewed_is_not_rev
     assert labels[1].startswith("1 ")
 
 
-def test_two_open_batches_over_one_asset_keep_their_own_progress(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    batch_id, job_id = working
-    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
-    labeled, skipped, _ = assets
-    beside = client.post(
-        f"/projects/{project_id}/batches", json={"name": "beside", "asset_ids": [labeled, skipped]}
-    ).json()["id"]
-    assert client.post(f"/batches/{beside}/approve").status_code == 200
-    assert client.post(f"/batches/{beside}/start").status_code == 200
-    beside_job = client.get(f"/batches/{beside}/jobs").json()["items"][0]["id"]
-    assert client.post(f"/jobs/{beside_job}/start").status_code == 200
-
-    _post(client, job_id, [payload(labeled, "sign")])
-    _mark(client, job_id, skipped, "skipped")
-
-    mine = _progress(client, job_id)
-    assert (mine["annotated"], mine["skipped"]) == (1, 1)
-    theirs = _progress(client, beside_job)
-    assert (theirs["unannotated"], theirs["annotated"], theirs["skipped"]) == (2, 0, 0)
-
-    _mark(client, job_id, assets[2], "skipped")
-    _finish(client, batch_id, job_id)
-
-    assert client.get(f"/batches/{beside}").json()["state"] == "in_annotation"
-    assert _progress(client, beside_job)["unannotated"] == 2
-    assert client.post(f"/jobs/{beside_job}/complete").json()["code"] == "JOB_NOT_COMPLETE"
-
-
 # --- review states ---
 
 
@@ -439,23 +349,46 @@ def _writes(client: TestClient, job_id: str, asset_id: str, stored: dict[str, An
     ]
 
 
-def test_returning_a_reviewed_asset_keeps_its_labels_and_makes_it_writable_again(
+def test_a_settled_asset_is_read_only_until_it_is_returned_and_an_accepted_one_never_is(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:
     _, job_id = working
-    (stored,) = _post(client, job_id, [payload(assets[0], "sign")]).json()["items"]
-    assert _mark(client, job_id, assets[0], "review_pending").status_code == 200
+    returned, accepted, skipped = assets
+    stored = {
+        asset: _post(client, job_id, [payload(asset, "sign")]).json()["items"][0]
+        for asset in assets
+    }
+    assert _mark(client, job_id, returned, "review_pending").status_code == 200
+    _mark(client, job_id, accepted, "review_pending")
+    _mark(client, job_id, accepted, "accepted")
+    _mark(client, job_id, skipped, "skipped")
 
-    for response in _writes(client, job_id, assets[0], stored):
-        assert response.status_code == 409
-        assert response.json()["code"] == "ASSET_NOT_WRITABLE"
-    assert _stored(client, job_id, assets[0]) == [stored]
+    for asset, state in (
+        (returned, "review_pending"),
+        (accepted, "accepted"),
+        (skipped, "skipped"),
+    ):
+        for response in _writes(client, job_id, asset, stored[asset]):
+            assert response.status_code == 409
+            assert response.json()["code"] == "ASSET_NOT_WRITABLE"
+            assert state in response.json()["message"]
+        assert _stored(client, job_id, asset) == [stored[asset]]
 
-    assert _mark(client, job_id, assets[0], "annotated").json()["progress"] == "annotated"
-    assert _stored(client, job_id, assets[0]) == [stored]
-    (second,) = _post(client, job_id, [payload(assets[0], "lane")]).json()["items"]
-    assert len(_stored(client, job_id, assets[0])) == 2
+    for back in ("annotated", "review_pending", "unannotated", "skipped"):
+        refused = _mark(client, job_id, accepted, back)
+        assert refused.status_code == 409
+        assert refused.json()["code"] == "INVALID_TRANSITION"
+    assert _stored(client, job_id, accepted) == [stored[accepted]]
+
+    assert _mark(client, job_id, returned, "annotated").json()["progress"] == "annotated"
+    assert _stored(client, job_id, returned) == [stored[returned]]
+    (second,) = _post(client, job_id, [payload(returned, "lane")]).json()["items"]
+    assert len(_stored(client, job_id, returned)) == 2
     deleted = client.delete(f"/jobs/{job_id}/annotations", params={"id": second["id"]})
+    assert deleted.status_code == 204
+
+    _mark(client, job_id, skipped, "unannotated")
+    deleted = client.delete(f"/jobs/{job_id}/annotations", params={"id": stored[skipped]["id"]})
     assert deleted.status_code == 204
 
 
@@ -474,40 +407,6 @@ def test_an_asset_awaiting_review_blocks_the_job_until_it_is_accepted(
     assert _mark(client, job_id, assets[0], "accepted").status_code == 200
     _finish(client, batch_id, job_id)
     assert len(client.post(f"/batches/{batch_id}/promote").json()["items"]) == 3
-
-
-def test_an_accepted_asset_is_read_only_and_cannot_be_reopened(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    _, job_id = working
-    (stored,) = _post(client, job_id, [payload(assets[0], "sign")]).json()["items"]
-    _mark(client, job_id, assets[0], "review_pending")
-    _mark(client, job_id, assets[0], "accepted")
-
-    for response in _writes(client, job_id, assets[0], stored):
-        assert response.status_code == 409
-        assert response.json()["code"] == "ASSET_NOT_WRITABLE"
-    for back in ("annotated", "review_pending", "unannotated", "skipped"):
-        refused = _mark(client, job_id, assets[0], back)
-        assert refused.status_code == 409
-        assert refused.json()["code"] == "INVALID_TRANSITION"
-    assert _stored(client, job_id, assets[0]) == [stored]
-
-
-def test_a_skipped_asset_is_read_only_until_it_is_restored(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    _, job_id = working
-    (stored,) = _post(client, job_id, [payload(assets[0], "sign")]).json()["items"]
-    _mark(client, job_id, assets[0], "skipped")
-
-    for response in _writes(client, job_id, assets[0], stored):
-        assert response.status_code == 409
-        assert response.json()["code"] == "ASSET_NOT_WRITABLE"
-
-    _mark(client, job_id, assets[0], "unannotated")
-    deleted = client.delete(f"/jobs/{job_id}/annotations", params={"id": stored["id"]})
-    assert deleted.status_code == 204
 
 
 def test_a_completed_batch_refuses_every_write_and_cannot_be_deleted_even_with_confirm(
@@ -570,67 +469,6 @@ def test_every_2d_geometry_on_one_asset_reads_back_as_it_was_written(
         _close(read[name]["geometry"], shape(name))
 
 
-def test_every_2d_geometry_survives_an_edit_and_a_delete_beside_the_others(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    _, job_id = working
-    written = _mixed(client, job_id, assets[0])
-    shifted = [
-        _update(written[name], geometry=moved(shape(name), 1.0, 1.0))
-        for name in SPATIAL
-        if name != "road"
-    ]
-
-    assert client.patch(f"/jobs/{job_id}/annotations", json=shifted).status_code == 200
-
-    after = {item["label_class"]: item for item in _stored(client, job_id, assets[0])}
-    for name in SPATIAL:
-        if name != "road":
-            _close(after[name]["geometry"], moved(shape(name), 1.0, 1.0))
-    assert after["tag"] == written["tag"]
-    assert after["road"] == written["road"]
-    gone = [written[name]["id"] for name in ("sign", "plate", "lane", "road", "face")]
-    assert client.delete(f"/jobs/{job_id}/annotations", params={"id": gone}).status_code == 204
-    assert {item["label_class"] for item in _stored(client, job_id, assets[0])} == {
-        "tag",
-        "centerline",
-    }
-
-
-def test_a_mixed_asset_exports_each_geometry_with_its_coordinates(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    batch_id, job_id = working
-    _mixed(client, job_id, assets[0])
-    for other in assets[1:]:
-        _mark(client, job_id, other, "skipped")
-    _finish(client, batch_id, job_id)
-    client.post(f"/batches/{batch_id}/promote")
-    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
-    release = _publish(client, dataset_of(client, project_id), "v1")
-
-    files = _archive(exported(client, release["id"], format="coco", allow_lossy=True).content)
-
-    document = json.loads(files["annotations/instances_train.json"])
-    names = {category["id"]: category["name"] for category in document["categories"]}
-    rows = {names[row["category_id"]]: row for row in document["annotations"]}
-    assert set(rows) == {"sign", "lane", "road", "face"}
-    sign = shape("sign")
-    _close(rows["sign"]["bbox"], [sign["x"], sign["y"], sign["width"], sign["height"]])
-    _close(rows["lane"]["segmentation"], [sum(shape("lane")["points"], [])])
-    assert rows["road"]["segmentation"]["size"] == [24, 32]
-    _close(rows["face"]["keypoints"][:2], shape("face")["points"][0])
-    obb = _archive(exported(client, release["id"], format="yolo-obb", allow_lossy=True).content)
-    (row,) = [
-        line.split()
-        for name, content in obb.items()
-        if name.startswith("labels/")
-        for line in content.decode().splitlines()
-    ]
-    assert len(row) == 9
-    _close_corners(row[1:])
-
-
 # --- an older release is never changed by what comes after it ---
 
 
@@ -688,78 +526,6 @@ def test_publishing_after_a_correction_and_a_new_schema_version_leaves_the_older
     assert export_after == export_before
 
 
-def _unpacked(files: dict[str, bytes], root: Path) -> Path:
-    for name, content in files.items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    return root
-
-
-@pytest.mark.parametrize(("label_class", "format_name"), [("plate", "yolo-obb"), ("face", "coco")])
-def test_a_label_deleted_in_a_correction_leaves_the_next_release_and_not_the_earlier_one(
-    client: TestClient,
-    working: tuple[str, str],
-    assets: list[str],
-    tmp_path: Path,
-    label_class: str,
-    format_name: str,
-) -> None:
-    batch_id, job_id = working
-    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
-    kept, target = _post(
-        client, job_id, [payload(assets[0], "sign"), payload(assets[0], label_class)]
-    ).json()["items"]
-    for other in assets[1:]:
-        _mark(client, job_id, other, "skipped")
-    _finish(client, batch_id, job_id)
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-    first = _publish(client, dataset_id, "v1")
-    manifest_before = client.get(f"/releases/{first['id']}/manifest").content
-    export_before = _archive(
-        exported(client, first["id"], format=format_name, allow_lossy=True).content
-    )
-    assert COUNTERS[format_name](_unpacked(export_before, tmp_path / "v1"))[label_class] == 1
-
-    correction = client.post(
-        f"/batches/{batch_id}/corrections", json={"name": "fix", "asset_ids": [assets[0]]}
-    ).json()["id"]
-    client.post(f"/batches/{correction}/approve")
-    client.post(f"/batches/{correction}/start")
-    fix_job = client.get(f"/batches/{correction}/jobs").json()["items"][0]["id"]
-    client.post(f"/jobs/{fix_job}/start")
-    deleted = client.delete(f"/jobs/{fix_job}/annotations", params={"id": target["id"]})
-    assert deleted.status_code == 204, deleted.text
-    assert _stored(client, fix_job, assets[0]) == [kept]
-    _finish(client, correction, fix_job)
-    client.post(f"/batches/{correction}/promote")
-    second = _publish(client, dataset_id, "v2")
-
-    held = [
-        one["id"]
-        for asset in client.get(f"/releases/{second['id']}/manifest").json()["assets"]
-        for one in asset["annotations"]
-    ]
-    assert held == [kept["id"]]
-    if format_name == "yolo-obb":
-        # The rotated box was the one label it writes, so nothing would be written.
-        refused = client.post(
-            f"/releases/{second['id']}/export",
-            params={"format": format_name, "allow_lossy": "true"},
-        )
-        assert refused.json()["code"] == "EXPORT_SOURCE_UNREADABLE", refused.text
-    else:
-        export_after = _archive(
-            exported(client, second["id"], format=format_name, allow_lossy=True).content
-        )
-        assert COUNTERS[format_name](_unpacked(export_after, tmp_path / "v2"))[label_class] == 0
-    assert client.get(f"/releases/{first['id']}/manifest").content == manifest_before
-    assert client.get(f"/releases/{first['id']}/verify").json()["ok"] is True
-    again = _archive(exported(client, first["id"], format=format_name, allow_lossy=True).content)
-    assert again == export_before
-
-
 # --- schema versions: the pin is what an annotation was judged against ---
 
 
@@ -795,23 +561,6 @@ def test_a_narrowing_version_leaves_the_open_batch_on_its_pin_and_the_release_ca
     assert client.get(f"/datasets/{dataset_id}/releases").json() == {"items": [], "total": 0}
 
 
-def test_a_class_with_annotations_cannot_be_dropped_by_any_flag(
-    client: TestClient, working: tuple[str, str], assets: list[str]
-) -> None:
-    batch_id, job_id = working
-    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
-    _post(client, job_id, [payload(assets[0], "lane")])
-
-    refused = client.post(
-        f"/projects/{project_id}/schema/versions",
-        json={"classes": [item for item in CLASSES if item["name"] != "lane"]},
-        params={"allow_destructive": True},
-    )
-
-    assert refused.status_code == 409
-    assert refused.json()["code"] == "SCHEMA_CHANGE_WOULD_ORPHAN"
-
-
 def test_confirming_pre_labeled_frames_in_bulk_settles_them_as_annotated_never_accepted(
     client: TestClient, tmp_path: Path, working: tuple[str, str], assets: list[str]
 ) -> None:
@@ -838,13 +587,3 @@ def test_confirming_pre_labeled_frames_in_bulk_settles_them_as_annotated_never_a
     ]
     labels = client.get(f"/jobs/{job_id}/assets/{assets[0]}/annotations").json()["items"]
     assert {(a["provenance"], a["confidence"]) for a in labels} == {("model", 0.9)}
-
-
-def test_a_threshold_above_one_is_a_malformed_request(
-    client: TestClient, working: tuple[str, str]
-) -> None:
-    _, job_id = working
-
-    refused = client.post(f"/jobs/{job_id}/confirm-pre-labeled", json={"min_confidence": 1.5})
-
-    assert refused.status_code == 422

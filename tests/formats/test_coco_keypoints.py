@@ -389,51 +389,54 @@ def test_a_row_of_a_keypoints_category_without_keypoints_keeps_its_shape(tmp_pat
     assert dataset.losses == ()
 
 
-@pytest.mark.parametrize(
-    ("keypoints", "reason"),
-    [
-        ([4, 5, 2, 6, 7, 2], "its keypoints are not 3 (x, y, v) triplets of numbers"),
-        ([4, 5, 2, 6, 7, 2, 8, 9, 2, 1], "its keypoints are not 3 (x, y, v) triplets of numbers"),
-        ([4, 5, 2, 6, "x", 2, 8, 9, 2], "its keypoints are not 3 (x, y, v) triplets of numbers"),
-        ("4 5 2", "its keypoints are not 3 (x, y, v) triplets of numbers"),
-        ([4, 5, 3, 6, 7, 2, 8, 9, 2], "a keypoint visibility is not 0, 1 or 2"),
-        ([4, 5, 1.5, 6, 7, 2, 8, 9, 2], "a keypoint visibility is not 0, 1 or 2"),
-        ([400, 500, 2, 600, 700, 2, -8, 9, 2], "it lies wholly outside its image"),
-    ],
-    ids=["truncated", "too-long", "not-a-number", "not-a-list", "v3", "v-fraction", "outside"],
-)
-def test_a_malformed_keypoints_row_loses_its_label(
-    tmp_path: Path, keypoints: object, reason: str
-) -> None:
-    labels, losses = _read(
-        tmp_path, {"category_id": 1, "bbox": [1, 1, 4, 4], "keypoints": keypoints}
-    )
+def test_a_malformed_keypoints_row_loses_its_label(tmp_path: Path) -> None:
+    for case0, (keypoints, reason) in enumerate(
+        [
+            ([4, 5, 2, 6, 7, 2], "its keypoints are not 3 (x, y, v) triplets of numbers"),
+            (
+                [4, 5, 2, 6, 7, 2, 8, 9, 2, 1],
+                "its keypoints are not 3 (x, y, v) triplets of numbers",
+            ),
+            (
+                [4, 5, 2, 6, "x", 2, 8, 9, 2],
+                "its keypoints are not 3 (x, y, v) triplets of numbers",
+            ),
+            ("4 5 2", "its keypoints are not 3 (x, y, v) triplets of numbers"),
+            ([4, 5, 3, 6, 7, 2, 8, 9, 2], "a keypoint visibility is not 0, 1 or 2"),
+            ([4, 5, 1.5, 6, 7, 2, 8, 9, 2], "a keypoint visibility is not 0, 1 or 2"),
+            ([400, 500, 2, 600, 700, 2, -8, 9, 2], "it lies wholly outside its image"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        labels, losses = _read(
+            case_dir, {"category_id": 1, "bbox": [1, 1, 4, 4], "keypoints": keypoints}
+        )
 
-    assert labels == []
-    assert losses == [("label", reason, 1)]
+        assert labels == []
+        assert losses == [("label", reason, 1)]
 
 
-@pytest.mark.parametrize(
-    ("category", "message"),
-    [
-        ({"keypoints": "nose"}, "not a list of names"),
-        ({"keypoints": ["a", 1]}, "not a list of names"),
-        ({"keypoints": ["a", "A"]}, "share a name"),
-        ({"keypoints": ["a", " "]}, "non-blank"),
-        ({"keypoints": ["a", "b"], "skeleton": [[0, 1]]}, "1-based"),
-        ({"keypoints": ["a", "b"], "skeleton": [[1, 3]]}, "names keypoint 2"),
-        ({"keypoints": ["a", "b"], "skeleton": [[1, 1]]}, "to itself"),
-        ({"keypoints": ["a", "b"], "skeleton": [[1, 2], [2, 1]]}, "appears twice"),
-        ({"keypoints": ["a", "b"], "skeleton": [[1, 2, 3]]}, "1-based"),
-    ],
-)
-def test_a_malformed_keypoint_spec_refuses_the_source(
-    tmp_path: Path, category: dict[str, Any], message: str
-) -> None:
-    src = _write(tmp_path, _document([], {"id": 1, "name": "face", **category}))
+def test_a_malformed_keypoint_spec_refuses_the_source(tmp_path: Path) -> None:
+    for case0, (category, message) in enumerate(
+        [
+            ({"keypoints": "nose"}, "not a list of names"),
+            ({"keypoints": ["a", 1]}, "not a list of names"),
+            ({"keypoints": ["a", "A"]}, "share a name"),
+            ({"keypoints": ["a", " "]}, "non-blank"),
+            ({"keypoints": ["a", "b"], "skeleton": [[0, 1]]}, "1-based"),
+            ({"keypoints": ["a", "b"], "skeleton": [[1, 3]]}, "names keypoint 2"),
+            ({"keypoints": ["a", "b"], "skeleton": [[1, 1]]}, "to itself"),
+            ({"keypoints": ["a", "b"], "skeleton": [[1, 2], [2, 1]]}, "appears twice"),
+            ({"keypoints": ["a", "b"], "skeleton": [[1, 2, 3]]}, "1-based"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir, _document([], {"id": 1, "name": "face", **category}))
 
-    with pytest.raises(ImportSourceUnreadable, match=message):
-        CocoImporter().read(src)
+        with pytest.raises(ImportSourceUnreadable, match=message):
+            CocoImporter().read(src)
 
 
 def test_two_files_giving_one_category_two_specs_refuse_the_source(tmp_path: Path) -> None:

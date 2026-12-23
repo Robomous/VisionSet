@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -435,21 +435,18 @@ def _resize(scoped: Scoped, job_id: UUID) -> None:
         uow.assets.update(asset.model_copy(update={"width": 640, "height": 480}))
 
 
-@pytest.mark.parametrize(
-    "change",
-    [_delete_label, _change_review, _repin, _change_membership, _resize],
-)
-def test_the_scope_revision_moves_with_what_a_run_read(
-    scoped: Scoped, change: Callable[[Scoped, UUID], None]
-) -> None:
+def test_the_scope_revision_moves_with_what_a_run_read(scoped: Scoped) -> None:
     job_id = scoped.open()
     scope = DiscoveryScope.batch(scoped.batch_id)
     before = scoped.discover(scope)
-    change(scoped, job_id)
-    after = scoped.discover(scope)
-    assert after.scope_revision != before.scope_revision
-    with pytest.raises(DiscoveryScopeStale):
-        scoped.discover(scope, expected_revision=before.scope_revision)
+    for change in (_delete_label, _change_review, _repin, _change_membership, _resize):
+        change(scoped, job_id)
+        with pytest.raises(DiscoveryScopeStale):
+            scoped.discover(scope, expected_revision=before.scope_revision)
+            pytest.fail(f"{change.__name__} went unnoticed")
+        after = scoped.discover(scope)
+        assert after.scope_revision != before.scope_revision, change.__name__
+        before = after
 
 
 def test_an_asset_scope_in_a_project_with_no_schema_is_not_ready(scoped: Scoped) -> None:

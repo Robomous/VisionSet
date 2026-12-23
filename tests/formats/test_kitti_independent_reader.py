@@ -205,22 +205,24 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize("name", CASES)
 def test_a_cuboid_is_written_as_the_camera_frame_box_the_devkit_conventions_give(
-    tmp_path: Path, name: str
+    tmp_path: Path,
 ) -> None:
-    geometry, location, dimensions, rotation_y = CASES[name]
+    for case0, name in enumerate(CASES):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        geometry, location, dimensions, rotation_y = CASES[name]
 
-    split, stem = _export(tmp_path, ScanFrame.LIDAR_FLU, [_cuboid(geometry)])
+        split, stem = _export(case_dir, ScanFrame.LIDAR_FLU, [_cuboid(geometry)])
 
-    (label,) = _labels(split, stem)
-    _near(label.location, location, METRES)
-    _near(label.dimensions, dimensions, METRES)
-    assert -math.pi <= label.rotation_y <= math.pi
-    assert abs(_wrapped(label.rotation_y - rotation_y)) <= RADIANS
-    ray = math.atan2(label.location[0], label.location[2])
-    assert -math.pi <= label.alpha <= math.pi
-    assert abs(_wrapped(label.alpha - (label.rotation_y - ray))) <= RADIANS
+        (label,) = _labels(split, stem)
+        _near(label.location, location, METRES)
+        _near(label.dimensions, dimensions, METRES)
+        assert -math.pi <= label.rotation_y <= math.pi
+        assert abs(_wrapped(label.rotation_y - rotation_y)) <= RADIANS
+        ray = math.atan2(label.location[0], label.location[2])
+        assert -math.pi <= label.alpha <= math.pi
+        assert abs(_wrapped(label.alpha - (label.rotation_y - ray))) <= RADIANS
 
 
 def test_an_observation_angle_outside_the_devkit_range_is_wrapped_into_it(tmp_path: Path) -> None:

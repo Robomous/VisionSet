@@ -22,7 +22,7 @@
  */
 
 import { focusManager, QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX, ReactNode } from "react";
@@ -199,6 +199,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   globalThis.sessionStorage.clear();
   // The focus tests move the manager's own state, which is module-level in
@@ -332,25 +333,10 @@ describe("the schema draft survives the tab", () => {
     expect(screen.getByTestId("schema-status").textContent).toContain("unsaved changes");
   });
 
-  it("does not carry one project's draft into another", async () => {
-    const view = render(mountLive(<ProjectScreen projectId={PROJECT} tab="schema" />));
-    await screen.findByTestId("schema-editor");
-    await draftAClass("pedestrian");
-
-    // The route is `/projects/:projectId`, so moving between two projects
-    // re-renders this screen rather than remounting it. A draft held above the
-    // tab therefore outlives the project it describes unless it says which one.
-    view.rerender(mountLive(<ProjectScreen projectId={OTHER} tab="schema" />));
-
-    await waitFor(() =>
-      expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved"),
-    );
-    expect(screen.getByTestId("schema-editor").textContent).not.toContain("pedestrian");
-  });
 });
 
 describe("the schema draft survives a version published underneath", () => {
-  it("does not overwrite a dirty draft when the active version moves", async () => {
+  it("does not overwrite a dirty draft when the active version moves, until a reload is chosen", async () => {
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />, { queryClient: freshClient() });
     await screen.findByTestId("schema-editor");
     await draftAClass("pedestrian");
@@ -375,17 +361,8 @@ describe("the schema draft survives a version published underneath", () => {
     // And it is said out loud, because a draft that no longer describes the
     // active version has to be told so before its next save surprises somebody.
     expect(screen.getByTestId("schema-moved").textContent).toContain("4");
-  });
-
-  it("offers reloading the new version as a choice, and it discards", async () => {
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />, { queryClient: freshClient() });
-    await screen.findByTestId("schema-editor");
-    await draftAClass("pedestrian");
-
-    activeSchema = { project_id: PROJECT, version: 4, classes: [...CLASSES, TRAFFIC_LIGHT] };
-    await regainFocus();
-    await userEvent.click(await screen.findByTestId("schema-reload"));
-
+    // Reloading the new version is a choice, and it discards.
+    await userEvent.click(screen.getByTestId("schema-reload"));
     expect(screen.queryByTestId("schema-moved")).toBeNull();
     expect(screen.getByTestId("schema-editor").textContent).toContain("traffic light");
     expect(screen.getByTestId("schema-editor").textContent).not.toContain("pedestrian");
@@ -404,33 +381,6 @@ describe("the schema draft survives a version published underneath", () => {
     );
     // No warning: the person was reading, not writing, and telling them a version
     // moved when they have nothing to lose is noise.
-    expect(screen.queryByTestId("schema-moved")).toBeNull();
-    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved");
-  });
-
-  it("re-bases on the version it just published", async () => {
-    on("POST", /schema\/drafts\/curated\/publish$/, {
-      status: 201,
-      // A publication since #381 — the version, and the batches it moved. None
-      // here: this project has no batch in the stub.
-      body: {
-        published: { project_id: PROJECT, version: 4, classes: [...CLASSES, PEDESTRIAN] },
-        advanced_batches: [],
-      },
-    });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />, { queryClient: freshClient() });
-    await screen.findByTestId("schema-editor");
-    await draftAClass("pedestrian");
-    activeSchema = { project_id: PROJECT, version: 4, classes: [...CLASSES, PEDESTRIAN] };
-
-    await userEvent.click(screen.getByTestId("save-schema"));
-
-    // The publish is the one version move that is *this* editor's own, so it
-    // re-seeds rather than warning about itself.
-    await waitFor(
-      () => expect(screen.getByTestId("schema-status").textContent).toContain("Version 4 active"),
-      { timeout: 2000 },
-    );
     expect(screen.queryByTestId("schema-moved")).toBeNull();
     expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved");
   });
@@ -484,6 +434,7 @@ describe("reloading over a draft the server still holds", () => {
   });
 
   it("does not re-create the draft once a publish spends it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     // A real publish discards the draft it read — `SchemaDraftService.publish`
     // does this unconditionally when nothing raced it — so the stub has to
     // clear it too, or the rebase that follows would land on a draft still
@@ -521,7 +472,7 @@ describe("reloading over a draft the server still holds", () => {
     // on it anyway: the defect PUTs a draft holding the version just made,
     // 400ms after nobody edited anything.
     const afterPublish = draftPuts;
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await act(() => vi.advanceTimersByTimeAsync(700));
     expect(draftPuts).toBe(afterPublish);
   });
 });
@@ -550,59 +501,6 @@ describe("reloading over a draft the server still holds", () => {
  * the unfixed code. Every real request takes longer than zero.
  */
 describe("saving twice with nothing edited in between", () => {
-  it("issues one request on a project that had no schema", async () => {
-    let published: { project_id: string; version: number; classes: unknown[] } | null = null;
-    let posts = 0;
-    // Stateful on purpose: the 404 is the *state* this defect needs, and a frozen
-    // stub would answer 404 forever and never let the save land.
-    handlers.push((request) => {
-      const path = new URL(request.url).pathname;
-      if (request.method === "GET" && /\/schema$/.test(path)) {
-        schemaReads += 1;
-        return published === null
-          ? { status: 404, body: { code: "SCHEMA_NOT_FOUND", message: "no schema yet" } }
-          : { status: 200, body: published, delay: 5 };
-      }
-      if (request.method === "POST" && /\/schema\/drafts\/curated\/publish$/.test(path)) {
-        posts += 1;
-        published = {
-          project_id: PROJECT,
-          version: (published?.version ?? 0) + 1,
-          classes: [PEDESTRIAN],
-        };
-        return { status: 201, body: { published, advanced_batches: [] } };
-      }
-      return undefined;
-    });
-
-    renderWithData(
-      <>
-        <ProjectScreen projectId={PROJECT} tab="schema" />
-        <Toaster />
-      </>,
-      { queryClient: freshClient() },
-    );
-    await screen.findByTestId("schema-editor");
-    // Class zero, not two: a project with no schema seeds an empty draft, so
-    // `draftAClass` above — which counts from the fixture's two — cannot be used.
-    await userEvent.click(screen.getByTestId("add-class"));
-    await userEvent.type(screen.getByTestId("class-name-0"), "pedestrian");
-    await closeSheet();
-
-    await userEvent.click(screen.getByTestId("save-schema"));
-    await waitFor(
-      () => expect(screen.getByTestId("schema-status").textContent).toContain("Version 1 active"),
-      { timeout: 2000 },
-    );
-
-    await userEvent.click(screen.getByTestId("save-schema"));
-
-    // `DESIGN.md`: pressing Save with nothing to save answers, and issues no
-    // request. The count is the claim; the toast is what the person sees.
-    expect(posts).toBe(1);
-    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved");
-    expect(await screen.findByText("No changes to save")).toBeDefined();
-  });
 
   /**
    * The same defect through the comparison rather than through the baseline.
@@ -615,7 +513,7 @@ describe("saving twice with nothing edited in between", () => {
    * the comparison is a projection and not a stringify, and this is the test
    * that notices if it goes back.
    */
-  it("compares a hand-built attribute with the wire's own spelling of it", async () => {
+  it("issues one request on a project that had no schema, reading a hand-built attribute as the wire spells it", async () => {
     let published: { project_id: string; version: number; classes: unknown[] } | null = null;
     let posts = 0;
     handlers.push((request) => {
@@ -647,7 +545,13 @@ describe("saving twice with nothing edited in between", () => {
       return undefined;
     });
 
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />, { queryClient: freshClient() });
+    renderWithData(
+      <>
+        <ProjectScreen projectId={PROJECT} tab="schema" />
+        <Toaster />
+      </>,
+      { queryClient: freshClient() },
+    );
     await screen.findByTestId("schema-editor");
     await userEvent.click(screen.getByTestId("add-class"));
     await userEvent.type(screen.getByTestId("class-name-0"), "pedestrian");
@@ -664,6 +568,8 @@ describe("saving twice with nothing edited in between", () => {
     await userEvent.click(screen.getByTestId("save-schema"));
 
     expect(posts).toBe(1);
+    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved");
+    expect(await screen.findByText("No changes to save")).toBeDefined();
   });
 
   /**
@@ -721,40 +627,6 @@ describe("saving twice with nothing edited in between", () => {
  * merged, and a publish always carries what was actually typed, including the
  * keystroke still inside the debounce window when Save was pressed.
  */
-describe("a class nobody has named", () => {
-  /**
-   * The dialog adds a class whole, so the draft is never given one without a
-   * name — which is what used to need a refusal on the second Add, and a
-   * message on Save, for a class that sat in the draft while it waited.
-   */
-  it("is refused at the dialog, so the draft never holds one", async () => {
-    renderWithData(
-      <>
-        <ProjectScreen projectId={PROJECT} tab="schema" />
-        <Toaster />
-      </>,
-      { queryClient: freshClient() },
-    );
-    await screen.findByTestId("schema-editor");
-    await userEvent.click(screen.getByTestId("add-class"));
-    await screen.findByTestId(`class-${CLASSES.length}`);
-
-    await userEvent.click(screen.getByTestId("class-sheet-done"));
-
-    expect((await screen.findByTestId(`class-name-error-${CLASSES.length}`)).textContent).toBe("Name this class.");
-    expect(screen.getByTestId("class-sheet")).not.toBeNull();
-    expect(classCards()).toHaveLength(CLASSES.length);
-    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved");
-    await userEvent.click(screen.getByTestId("class-dialog-cancel"));
-    await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
-
-    // Nothing was added, so there is nothing to refuse a save over either.
-    await userEvent.click(screen.getByTestId("save-schema"));
-    expect(await screen.findByText("No changes to save")).toBeDefined();
-    expect(screen.queryByText("Every class needs a name")).toBeNull();
-    expect(classCards()).toHaveLength(CLASSES.length);
-  });
-});
 
 describe("saving with an unnamed class", () => {
   /**
@@ -888,6 +760,7 @@ describe("the draft lives on the server", () => {
   });
 
   it("autosaves after the debounce, once the class is added and not on every keystroke", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />, { queryClient: freshClient() });
     await screen.findByTestId("schema-editor");
     await userEvent.click(screen.getByTestId("add-class"));
@@ -895,14 +768,14 @@ describe("the draft lives on the server", () => {
 
     // The dialog buffers: three keystrokes change nothing the draft holds, so
     // there is nothing to write however long it is left.
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await act(() => vi.advanceTimersByTimeAsync(700));
     expect(draftPuts).toBe(0);
 
     await userEvent.click(screen.getByTestId("class-sheet-done"));
     await waitFor(() => expect(draftPuts).toBe(1), { timeout: 2000 });
     // Held a moment longer: a debounce that fired more than once for one edit
     // would have written again by now.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await act(() => vi.advanceTimersByTimeAsync(300));
     expect(draftPuts).toBe(1);
   });
 
@@ -933,6 +806,9 @@ describe("the draft lives on the server", () => {
     // by writing it to the wrong place instead of nowhere.
     expect(put).toBeDefined();
     expect(draftProjectId(new URL(put!.url).pathname)).toBe(PROJECT);
+    // And nothing of it is carried into the arriving one.
+    await waitFor(() => expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved"));
+    expect(screen.getByTestId("schema-editor").textContent).not.toContain("pedestrian");
   });
 
   /**
@@ -1090,40 +966,16 @@ describe("the draft lives on the server", () => {
     expect(sent.indexOf(puts[0])).toBeLessThan(sent.indexOf(publish!));
 
     const publishBody = JSON.parse(bodies.get(publish!) ?? "{}") as { revision: number };
+    // The server publishes its own draft: the body carries no classes.
+    expect(Object.keys(publishBody)).toEqual(["revision"]);
     // Carries the exact revision the flush's own response named, not a
     // locally-remembered guess.
     expect(publishBody.revision).toBe(curatedDrafts.get(PROJECT)?.revision);
+    // The page is re-based on the version it just published.
+    expect(screen.queryByTestId("schema-moved")).toBeNull();
+    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved");
   });
 
-  it("publishes with no classes in the body", async () => {
-    on("POST", /schema\/drafts\/curated\/publish$/, {
-      status: 201,
-      body: {
-        published: { project_id: PROJECT, version: 4, classes: [...CLASSES, PEDESTRIAN] },
-        advanced_batches: [],
-      },
-    });
-
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />, { queryClient: freshClient() });
-    await screen.findByTestId("schema-editor");
-    await draftAClass("pedestrian");
-    activeSchema = { project_id: PROJECT, version: 4, classes: [...CLASSES, PEDESTRIAN] };
-    await userEvent.click(screen.getByTestId("save-schema"));
-
-    await waitFor(
-      () => expect(screen.getByTestId("schema-status").textContent).toContain("Version 4 active"),
-      { timeout: 2000 },
-    );
-
-    const publish = sent.find(
-      (request) =>
-        request.method === "POST" &&
-        /\/schema\/drafts\/curated\/publish$/.test(new URL(request.url).pathname),
-    );
-    expect(publish).toBeDefined();
-    const body = JSON.parse(bodies.get(publish!) ?? "{}") as Record<string, unknown>;
-    expect(Object.keys(body)).toEqual(["revision"]);
-  });
 });
 
 const PEDESTRIAN = { name: "pedestrian", geometries: ["bbox"], color: null, attributes: [] };

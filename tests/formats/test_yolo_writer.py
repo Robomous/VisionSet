@@ -13,8 +13,6 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
-import pytest
-
 from visionset.formats._yolo_writer import derive_task, write_data_yaml
 from visionset.kernel.domain import (
     BboxGeometry,
@@ -63,9 +61,8 @@ def _manifest(*geometries: Geometry) -> Manifest:
     )
 
 
-@pytest.mark.parametrize(
-    ("present", "expected"),
-    [
+def test_the_geometry_present_selects_the_task() -> None:
+    for present, expected in [
         ((), Task.DETECT),
         ((BOX,), Task.DETECT),
         ((POLYGON,), Task.SEGMENT),
@@ -73,12 +70,8 @@ def _manifest(*geometries: Geometry) -> Manifest:
         ((TAG,), Task.CLASSIFY),
         ((TAG, BOX), Task.DETECT),
         ((TAG, POLYGON), Task.SEGMENT),
-    ],
-)
-def test_the_geometry_present_selects_the_task(
-    present: tuple[Geometry, ...], expected: Task
-) -> None:
-    assert derive_task(_manifest(*present), EVERY_TASK) is expected
+    ]:
+        assert derive_task(_manifest(*present), EVERY_TASK) is expected
 
 
 def test_a_polygon_is_detect_when_segment_is_not_accepted() -> None:
@@ -116,25 +109,23 @@ def _resolved(descriptor: str, yaml_dir: Path) -> dict[str, Path]:
     }
 
 
-@pytest.mark.parametrize(
-    ("folds", "keys"),
-    [
-        ({"train", "val", "test"}, {"train", "val", "test"}),
-        ({"train", "val"}, {"train", "val"}),
-        ({"train"}, {"train", "val"}),
-    ],
-    ids=["three folds", "no test", "no split"],
-)
-def test_the_descriptor_declares_no_path_and_only_relative_splits(
-    tmp_path: Path, folds: set[str], keys: set[str]
-) -> None:
-    text = _descriptor(tmp_path, folds)
+def test_the_descriptor_declares_no_path_and_only_relative_splits(tmp_path: Path) -> None:
+    for case0, (folds, keys) in enumerate(
+        [
+            ({"train", "val", "test"}, {"train", "val", "test"}),
+            ({"train", "val"}, {"train", "val"}),
+            ({"train"}, {"train", "val"}),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        text = _descriptor(case_dir, folds)
 
-    assert not any(line.startswith("path:") for line in text.splitlines())
-    assert str(tmp_path) not in text
-    resolved = _resolved(text, tmp_path)
-    assert set(resolved) == keys
-    assert all(value.is_relative_to(tmp_path.resolve()) for value in resolved.values())
+        assert not any(line.startswith("path:") for line in text.splitlines())
+        assert str(case_dir) not in text
+        resolved = _resolved(text, case_dir)
+        assert set(resolved) == keys
+        assert all(value.is_relative_to(case_dir.resolve()) for value in resolved.values())
 
 
 def test_the_descriptor_follows_the_directory_it_is_moved_to(tmp_path: Path) -> None:

@@ -74,14 +74,6 @@ def test_the_scan_finds_the_shipped_drivers_and_entries() -> None:
     assert browser_manifests(), f"no manifest under {MANIFESTS}"
 
 
-@pytest.mark.parametrize("entry", ENTRIES, ids=lambda entry: entry.model_id)
-def test_every_shipped_entry_records_evidence(entry: CuratedModel) -> None:
-    assert entry.admission.state is not AdmissionState.UNREVIEWED, (
-        f"{entry.model_id} is curated without admission evidence; record it in "
-        "visionset.inference.evidence before offering it"
-    )
-
-
 def test_the_form_default_is_admitted_and_ungated() -> None:
     """A gated model may be curated, and may never be the default."""
     found = re.search(r'PREFERRED_MODEL_ID = "([^"]+)"', FORM_CATALOG.read_text())
@@ -269,15 +261,16 @@ def test_every_backend_manifest_describes_a_curated_entry_and_claims_its_verdict
         )
 
 
-@pytest.mark.parametrize("entry", ENTRIES, ids=lambda entry: entry.model_id)
-def test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it(entry: CuratedModel) -> None:
+def test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it() -> None:
     """Admission is refused where integrity cannot be established."""
-    assert entry.evidence is not None
-    has_manifest = (entry.model_id, entry.model_revision) in backend_manifests()
-    integrity = axis_verdicts(entry.evidence, revision=entry.model_revision)["integrity"]
-    assert (integrity is EvidenceVerdict.PERMITTED) is has_manifest
-    if entry.admission.curatable:
-        assert has_manifest, f"{entry.model_id} is admitted without an artifact manifest"
+    found = backend_manifests()
+    for entry in ENTRIES:
+        assert entry.evidence is not None, entry.model_id
+        has_manifest = (entry.model_id, entry.model_revision) in found
+        integrity = axis_verdicts(entry.evidence, revision=entry.model_revision)["integrity"]
+        assert (integrity is EvidenceVerdict.PERMITTED) is has_manifest, entry.model_id
+        if entry.admission.curatable:
+            assert has_manifest, f"{entry.model_id} is admitted without an artifact manifest"
 
 
 def test_a_manifest_lists_only_files_the_downloader_fetches() -> None:

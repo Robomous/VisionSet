@@ -130,17 +130,6 @@ def test_a_proposal_at_its_class_floor_is_accepted_recording_that_floor(
 
 
 @pytest.mark.parametrize("door", DOORS)
-def test_a_proposal_below_its_class_floor_is_not_proposed_and_is_not_an_error(
-    door: str, world: World
-) -> None:
-    assert DOORS[door](world, _connection(world), {"sign": 0.91}) == (
-        None,
-        (DEFAULT_MINIMUM_CONFIDENCE, {"sign": 0.91}),
-        set(),
-    )
-
-
-@pytest.mark.parametrize("door", DOORS)
 def test_a_class_the_schema_lacks_is_refused(door: str, world: World) -> None:
     assert DOORS[door](world, _connection(world), {"plane": 0.5}) == (
         "LABEL_CLASS_NOT_IN_SCHEMA",

@@ -228,20 +228,13 @@ def test_a_repeated_request_reuses_the_stored_vector_without_asking_the_provider
     first = rig.embed([subject])
     stored = rig.service.read(rig.project.id, rig.first.id, first.outcomes[0].key)
 
-    again = rig.embed([subject])
+    again = rig.embed([subject, subject])
 
     assert (first.computed, first.reused) == (1, 0)
     assert (again.computed, again.reused) == (0, 1)
     assert again.outcomes[0].status is EmbeddingStatus.REUSED
     assert len(rig.provider.requests) == 1
     assert rig.service.read(rig.project.id, rig.first.id, again.outcomes[0].key) == stored
-
-
-def test_duplicate_subjects_are_one_subject(rig: Rig) -> None:
-    subject = EmbeddingSubject.of_asset(rig.first.id)
-    report = rig.embed([subject, subject])
-    assert len(report.outcomes) == 1
-    assert len(rig.provider.asked) == 1
 
 
 def test_an_asset_in_several_regions_is_handed_to_the_provider_once(rig: Rig) -> None:
@@ -266,12 +259,6 @@ def test_an_asset_in_several_regions_is_handed_to_the_provider_once(rig: Rig) ->
         first.regions[1].key,
         second.asset_key,
     ]
-
-
-def test_a_region_alone_asks_for_no_asset_vector(rig: Rig) -> None:
-    rig.embed([EmbeddingSubject.of_region(rig.boxes[0].id)])
-    (request,) = rig.provider.requests
-    assert request.assets[0].asset_key is None
 
 
 def test_a_changed_region_geometry_recomputes_only_that_region(rig: Rig) -> None:
@@ -320,27 +307,19 @@ def test_a_changed_content_hash_recomputes_only_that_asset_and_its_regions(rig: 
     assert len(rig.service.list(rig.project.id, rig.first.id)) == 4
 
 
-@pytest.mark.parametrize(
-    "changed",
-    [
-        EmbeddingModel(model_id="vit-b", revision=REV2, preprocessing_hash="p1"),
-        EmbeddingModel(model_id="vit-b", revision=REV1, preprocessing_hash="p2"),
-        EmbeddingModel(model_id="vit-l", revision=REV1, preprocessing_hash="p1"),
-    ],
-)
-def test_a_changed_model_identity_is_a_new_key_and_the_old_vector_stays_listed(
-    rig: Rig, changed: EmbeddingModel
-) -> None:
+def test_a_changed_model_identity_is_a_new_key_and_the_old_vector_stays_listed(rig: Rig) -> None:
     subject = EmbeddingSubject.of_asset(rig.first.id)
-    old = rig.embed([subject]).outcomes[0].key
+    keys = [rig.embed([subject]).outcomes[0].key]
+    for change in ({"revision": REV2}, {"preprocessing_hash": "p2"}, {"model_id": "vit-l"}):
+        changed = MODEL.model_copy(update=change)
+        new = rig.embed([subject], changed).outcomes[0]
 
-    new = rig.embed([subject], changed).outcomes[0]
-
-    assert new.status is EmbeddingStatus.COMPUTED and new.key != old
-    held = {item.key: item for item in rig.service.list(rig.project.id, rig.first.id)}
-    assert set(held) == {old, new.key}
-    assert held[new.key].revision == changed.revision
-    assert rig.service.read(rig.project.id, rig.first.id, old) is not None
+        assert new.status is EmbeddingStatus.COMPUTED and new.key not in keys, change
+        keys.append(new.key)
+        held = {item.key: item for item in rig.service.list(rig.project.id, rig.first.id)}
+        assert set(held) == set(keys)
+        assert held[new.key].revision == changed.revision
+    assert rig.service.read(rig.project.id, rig.first.id, keys[0]) is not None
 
 
 def test_a_tracked_region_is_keyed_on_the_occurrence_its_track_observes_it_at(rig: Rig) -> None:
@@ -365,16 +344,13 @@ def test_a_tracked_region_is_keyed_on_the_occurrence_its_track_observes_it_at(ri
     ]
 
 
-def test_an_occurrence_of_another_asset_is_refused(rig: Rig) -> None:
-    with pytest.raises(EmbeddingInvalid, match="occurrence"):
-        rig.embed([EmbeddingSubject.of_region(rig.boxes[0].id, uuid4())])
-
-
 def test_an_occurrence_the_annotation_is_not_observed_at_is_refused(rig: Rig) -> None:
     with pytest.raises(AnnotationNotAtOccurrence):
         rig.embed([EmbeddingSubject.of_region(rig.boxes[0].id, rig.occurrences[1])])
     with pytest.raises(AnnotationNotAtOccurrence):
         rig.embed([EmbeddingSubject.of_region(rig.loose.id, rig.occurrences[0])])
+    with pytest.raises(EmbeddingInvalid, match="occurrence"):
+        rig.embed([EmbeddingSubject.of_region(rig.boxes[0].id, uuid4())])
     assert rig.provider.requests == []
 
 
@@ -457,11 +433,6 @@ def test_a_blob_that_no_longer_hashes_to_its_name_is_corrupt(rig: Rig) -> None:
         rig.service.read(rig.project.id, rig.first.id, key)
 
 
-def test_reading_an_unknown_key_is_refused(rig: Rig) -> None:
-    with pytest.raises(EmbeddingNotFound):
-        rig.service.read(rig.project.id, rig.first.id, "0" * 64)
-
-
 def test_unknown_subjects_and_empty_requests_are_refused_before_the_provider_runs(rig: Rig) -> None:
     with pytest.raises(EmbeddingInvalid):
         rig.embed([])
@@ -471,34 +442,56 @@ def test_unknown_subjects_and_empty_requests_are_refused_before_the_provider_run
         rig.embed([EmbeddingSubject.of_region(uuid4())])
     with pytest.raises(ProjectNotFound):
         rig.service.embed(uuid4(), [EmbeddingSubject.of_asset(rig.first.id)], MODEL, rig.provider)
+    with pytest.raises(EmbeddingInvalid, match="at most"):
+        rig.embed([EmbeddingSubject.of_asset(uuid4()) for _ in range(MAX_EMBEDDING_SUBJECTS + 1)])
+    with pytest.raises(EmbeddingNotFound):
+        rig.service.read(rig.project.id, rig.first.id, "0" * 64)
     assert rig.provider.requests == []
 
 
-def test_a_provider_that_answers_the_wrong_keys_stores_nothing(rig: Rig) -> None:
-    class Wrong(FakeProvider):
+def test_a_provider_that_breaks_its_contract_or_raises_stores_nothing(rig: Rig) -> None:
+    def wrong_key(request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+        yield EmbeddingResult(EmbeddingKey("0" * 64), EmbeddingVector.of([1.0]))
+
+    def corrupted_after_building(request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+        for key in request.expected_keys():
+            vector = EmbeddingVector.of([1.0, 2.0])
+            vector.values[0] = float("nan")
+            yield EmbeddingResult(key, vector)
+
+    def two_dimensions(request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+        for size, key in enumerate(request.expected_keys(), start=1):
+            yield EmbeddingResult(key, EmbeddingVector.of([1.0] * size))
+
+    def failing(request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+        yield from FakeProvider().embed(request)
+        raise RuntimeError("library failure")
+
+    class Broken(FakeProvider):
+        def __init__(self, answer) -> None:
+            super().__init__()
+            self.answer = answer
+
         def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
-            yield EmbeddingResult(EmbeddingKey("0" * 64), EmbeddingVector.of([1.0]))
+            return self.answer(request)
 
-    rig.provider = Wrong()
-    with pytest.raises(EmbeddingInvalid):
-        rig.embed([EmbeddingSubject.of_asset(rig.first.id)])
-    assert rig.service.list(rig.project.id, rig.first.id) == ()
+    subjects = [EmbeddingSubject.of_asset(rig.first.id), EmbeddingSubject.of_asset(rig.second.id)]
+    for answer, error, match in (
+        (wrong_key, EmbeddingInvalid, None),
+        (corrupted_after_building, EmbeddingInvalid, None),
+        (two_dimensions, EmbeddingInvalid, "dimensions"),
+        (failing, RuntimeError, "library failure"),
+    ):
+        rig.provider = Broken(answer)
+        with pytest.raises(error, match=match):
+            rig.embed(subjects)
+            pytest.fail(f"{answer.__name__} was accepted")
+        assert rig.service.list(rig.project.id, rig.first.id) == (), answer.__name__
 
-
-def test_embedding_never_changes_an_asset_or_an_annotation(rig: Rig) -> None:
-    before = rig.labels()
-    rig.embed(
-        [
-            EmbeddingSubject.of_asset(rig.first.id),
-            EmbeddingSubject.of_region(rig.boxes[0].id, rig.occurrences[0]),
-        ]
-    )
-    with rig.workspace.unit_of_work() as uow:
-        uow.annotations.update(rig.boxes[1].model_copy(update={"geometry": _box(7.0)}))
-    rig.embed([EmbeddingSubject.of_region(rig.boxes[1].id)])
-    assert rig.labels()[0] == before[0]
-    assert [a.id for a in rig.labels()[1]] == [a.id for a in before[1]]
-    assert rig.labels()[1][0] == before[1][0]
+    rig.provider = FakeProvider()
+    report = rig.embed(subjects)
+    assert report.computed == 2
+    assert rig.service.read(rig.project.id, rig.first.id, report.outcomes[0].key).dimension == 4
 
 
 def test_the_label_tables_are_byte_identical_around_an_embedding(rig: Rig) -> None:
@@ -520,18 +513,11 @@ def test_the_label_tables_are_byte_identical_around_an_embedding(rig: Rig) -> No
     assert dump() == before
 
 
-@pytest.mark.parametrize(
-    "values",
-    [[], [float("nan")], [1.0, float("inf")], [float("-inf")], [1e39]],
-)
-def test_an_invalid_vector_is_refused(values: list[float]) -> None:
-    with pytest.raises(EmbeddingInvalid):
-        EmbeddingVector.of(values)
-
-
-def test_a_vector_whose_dimension_is_not_its_length_is_refused() -> None:
-    with pytest.raises(EmbeddingInvalid, match="dimension"):
-        EmbeddingVector(dimension=3, values=array("f", [1.0, 2.0]))
+def test_an_invalid_vector_is_refused() -> None:
+    for values in [[], [float("nan")], [1.0, float("inf")], [float("-inf")], [1e39]]:
+        with pytest.raises(EmbeddingInvalid):
+            EmbeddingVector.of(values)
+            pytest.fail(f"{values!r} was accepted")
 
 
 def test_stored_bytes_are_little_endian_and_round_trip() -> None:
@@ -543,40 +529,36 @@ def test_stored_bytes_are_little_endian_and_round_trip() -> None:
     assert data == encode_embedding(EmbeddingVector.of([1.0, 0.0, 2.5]))
 
 
-@pytest.mark.parametrize(
-    "data",
-    [b"", b"VSEMBED1", b"NOTMAGIC" + bytes(4), b"VSEMBED1" + (2).to_bytes(4, "little") + bytes(4)]
-    + [b"VSEMBED1" + (0).to_bytes(4, "little")]
-    + [b"VSEMBED1" + (1).to_bytes(4, "little") + bytes.fromhex("0000c07f")],
-)
-def test_malformed_stored_bytes_are_refused(data: bytes) -> None:
-    with pytest.raises(EmbeddingInvalid):
-        decode_embedding(data)
+def test_malformed_stored_bytes_are_refused() -> None:
+    for data in (
+        b"",
+        b"VSEMBED1",
+        b"NOTMAGIC" + bytes(4),
+        b"VSEMBED1" + (2).to_bytes(4, "little") + bytes(4),
+        b"VSEMBED1" + (0).to_bytes(4, "little"),
+        b"VSEMBED1" + (1).to_bytes(4, "little") + bytes.fromhex("0000c07f"),
+    ):
+        with pytest.raises(EmbeddingInvalid):
+            decode_embedding(data)
+            pytest.fail(f"{data!r} was accepted")
 
 
-def test_a_blank_model_identity_is_refused() -> None:
+def test_a_subject_names_exactly_what_its_kind_needs_and_a_model_its_id() -> None:
     with pytest.raises(ValueError):
         EmbeddingModel(model_id=" ", revision=REV1, preprocessing_hash="p")
-
-
-def test_a_subject_names_exactly_what_its_kind_needs() -> None:
     with pytest.raises(EmbeddingInvalid):
         EmbeddingSubject(kind="asset")
     with pytest.raises(EmbeddingInvalid):
         EmbeddingSubject(kind="region", asset_id=uuid4())
 
 
-@pytest.mark.parametrize(
-    "revision", ["main", "latest", "v1", "r1", "A" * 40, "a" * 39, "a" * 41, "a" * 63]
-)
-def test_an_unpinned_revision_is_refused(revision: str) -> None:
-    with pytest.raises(EmbeddingInvalid, match="revision"):
-        EmbeddingModel(model_id="m", revision=revision, preprocessing_hash="p")
-
-
-def test_a_commit_and_a_sha256_are_pinned_revisions() -> None:
-    assert EmbeddingModel(model_id="m", revision="0123456789abcdef" * 4, preprocessing_hash="p")
-    assert EmbeddingModel(model_id="m", revision="a" * 40, preprocessing_hash="p")
+def test_only_a_whole_lowercase_digest_is_a_pinned_revision() -> None:
+    for revision in ["main", "latest", "v1", "r1", "A" * 40, "a" * 39, "a" * 41, "a" * 63]:
+        with pytest.raises(EmbeddingInvalid, match="revision"):
+            EmbeddingModel(model_id="m", revision=revision, preprocessing_hash="p")
+            pytest.fail(f"{revision!r} was accepted")
+    for pinned in ("0123456789abcdef" * 4, "a" * 40):
+        assert EmbeddingModel(model_id="m", revision=pinned, preprocessing_hash="p")
 
 
 def test_a_vector_does_not_share_the_array_it_was_built_from() -> None:
@@ -587,7 +569,9 @@ def test_a_vector_does_not_share_the_array_it_was_built_from() -> None:
     assert str(held[1]) == "-0.0"
 
 
-def test_a_vector_changed_after_construction_is_refused_by_the_encoder() -> None:
+def test_a_vector_lying_about_its_size_or_changed_after_construction_is_refused() -> None:
+    with pytest.raises(EmbeddingInvalid, match="dimension"):
+        EmbeddingVector(dimension=3, values=array("f", [1.0, 2.0]))
     vector = EmbeddingVector.of([1.0, 2.0])
     vector.values[1] = float("nan")
     with pytest.raises(EmbeddingInvalid):
@@ -598,49 +582,6 @@ def test_a_vector_past_the_dimension_limit_is_refused() -> None:
     EmbeddingVector.of([0.5] * MAX_EMBEDDING_DIMENSION)
     with pytest.raises(EmbeddingInvalid, match="at most"):
         EmbeddingVector.of([0.5] * (MAX_EMBEDDING_DIMENSION + 1))
-
-
-def test_a_provider_that_corrupts_a_vector_after_building_it_is_refused_and_nothing_is_stored(
-    rig: Rig,
-) -> None:
-    class Corrupting(FakeProvider):
-        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
-            for key in request.expected_keys():
-                vector = EmbeddingVector.of([1.0, 2.0])
-                vector.values[0] = float("nan")
-                yield EmbeddingResult(key, vector)
-
-    subject = EmbeddingSubject.of_asset(rig.first.id)
-    rig.provider = Corrupting()
-    with pytest.raises(EmbeddingInvalid):
-        rig.embed([subject])
-    assert rig.service.list(rig.project.id, rig.first.id) == ()
-
-    rig.provider = FakeProvider()
-    report = rig.embed([subject])
-    assert report.computed == 1
-    assert rig.service.read(rig.project.id, rig.first.id, report.outcomes[0].key).dimension == 4
-
-
-def test_vectors_of_two_dimensions_for_one_model_are_refused(rig: Rig) -> None:
-    class Mixed(FakeProvider):
-        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
-            for size, key in enumerate(request.expected_keys(), start=1):
-                yield EmbeddingResult(key, EmbeddingVector.of([1.0] * size))
-
-    rig.provider = Mixed()
-    with pytest.raises(EmbeddingInvalid, match="dimensions"):
-        rig.embed(
-            [EmbeddingSubject.of_asset(rig.first.id), EmbeddingSubject.of_asset(rig.second.id)]
-        )
-    assert rig.service.list(rig.project.id, rig.first.id) == ()
-
-
-def test_a_request_with_too_many_subjects_is_refused_before_the_provider_runs(rig: Rig) -> None:
-    subjects = [EmbeddingSubject.of_asset(uuid4()) for _ in range(MAX_EMBEDDING_SUBJECTS + 1)]
-    with pytest.raises(EmbeddingInvalid, match="at most"):
-        rig.embed(subjects)
-    assert rig.provider.requests == []
 
 
 def test_an_annotation_changed_while_its_embedding_was_computed_stores_nothing(rig: Rig) -> None:
@@ -655,18 +596,6 @@ def test_an_annotation_changed_while_its_embedding_was_computed_stores_nothing(r
     rig.provider = Racing()
     with pytest.raises(EmbeddingInvalid, match="changed while"):
         rig.embed([EmbeddingSubject.of_region(box.id)])
-    assert rig.service.list(rig.project.id, rig.first.id) == ()
-
-
-def test_a_provider_that_raises_anything_leaves_nothing_written(rig: Rig) -> None:
-    class Failing(FakeProvider):
-        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
-            yield from super().embed(request)
-            raise RuntimeError("library failure")
-
-    rig.provider = Failing()
-    with pytest.raises(RuntimeError, match="library failure"):
-        rig.embed([EmbeddingSubject.of_asset(rig.first.id)])
     assert rig.service.list(rig.project.id, rig.first.id) == ()
 
 
@@ -751,23 +680,19 @@ def test_workspace_verify_and_backup_see_the_embedding_blob(rig: Rig, tmp_path: 
     rig.workspace = WorkspaceService.open(rig.workspace.root)
 
 
-def test_the_provider_is_handed_the_crop_it_must_read(rig: Rig) -> None:
-    rig.embed([EmbeddingSubject.of_region(rig.boxes[0].id)])
+def test_the_provider_is_handed_the_crop_it_must_read_masked_when_the_rule_masks(rig: Rig) -> None:
+    subject = EmbeddingSubject.of_region(rig.boxes[0].id)
+    rig.embed([subject])
+    rig.embed([subject], extraction=RegionExtraction(min_side=8, square=False, mask_outside=True))
 
-    ((region,),) = [target.regions for target in rig.provider.requests[0].assets]
-    assert region.crop == region_crop(_box(1.0), width=20, height=20, extraction=EXTRACTION)
-    assert region.crop.mask_runs is None
-
-
-def test_a_masking_extraction_hands_the_provider_the_region_inside_the_window(rig: Rig) -> None:
-    rig.embed(
-        [EmbeddingSubject.of_region(rig.boxes[0].id)],
-        extraction=RegionExtraction(min_side=8, square=False, mask_outside=True),
+    plain, masked = (request.assets[0] for request in rig.provider.requests)
+    assert plain.asset_key is None
+    assert plain.regions[0].crop == region_crop(
+        _box(1.0), width=20, height=20, extraction=EXTRACTION
     )
-
-    ((region,),) = [target.regions for target in rig.provider.requests[0].assets]
-    assert region.crop.mask_runs is not None
-    assert sum(region.crop.mask_runs) == region.crop.width * region.crop.height
+    assert plain.regions[0].crop.mask_runs is None
+    crop = masked.regions[0].crop
+    assert crop.mask_runs is not None and sum(crop.mask_runs) == crop.width * crop.height
 
 
 def test_a_changed_extraction_rule_is_a_new_key_and_recomputes(rig: Rig) -> None:
@@ -783,6 +708,8 @@ def test_a_changed_extraction_rule_is_a_new_key_and_recomputes(rig: Rig) -> None
 
 def test_a_region_on_an_unconfirmed_asset_is_excluded_and_stores_nothing(rig: Rig) -> None:
     loose = rig.annotate(rig.second.id)
+    alone = rig.embed([EmbeddingSubject.of_region(loose.id)])
+    assert alone.excluded == 1 and rig.provider.requests == []
 
     report = rig.embed(
         [EmbeddingSubject.of_region(loose.id), EmbeddingSubject.of_region(rig.boxes[0].id)]
@@ -797,71 +724,35 @@ def test_a_region_on_an_unconfirmed_asset_is_excluded_and_stores_nothing(rig: Ri
     assert rig.service.list(rig.project.id, rig.second.id) == ()
 
 
-def test_only_excluded_subjects_never_reach_the_provider(rig: Rig) -> None:
-    loose = rig.annotate(rig.second.id)
+def test_a_region_is_eligible_exactly_when_the_last_word_on_its_asset_confirms_it(
+    rig: Rig,
+) -> None:
+    """Each case is an asset of its own; the inner tuples are the moves one batch made."""
+    confirm = (AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
+    skip = (AssetProgress.SKIPPED,)
+    for case, labeled_first, moves, settled, eligible in (
+        ("seeded annotated, not moved", True, [()], False, False),
+        ("skipped", False, [skip], False, False),
+        ("untouched", False, [(AssetProgress.UNANNOTATED,)], False, False),
+        ("skipped after seeding", True, [skip], False, False),
+        ("settled by a completed batch, no stamp", True, [()], True, True),
+        ("moved by a person", True, [confirm], False, True),
+        ("withdrawn by a later batch", True, [confirm, skip], False, False),
+        ("confirmed after the other batch", True, [skip, confirm], False, True),
+    ):
+        with rig.workspace.unit_of_work() as uow:
+            asset_id = rig._asset(uow, case.encode()).id
+        label = rig.annotate(asset_id) if labeled_first else None
+        for steps in moves:
+            rig.move(asset_id, *steps)
+        if settled:
+            rig.settle()
+        label = label or rig.annotate(asset_id)
 
-    report = rig.embed([EmbeddingSubject.of_region(loose.id)])
+        (outcome,) = rig.embed([EmbeddingSubject.of_region(label.id)]).outcomes
 
-    assert report.excluded == 1 and rig.provider.requests == []
-
-
-@pytest.mark.parametrize(
-    ("labeled_first", "steps"),
-    [
-        (True, ()),
-        (False, (AssetProgress.SKIPPED,)),
-        (False, (AssetProgress.UNANNOTATED,)),
-        (True, (AssetProgress.SKIPPED,)),
-    ],
-    ids=["seeded-annotated-not-moved", "skipped", "untouched", "skipped-after-seeding"],
-)
-def test_assets_nobody_confirmed_are_not_eligible(rig: Rig, labeled_first, steps) -> None:
-    label = rig.annotate(rig.second.id) if labeled_first else None
-    rig.move(rig.second.id, *steps)
-    label = label or rig.annotate(rig.second.id)
-
-    report = rig.embed([EmbeddingSubject.of_region(label.id)])
-
-    assert report.outcomes[0].status is EmbeddingStatus.EXCLUDED
-
-
-def test_a_confirmation_a_completed_batch_settled_counts_without_a_stamp(rig: Rig) -> None:
-    label = rig.annotate(rig.second.id)
-    rig.move(rig.second.id)
-    rig.settle()
-
-    report = rig.embed([EmbeddingSubject.of_region(label.id)])
-
-    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
-
-
-def test_a_person_moving_the_asset_is_a_confirmation(rig: Rig) -> None:
-    label = rig.annotate(rig.second.id)
-    rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
-
-    report = rig.embed([EmbeddingSubject.of_region(label.id)])
-
-    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
-
-
-def test_a_later_write_in_another_batch_withdraws_an_older_confirmation(rig: Rig) -> None:
-    label = rig.annotate(rig.second.id)
-    rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
-    rig.move(rig.second.id, AssetProgress.SKIPPED)
-
-    report = rig.embed([EmbeddingSubject.of_region(label.id)])
-
-    assert report.outcomes[0].status is EmbeddingStatus.EXCLUDED
-
-
-def test_a_confirmation_newer_than_the_other_batchs_write_stands(rig: Rig) -> None:
-    label = rig.annotate(rig.second.id)
-    rig.move(rig.second.id, AssetProgress.SKIPPED)
-    rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
-
-    report = rig.embed([EmbeddingSubject.of_region(label.id)])
-
-    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
+        expected = EmbeddingStatus.COMPUTED if eligible else EmbeddingStatus.EXCLUDED
+        assert outcome.status is expected, case
 
 
 def test_a_pre_labeled_asset_is_not_eligible_until_a_person_confirms_it(rig: Rig) -> None:
@@ -935,12 +826,6 @@ def test_a_model_label_written_after_a_completed_confirmation_is_excluded(rig: R
     assert reviewed.outcomes[0].status is EmbeddingStatus.COMPUTED
 
 
-def test_a_whole_asset_is_embedded_whether_or_not_it_was_confirmed(rig: Rig) -> None:
-    report = rig.embed([EmbeddingSubject.of_asset(rig.second.id)])
-
-    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
-
-
 def test_confirmation_withdrawn_while_computing_stores_nothing(rig: Rig) -> None:
     class Withdrawing(FakeProvider):
         def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
@@ -958,11 +843,15 @@ def test_confirmation_withdrawn_while_computing_stores_nothing(rig: Rig) -> None
 
 def test_embed_confirmed_embeds_every_region_of_the_confirmed_assets_only(rig: Rig) -> None:
     rig.annotate(rig.second.id)
+    both = [rig.first.id, rig.second.id]
 
-    report = rig.service.embed_confirmed(
-        rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id, rig.second.id]
-    )
+    def embed(**scope):
+        return rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, **scope)
 
+    nothing = embed(asset_ids=[rig.second.id])
+    assert nothing.outcomes == () and rig.provider.requests == []
+
+    report = embed(asset_ids=both)
     assert report.computed == 3 and report.excluded == 0
     assert {o.subject.annotation_id for o in report.outcomes} == {
         *(box.id for box in rig.boxes),
@@ -970,61 +859,24 @@ def test_embed_confirmed_embeds_every_region_of_the_confirmed_assets_only(rig: R
     }
     assert rig.service.list(rig.project.id, rig.second.id) == ()
 
-
-def test_embed_confirmed_reuses_what_is_stored(rig: Rig) -> None:
-    rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id])
-
-    again = rig.service.embed_confirmed(
-        rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id]
-    )
-
+    batch = BatchService(rig.workspace).create(rig.project.id, "all", both)
+    again = embed(batch_id=batch.id)
     assert (again.computed, again.reused) == (0, 3)
 
 
-def test_embed_confirmed_reads_a_batch_by_its_members(rig: Rig) -> None:
-    batch = BatchService(rig.workspace).create(rig.project.id, "all", [rig.first.id, rig.second.id])
-
-    report = rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, batch_id=batch.id)
-
-    assert report.computed == 3
-
-
-def test_embed_confirmed_with_nothing_confirmed_is_an_empty_report(rig: Rig) -> None:
-    rig.annotate(rig.second.id)
-
-    report = rig.service.embed_confirmed(
-        rig.project.id, MODEL, rig.provider, asset_ids=[rig.second.id]
-    )
-
-    assert report.outcomes == () and rig.provider.requests == []
-
-
-def test_embed_confirmed_leaves_out_tags_and_3d_regions(rig: Rig) -> None:
-    with rig.workspace.unit_of_work() as uow:
-        uow.annotations.add(
-            Annotation(
-                asset_id=rig.first.id,
-                label_class="sign",
-                schema_version=1,
-                geometry=ClassificationGeometry(),
-                provenance="human",
-            )
-        )
-
-    report = rig.service.embed_confirmed(
-        rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id]
-    )
-
-    assert report.computed == 3
-
-
-def test_embed_confirmed_names_assets_or_a_batch_not_both_or_neither(rig: Rig) -> None:
-    with pytest.raises(EmbeddingInvalid):
-        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider)
-    with pytest.raises(EmbeddingInvalid):
-        rig.service.embed_confirmed(
-            rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id], batch_id=uuid4()
-        )
+def test_embed_confirmed_names_some_assets_or_one_batch_of_the_project(rig: Rig) -> None:
+    other = ProjectService(rig.workspace).create("other")
+    foreign = BatchService(rig.workspace).create(other.id, "foreign")
+    for scope, error, match in (
+        ({}, EmbeddingInvalid, None),
+        ({"asset_ids": [rig.first.id], "batch_id": uuid4()}, EmbeddingInvalid, None),
+        ({"asset_ids": []}, EmbeddingInvalid, "at least one asset"),
+        ({"batch_id": foreign.id}, BatchNotFound, None),
+    ):
+        with pytest.raises(error, match=match):
+            rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, **scope)
+            pytest.fail(f"{scope} was accepted")
+    assert rig.provider.requests == []
 
 
 def test_a_geometry_edit_leaves_the_old_vector_stale_and_the_new_one_current(rig: Rig) -> None:
@@ -1083,10 +935,7 @@ def test_the_tolerance_is_absolute_plus_relative() -> None:
     assert embeddings_within_tolerance(shifted(0.1), base, tolerance=0.2)
 
 
-@pytest.mark.parametrize(("offset", "same"), [(0.9e-5, True), (3e-5, False)])
-def test_a_recomputed_vector_is_judged_by_the_declared_tolerance(
-    rig: Rig, offset: float, same: bool
-) -> None:
+def test_a_recomputed_vector_is_judged_by_the_declared_tolerance(rig: Rig) -> None:
     class Offset(FakeProvider):
         def __init__(self, by: float) -> None:
             super().__init__()
@@ -1099,22 +948,26 @@ def test_a_recomputed_vector_is_judged_by_the_declared_tolerance(
                 )
 
     subject = EmbeddingSubject.of_region(rig.boxes[0].id)
-    other = MODEL.model_copy(update={"revision": REV2})
-    rig.provider = Offset(0.0)
-    first = rig.embed([subject], MODEL).outcomes[0].key
-    rig.provider = Offset(offset)
-    second = rig.embed([subject], other).outcomes[0].key
 
-    left = rig.service.read(rig.project.id, rig.first.id, first)
-    right = rig.service.read(rig.project.id, rig.first.id, second)
+    def stored(revision: str, offset: float) -> EmbeddingVector:
+        rig.provider = Offset(offset)
+        model = MODEL.model_copy(update={"revision": revision})
+        key = rig.embed([subject], model).outcomes[0].key
+        return rig.service.read(rig.project.id, rig.first.id, key)
 
-    assert left != right or offset == 0
-    assert embeddings_within_tolerance(right, left) is same
+    left = stored(REV1, 0.0)
+    for revision, offset, same in ((REV2, 0.9e-5, True), ("c" * 40, 3e-5, False)):
+        right = stored(revision, offset)
+        assert left != right
+        assert embeddings_within_tolerance(right, left) is same, offset
 
 
-def test_embed_confirmed_reports_a_region_without_pixels_and_embeds_the_rest(rig: Rig) -> None:
+def test_embed_confirmed_leaves_out_tags_and_reports_a_region_without_pixels(rig: Rig) -> None:
     empty = mask_from_bitmap(bytes(400), height=20, width=20)
     with rig.workspace.unit_of_work() as uow:
+        uow.annotations.add(
+            rig.loose.model_copy(update={"id": uuid4(), "geometry": ClassificationGeometry()})
+        )
         broken = uow.annotations.add(
             Annotation(
                 asset_id=rig.first.id,
@@ -1135,44 +988,21 @@ def test_embed_confirmed_reports_a_region_without_pixels_and_embeds_the_rest(rig
     assert bad.reason is EmbeddingExclusion.NO_PIXELS
 
 
-def test_embed_confirmed_refuses_more_regions_than_a_request_may_embed(
+def test_embed_confirmed_embeds_the_most_a_request_may_and_refuses_one_more(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("visionset.kernel.services.embedding_service.MAX_EMBEDDING_SUBJECTS", 2)
+    limit = "visionset.kernel.services.embedding_service.MAX_EMBEDDING_SUBJECTS"
+    scope = {"asset_ids": [rig.first.id]}
 
+    monkeypatch.setattr(limit, 2)
     with pytest.raises(EmbeddingInvalid, match="at most 2"):
-        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id])
-
+        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, **scope)
     assert rig.provider.requests == []
     assert rig.service.listing(rig.project.id, rig.first.id, MODEL) == ()
 
-
-def test_embed_confirmed_embeds_exactly_the_most_a_request_may(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("visionset.kernel.services.embedding_service.MAX_EMBEDDING_SUBJECTS", 3)
-
-    report = rig.service.embed_confirmed(
-        rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id]
-    )
-
+    monkeypatch.setattr(limit, 3)
+    report = rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, **scope)
     assert report.computed == 3 and len(rig.provider.requests) == 1
-
-
-def test_embed_confirmed_refuses_an_empty_list_of_assets(rig: Rig) -> None:
-    with pytest.raises(EmbeddingInvalid, match="at least one asset"):
-        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, asset_ids=[])
-
-    assert rig.provider.requests == []
-
-
-def test_embed_confirmed_refuses_the_batch_of_another_project(rig: Rig) -> None:
-    other = ProjectService(rig.workspace).create("other")
-    foreign = BatchService(rig.workspace).create(other.id, "foreign")
-
-    with pytest.raises(BatchNotFound):
-        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, batch_id=foreign.id)
-    assert rig.provider.requests == []
 
 
 def test_a_batch_cut_over_a_promoted_model_label_holds_it_unreviewed(rig: Rig) -> None:

@@ -124,30 +124,37 @@ def test_a_full_disk_while_storing_is_a_disk_full_error_and_leaves_nothing(
     assert list(root.iterdir()) == []
 
 
-@pytest.mark.parametrize("code", [errno.EACCES, errno.EPERM, errno.EROFS])
 def test_a_refused_write_while_storing_is_a_not_writable_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = FilesystemBlobStore(tmp_path / "blobs")
-    _failing_temp_file(monkeypatch, OSError(code, "refused"), at="create")
+    for code in (
+        errno.EACCES,
+        errno.EPERM,
+        errno.EROFS,
+    ):
+        _failing_temp_file(monkeypatch, OSError(code, "refused"), at="create")
 
-    with pytest.raises(WorkspaceNotWritable, match="blob store"):
-        store.put(io.BytesIO(b"payload"))
+        with pytest.raises(WorkspaceNotWritable, match="blob store"):
+            store.put(io.BytesIO(b"payload"))
+            pytest.fail(f"{code!r} was accepted")
 
 
-@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EACCES, errno.EPERM])
-def test_an_error_reading_the_callers_content_propagates_untranslated(
-    tmp_path: Path, code: int
-) -> None:
+def test_an_error_reading_the_callers_content_propagates_untranslated(tmp_path: Path) -> None:
     root = tmp_path / "blobs"
     store = FilesystemBlobStore(root)
+    for code in (
+        errno.ENOSPC,
+        errno.EACCES,
+        errno.EPERM,
+    ):
+        with pytest.raises(OSError, match="source") as caught:
+            store.put(_Source(OSError(code, "source unreadable")))
+            pytest.fail(f"{code!r} was accepted")
 
-    with pytest.raises(OSError, match="source") as caught:
-        store.put(_Source(OSError(code, "source unreadable")))
-
-    assert caught.value.errno == code
-    assert not isinstance(caught.value, WorkspaceDiskFull | WorkspaceNotWritable)
-    assert list(root.iterdir()) == []
+        assert caught.value.errno == code, code
+        assert not isinstance(caught.value, WorkspaceDiskFull | WorkspaceNotWritable), code
+        assert list(root.iterdir()) == [], code
 
 
 def test_another_os_error_while_storing_propagates_unchanged(

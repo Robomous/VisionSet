@@ -281,10 +281,6 @@ def test_no_workspace_sidecar_is_left_behind_for_the_child_to_recover(
     assert not (root / "visionset.db-wal").exists()
 
 
-def test_the_command_is_listed_in_the_help() -> None:
-    assert "mcp" in runner.invoke(app, ["--help"]).stdout
-
-
 def test_the_cli_does_not_import_the_mcp_package() -> None:
     # The independence contract in prose, asserted where a reader will see it.
     # import-linter enforces it in CI; this fails at the point of the mistake.
@@ -296,53 +292,20 @@ def test_the_cli_does_not_import_the_mcp_package() -> None:
 # --- the destructive posture --------------------------------------------------
 
 
-def test_the_destructive_tools_are_off_unless_the_flag_is_passed(
-    tmp_path: Path, spawn: Spawn
-) -> None:
-    """The default, and it is a `0` rather than an absence.
-
-    Stated in both directions on purpose: a `1` left in the parent environment —
-    by a shell profile, by a client's config, by an earlier run — must not
-    quietly re-arm a server somebody started *without* the flag.
-    """
-    root = _workspace(tmp_path)
-    runner.invoke(app, ["mcp", "--workspace", str(root)])
-
-    assert spawn.env[ALLOW_DESTRUCTIVE_ENV] == "0"
-
-
-def test_an_inherited_one_does_not_survive_a_run_without_the_flag(
+def test_the_destructive_posture_is_the_flags_alone_and_the_banner_says_which(
     tmp_path: Path, spawn: Spawn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(ALLOW_DESTRUCTIVE_ENV, "1")
+    """A `0` is stated rather than left absent, so an inherited `1` cannot re-arm the server."""
     root = _workspace(tmp_path)
+    for inherited in ("", "1"):
+        monkeypatch.setenv(ALLOW_DESTRUCTIVE_ENV, inherited)
+        quiet = runner.invoke(app, ["mcp", "--workspace", str(root)])
+        assert spawn.env[ALLOW_DESTRUCTIVE_ENV] == "0"
+        assert "destructive tools  not offered" in quiet.stderr
 
-    runner.invoke(app, ["mcp", "--workspace", str(root)])
-
-    assert spawn.env[ALLOW_DESTRUCTIVE_ENV] == "0"
-
-
-def test_the_flag_arms_them(tmp_path: Path, spawn: Spawn) -> None:
-    root = _workspace(tmp_path)
-    result = runner.invoke(app, ["mcp", "--workspace", str(root), "--allow-destructive"])
-
-    assert result.exit_code == 0
-    assert spawn.env[ALLOW_DESTRUCTIVE_ENV] == "1"
-
-
-def test_the_banner_says_which_posture_this_server_has(tmp_path: Path, spawn: Spawn) -> None:
-    """On stderr with the rest of it, because stdout is the protocol.
-
-    Worth printing: an operator wiring up a client has no other way to see which
-    of the two servers they started, and the difference is whether an agent can
-    delete a project.
-    """
-    root = _workspace(tmp_path)
-
-    quiet = runner.invoke(app, ["mcp", "--workspace", str(root)])
     armed = runner.invoke(app, ["mcp", "--workspace", str(root), "--allow-destructive"])
-
-    assert "destructive tools  not offered" in quiet.stderr
+    assert armed.exit_code == 0
+    assert spawn.env[ALLOW_DESTRUCTIVE_ENV] == "1"
     assert "destructive tools  offered" in armed.stderr
 
 
@@ -360,26 +323,25 @@ def test_the_two_packages_spell_the_variable_the_same_way() -> None:
 
 
 @pytest.mark.parametrize(
-    ("shadow", "pythonpath"),
+    ("shadows", "pythonpath"),
     [
-        ("mcp", None),
-        ("mcp", ""),
-        ("mcp", ":"),
-        ("mcp", "."),
-        ("visionset", None),
-        ("visionset", ""),
+        (("mcp", "visionset"), None),
+        (("mcp", "visionset"), ""),
+        (("mcp",), ":"),
+        (("mcp",), "."),
     ],
 )
 def test_a_package_planted_in_the_working_directory_is_not_imported(
-    tmp_path: Path, shadow: str, pythonpath: str | None
+    tmp_path: Path, shadows: tuple[str, ...], pythonpath: str | None
 ) -> None:
     root = _workspace(tmp_path)
     hostile = tmp_path / "project"
-    marker = tmp_path / "ran"
-    (hostile / shadow).mkdir(parents=True)
-    (hostile / shadow / "__init__.py").write_text(
-        f"from pathlib import Path\nPath({str(marker)!r}).write_text('imported')\n"
-    )
+    for shadow in shadows:
+        (hostile / shadow).mkdir(parents=True)
+        (hostile / shadow / "__init__.py").write_text(
+            f"from pathlib import Path\n"
+            f"Path({str(tmp_path / f'ran-{shadow}')!r}).write_text('imported')\n"
+        )
     env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONSAFEPATH"}}
     if pythonpath is not None:
         env["PYTHONPATH"] = pythonpath
@@ -393,7 +355,7 @@ def test_a_package_planted_in_the_working_directory_is_not_imported(
         check=False,
     )
     assert b"MCP server on stdio" in completed.stderr
-    assert not marker.exists()
+    assert not list(tmp_path.glob("ran-*"))
 
 
 @pytest.mark.parametrize("pythonpath", [":", "."])

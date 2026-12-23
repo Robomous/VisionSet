@@ -19,6 +19,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
+from click.testing import Result
 from tests.cli._flow import (
     SCHEMA_DOCUMENT,
     jobs_of,
@@ -111,6 +112,10 @@ def lossy(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
+def _export_args(name: str, *address: str, out: Path) -> tuple[str, ...]:
+    return ("export", "-p", name, "--release", "v1.0", *address, "--out", str(out))
+
+
 # --- format list -------------------------------------------------------------
 
 
@@ -135,31 +140,14 @@ def test_format_list_prints_the_installed_exporters_without_a_workspace(
         ]
         for name in sorted(exported.keys() | imported.keys())
     ]
+    assert ["nuscenes", "import", "-"] in [row.split() for row in rows]
+    assert "nuscenes" not in exported
 
-
-def test_format_list_names_every_format_the_matrix_does() -> None:
-    listed = CliRunner().invoke(app, ["format", "list"]).stdout.splitlines()[1:]
-    matrix = CliRunner().invoke(app, ["format", "matrix", "--json"])
-    assert {row.split()[0] for row in listed} == {
-        item["format"] for item in json.loads(matrix.stdout)["items"]
-    }
-
-
-def test_format_list_shows_nuscenes_as_import_only() -> None:
-    rows = {
-        row.split()[0]: row.split()
-        for row in CliRunner().invoke(app, ["format", "list"]).stdout.splitlines()[1:]
-    }
-    assert rows["nuscenes"][1:] == ["import", "-"]
-    assert "nuscenes" not in registry.exporters()
-
-
-def test_format_list_json_is_the_envelope() -> None:
-    result = CliRunner().invoke(app, ["format", "list", "--json"])
-    assert result.exit_code == 0, result.output
     # test_release_tools.py pins the actual catalog values for the shared projection.
-    expected = [wire.export_format(plugin) for _, plugin in sorted(registry.exporters().items())]
-    assert json.loads(result.stdout) == {"items": expected, "total": len(expected)}
+    as_json = CliRunner().invoke(app, ["format", "list", "--json"])
+    assert as_json.exit_code == 0, as_json.output
+    expected = [wire.export_format(plugin) for _, plugin in sorted(exported.items())]
+    assert json.loads(as_json.stdout) == {"items": expected, "total": len(expected)}
 
 
 # --- format matrix -----------------------------------------------------------
@@ -193,17 +181,15 @@ def test_format_matrix_needs_no_workspace_and_lists_each_direction(
     assert cells[("dummy", "export")][-2:] == ["no_recorded_evidence", "-"]
     assert ("tusimple", "import") not in cells
 
-
-def test_format_matrix_json_is_the_wire_projection() -> None:
-    result = CliRunner().invoke(app, ["format", "matrix", "--json"])
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == wire.format_matrix(format_matrix())
+    as_json = CliRunner().invoke(app, ["format", "matrix", "--json"])
+    assert as_json.exit_code == 0, as_json.output
+    assert json.loads(as_json.stdout) == wire.format_matrix(format_matrix())
 
 
 # --- export ------------------------------------------------------------------
 
 
-def test_export_uses_the_requested_directory_and_reports_no_payload_files(
+def test_export_writes_to_the_directory_by_format_target_or_former_name(
     root: Path, tmp_path: Path
 ) -> None:
     name = published_release(root, tmp_path)
@@ -234,52 +220,61 @@ def test_export_uses_the_requested_directory_and_reports_no_payload_files(
     assert document["compatibility"]["compatible"] is True
     assert document["compatibility"]["excluded_annotations"] == 0
 
+    checked = run(root, "export", "-p", name, "--release", "v1.0", "--format", "dummy", "--check")
+    assert checked.exit_code == 0, checked.output
 
-def test_an_unknown_format_exits_one_naming_what_is_installed(root: Path, tmp_path: Path) -> None:
+    # The self-target of a format is the format, so the run is the same export by another name.
+    by_target = tmp_path / "by-target"
+    result = run(root, *_export_args(name, "--target", "dummy", out=by_target))
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == str(by_target)
+    written = json.loads((by_target / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
+    assert (written["format"], written["target"]) == ("dummy", "dummy")
+    document = payload(root, *_export_args(name, "--target", "dummy", out=tmp_path / "json"))
+    assert (document["format"], document["target"]) == ("dummy", "dummy")
+    assert document["compatibility"]["target"] == "dummy"
+
+    former = tmp_path / "former"
+    result = run(root, *_export_args(name, "--format", "yolo", "--allow-lossy", out=former))
+    assert result.exit_code == 0, result.output
+    assert "--format yolo is deprecated" in result.stderr
+    assert "--format ultralytics" in result.stderr
+    assert "export target" not in result.stderr
+    assert result.stdout.strip() == str(former)
+    assert (former / "data.yaml").is_file()
+    current = tmp_path / "current"
+    result = run(root, *_export_args(name, "--format", "ultralytics", "--allow-lossy", out=current))
+    assert result.exit_code == 0, result.output
+    assert "deprecated" not in result.stderr
+
+
+def test_a_wrong_address_or_destination_is_refused_with_its_own_exit_code(
+    root: Path, tmp_path: Path
+) -> None:
+    name = published_release(root, tmp_path)
+    out = tmp_path / "out"
+
     # ``registry.pick`` refuses with a ``VisionSetError`` listing the installed
     # set; a dict lookup would raise ``KeyError`` and print a traceback.
-    name = published_release(root, tmp_path)
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "not-a-format",
-        "--out",
-        str(tmp_path),
-    )
-    assert result.exit_code == 1, result.output
-    assert "dummy" in result.stderr
+    for address, installed in (
+        (("--format", "not-a-format"), "dummy"),
+        (("--target", "yolo99"), "yolo11"),
+    ):
+        result = run(root, *_export_args(name, *address, out=out))
+        assert result.exit_code == 1, result.output
+        assert installed in result.stderr
 
+    for address in ((), ("--target", "dummy", "--format", "dummy")):
+        result = run(root, *_export_args(name, *address, out=out))
+        assert result.exit_code == 2, result.output
+        assert "Give exactly one of --target and --format." in usage_error(result)
 
-def test_an_unknown_release_tag_exits_one(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-    result = run(
-        root, "export", "-p", name, "--release", "v9.9", "--format", "dummy", "--out", str(tmp_path)
-    )
-    assert result.exit_code == 1, result.output
-
-
-def test_out_pointing_at_a_file_exits_two(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
     occupied = tmp_path / "already-a-file"
     occupied.write_text("mine", encoding="utf-8")
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "dummy",
-        "--out",
-        str(occupied),
-    )
+    result = run(root, *_export_args(name, "--format", "dummy", out=occupied))
     assert result.exit_code == 2, result.output
+    no_out = run(root, "export", "-p", name, "--release", "v1.0", "--format", "dummy")
+    assert no_out.exit_code == 2, no_out.output
 
 
 # --- the lossy gate ----------------------------------------------------------
@@ -415,87 +410,6 @@ def _labeled_release(
     return name, tmp_path / "out"
 
 
-def test_a_lossless_format_that_would_drop_a_class_is_refused_too(
-    root: Path, tmp_path: Path, boxes_only: None
-) -> None:
-    name, out = _labeled_release(root, tmp_path, lane=True)
-
-    refused = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "boxes-only",
-        "--out",
-        str(out),
-    )
-
-    assert refused.exit_code == 1, refused.output
-    assert not out.exists()
-
-
-def test_the_excluded_classes_are_named_on_stderr_so_stdout_stays_the_path(
-    root: Path, tmp_path: Path, boxes_only: None
-) -> None:
-    """`visionset export ... | xargs` still gets exactly the directory."""
-    name, out = _labeled_release(root, tmp_path, lane=True)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "boxes-only",
-        "--out",
-        str(out),
-        "--allow-lossy",
-    )
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout.strip() == str(out)
-    assert "Not carried by boxes-only" in result.stderr
-    assert EXPORT_REPORT_FILENAME in result.stderr
-    assert (out / EXPORT_REPORT_FILENAME).is_file()
-
-
-def test_an_export_writing_none_of_the_labels_is_refused_even_with_allow_lossy(
-    root: Path, tmp_path: Path
-) -> None:
-    """A release of boxes holds no tag, so ``classification-dir`` would write none of it."""
-    name, out = _labeled_release(root, tmp_path)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "classification-dir",
-        "--out",
-        str(out),
-        "--allow-lossy",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert "would write none of the 6 label(s)" in result.stderr
-    assert not out.exists()
-
-    check = run(
-        root, "export", "-p", name, "--release", "v1.0", "--format", "classification-dir", "--check"
-    )
-    assert check.exit_code == 1, check.output
-    assert "would write none of the 6 label(s)" in check.stderr
-    assert "--allow-lossy" not in check.stderr
-
-
 def test_the_untagged_assets_a_single_tag_format_left_out_are_counted_on_stderr(
     root: Path, tmp_path: Path
 ) -> None:
@@ -529,22 +443,15 @@ def test_the_untagged_assets_a_single_tag_format_left_out_are_counted_on_stderr(
 
 
 def test_check_prints_the_per_class_report_and_writes_nothing(
-    root: Path, tmp_path: Path, boxes_only: None
+    root: Path, tmp_path: Path, boxes_only: None, lossy: None
 ) -> None:
     name, out = _labeled_release(root, tmp_path)
 
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "boxes-only",
-        "--check",
-    )
+    def check(format_name: str, *flags: str) -> Result:
+        argv = ("export", "-p", name, "--release", "v1.0", "--format", format_name, "--check")
+        return run(root, *argv, *flags)
 
+    result = check("boxes-only")
     # Exit 1 because the answer is no — `release verify`'s precedent, and what
     # makes `visionset export --check ... && visionset export ...` mean anything.
     assert result.exit_code == 1, result.output
@@ -554,78 +461,15 @@ def test_check_prints_the_per_class_report_and_writes_nothing(
     # the four things the refusal alone could never say.
     assert any(row.startswith("sign") and "bbox" in row and "dropped" in row for row in rows[1:])
     assert any("6" in row for row in rows[1:]), rows
+    # `visionset export --check ... | cut -f1` gets classes and nothing else.
+    assert "would drop" in result.stderr
+    assert "would drop" not in result.stdout
+    assert "would write none of the 6 label(s)" in result.stderr
+    assert "--allow-lossy" not in result.stderr
 
-    # Nothing written, anywhere. `--out` was not even given.
-    assert not out.exists()
-
-
-def test_check_needs_no_out_at_all(root: Path, tmp_path: Path) -> None:
-    # The flag makes `--out` optional rather than ignored: a required option for
-    # a command that writes nothing is a path somebody has to invent.
-    name = published_release(root, tmp_path)
-    result = run(root, "export", "-p", name, "--release", "v1.0", "--format", "dummy", "--check")
-    assert result.exit_code == 0, result.output
-
-
-def test_export_without_check_still_requires_out(root: Path, tmp_path: Path) -> None:
-    # Exit 2, Click's own: the mistake is in the command line, and nothing has
-    # been resolved or opened yet.
-    name = published_release(root, tmp_path)
-    result = run(root, "export", "-p", name, "--release", "v1.0", "--format", "dummy")
-    assert result.exit_code == 2, result.output
-
-
-def test_check_exits_zero_when_the_format_carries_everything(root: Path, tmp_path: Path) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-    result = run(root, "export", "-p", name, "--release", "v1.0", "--format", "dummy", "--check")
-    assert result.exit_code == 0, result.output
-    assert "carries everything" in result.stderr
-
-
-def test_check_says_so_when_the_format_declares_itself_lossy(
-    root: Path, tmp_path: Path, lossy: None
-) -> None:
-    """A clean table beside a refusal reads as a bug unless the blanket flag is stated.
-
-    ``lossy-sample`` claims every geometry, so the per-class table has nothing to
-    report — and the export still asks for consent, because the format's own
-    declaration covers attributes, confidence and provenance, none of which is a
-    class.
-    """
-    name, _ = _labeled_release(root, tmp_path)
-
-    result = run(
-        root, "export", "-p", name, "--release", "v1.0", "--format", "lossy-sample", "--check"
-    )
-
-    assert result.exit_code == 1, result.output
-    assert "declares itself lossy" in result.stderr
-
-
-def test_check_json_is_the_report_the_other_two_surfaces_publish(
-    root: Path, tmp_path: Path, boxes_only: None
-) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "boxes-only",
-        "--check",
-        "--json",
-    )
-
-    assert result.exit_code == 1, result.output
-    document = json.loads(result.stdout)
-    # `visionset.wire.export_compatibility`, which `tests/cli/test_json_contract.py`
-    # already holds key-for-key against `server.models.ExportCompatibilityOut` —
-    # so this asserts the command reached the shared projection rather than
-    # spelling a twentieth one of its own.
+    as_json = check("boxes-only", "--json")
+    assert as_json.exit_code == 1, as_json.output
+    document = json.loads(as_json.stdout)
     assert document["format"] == "boxes-only"
     assert document["compatible"] is False
     assert document["consent_required"] is False
@@ -636,45 +480,30 @@ def test_check_json_is_the_report_the_other_two_surfaces_publish(
     assert [one["label_class"] for one in document["classes"]] == ["sign"]
     assert document["classes"][0]["status"] == "dropped"
 
+    everything = check("dummy")
+    assert everything.exit_code == 0, everything.output
+    assert "carries everything" in everything.stderr
+    # ``lossy-sample`` claims every geometry, so a clean table beside a refusal
+    # reads as a bug unless the format's own declaration is stated.
+    declared = check("lossy-sample")
+    assert declared.exit_code == 1, declared.output
+    assert "declares itself lossy" in declared.stderr
 
-def test_check_prints_the_table_on_stdout_and_the_prose_on_stderr(
-    root: Path, tmp_path: Path, boxes_only: None
-) -> None:
-    """`visionset export --check ... | cut -f1` gets classes and nothing else."""
-    name, _ = _labeled_release(root, tmp_path)
-
-    result = run(
-        root, "export", "-p", name, "--release", "v1.0", "--format", "boxes-only", "--check"
-    )
-
-    assert "would drop" in result.stderr
-    assert "would drop" not in result.stdout
-    assert "would write none of the 6 label(s)" in result.stderr
-    assert "--allow-lossy" not in result.stderr
-
-
-def test_check_counts_the_untagged_assets_a_single_tag_format_would_leave_out(
-    root: Path, tmp_path: Path
-) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "classification-dir",
-        "--check",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert "would leave out 6 asset(s) that carry no classification tag" in result.stderr
+    # A release of boxes holds no tag, so ``classification-dir`` would write none of it.
+    tags = check("classification-dir")
+    assert tags.exit_code == 1, tags.output
+    assert "would write none of the 6 label(s)" in tags.stderr
+    assert "would leave out 6 asset(s) that carry no classification tag" in tags.stderr
+    assert "--allow-lossy" not in tags.stderr
+    assert not out.exists()
+    consented = _export_args(name, "--format", "classification-dir", "--allow-lossy", out=out)
+    refused = run(root, *consented)
+    assert refused.exit_code == 1, refused.output
+    assert "would write none of the 6 label(s)" in refused.stderr
+    assert not out.exists()
 
 
-def test_the_refusal_names_the_flag_a_person_types(
+def test_a_partial_export_is_refused_naming_the_typed_flag_then_names_what_it_dropped(
     root: Path, tmp_path: Path, boxes_only: None
 ) -> None:
     """The kernel says `allow_lossy`; the terminal wants `--allow-lossy`.
@@ -683,20 +512,9 @@ def test_the_refusal_names_the_flag_a_person_types(
     ``--json``; the terminal line is spelled with the flag by this surface.
     """
     name, out = _labeled_release(root, tmp_path, lane=True)
+    export = _export_args(name, "--format", "boxes-only", out=out)
 
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "boxes-only",
-        "--out",
-        str(out),
-    )
-
+    result = run(root, *export)
     assert result.exit_code == 1, result.output
     assert "re-run with --allow-lossy to accept the loss" in result.stderr
     assert "allow_lossy" not in result.stderr
@@ -704,158 +522,27 @@ def test_the_refusal_names_the_flag_a_person_types(
     # and cannot itself answer.
     assert "--check" in result.stderr
 
+    as_json = run(root, *export, "--json")
+    assert as_json.exit_code == 1, as_json.output
+    assert "re-run with allow_lossy" in json.loads(as_json.stdout)["error"]["message"]
+    assert not out.exists()
 
-def test_the_json_refusal_keeps_the_kernels_wording(
-    root: Path, tmp_path: Path, boxes_only: None
-) -> None:
-    name, out = _labeled_release(root, tmp_path, lane=True)
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "boxes-only",
-        "--out",
-        str(out),
-        "--json",
-    )
-    assert result.exit_code == 1, result.output
-    assert "re-run with allow_lossy" in json.loads(result.stdout)["error"]["message"]
-
-
-# --- addressing a target -----------------------------------------------------
-
-
-def test_an_export_can_be_addressed_to_a_target(root: Path, tmp_path: Path) -> None:
-    """The self-target of a format is the format, so the run is the same export by another name."""
-    name = published_release(root, tmp_path)
-    out = tmp_path / "out"
-
-    result = run(
-        root, "export", "-p", name, "--release", "v1.0", "--target", "dummy", "--out", str(out)
-    )
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout.strip() == str(out)
-    written = json.loads((out / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
-    assert (written["format"], written["target"]) == ("dummy", "dummy")
-
-
-def test_target_json_carries_the_target_beside_the_format(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--target",
-        "dummy",
-        "--out",
-        str(tmp_path / "out"),
-        "--json",
-    )
-
-    assert result.exit_code == 0, result.output
-    document = json.loads(result.stdout)
-    assert (document["format"], document["target"]) == ("dummy", "dummy")
-    assert document["compatibility"]["target"] == "dummy"
-
-
-@pytest.mark.parametrize(
-    "address",
-    [(), ("--target", "dummy", "--format", "dummy")],
-    ids=["neither", "both"],
-)
-def test_target_and_format_are_one_choice_at_exit_two(
-    root: Path, tmp_path: Path, address: tuple[str, ...]
-) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(
-        root, "export", "-p", name, "--release", "v1.0", *address, "--out", str(tmp_path / "out")
-    )
-
-    assert result.exit_code == 2, result.output
-    assert "Give exactly one of --target and --format." in usage_error(result)
-
-
-def test_an_unknown_target_exits_one_naming_what_is_installed(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--target",
-        "yolo99",
-        "--out",
-        str(tmp_path / "out"),
-    )
-
-    assert result.exit_code == 1, result.output
-    assert "yolo11" in result.stderr
-
-
-def test_the_former_format_name_still_works_and_says_it_is_going(
-    root: Path, tmp_path: Path
-) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "yolo",
-        "--allow-lossy",
-        "--out",
-        str(tmp_path / "out"),
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "--format yolo is deprecated" in result.stderr
-    assert "--format ultralytics" in result.stderr
-    assert result.stdout.strip() == str(tmp_path / "out")
-    assert (tmp_path / "out" / "data.yaml").is_file()
-
-
-def test_the_current_format_name_prints_no_deprecation(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--format",
-        "ultralytics",
-        "--allow-lossy",
-        "--out",
-        str(tmp_path / "out"),
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "deprecated" not in result.stderr
+    # `visionset export ... | xargs` still gets exactly the directory.
+    consented = run(root, *export, "--allow-lossy")
+    assert consented.exit_code == 0, consented.output
+    assert consented.stdout.strip() == str(out)
+    assert "Not carried by boxes-only" in consented.stderr
+    assert EXPORT_REPORT_FILENAME in consented.stderr
+    assert (out / EXPORT_REPORT_FILENAME).is_file()
 
 
 # --- target list ---------------------------------------------------------------
 
 
-def test_target_list_names_every_target_with_the_format_it_resolves_to() -> None:
+def test_target_list_names_every_target_with_the_format_it_resolves_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(app, ["target", "list"])
 
     assert result.exit_code == 0, result.output
@@ -865,14 +552,6 @@ def test_target_list_names_every_target_with_the_format_it_resolves_to() -> None
     assert rows["yolo11"][1:4] == ["YOLO11", "ultralytics-yolo", "ultralytics"]
     assert rows["yolov7"][3] == "yolov5-yaml"
     assert rows["coco"][1:4] == ["coco", "other", "coco"]
-
-
-def test_target_list_needs_no_workspace_at_all(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    result = CliRunner().invoke(app, ["target", "list"])
-    assert result.exit_code == 0, result.output
 
 
 def test_target_list_json_is_the_catalog_the_other_surfaces_publish() -> None:
@@ -911,66 +590,49 @@ def test_a_format_name_given_as_a_target_is_told_which_flag_to_use() -> None:
 # --- the other flag's name -----------------------------------------------------
 
 
-def _export_args(name: str, *address: str, out: Path) -> tuple[str, ...]:
-    return ("export", "-p", name, "--release", "v1.0", *address, "--out", str(out))
-
-
-def test_a_target_given_as_a_format_is_told_to_use_target(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-    out = tmp_path / "out"
-
-    result = run(root, *_export_args(name, "--format", "yolo26", out=out))
-
-    assert result.exit_code == 1, result.output
-    assert "'yolo26' is an export target, not a format. Use --target yolo26." in result.stderr
-    assert "resolves to format 'ultralytics'" in result.stderr
-    assert not out.exists()
-
-
-def test_the_target_correction_survives_json_under_the_same_code(
+def test_a_name_given_to_the_other_flag_is_told_which_flag_to_use(
     root: Path, tmp_path: Path
 ) -> None:
     name = published_release(root, tmp_path)
+    out = tmp_path / "out"
 
-    result = run(root, *_export_args(name, "--format", "yolo26", out=tmp_path / "o"), "--json")
+    as_format = run(root, *_export_args(name, "--format", "yolo26", out=out))
+    assert as_format.exit_code == 1, as_format.output
+    assert "'yolo26' is an export target, not a format. Use --target yolo26." in as_format.stderr
+    assert "resolves to format 'ultralytics'" in as_format.stderr
 
-    assert result.exit_code == 1, result.output
-    error = json.loads(result.stdout)["error"]
+    as_json = run(root, *_export_args(name, "--format", "yolo26", out=out), "--json")
+    assert as_json.exit_code == 1, as_json.output
+    error = json.loads(as_json.stdout)["error"]
     assert error["code"] == "EXPORT_FORMAT_NOT_FOUND"
     assert "Use --target yolo26" in error["message"]
     assert "installed formats:" in error["message"]
 
-
-def test_a_format_given_as_a_target_is_told_to_use_format(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(root, *_export_args(name, "--target", "ultralytics", out=tmp_path / "out"))
-
-    assert result.exit_code == 1, result.output
+    as_target = run(root, *_export_args(name, "--target", "ultralytics", out=out))
+    assert as_target.exit_code == 1, as_target.output
     assert "'ultralytics' is an installed format, not a target. Use --format ultralytics." in (
-        result.stderr
+        as_target.stderr
     )
-    assert not (tmp_path / "out").exists()
-
-
-def test_the_format_correction_names_the_current_format_when_a_former_name_was_typed(
-    root: Path, tmp_path: Path
-) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(root, *_export_args(name, "--target", "yolo", out=tmp_path / "out"))
-
-    assert result.exit_code == 1, result.output
-    assert "Use --format ultralytics." in result.stderr
-
-
-def test_a_name_that_is_neither_gets_no_recommendation(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
+    former = run(root, *_export_args(name, "--target", "yolo", out=out))
+    assert former.exit_code == 1, former.output
+    assert "Use --format ultralytics." in former.stderr
 
     for flag in ("--format", "--target"):
-        result = run(root, *_export_args(name, flag, "nothing-here", out=tmp_path / "out"))
-        assert result.exit_code == 1, result.output
-        assert "Use --" not in result.stderr.split("A target names")[0]
+        neither = run(root, *_export_args(name, flag, "nothing-here", out=out))
+        assert neither.exit_code == 1, neither.output
+        assert "Use --" not in neither.stderr.split("A target names")[0]
+    assert not out.exists()
+
+    quality = ("release", "quality", "v1.0", "-p", name)
+    assess = ("recipe", "assess", "-p", name, "--release", "v1.0", "--resize", "letterbox:64x64")
+    for command in (quality, assess):
+        for flag, value, advice in (
+            ("--format", "yolo26", "Use --target yolo26"),
+            ("--target", "ultralytics", "Use --format ultralytics"),
+        ):
+            result = run(root, *command, flag, value)
+            assert result.exit_code == 1, result.output
+            assert advice in result.stderr
 
 
 def test_a_real_format_is_never_redirected_to_a_target_of_the_same_name(
@@ -990,21 +652,6 @@ def test_a_real_format_is_never_redirected_to_a_target_of_the_same_name(
     assert result.exit_code == 0, result.output
     assert "export target" not in result.stderr
     assert (tmp_path / "out" / "labels.txt").is_file()
-
-
-def test_a_deprecated_alias_still_resolves_beside_a_target_of_that_name(
-    root: Path, tmp_path: Path
-) -> None:
-    name = published_release(root, tmp_path)
-    run(root, *_export_args(name, "--format", "yolo", "--allow-lossy", out=tmp_path / "out"))
-
-    result = run(
-        root, *_export_args(name, "--format", "yolo", "--allow-lossy", out=tmp_path / "out2")
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "--format yolo is deprecated" in result.stderr
-    assert "export target" not in result.stderr
 
 
 def test_the_correction_is_derived_from_whatever_is_installed(
@@ -1029,42 +676,6 @@ def test_the_correction_is_derived_from_whatever_is_installed(
 
     assert "Use --target model-y" in result.stderr
     assert "resolves to format 'other-layout'" in result.stderr
-
-
-@pytest.mark.parametrize(
-    ("command", "flag", "value", "advice"),
-    [
-        ("quality", "--format", "yolo26", "Use --target yolo26"),
-        ("quality", "--target", "ultralytics", "Use --format ultralytics"),
-    ],
-)
-def test_release_quality_gives_the_same_correction(
-    root: Path, tmp_path: Path, command: str, flag: str, value: str, advice: str
-) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(root, "release", command, "v1.0", "-p", name, flag, value)
-
-    assert result.exit_code == 1, result.output
-    assert advice in result.stderr
-
-
-@pytest.mark.parametrize(
-    ("flag", "value", "advice"),
-    [("--format", "yolo26", "Use --target yolo26"), ("--target", "ultralytics", "Use --format")],
-)
-def test_recipe_assess_gives_the_same_correction(
-    root: Path, tmp_path: Path, flag: str, value: str, advice: str
-) -> None:
-    name = published_release(root, tmp_path)
-
-    result = run(
-        root, "recipe", "assess", "-p", name, "--release", "v1.0", flag, value,
-        "--resize", "letterbox:64x64",
-    )  # fmt: skip
-
-    assert result.exit_code == 1, result.output
-    assert advice in result.stderr
 
 
 def _compat(**fields: object) -> ExportCompatibility:

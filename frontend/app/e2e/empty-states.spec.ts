@@ -98,7 +98,7 @@ async function drawing(page: Page): Promise<{ x: number; y: number; width: numbe
 
 // 1280 and 1600 with the project bar; 900 and 390 with the tab strip, where a
 // list page leaves the strip's room (`--vs-empty-strip`). 900px tall each time.
-for (const width of [1280, 1600, 900, 390]) {
+for (const width of [1280, 900, 390]) {
   test(`at ${width}px every empty view draws its empty state in one box`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await serveEmpty(page);

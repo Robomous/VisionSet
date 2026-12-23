@@ -88,41 +88,29 @@ def _usage(world: World) -> dict[str, Any]:
     }
 
 
-def _expected(world: World) -> dict[str, Any]:
+def _expected(world: World, count: int) -> dict[str, Any]:
     return {
         "used_by": {
             "lb": {
-                "export_count": 1,
+                "export_count": count,
                 "release_id": str(world.release_id),
                 "release_tag": TAG,
                 "target": None,
                 "format": "dummy",
             }
         },
-        "rows": [(EXPORT_JOB_TYPE, BackgroundJobState.SUCCEEDED.value)],
+        "rows": [(EXPORT_JOB_TYPE, BackgroundJobState.SUCCEEDED.value)] * count,
     }
 
 
-@pytest.mark.parametrize("door", DOORS)
-def test_one_export_through_any_door_is_one_use_of_its_recipe(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, door: str
+def test_one_export_through_any_door_is_one_more_use_of_its_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world = _world(tmp_path, monkeypatch)
 
-    DOORS[door](world, tmp_path / "out", "lb")
-
-    assert _usage(world) == _expected(world)
-
-
-def test_the_doors_add_up_to_one_use_each(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    world = _world(tmp_path, monkeypatch)
-
-    for index, door in enumerate(DOORS.values()):
-        door(world, tmp_path / f"out-{index}", "lb")
-
-    used = _usage(world)
-    assert used["used_by"]["lb"]["export_count"] == len(DOORS)
-    assert used["rows"] == [(EXPORT_JOB_TYPE, "succeeded")] * len(DOORS)
+    for count, (name, door) in enumerate(DOORS.items(), start=1):
+        door(world, tmp_path / name, "lb")
+        assert _usage(world) == _expected(world, count), name
 
 
 @pytest.mark.parametrize("door", ["cli", "mcp"])

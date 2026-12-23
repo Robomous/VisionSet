@@ -392,9 +392,8 @@ def test_a_name_assigned_twice_is_refused_and_an_annotated_template_is_read(
     assert _run(chain) == []
 
 
-@pytest.mark.parametrize(
-    ("table", "expected"),
-    [
+def test_the_format_mapping_is_total_contiguous_and_above_the_legacy_chain() -> None:
+    for table, expected in [
         ([("a", 41), ("b", 42)], []),
         ([("a", 41), ("b", 43)], ["revision b maps to format 43"]),
         ([("a", 40), ("b", 41)], ["revision a maps to format 40"]),
@@ -402,15 +401,11 @@ def test_a_name_assigned_twice_is_refused_and_an_annotated_template_is_read(
         ([("a", 41)], ["disagree"]),
         ([("a", 41), ("b", 42), ("c", 43)], ["disagree"]),
         ([("b", 41), ("a", 42)], ["not in chain order"]),
-    ],
-)
-def test_the_format_mapping_is_total_contiguous_and_above_the_legacy_chain(
-    table: list[tuple[str, int]], expected: list[str]
-) -> None:
-    problems = cr.check_formats(["a", "b"], table, 40)
-    assert len(problems) >= len(expected)
-    for text in expected:
-        assert any(text in p for p in problems)
+    ]:
+        problems = cr.check_formats(["a", "b"], table, 40)
+        assert len(problems) >= len(expected)
+        for text in expected:
+            assert any(text in p for p in problems)
 
 
 def test_a_table_the_declared_schema_lacks_is_drift(chain: Path) -> None:
@@ -488,23 +483,25 @@ def test_every_reflection_gap_is_named_and_held_by_a_case() -> None:
     assert set(_GAPS) == set(cr.REFLECTION_GAPS)
 
 
-@pytest.mark.parametrize("gap", _GAPS)
-def test_the_stored_text_catches_what_reflection_cannot_see(gap: str, tmp_path: Path) -> None:
-    sql, declared = _GAPS[gap]
-    directory = tmp_path / "chain"
-    directory.mkdir()
-    script = "from alembic import op\nrevision = 'w1'\ndown_revision = None\n\n\n"
-    script += "def upgrade() -> None:\n"
-    for statement in sql.split(";"):
-        script += f"    op.execute({statement!r})\n"
-    (directory / "w1_widget.py").write_text(script, encoding="utf-8")
-    revisions, _ = cr.read_revisions(directory)
-    built, expected = tmp_path / "built.db", tmp_path / "declared.db"
-    cr._build(directory, built, revisions)
-    cr._declare(declared, expected)
-    assert cr.compare_reflected(built, declared) == [], f"reflection now sees {gap}"
-    assert cr.compare_ddl(built, expected), f"{gap} slipped through"
-    assert cr.check_drift(directory, revisions, declared)
+def test_the_stored_text_catches_what_reflection_cannot_see(tmp_path: Path) -> None:
+    for case0, gap in enumerate(_GAPS):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        sql, declared = _GAPS[gap]
+        directory = case_dir / "chain"
+        directory.mkdir()
+        script = "from alembic import op\nrevision = 'w1'\ndown_revision = None\n\n\n"
+        script += "def upgrade() -> None:\n"
+        for statement in sql.split(";"):
+            script += f"    op.execute({statement!r})\n"
+        (directory / "w1_widget.py").write_text(script, encoding="utf-8")
+        revisions, _ = cr.read_revisions(directory)
+        built, expected = case_dir / "built.db", case_dir / "declared.db"
+        cr._build(directory, built, revisions)
+        cr._declare(declared, expected)
+        assert cr.compare_reflected(built, declared) == [], f"reflection now sees {gap}"
+        assert cr.compare_ddl(built, expected), f"{gap} slipped through"
+        assert cr.check_drift(directory, revisions, declared)
 
 
 def test_a_server_default_is_not_a_gap_both_layers_see_it(tmp_path: Path) -> None:

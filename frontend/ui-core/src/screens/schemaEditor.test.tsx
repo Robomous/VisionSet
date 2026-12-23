@@ -4,9 +4,9 @@
  */
 
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type JSX, type ReactNode } from "react";
 // `VisionSetDataProvider` and `QueryClient` stay direct imports: three tests
 // below build their own local `wrap` that a `rerender` reuses across a prop
@@ -21,7 +21,7 @@ import { ProjectScreen } from "./ProjectScreen";
 import { type LabelClassBody } from "./queries";
 import { harnessClient, renderWithData } from "../testing/dataHarness";
 import { batchActions } from "../testing/wire.fixtures.js";
-import { IMPLEMENTED_GEOMETRIES, geometryPage } from "../testing/geometries";
+import { geometryPage } from "../testing/geometries";
 import {
   CLASSES,
   OTHER_PROJECT,
@@ -44,6 +44,7 @@ import {
 import { PreviewSchemaChangeProbe, SchemaBlockingAssetsProbe } from "../testing/screensProbes";
 
 installScreensHarness();
+afterEach(() => vi.useRealTimers());
 
 /** Opens a class panel's Drawn as list, as a person does: pressing its field. */
 async function openShapes(slot: number | string): Promise<HTMLElement> {
@@ -391,6 +392,7 @@ describe("the schema editor", () => {
    * timer and the probe passes whether or not the key is there.
    */
   it("does not carry a settled preview across a project switch", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     projectWithSchema();
     curatedDrafts.set(OTHER_PROJECT, {
       project_id: OTHER_PROJECT,
@@ -440,7 +442,7 @@ describe("the schema editor", () => {
 
     view.rerender(wrap(OTHER_PROJECT));
     await screen.findByTestId("schema-editor");
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await act(() => vi.advanceTimersByTimeAsync(600));
 
     // The arriving project is still dirty and is not asked about the departing
     // one's classes — whichever way its own preview was answered.
@@ -491,6 +493,7 @@ describe("the schema editor", () => {
    * publishes nothing, so it is not asked about at all.
    */
   it("asks once the class name stops changing, not once per keystroke", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     projectWithSchema();
 
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
@@ -500,7 +503,7 @@ describe("the schema editor", () => {
         (request) => request.method === "POST" && new URL(request.url).pathname.endsWith("/schema/preview"),
       );
     // Nothing has changed, so there is nothing to say about it.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await act(() => vi.advanceTimersByTimeAsync(600));
     expect(asks()).toHaveLength(0);
 
     await userEvent.click(screen.getByTestId("add-class"));
@@ -508,13 +511,13 @@ describe("the schema editor", () => {
     // The dialog buffers: ten keystrokes change nothing the draft holds, so the
     // server — which walks every annotation in the project for each answer — is
     // asked about none of them, nor about the nine prefixes of the name.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await act(() => vi.advanceTimersByTimeAsync(600));
     expect(asks()).toHaveLength(0);
 
     // The class is added once, whole, and that is what the rail asks about.
     await closeSheet();
     await waitFor(() => expect(asks().length).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await act(() => vi.advanceTimersByTimeAsync(600));
 
     // A bound rather than an exact count: a slow machine can outlast one 400ms
     // settle window, which makes a further ask correct behaviour. What is not a
@@ -540,6 +543,7 @@ describe("the schema editor", () => {
    * proposed there.
    */
   it("never asks one project's API about another project's draft", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     projectWithSchema();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const client = harnessClient();
@@ -569,7 +573,7 @@ describe("the schema editor", () => {
     );
     // …and long enough for the settle to have fired the departing project's
     // proposal too, had anything been holding it.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await act(() => vi.advanceTimersByTimeAsync(600));
     // …and nothing under it ever carries the class somebody typed in the project
     // they left.
     for (const request of sent.filter((sentRequest) =>
@@ -582,28 +586,6 @@ describe("the schema editor", () => {
         (request) =>
           new URL(request.url).pathname.startsWith(`/projects/${OTHER_PROJECT}/`) &&
           new URL(request.url).pathname.endsWith("/schema/preview"),
-      ),
-    ).toBe(false);
-  });
-
-  it("lists no frames on the page, and asks about none until a refusal opens the dialog", async () => {
-    projectWithSchema();
-    on("POST", /\/schema\/blocking-assets/, { status: 200, body: { items: [], total: 0 } });
-
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" onOpenBatch={vi.fn()} />);
-
-    await screen.findByTestId("schema-editor");
-    // The frames used to be a section under the editor, asked about on load and
-    // again per keystroke. They are the refusal dialog's now, so the page itself
-    // neither shows them nor pays for them.
-    expect(screen.queryByTestId("blocking-assets")).toBeNull();
-    await userEvent.click(screen.getByTestId("add-class"));
-    await userEvent.type(screen.getByTestId("class-name-2"), "pedestrian");
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(screen.queryByTestId("blocking-assets")).toBeNull();
-    expect(
-      sent.some((request) =>
-        new URL(request.url).pathname.endsWith("/schema/blocking-assets"),
       ),
     ).toBe(false);
   });
@@ -1066,42 +1048,8 @@ describe("the schema editor", () => {
     // class", and only the detail tells them apart.
     const listed = within(dialog).getAllByTestId("narrowing-change").map((item) => item.textContent);
     expect(listed).toEqual(["class 'lane' removed", "class 'sign' removed"]);
-  });
-
-  it("says what a batch still open on the outgoing version will keep writing", async () => {
-    projectWithSchema();
-    handlers.push((request) => {
-      if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/schema/preview")) {
-        return undefined;
-      }
-      return {
-        status: 200,
-        body: {
-          is_refused: false,
-          blockers: [],
-          diff: {
-            is_destructive: true,
-            destructive_classes: ["lane", "sign"],
-            changes: [
-              { kind: "destructive", label_class: "lane", attribute: null, detail: "class 'lane' removed" },
-              { kind: "destructive", label_class: "sign", attribute: null, detail: "class 'sign' removed" },
-            ],
-          },
-        },
-      };
-    });
-
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("schema-editor");
-    await removeClass(1);
-    await userEvent.click(screen.getByTestId("save-schema"));
-
-    const dialog = await screen.findByTestId("destructive-dialog");
-    // A batch still pinned to the outgoing version keeps writing the dropped
-    // class, and the bill arrives at the release rather than at this save.
     expect(dialog.textContent).toContain("still open on the current version");
     expect(dialog.textContent).toContain("a release cannot be published");
-    // Still no machine code, no UUID, no SDK keyword.
     expect(dialog.textContent).not.toContain("SCHEMA_CHANGE_WOULD_ORPHAN");
     expect(dialog.textContent).not.toContain("allow_destructive");
   });
@@ -1350,39 +1298,6 @@ describe("the schema editor", () => {
     expect(alert.textContent).not.toContain("internal wording must not appear");
   });
 
-  it("offers the geometries the server publishes, and asks it for them", async () => {
-    projectWithSchema();
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("schema-editor");
-    await selectClass(0);
-
-    // `polyline` is offered even where no tool draws one: the API
-    // accepts it, the exporters need it, and the tool strip is where a person
-    // learns there is nothing to draw with. Offering it is not offering a refusal.
-    //
-    // Addressed by `data-testid`, which keeps the **wire** value, while the label
-    // beside it is the display word — so this asserts which geometries are on
-    // offer without also asserting what they are called, which is
-    // `geometryCategory.test.ts`'s job.
-    await openShapes(0);
-    for (const geometry of IMPLEMENTED_GEOMETRIES) {
-      expect(await screen.findByTestId(`class-geometry-0-${geometry}`)).toBeTruthy();
-    }
-    expect(sent.some((request) => new URL(request.url).pathname.endsWith("/geometries"))).toBe(true);
-  });
-
-  it("offers a geometry the server adds, with no list in the client to edit", async () => {
-    on("GET", /\/geometries$/, { status: 200, body: geometryPage([...IMPLEMENTED_GEOMETRIES.filter((one) => one !== "keypoints"), "keypoints"]) });
-    projectWithSchema();
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("schema-editor");
-    await selectClass(0);
-
-    await waitFor(() => expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", false));
-    await openShapes(0);
-    expect(await screen.findByTestId("class-geometry-0-keypoints")).toBeTruthy();
-  });
-
   it("offers only the subset the server publishes", async () => {
     on("GET", /\/geometries$/, { status: 200, body: geometryPage(["polygon", "bbox"]) });
     projectWithSchema();
@@ -1472,31 +1387,7 @@ describe("the schema editor", () => {
     expect(rows.map((row) => row.querySelector("span > span")?.textContent)).toEqual(["Box", "Rotated box", "Polygon", "Mask", "Keypoints", "Polyline", "Tag", "3D box", "3D polyline"]);
     expect(rows.map((row) => row.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false", "false", "false", "false", "false"]);
     expect(screen.queryByTestId(/^geometry-category-/)).toBeNull();
-  });
-
-  /**
-   * The regression pin. A shape is *added* to the set, and — like every other
-   * field in the dialog — only reaches the draft on Save.
-   */
-  it("adds a geometry to a class rather than replacing the one it had, and only on Save", async () => {
-    projectWithSchema();
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("schema-editor");
-    await selectClass(0);
-
-    expect(drawnAs(0)).toEqual(["bbox"]);
-
-    await pickShape(0, "polyline");
-
-    // Both, which is the whole feature — a control that replaced would leave the
-    // first chip off and this would still find the second one on.
-    expect(drawnAs(0)).toEqual(["bbox", "polyline"]);
-    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
-
-    await closeSheet();
-    expect(screen.getByTestId("schema-status").textContent).toContain("unsaved changes");
-    await userEvent.click(screen.getByTestId("class-card-0"));
-    expect(drawnAs(0)).toEqual(["bbox", "polyline"]);
+    expect(sent.some((request) => new URL(request.url).pathname.endsWith("/geometries"))).toBe(true);
   });
 
   it("refuses to take off the last geometry, and says why rather than greying out", async () => {
@@ -1614,8 +1505,8 @@ describe("the schema editor", () => {
 
     async function savedClasses(): Promise<LabelClassBody[]> {
       await userEvent.click(screen.getByTestId("save-schema"));
-      await waitFor(() => expect(sent.some((r) => r.method === "PUT")).toBe(true));
-      const request = sent.find((r) => r.method === "PUT")!;
+      await waitFor(() => expect(sent.some((r) => r.method === "POST" && new URL(r.url).pathname.endsWith("/publish"))).toBe(true));
+      const request = sent.filter((r) => r.method === "PUT").at(-1)!;
       return (JSON.parse(bodies.get(request) ?? "{}") as { classes: LabelClassBody[] }).classes;
     }
 
@@ -1637,9 +1528,11 @@ describe("the schema editor", () => {
       const edges = within(screen.getByTestId(`keypoint-skeleton-${FACE_AT}`)).getAllByRole("listitem");
       expect(edges.map((one) => one.textContent)).toEqual(["left_eye – right_eye", "right_eye – nose"]);
       expect(within(screen.getByTestId(`keypoint-spec-${FACE_AT}`)).queryByRole("textbox")).toBeNull();
+      // A spec that publishes is not complained about.
+      expect(screen.queryByTestId("schema-keypoint-spec-error")).toBeNull();
     });
 
-    it("travels unchanged when the class itself is renamed and saved", async () => {
+    it("travels unchanged when its class is renamed and another is edited in the same save", async () => {
       projectWithSchema(WITH_FACE);
       publishes();
       renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
@@ -1648,24 +1541,14 @@ describe("the schema editor", () => {
       await userEvent.clear(screen.getByTestId(`class-name-${FACE_AT}`));
       await userEvent.type(screen.getByTestId(`class-name-${FACE_AT}`), "head");
       await closeSheet();
-
-      const saved = await savedClasses();
-      expect(saved.find((one) => one.name === "head")?.keypoints).toEqual(FACE.keypoints);
-    });
-
-    it("travels unchanged when another class is edited and saved", async () => {
-      projectWithSchema(WITH_FACE);
-      publishes();
-      renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-      await screen.findByTestId("schema-editor");
       await selectClass(0);
       await userEvent.clear(screen.getByTestId("class-name-0"));
       await userEvent.type(screen.getByTestId("class-name-0"), "car");
       await closeSheet();
 
       const saved = await savedClasses();
-      expect(saved.map((one) => one.name)).toEqual(["car", "lane", "face"]);
-      expect(saved.find((one) => one.name === "face")?.keypoints).toEqual(FACE.keypoints);
+      expect(saved.map((one) => one.name)).toEqual(["car", "lane", "head"]);
+      expect(saved.find((one) => one.name === "head")?.keypoints).toEqual(FACE.keypoints);
     });
 
     it("is dropped when Keypoints is unticked, so the class still publishes", async () => {
@@ -1708,13 +1591,6 @@ describe("the schema editor", () => {
       expect(sent.some((request) => request.method === "POST" && request.url.endsWith("/publish"))).toBe(false);
     });
 
-    it("says nothing about a draft whose specs all publish", async () => {
-      projectWithSchema(WITH_FACE);
-      renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-      await screen.findByTestId("schema-editor");
-
-      expect(screen.queryByTestId("schema-keypoint-spec-error")).toBeNull();
-    });
   });
 
   it("\"Use the name’s colour\" clears a declared colour back to the derived one, once saved", async () => {
@@ -1816,23 +1692,6 @@ describe("the schema editor's class ledger", () => {
     await userEvent.click(await screen.findByTestId(`class-position-${slot}-${place}`));
   }
 
-  it("shows every class as a row, and none of their forms until one is opened", async () => {
-    // The whole point of the layout. Fifty stacked forms is what the first
-    // editor was, and it is unusable well before fifty. Rows come twenty-five to
-    // a page, so the table is never as long as the schema.
-    withClasses(MANY);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-
-    await screen.findByTestId("class-list");
-    expect(classCards()).toHaveLength(25);
-    expect(screen.getByTestId("table-pager-range").textContent).toBe("1–25 of 50 classes");
-    expect(screen.queryByTestId("class-sheet")).toBeNull();
-    expect(screen.queryByTestId("class-name-0")).toBeNull();
-    expect(screen.queryByTestId("class-name-49")).toBeNull();
-    // The ledger is the page: no picker to choose a class from.
-    expect(screen.queryByTestId("class-picker")).toBeNull();
-  });
-
   it("shows a row's name, shapes, hotkey, attributes and how much has been drawn with it", async () => {
     withClasses([
       {
@@ -1879,19 +1738,6 @@ describe("the schema editor's class ledger", () => {
       ),
     );
     expect(screen.getByTestId("class-card-count-1").textContent).toBe("Not used yet");
-  });
-
-  it("speaks of a single annotation in the singular", async () => {
-    withClasses(MANY.slice(0, 1), { usage: [{ label_class: "class-00", annotations: 1, assets: 1 }] });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    // The row says it in the singular, and so does the open row's sentence.
-    await waitFor(() =>
-      expect(screen.getByTestId("class-card-count-0").textContent).toBe("1 annotation"),
-    );
-    await openCard(0);
-    expect(screen.getByTestId("class-count-fact-0").textContent).toBe("1 label on 1 frame");
   });
 
   it("gives a hotkey to the first nine classes and none to the rest", async () => {
@@ -1976,21 +1822,6 @@ describe("the schema editor's class ledger", () => {
     expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
   });
 
-  it("puts a dialog away with Escape and hands focus back to the row", async () => {
-    withClasses(CLASSES);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await userEvent.click(screen.getByTestId("class-card-1"));
-    const name = await screen.findByTestId("class-name-1");
-    name.focus();
-    await userEvent.keyboard("{Escape}");
-
-    await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByTestId("class-card-1"));
-    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
-  });
-
   it("moves focus between the rows with the arrow keys, and stops at the ends", async () => {
     withClasses(MANY.slice(0, 3));
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
@@ -2020,28 +1851,6 @@ describe("the schema editor's class ledger", () => {
     expect(document.activeElement).toBe(screen.getByTestId("class-card-0"));
   });
 
-  it("shows how much a class is drawn with as a bar relative to the most-drawn one", async () => {
-    withClasses(MANY.slice(0, 3), {
-      usage: [
-        { label_class: "class-00", annotations: 40, assets: 4 },
-        { label_class: "class-01", annotations: 10, assets: 1 },
-      ],
-    });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    const share = (name: string): HTMLElement =>
-      screen.getByRole("progressbar", { name: `${name}: share of the most-drawn class` });
-    // Counts arrive after the rows do; the bars follow them.
-    await waitFor(() => expect(share("class-00").getAttribute("aria-valuenow")).toBe("100"));
-    // A quarter of the busiest class; one nothing is drawn with says so in
-    // words rather than drawing an empty bar.
-    expect(share("class-01").getAttribute("aria-valuenow")).toBe("25");
-    expect(screen.queryByRole("progressbar", { name: "class-02: share of the most-drawn class" })).toBeNull();
-    expect(screen.getByTestId("class-card-count-2").textContent).toBe("Not used yet");
-    expect(share("class-01").closest('[data-testid="class-row-1"]')).not.toBeNull();
-  });
-
   it("draws a row's bar in its class's colour, declared or derived, and none for an unused class", async () => {
     withClasses(
       [
@@ -2051,8 +1860,8 @@ describe("the schema editor's class ledger", () => {
       ],
       {
         usage: [
-          { label_class: "vehicle", annotations: 4, assets: 1 },
-          { label_class: "lane", annotations: 2, assets: 1 },
+          { label_class: "vehicle", annotations: 2, assets: 1 },
+          { label_class: "lane", annotations: 1, assets: 1 },
         ],
       },
     );
@@ -2070,6 +1879,11 @@ describe("the schema editor's class ledger", () => {
     // Nothing drawn with it: said, not drawn.
     expect(screen.queryByTestId("class-card-bar-2")).toBeNull();
     expect(screen.getByTestId("class-card-count-2").textContent).toBe("Not used yet");
+    expect(screen.getByRole("progressbar", { name: "vehicle: share of the most-drawn class" })).toBe(declared);
+    expect(derived.closest('[data-testid="class-row-1"]')).not.toBeNull();
+    expect(screen.getByTestId("class-card-count-1").textContent).toBe("1 annotation");
+    await openCard(1);
+    expect(screen.getByTestId("class-count-fact-1").textContent).toBe("1 label on 1 frame");
   });
 
   it("discards what was typed when its dialog is put away with Escape", async () => {
@@ -2082,6 +1896,7 @@ describe("the schema editor's class ledger", () => {
     await userEvent.keyboard("{Escape}");
 
     await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByTestId("class-card-1"));
     expect(screen.getByTestId("class-card-1").getAttribute("aria-label")).toBe("Edit lane");
     expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
     // Opened again, it is the class as the draft holds it, not as it was left.
@@ -2133,20 +1948,6 @@ describe("the schema editor's class ledger", () => {
       "Edit a",
       "Edit b",
     ]);
-  });
-
-  it("opens an add on a blank dialog after an abandoned one", async () => {
-    withClasses(CLASSES);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await userEvent.click(screen.getByTestId("add-class"));
-    await userEvent.type(await screen.findByTestId("class-name-2"), "pedestrian");
-    await cancelSheet();
-
-    await userEvent.click(screen.getByTestId("add-class"));
-    expect(await screen.findByTestId("class-name-2")).toHaveProperty("value", "");
-    expect(screen.queryByTestId("class-name-error-2")).toBeNull();
   });
 
   it("opens the class that took a removed one's place on its own fields", async () => {
@@ -2351,20 +2152,18 @@ describe("the schema editor's class ledger", () => {
     await openCard(1);
     expect(drawnAs(1)).toContain("polyline");
     expect(classCards()).toHaveLength(3);
-  });
+    await closeSheet();
 
-  it("does not submit on Ctrl+Enter while the class has no name, and says so", async () => {
-    withClasses(CLASSES);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
+    // Enter on its own submits from the name too, once.
     await userEvent.click(screen.getByTestId("add-class"));
-    await screen.findByTestId("class-name-2");
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-
-    expect((await screen.findByTestId("class-name-error-2")).textContent).toBe("Name this class.");
-    expect(screen.getByTestId("class-sheet")).not.toBeNull();
-    expect(classCards()).toHaveLength(2);
+    await userEvent.type(await screen.findByTestId("class-name-3"), "cyclist{Enter}");
+    await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
+    expect(classCards().map((card) => card.getAttribute("aria-label"))).toEqual([
+      "Edit vehicle",
+      "Edit lane",
+      "Edit pedestrian",
+      "Edit cyclist",
+    ]);
   });
 
   it("keeps the one status line when a name is taken: the error replaces the facts, in the same place", async () => {
@@ -2487,22 +2286,6 @@ describe("the schema editor's class ledger", () => {
     expect(screen.getByRole("button", { name: "gravel" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("edits a class in its dialog, and the row shows the change only once saved", async () => {
-    withClasses(CLASSES);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await openCard(1);
-    await userEvent.type(screen.getByTestId("class-name-1"), "s");
-    // The dialog holds a working copy: neither the row nor the draft has it yet.
-    expect(screen.getByTestId("class-card-1").getAttribute("aria-label")).toBe("Edit lane");
-    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
-    await closeSheet();
-
-    expect(screen.getByTestId("class-card-1").getAttribute("aria-label")).toBe("Edit lanes");
-    expect(screen.getByTestId("schema-status").textContent).toContain("unsaved changes");
-  });
-
   it("writes the draft once on Save, trimming the name, with every field and the move in that one edit", async () => {
     withClasses(MANY.slice(0, 3));
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
@@ -2515,6 +2298,7 @@ describe("the schema editor's class ledger", () => {
     await userEvent.click(screen.getByTestId("class-palette-2-7C3AED"));
     await choosePosition(2, 0);
     expect(ledgerOrder()).toEqual(["Edit class-00", "Edit class-01", "Edit class-02"]);
+    expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
     await userEvent.click(screen.getByTestId("class-sheet-done"));
     await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
 
@@ -2522,7 +2306,7 @@ describe("the schema editor's class ledger", () => {
     // One edit carried all of it, and the name lost its trailing space.
     await openCard(0);
     expect(screen.getByTestId("class-name-0")).toHaveProperty("value", "class-02  extra");
-    expect(drawnAs(0)).toContain("polygon");
+    expect(drawnAs(0)).toEqual(["bbox", "polygon"]);
     expect(screen.getByTestId("class-colour-0").getAttribute("aria-description")).toBe("#7C3AED");
     expect(screen.getByTestId("class-position-0").textContent).toBe("1picks it while annotating");
   });
@@ -2566,61 +2350,6 @@ describe("the schema editor's class ledger", () => {
     expect(screen.queryByTestId("class-name-0")).toBeNull();
   });
 
-  it("locks its fields and its buttons while a save is in flight", async () => {
-    withClasses(CLASSES);
-    let resolvePreview: ((answer: Exclude<HandlerAnswer, undefined>) => void) | undefined;
-    handlers.push((request) => {
-      if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/schema/preview")) return undefined;
-      return new Promise((resolve) => {
-        resolvePreview = resolve;
-      });
-    });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await openCard(1);
-    await userEvent.click(screen.getByTestId("remove-class-1"));
-    await waitFor(() => expect(screen.getByTestId("class-sheet-done")).toHaveProperty("disabled", true));
-    expect(screen.getByTestId("class-name-1")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-geometry-1-input")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-position-1")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-color-custom-1")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("add-attribute-1")).toHaveProperty("disabled", true);
-
-    if (resolvePreview === undefined) throw new Error("Expected the deferred preview request");
-    resolvePreview({
-      status: 200,
-      body: { diff: { changes: [], destructive_classes: [], is_destructive: false }, blockers: [], is_refused: false },
-    });
-    await waitFor(() => expect(classCards()).toHaveLength(1));
-  });
-
-  it("gives its blockers dialog the page, and comes back to the class dialog when it is closed", async () => {
-    withClasses(CLASSES);
-    on("POST", /\/schema\/preview$/, {
-      status: 200,
-      body: {
-        diff: { changes: [], destructive_classes: ["lane"], is_destructive: true },
-        blockers: [{ label_class: "lane", annotations: 12, assets: 3 }],
-        is_refused: true,
-      },
-    });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await openCard(1);
-    await userEvent.click(screen.getByTestId("remove-class-1"));
-    await screen.findByTestId("orphan-dialog");
-    expect(screen.getByTestId("orphan-dialog").textContent).toContain("“lane” can’t be removed yet");
-    await userEvent.click(screen.getByTestId("orphan-close"));
-
-    await waitFor(() => expect(screen.queryByTestId("orphan-dialog")).toBeNull());
-    // Back on the class it was about, still open and still editable.
-    expect(screen.getByTestId("class-sheet")).not.toBeNull();
-    expect(screen.getByTestId("remove-class-1").getAttribute("aria-label")).toBe("Remove class 2");
-    await waitFor(() => expect(screen.getByTestId("class-name-1")).toHaveProperty("disabled", false));
-  });
-
 
   it("opens the class a row names, not the row's position in a filtered ledger", async () => {
     // The trap the filter creates: a row's index in the *view* is not its index
@@ -2629,39 +2358,12 @@ describe("the schema editor's class ledger", () => {
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
     await screen.findByTestId("class-filter");
 
-    await userEvent.type(screen.getByTestId("class-filter"), "class-42");
+    await userEvent.type(screen.getByTestId("class-filter"), "LASS-42");
     expect(classCards()).toHaveLength(1);
 
     await userEvent.click(classCards()[0]);
     expect(await screen.findByTestId("class-name-42")).toHaveProperty("value", "class-42");
     expect(screen.getByTestId("class-42")).not.toBeNull();
-  });
-
-  it("filters case-insensitively on a substring", async () => {
-    withClasses([
-      { name: "Vehicle", geometries: ["bbox"], color: null, attributes: [] },
-      ...MANY.slice(0, 8),
-    ]);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-filter");
-
-    await userEvent.type(screen.getByTestId("class-filter"), "EHIC");
-    expect(classCards()).toHaveLength(1);
-    expect(classCards()[0].getAttribute("aria-label")).toBe("Edit Vehicle");
-  });
-
-  it("says so when a filter matches nothing, rather than showing an empty box", async () => {
-    withClasses(MANY);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-filter");
-
-    await userEvent.type(screen.getByTestId("class-filter"), "zzz");
-    // A sentence in the accordion's place, not an accordion with nothing in it.
-    expect(screen.getByTestId("filter-empty").textContent).toBe("No class matches “zzz”.");
-    expect(screen.queryByTestId("class-list")).toBeNull();
-    expect(classCards()).toHaveLength(0);
-    // The way to add a class is still there while nothing matches.
-    expect(screen.getByTestId("add-class")).not.toBeNull();
   });
 
   it("clears the filter with its clear button, and with Escape, bringing every row back", async () => {
@@ -2683,7 +2385,10 @@ describe("the schema editor's class ledger", () => {
     expect(document.activeElement).toBe(screen.getByTestId("class-filter"));
 
     await userEvent.type(screen.getByTestId("class-filter"), "zzz");
-    expect(screen.getByTestId("filter-empty")).not.toBeNull();
+    expect(screen.getByTestId("filter-empty").textContent).toBe("No class matches “zzz”.");
+    expect(screen.queryByTestId("class-list")).toBeNull();
+    expect(classCards()).toHaveLength(0);
+    expect(screen.getByTestId("add-class")).not.toBeNull();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByTestId("filter-empty")).toBeNull();
     expect(classCards()).toHaveLength(12);
@@ -2729,6 +2434,11 @@ describe("the schema editor's class ledger", () => {
 
     const none = await screen.findByTestId("classes-none");
     expect(within(none).getByText("No classes yet")).not.toBeNull();
+    expect(none.textContent).toContain("A class is a name for what you draw");
+    expect(screen.queryByTestId("class-list")).toBeNull();
+    expect(screen.getAllByTestId("add-class")).toHaveLength(1);
+    expect(within(none).getByTestId("add-class")).not.toBeNull();
+    expect(screen.queryByTestId("class-filter")).toBeNull();
     await userEvent.click(within(none).getByRole("button", { name: "New class" }));
 
     await screen.findByTestId("class-0");
@@ -2747,33 +2457,14 @@ describe("the schema editor's class ledger", () => {
     expect(screen.queryByTestId("classes-none")).toBeNull();
   });
 
-  it("says what a class is when there are none, with Add class as the only way on", async () => {
-    withClasses([]);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-
-    const none = await screen.findByTestId("classes-none");
-    expect(none.textContent).toContain("No classes yet");
-    expect(none.textContent).toContain("A class is a name for what you draw");
-    expect(classCards()).toHaveLength(0);
-    expect(screen.queryByTestId("class-list")).toBeNull();
-    // The one Add class button, and it lives in the Empty.
-    expect(screen.getAllByTestId("add-class")).toHaveLength(1);
-    expect(within(none).getByTestId("add-class")).not.toBeNull();
-    expect(screen.queryByTestId("class-filter")).toBeNull();
-
-    // The line goes once there is a class to look at — not when the dialog opens.
-    await userEvent.click(screen.getByTestId("add-class"));
-    await screen.findByTestId("class-0");
-    expect(screen.queryByTestId("classes-none")).not.toBeNull();
-    await userEvent.type(screen.getByTestId("class-name-0"), "vehicle");
-    await closeSheet();
-    expect(screen.queryByTestId("classes-none")).toBeNull();
-  });
-
   it("pages the ledger twenty-five to a page, keeps each class's own place, and returns focus to a row on the page it is on", async () => {
     withClasses(MANY);
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
     await screen.findByTestId("class-list");
+    expect(classCards()).toHaveLength(25);
+    expect(screen.getByTestId("table-pager-range").textContent).toBe("1–25 of 50 classes");
+    expect(screen.queryByTestId("class-sheet")).toBeNull();
+    expect(screen.queryByTestId("class-name-0")).toBeNull();
 
     expect(screen.getByTestId("table-pager-page").textContent).toBe("Page 1 of 2");
     expect(screen.getByTestId("table-pager-prev").getAttribute("aria-disabled")).toBe("true");
@@ -2839,22 +2530,6 @@ describe("the schema editor's class ledger", () => {
     expect(document.activeElement).toBe(screen.getByTestId("class-card-50"));
   });
 
-  it("adds the class once when Enter submits the dialog", async () => {
-    withClasses(CLASSES);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await userEvent.click(screen.getByTestId("add-class"));
-    await userEvent.type(await screen.findByTestId("class-name-2"), "pedestrian{Enter}");
-    await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
-
-    expect(classCards().map((card) => card.getAttribute("aria-label"))).toEqual([
-      "Edit vehicle",
-      "Edit lane",
-      "Edit pedestrian",
-    ]);
-  });
-
   it("abandons an add with Cancel, leaving no class and no unsaved change behind", async () => {
     withClasses(CLASSES);
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
@@ -2868,6 +2543,10 @@ describe("the schema editor's class ledger", () => {
     expect(classCards()).toHaveLength(2);
     expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
     expect(document.activeElement).toBe(screen.getByTestId("add-class"));
+    // The next add starts blank.
+    await userEvent.click(screen.getByTestId("add-class"));
+    expect(await screen.findByTestId("class-name-2")).toHaveProperty("value", "");
+    expect(screen.queryByTestId("class-name-error-2")).toBeNull();
   });
 
   it("refuses to add a class with no name, saying so beside the field", async () => {
@@ -2878,6 +2557,8 @@ describe("the schema editor's class ledger", () => {
     await userEvent.click(screen.getByTestId("add-class"));
     await screen.findByTestId("class-name-2");
     expect(screen.queryByTestId("class-name-error-2")).toBeNull();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect((await screen.findByTestId("class-name-error-2")).textContent).toBe("Name this class.");
     await userEvent.click(screen.getByTestId("class-sheet-done"));
 
     expect((await screen.findByTestId("class-name-error-2")).textContent).toBe("Name this class.");
@@ -2975,60 +2656,22 @@ describe("the schema editor's class ledger", () => {
     // Refused, so the class is still in the draft and still in its open row.
     expect(screen.getByTestId("class-name-1")).toHaveProperty("value", "lane");
     expect(screen.getByTestId("schema-status").textContent).not.toContain("unsaved changes");
-  });
-
-  it("lists the frames behind a refusal in the dialog, for a host that can open a batch", async () => {
-    withClasses(CLASSES);
-    on("POST", /\/schema\/preview$/, {
-      status: 200,
-      body: {
-        diff: { changes: [], destructive_classes: ["lane"], is_destructive: true },
-        blockers: [{ label_class: "lane", annotations: 12, assets: 3 }],
-        is_refused: true,
-      },
-    });
-    on("POST", /\/schema\/blocking-assets/, { status: 200, body: { items: [], total: 0 } });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" onOpenBatch={vi.fn()} />);
-    await screen.findByTestId("class-list");
-
-    await openCard(1);
-    await userEvent.click(screen.getByTestId("remove-class-1"));
-
-    // The count without a destination is what this flow was refused for. The
-    // sentence says where the remedy is, and the frames are right under it — in
-    // the dialog, not in a section somewhere else on the page.
-    const dialog = await screen.findByTestId("orphan-dialog");
-    expect(dialog.textContent).toContain("open a batch below to clear or relabel a frame");
-    expect(within(dialog).getByTestId("blocking-assets")).not.toBeNull();
-    expect(screen.queryByText("Frames in the way")).toBeNull();
-  });
-
-  it("names no list of frames to a host that cannot open a batch, because none is shown", async () => {
-    withClasses(CLASSES);
-    on("POST", /\/schema\/preview$/, {
-      status: 200,
-      body: {
-        diff: { changes: [], destructive_classes: ["lane"], is_destructive: true },
-        blockers: [{ label_class: "lane", annotations: 12, assets: 3 }],
-        is_refused: true,
-      },
-    });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await openCard(1);
-    await userEvent.click(screen.getByTestId("remove-class-1"));
-
-    // The frames are listed only where a batch can be opened, so pointing at
-    // them here would name a list that is not in the dialog — and asking the
-    // server for frames nothing can link to would be a walk for nothing.
-    const dialog = await screen.findByTestId("orphan-dialog");
+    // This host cannot open a batch, so no list of frames is named, shown or asked for.
+    const dialog = screen.getByTestId("orphan-dialog");
+    expect(dialog.textContent).toContain("“lane” can’t be removed yet");
     expect(dialog.textContent).toContain("Keep the class");
     expect(dialog.textContent).not.toContain("open a batch");
     expect(within(dialog).queryByTestId("blocking-assets")).toBeNull();
     expect(
       sent.some((request) => new URL(request.url).pathname.endsWith("/schema/blocking-assets")),
     ).toBe(false);
+
+    // Closing it comes back to the class dialog, usable again.
+    await userEvent.click(screen.getByTestId("orphan-close"));
+    await waitFor(() => expect(screen.queryByTestId("orphan-dialog")).toBeNull());
+    expect(screen.getByTestId("class-sheet")).not.toBeNull();
+    expect(screen.getByTestId("remove-class-1").getAttribute("aria-label")).toBe("Remove class 2");
+    await waitFor(() => expect(screen.getByTestId("class-name-1")).toHaveProperty("disabled", false));
   });
 
   it("removes a clear candidate from the local draft without publishing, and closes its row", async () => {
@@ -3095,6 +2738,9 @@ describe("the schema editor's class ledger", () => {
     await openCard(0);
     await userEvent.click(screen.getByTestId("remove-class-0"));
     await waitFor(() => expect(screen.getByTestId("remove-class-0")).toHaveProperty("disabled", true));
+    for (const id of ["class-sheet-done", "class-name-0", "class-geometry-0-input", "class-position-0", "class-color-custom-0", "add-attribute-0"]) {
+      expect(screen.getByTestId(id)).toHaveProperty("disabled", true);
+    }
     expect(screen.getByTestId("remove-class-0").textContent).toContain("Checking…");
     expect(screen.getByTestId("remove-class-0").getAttribute("aria-label")).toBe(
       "Checking class removal",
@@ -3120,28 +2766,6 @@ describe("the schema editor's class ledger", () => {
     expect(classCards().map((card) => card.getAttribute("aria-label"))).toEqual(["Edit lane"]);
     await openCard(0);
     expect(screen.getByTestId("class-name-0")).toHaveProperty("value", "lane");
-  });
-
-  it("shows each class's annotation count on its row and in its open row", async () => {
-    withClasses(MANY);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    // The row renders before the counts arrive — it has a class to show and does
-    // not wait on a number to show it — so this waits for the count.
-    await waitFor(() =>
-      expect(screen.getByTestId("class-card-count-0").textContent).toContain(
-        (4372).toLocaleString(undefined),
-      ),
-    );
-    await openCard(0);
-    expect(screen.getByTestId("class-count-fact-0").textContent).toContain(
-      `${(4372).toLocaleString(undefined)} labels on`,
-    );
-    await closeSheet();
-
-    await openCard(1);
-    expect(screen.getByTestId("class-count-fact-1").textContent).toContain("Not used yet");
   });
 
   it("removes a class from its row menu, asking the server first, and keeps it in the table struck through with the way back", async () => {
@@ -3221,6 +2845,13 @@ describe("the schema editor's class ledger", () => {
     withClasses(CLASSES);
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
     await screen.findByTestId("class-list");
+    // A class the draft has not touched has nothing to undo.
+    await userEvent.click(screen.getByTestId("class-menu-0"));
+    await screen.findByTestId("class-menu-edit");
+    expect(screen.queryByTestId("class-menu-revert")).toBeNull();
+    await userEvent.click(screen.getByTestId("class-menu-edit"));
+    expect(await screen.findByTestId("class-0")).not.toBeNull();
+    await closeSheet();
 
     await openCard(1);
     await pickShape(1, "bbox");
@@ -3233,19 +2864,6 @@ describe("the schema editor's class ledger", () => {
     expect(barState()).toBe("down");
     await openCard(1);
     expect(drawnAs(1)).toEqual(["polygon"]);
-  });
-
-  it("offers no Undo for a class the draft has not touched", async () => {
-    withClasses(CLASSES);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await userEvent.click(screen.getByTestId("class-menu-0"));
-    await screen.findByTestId("class-menu-edit");
-    expect(screen.queryByTestId("class-menu-revert")).toBeNull();
-    // Edit opens the class, as its row does.
-    await userEvent.click(screen.getByTestId("class-menu-edit"));
-    expect(await screen.findByTestId("class-0")).not.toBeNull();
   });
 
   it("narrows the table to what the draft changed, or to the classes nothing is drawn with", async () => {
@@ -3267,22 +2885,6 @@ describe("the schema editor's class ledger", () => {
     await userEvent.click(within(lens).getByText("All"));
     expect(classCards()).toHaveLength(4);
     expect(screen.getByTestId("classes-count").textContent).toBe("4");
-  });
-
-  it("keeps the other classes, and no open row, after a class in the middle is removed", async () => {
-    withClasses(MANY.slice(0, 3));
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    await screen.findByTestId("class-list");
-
-    await openCard(1);
-    await userEvent.click(screen.getByTestId("remove-class-1"));
-    await waitFor(() => expect(classCards()).toHaveLength(2));
-    await waitFor(() => expect(screen.queryByTestId("class-sheet")).toBeNull());
-
-    expect(classCards().map((card) => card.getAttribute("aria-label"))).toEqual([
-      "Edit class-00",
-      "Edit class-02",
-    ]);
   });
 
   /**

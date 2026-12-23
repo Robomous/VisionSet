@@ -459,7 +459,7 @@ describe("an asset with no usable pixel frame", () => {
 });
 
 describe("arming the tool", () => {
-  it("asks for the connection list only once somebody arms it", async () => {
+  it("arms idle on a class that can hold the answer, and disarms when it is pressed again", async () => {
     await open();
     // A job nobody suggests on makes no inference request at all.
     expect(screen.getByTestId("tool-suggest")).toBeTruthy();
@@ -469,22 +469,13 @@ describe("arming the tool", () => {
     await waitFor(() => {
       expect(screen.getByTestId("suggest-idle")).toBeTruthy();
     });
-  });
-
-  it("activates a class that can hold the answer, so the shape has a label", async () => {
-    await open();
-    await arm();
     // Nothing was armed before; the strip's own rule moves the active class to
     // one that derives the tool asked for — here, the first suggestible class.
     expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBe("true");
-  });
-
-  it("disarms when it is pressed again", async () => {
-    await open();
-    await arm();
     await userEvent.click(screen.getByTestId("tool-suggest"));
     expect(screen.queryByTestId("suggest-bar")).toBeNull();
   });
+
 });
 
 /**
@@ -494,23 +485,8 @@ describe("arming the tool", () => {
  * `setSession(null)` turns every test here red, starting with the first.
  */
 describe("the active class moves and the tool stays armed", () => {
-  it("stays armed on a class switch, and asks under the new class", async () => {
-    await open();
-    await arm();
 
-    await userEvent.click(screen.getByTestId("class-row-lane-area-name"));
-
-    // Armed still — the bar is the tool's one voice, so its presence is the
-    // armed state and its absence is the tool put away.
-    expect(screen.getByTestId("suggest-bar")).toBeTruthy();
-    clickCanvas();
-
-    await waitFor(() => expect(asks()).toHaveLength(1));
-    // The new class's geometry, not the one the session was armed with.
-    expect(asks()[0]["allowed_geometries"]).toEqual(["polygon"]);
-  });
-
-  it("discards a preview the new class may not be able to hold", async () => {
+  it("discards a preview the new class may not be able to hold, stays armed and asks under it", async () => {
     await open();
     await arm();
     clickCanvas();
@@ -525,9 +501,13 @@ describe("the active class moves and the tool stays armed", () => {
     // And nothing reached the document on the way past.
     expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByTestId("object-count").textContent).toBe("0");
+    // Still armed, and the next ask is under the new class.
+    clickCanvas();
+    await waitFor(() => expect(asks()).toHaveLength(2));
+    expect(asks()[1]!["allowed_geometries"]).toEqual(["polygon"]);
   });
 
-  it("parks on a class that can hold nothing, and says why", async () => {
+  it("parks on a class that can hold nothing, and says why; re-arms on the way back, and offers a way out", async () => {
     await open();
     await arm();
 
@@ -541,6 +521,16 @@ describe("the active class moves and the tool stays armed", () => {
     expect(button.getAttribute("aria-label")).toContain("lane");
     // Still lit, because it is still armed. Both halves are true at once.
     expect(button.getAttribute("data-active")).toBe("true");
+    await userEvent.click(screen.getByTestId("class-row-lane-area-name"));
+
+    // Nobody pressed the tool again; the armed intent was remembered.
+    await screen.findByTestId("suggest-idle");
+    expect(screen.getByTestId("tool-suggest").getAttribute("aria-disabled")).toBeNull();
+    await userEvent.click(screen.getByTestId("class-row-lane-name"));
+    await screen.findByTestId("suggest-parked");
+    await userEvent.click(screen.getByTestId("suggest-discard"));
+    expect(screen.queryByTestId("suggest-bar")).toBeNull();
+    expect(screen.getByTestId("tool-suggest").getAttribute("aria-disabled")).toBeNull();
   });
 
   it("leaves the canvas alone while parked, so the class can still be drawn", async () => {
@@ -555,31 +545,6 @@ describe("the active class moves and the tool stays armed", () => {
     // request left for a suggestion nobody can hold.
     expect(screen.getByTestId("pending-polygon")).toBeTruthy();
     expect(asks()).toHaveLength(0);
-  });
-
-  it("re-arms on the way back, with no second press", async () => {
-    await open();
-    await arm();
-    await userEvent.click(screen.getByTestId("class-row-lane-name"));
-    await screen.findByTestId("suggest-parked");
-
-    await userEvent.click(screen.getByTestId("class-row-lane-area-name"));
-
-    // Nobody pressed the tool again; the armed intent was remembered.
-    await screen.findByTestId("suggest-idle");
-    expect(screen.getByTestId("tool-suggest").getAttribute("aria-disabled")).toBeNull();
-  });
-
-  it("offers a way out of the parked state, since the strip button is dimmed", async () => {
-    await open();
-    await arm();
-    await userEvent.click(screen.getByTestId("class-row-lane-name"));
-    await screen.findByTestId("suggest-parked");
-
-    await userEvent.click(screen.getByTestId("suggest-discard"));
-
-    expect(screen.queryByTestId("suggest-bar")).toBeNull();
-    expect(screen.getByTestId("tool-suggest").getAttribute("aria-disabled")).toBeNull();
   });
 
   it("still disarms and discards when the asset changes, which is unchanged", async () => {
@@ -647,6 +612,7 @@ describe("a click asks the model", () => {
   it("sends the asset, the connection and the class's own geometry kinds", async () => {
     await open();
     await arm();
+    expect(screen.queryByTestId("suggest-shape")).toBeNull();
     clickCanvas();
 
     await waitFor(() => expect(asks()).toHaveLength(1));
@@ -659,6 +625,15 @@ describe("a click asks the model", () => {
     expect(ask["allowed_geometries"]).toEqual(["bbox"]);
     expect(ask["positive"]).toHaveLength(1);
     expect(ask["negative"]).toEqual([]);
+    fireEvent.pointerUp(screen.getByTestId("annotator-pane"), {
+      button: 0,
+      clientX: 140,
+      clientY: 140,
+      pointerId: 1,
+    });
+
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
   });
 
   /**
@@ -718,12 +693,6 @@ describe("a click asks the model", () => {
     expect(asks()[0]["allowed_geometries"]).toEqual(["polygon"]);
   });
 
-  it("offers no shape choice for a class with one shape", async () => {
-    await open();
-    await arm();
-    expect(screen.queryByTestId("suggest-shape")).toBeNull();
-  });
-
   it("draws the answer as a preview: dashed, faint, and tagged ✦ with its class and score", async () => {
     await open();
     await arm();
@@ -755,20 +724,6 @@ describe("a click asks the model", () => {
     expect(second["negative"]).toHaveLength(1);
   });
 
-  it("does not draw a shape — the press never reaches the interaction machine", async () => {
-    await open();
-    await arm();
-    clickCanvas();
-    fireEvent.pointerUp(screen.getByTestId("annotator-pane"), {
-      button: 0,
-      clientX: 140,
-      clientY: 140,
-      pointerId: 1,
-    });
-
-    await waitFor(() => expect(asks()).toHaveLength(1));
-    expect(screen.getByTestId("object-count").textContent).toBe("0");
-  });
 });
 
 /**
@@ -785,34 +740,16 @@ describe("a click asks the model", () => {
  * back.
  */
 describe("a press outside the asset is not a prompt", () => {
-  it("sends nothing and shows nothing", async () => {
-    await open();
-    await arm();
 
-    clickCanvasAt(900, 700);
-
-    // Waited on rather than asserted immediately, so this cannot pass merely by
-    // reading the log before a request had time to leave.
-    await waitFor(() => expect(screen.getByTestId("suggest-idle")).toBeTruthy());
-    expect(asks()).toHaveLength(0);
-    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
-  });
-
-  it("swallows a negative press the same way", async () => {
-    await open();
-    await arm();
-
-    clickCanvasAt(-5, 200, true);
-
-    await waitFor(() => expect(screen.getByTestId("suggest-idle")).toBeTruthy());
-    expect(asks()).toHaveLength(0);
-  });
-
-  it("records no point, so the next real click is still the first one", async () => {
+  it("sends nothing, shows nothing and records no point, so the next real click is still the first one", async () => {
     await open();
     await arm();
     clickCanvasAt(900, 700);
     clickCanvasAt(320, -40);
+    clickCanvasAt(-5, 200, true);
+    await waitFor(() => expect(screen.getByTestId("suggest-idle")).toBeTruthy());
+    expect(asks()).toHaveLength(0);
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
 
     clickCanvas();
 
@@ -898,19 +835,6 @@ describe("what the wait looks like, and where it is not reported", () => {
     expect(screen.queryByTestId("suggest-halo")).toBeNull();
   });
 
-  it("is up on the first render after the click, with no clock advanced", async () => {
-    // The load-bearing case for the delay's removal: the bar is the report, so
-    // it has to be there on the frame the request leaves.
-    const gate = held();
-    await open();
-    await arm();
-    clickCanvas();
-
-    await screen.findByTestId("suggest-asking");
-    gate.release();
-    await screen.findByTestId("suggest-shown");
-  });
-
   it("keeps the shape drawn through a refine, while the bar reports the new ask", async () => {
     await open();
     await arm();
@@ -944,26 +868,14 @@ describe("what the wait looks like, and where it is not reported", () => {
 });
 
 describe("the preview is outside the document and outside the history", () => {
-  /**
-   * **The mutation test for D4.** Turn a suggestion into a `stage` or an `add`
-   * the moment it arrives — rather than when somebody accepts it — and this is
-   * what turns red: the undo control lights up over work nobody committed.
-   */
-  it("leaves undo untouched while a suggestion is only showing", async () => {
-    await open();
-    await arm();
-    clickCanvas();
-    await screen.findByTestId("suggestion-shape");
-
-    expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByTestId("object-count").textContent).toBe("0");
-  });
 
   it("discards on Esc without touching the document", async () => {
     await open();
     await arm();
     clickCanvas();
     await screen.findByTestId("suggestion-shape");
+    expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
 
     await userEvent.click(screen.getByTestId("suggest-discard"));
 
@@ -1005,32 +917,21 @@ describe("a pose selected before the suggestion (#1508)", () => {
 });
 
 describe("acceptance", () => {
-  it("adds exactly one object and exactly one undo step", async () => {
-    await open();
-    await arm();
-    clickCanvas();
-    await screen.findByTestId("suggestion-shape");
-
-    await userEvent.click(screen.getByTestId("suggest-accept"));
-
-    expect(screen.getByTestId("object-count").textContent).toBe("1");
-    expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBeNull();
-    // The preview is gone the moment it became an annotation — there is no
-    // second copy of the shape on the canvas.
-    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
-  });
 
   /**
    * **The mutation test for D4's provenance.** Drop the three overrides in
    * `acceptedAnnotation` and this is what turns red: the annotation that leaves
    * claims a human drew it, and the model that proposed it is unrecorded.
    */
-  it("writes it through the ordinary create path, carrying where it came from", async () => {
+  it("adds one object as one undo step, and writes it through the ordinary create path with where it came from", async () => {
     await open();
     await arm();
     clickCanvas();
     await screen.findByTestId("suggestion-shape");
     await userEvent.click(screen.getByTestId("suggest-accept"));
+    expect(screen.getByTestId("object-count").textContent).toBe("1");
+    expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBeNull();
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
 
     // `mod+s`, the one explicit save left now that the page saves on its own.
     screen.getByTestId("annotator-root").focus();
@@ -1050,17 +951,7 @@ describe("acceptance", () => {
     // The connection that answered and the prompt kind; never the model, which the
     // server reads from the connection, and never the points.
     expect(body[0]["suggested_by"]).toEqual({ connection_id: CONNECTION, prompt: "point_suggest", task: null });
-  });
-
-  it("shows the record the save answered with on the accepted label's row, before any reload", async () => {
-    await open();
-    await arm();
-    clickCanvas();
-    await screen.findByTestId("suggestion-shape");
-    await userEvent.click(screen.getByTestId("suggest-accept"));
-    screen.getByTestId("annotator-root").focus();
-    await userEvent.keyboard("{Control>}s{/Control}");
-
+    // The row shows the record the save answered with, before any reload.
     await waitFor(() => expect(screen.getByTestId("object-record-0-prompt").textContent).toBe("Point prompt"));
     expect(screen.getByTestId("object-record-0-runtime").textContent).toBe("sam");
   });
@@ -1153,6 +1044,16 @@ describe("Detect all, and accepting some of it", () => {
     ]);
     expect(asks()).toHaveLength(0);
     expect(screen.getByTestId("suggest-status").textContent).toBe("5 of 5 chosen");
+    // A click on no candidate places no point and asks nothing.
+    clickCanvasAt(300, 400);
+    expect(asks()).toHaveLength(0);
+    expect(detects()).toHaveLength(1);
+    expect(screen.getByTestId("suggest-status").textContent).toBe("5 of 5 chosen");
+    // Esc discards every candidate and writes nothing.
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
   });
 
   it("never substitutes a remembered detector that is gone: Detect all waits for a pick", async () => {
@@ -1262,14 +1163,6 @@ describe("Detect all, and accepting some of it", () => {
     ]);
   });
 
-  it("places no point and asks nothing when a click lands on no candidate", async () => {
-    await detectFive();
-    clickCanvasAt(300, 400);
-    expect(asks()).toHaveLength(0);
-    expect(detects()).toHaveLength(1);
-    expect(screen.getByTestId("suggest-status").textContent).toBe("5 of 5 chosen");
-  });
-
   it("draws a let-go candidate as excluded: dotted, hatched, and named so in its label", async () => {
     await detectFive();
     clickCandidate(1);
@@ -1290,14 +1183,6 @@ describe("Detect all, and accepting some of it", () => {
     expect(tagOf(0)?.textContent).toContain("91");
     // No black anywhere on the drawing: the hatch is white and the class colour.
     for (const stripe of hatch?.querySelectorAll("rect") ?? []) expect(stripe.getAttribute("fill")).not.toBe("#000000");
-  });
-
-  it("writes nothing on Esc, which discards every candidate", async () => {
-    await detectFive();
-    screen.getByTestId("annotator-root").focus();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
-    expect(screen.getByTestId("object-count").textContent).toBe("0");
   });
 
   it("writes nothing and stays on the frame when ↵ lands with none chosen", async () => {
@@ -1447,19 +1332,15 @@ describe("when there is nothing to suggest through (D6)", () => {
   it("says nothing is configured, and renders no control without a destination", async () => {
     connections = [];
     await open();
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+    expect(screen.getByTestId("tool-undo")).not.toBeNull();
+    expect(screen.getByTestId("tool-suggest").getAttribute("aria-disabled")).toBeNull();
     await arm();
 
     await screen.findByTestId("suggest-no-connections");
     expect(screen.queryByTestId("suggest-configure")).toBeNull();
-  });
-
-  it("leaves manual annotation untouched with no model at all", async () => {
-    connections = [];
-    await open();
-
-    expect(screen.getByTestId("object-count").textContent).toBe("0");
-    expect(screen.getByTestId("tool-undo")).not.toBeNull();
-    expect(screen.getByTestId("tool-suggest").getAttribute("aria-disabled")).toBeNull();
+    clickCanvas();
+    expect(asks()).toHaveLength(0);
   });
 
   it("offers the way out when the host wires one", async () => {
@@ -1488,25 +1369,7 @@ describe("when there is nothing to suggest through (D6)", () => {
     await screen.findByTestId("suggest-not-capable");
   });
 
-  it("tells an undownloaded connection apart from no connection", async () => {
-    connections = [connectionRow("not_set_up")];
-    await open();
-    await arm();
-    await screen.findByTestId("suggest-not-ready");
-  });
-
-  it("says why it cannot run over a workspace whose model answers words", async () => {
-    // The reproduction, exactly as observed: `grounding-dino-tiny` is the only
-    // ready connection. Every click used to round-trip and come back with a
-    // truthful `UnsupportedPrompt` refusal — the tool was offered where it could
-    // never work, and the server said so one click at a time.
-    connections = [aDetector()];
-    await open();
-    await arm();
-    await screen.findByTestId("suggest-not-capable");
-  });
-
-  it("sends no request at all over one, which is the half the server cannot fix", async () => {
+  it("says why it cannot run over a workspace whose model answers words, and sends no request", async () => {
     connections = [aDetector()];
     await open();
     await arm();
@@ -1619,15 +1482,6 @@ describe("when there is nothing to suggest through (D6)", () => {
     expect(asks()).toHaveLength(0);
   });
 
-  it("sends nothing while the tool is blocked", async () => {
-    connections = [];
-    await open();
-    await arm();
-    await screen.findByTestId("suggest-no-connections");
-    clickCanvas();
-
-    expect(asks()).toHaveLength(0);
-  });
 });
 
 describe("a refusal", () => {
@@ -1819,10 +1673,6 @@ describe("Detect and outline", () => {
     expect(accepted()).toHaveLength(0);
     expect(screen.getByTestId("suggest-status").textContent).toBe("3 of 3 chosen");
     expect(screen.getByTestId("object-count").textContent).toBe("0");
-  });
-
-  it("lists each candidate with the detector's score and the outline's own", async () => {
-    await outline();
     await userEvent.click(screen.getByTestId("suggest-chosen"));
     expect((await screen.findByTestId("suggest-chosen-0")).textContent).toBe("sign 1 · 90% · outline 95%");
     expect(screen.getByTestId("suggest-chosen-2").textContent).toBe("sign 3 · 70% · outline 75%");

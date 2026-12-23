@@ -285,16 +285,15 @@ def test_an_asset_search_ranks_the_trunk_by_cosine_with_the_index_it_names(world
     assert result.identity == index.identity
 
 
-def test_an_image_outside_the_scope_is_never_a_candidate_however_near(world: World) -> None:
+def test_an_image_outside_the_scope_is_never_a_candidate_yet_may_be_the_subject(
+    world: World,
+) -> None:
     result = world.search()
 
     assert world.outsider.id not in _assets(result)
     assert _cosine(VECTORS[0], OUTSIDER) > max(hit.score for hit in result.hits)
 
-
-def test_a_subject_outside_the_scope_still_searches_it(world: World) -> None:
     result = world.search(subject=SimilaritySubject(asset_id=world.outsider.id))
-
     assert _assets(result)[0] == world.assets[0].id and len(result.hits) == 6
 
 
@@ -333,7 +332,9 @@ def test_a_class_filter_applies_before_ranking_and_takes_no_page_slot(world: Wor
     assert first.next_cursor is not None
 
 
-def test_a_region_outside_the_trunk_is_never_a_candidate_however_near(world: World) -> None:
+def test_a_region_search_filters_by_the_region_s_own_label_and_never_leaves_the_trunk(
+    world: World,
+) -> None:
     world.embed_regions()
 
     result = world.region()
@@ -341,10 +342,6 @@ def test_a_region_outside_the_trunk_is_never_a_candidate_however_near(world: Wor
     assert world.stray.id in {row.annotation_id for row in world.rows()[1]}  # type: ignore[attr-defined]
     assert world.stray.id not in [hit.annotation_id for hit in result.hits]
     assert result.considered == len(world.labels) + len(world.framed) - 1
-
-
-def test_a_region_class_filter_reads_the_region_s_own_label(world: World) -> None:
-    world.embed_regions()
 
     dogs = world.region(filters=AnalyticsFilters(classes=(DOG,)))
 
@@ -360,7 +357,9 @@ def test_a_geometry_filter_admits_by_label_kind(world: World) -> None:
     assert len(boxes.hits) == 5 and polygons.hits == ()
 
 
-def test_duplicate_occurrences_of_one_image_are_distinct_hits(world: World) -> None:
+def test_duplicate_occurrences_are_distinct_hits_and_ties_break_by_asset_then_annotation(
+    world: World,
+) -> None:
     world.embed_regions()
 
     result = world.region(index=2)
@@ -370,10 +369,6 @@ def test_duplicate_occurrences_of_one_image_are_distinct_hits(world: World) -> N
     assert {hit.asset_id for hit in framed} == {world.assets[0].id}
     assert len({hit.key for hit in framed}) == 2
     assert framed[0].score == framed[1].score
-
-
-def test_equal_scores_tie_by_asset_id_then_annotation_id(world: World) -> None:
-    world.embed_regions()
 
     tied = world.region(index=3, filters=AnalyticsFilters(classes=(CAT,)))
     ordered = sorted([world.labels[0], *world.framed], key=lambda label: label.id.int)
@@ -481,7 +476,7 @@ def test_a_cursor_goes_stale_when_a_vector_or_a_label_changes(world: World) -> N
         world.search(limit=2, cursor=cursor)
 
 
-def test_a_cursor_of_another_query_or_altered_is_refused(world: World) -> None:
+def test_a_cursor_of_another_query_altered_or_forged_is_refused(world: World) -> None:
     cursor = world.search(limit=2).next_cursor
     assert cursor is not None
 
@@ -494,38 +489,28 @@ def test_a_cursor_of_another_query_or_altered_is_refused(world: World) -> None:
     ):
         with pytest.raises(AnalyticsTokenInvalid):
             world.search(**{"limit": 2, "cursor": cursor, **other})
-    for broken in ("garbage", cursor[:-1], cursor + "x"):
+    document = decode_token(cursor)
+    forged = [encode_token({**document, "after": after}) for after in ("0", "-2", "1000", "two")]
+    for broken in ("garbage", cursor[:-1], cursor + "x", *forged):
         with pytest.raises(AnalyticsTokenInvalid):
             world.search(limit=2, cursor=broken)
 
 
-def test_a_forged_cursor_offset_is_refused(world: World) -> None:
-    document = decode_token(world.search(limit=2).next_cursor or "")
-    for after in ("0", "-2", "1000", "two"):
-        forged = encode_token({**document, "after": after})
-        with pytest.raises(AnalyticsTokenInvalid):
-            world.search(limit=2, cursor=forged)
-
-
 def test_a_subject_without_a_current_vector_is_not_found(world: World) -> None:
+    masked = RegionExtraction(mask_outside=True)
     with pytest.raises(EmbeddingNotFound):
         world.region()
     with pytest.raises(EmbeddingNotFound):
-        world.search(
-            extraction=RegionExtraction(mask_outside=True),
-            subject=SimilaritySubject(annotation_id=world.labels[0].id),
-        )
+        world.region(extraction=masked)
     other = MODEL.model_copy(update={"revision": "b" * 64})
     query = SimilarityQuery(subject=SimilaritySubject(asset_id=world.assets[0].id))
     with pytest.raises(EmbeddingNotFound):
         VectorIndexService(world.workspace).search(world.project.id, query, other)
 
-
-def test_a_region_search_under_another_rule_needs_a_vector_under_that_rule(world: World) -> None:
+    # A vector under another extraction rule is not a vector under this one.
     world.embed_regions()
-
     with pytest.raises(EmbeddingNotFound):
-        world.region(extraction=RegionExtraction(mask_outside=True))
+        world.region(extraction=masked)
 
 
 def test_unknown_or_foreign_references_are_refused(world: World) -> None:
@@ -578,7 +563,7 @@ def test_a_subject_of_another_project_is_not_found_rather_than_unembedded(world:
         world.search(subject=SimilaritySubject(annotation_id=label.id))
 
 
-def test_a_subject_names_one_asset_or_one_annotation(world: World) -> None:
+def test_a_malformed_subject_or_limit_is_refused(world: World) -> None:
     for fields in (
         {},
         {"asset_id": uuid4(), "annotation_id": uuid4()},
@@ -586,6 +571,9 @@ def test_a_subject_names_one_asset_or_one_annotation(world: World) -> None:
     ):
         with pytest.raises(EmbeddingInvalid):
             SimilaritySubject.model_validate(fields)
+    for limit in (0, 201):
+        with pytest.raises(ValidationError):
+            world.search(limit=limit)
 
 
 def test_an_occurrence_is_checked_against_the_region_s_own(world: World) -> None:
@@ -610,12 +598,6 @@ def test_a_label_with_no_region_of_pixels_is_refused(world: World) -> None:
 
     with pytest.raises(EmbeddingInvalid, match="no region"):
         world.search(subject=SimilaritySubject(annotation_id=tag.id))
-
-
-def test_a_limit_out_of_range_is_a_validation_error(world: World) -> None:
-    for limit in (0, 201):
-        with pytest.raises(ValidationError):
-            world.search(limit=limit)
 
 
 def test_searching_changes_nothing_and_answers_the_same_twice(world: World) -> None:

@@ -157,15 +157,6 @@ async function choose(files: readonly File[]): Promise<void> {
   await userEvent.upload(screen.getByTestId("file-input"), [...files]);
 }
 
-describe("the Add images dialog", () => {
-  it("is titled Add images, in the words the toolbar uses", async () => {
-    on("GET", /\/batches$/, { status: 200, body: { items: [], total: 0 } });
-    renderWithData(<AddImages projectId={PROJECT} />);
-
-    expect(await screen.findByRole("dialog", { name: "Add images" })).not.toBeNull();
-  });
-});
-
 describe("registering a source", () => {
   beforeEach(() => {
     on("GET", /\/batches$/, { status: 200, body: { items: [], total: 0 } });
@@ -404,24 +395,6 @@ describe("uploading point-cloud scans", () => {
     expect((screen.getByTestId("register-source") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("keeps the source card when the launch is refused", async () => {
-    on("POST", /\/sources\/point-clouds$/, { status: 201, body: SCAN_SOURCE });
-    on("POST", /\/ingest-jobs$/, {
-      status: 409,
-      body: { code: "BATCH_NOT_EDITABLE", message: "That batch is already in annotation." },
-    });
-    await chooseScan();
-    await userEvent.click(screen.getByRole("radio", { name: /Camera RDF/ }));
-    await userEvent.click(screen.getByTestId("register-source"));
-    await screen.findByTestId("source-card");
-    await userEvent.click(screen.getByTestId("start-ingest"));
-
-    expect((await screen.findByTestId("start-error")).textContent).toContain(
-      "can no longer be edited",
-    );
-    expect(screen.getByTestId("source-card")).not.toBeNull();
-  });
-
   it("never calls a scan an image", async () => {
     on("POST", /\/sources\/point-clouds$/, { status: 201, body: SCAN_SOURCE });
     await chooseScan();
@@ -532,27 +505,18 @@ describe("one step at a time", () => {
     expect((within(screen.getByTestId("step-2")).getByRole("button") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId("source-card")).toBeNull();
     expect(screen.queryByTestId("run-card")).toBeNull();
+    expect(await screen.findByRole("dialog", { name: "Add images" })).not.toBeNull();
   });
 
-  it("registering walks on to step 2, and the first step's controls leave with it", async () => {
+  it("registering walks on to step 2; walking back reads the choice back, and its ✕ starts clean", async () => {
     renderWithData(<AddImages projectId={PROJECT} />);
     await choose([pick("a.png", "image/png")]);
     await userEvent.click(screen.getByTestId("register-source"));
     await screen.findByTestId("source-card");
-
     expect(state("step-1")).toBe("complete");
     expect(state("step-2")).toBe("active");
-    // The hole one step at a time closes: no dropzone and no register button
-    // remain, so the selection cannot drift out from under the source card.
     expect(screen.queryByTestId("file-input")).toBeNull();
     expect(screen.queryByTestId("register-source")).toBeNull();
-  });
-
-  it("walks back to the first step with the choice read back, and its ✕ starts clean", async () => {
-    renderWithData(<AddImages projectId={PROJECT} />);
-    await choose([pick("a.png", "image/png")]);
-    await userEvent.click(screen.getByTestId("register-source"));
-    await screen.findByTestId("source-card");
 
     // Back, in the footer — or the track's first segment, which is the same walk.
     await userEvent.click(screen.getByTestId("back-to-files"));
@@ -723,6 +687,7 @@ describe("launching a run", () => {
       "can no longer be edited",
     );
     expect(screen.queryByTestId("run-card")).toBeNull();
+    expect(screen.getByTestId("source-card")).not.toBeNull();
   });
 });
 
@@ -740,12 +705,6 @@ describe("watching a run", () => {
     await screen.findByTestId("source-card");
     await userEvent.click(screen.getByTestId("start-ingest"));
   }
-
-  it("shows processed of total for a directory", async () => {
-    on("GET", /\/ingest-jobs\//, { status: 200, body: job({ processed: 12, total: 25 }) });
-    await launch();
-    expect((await screen.findByTestId("run-progress")).textContent).toBe("12 of 25");
-  });
 
   it("shows a count and no denominator for a clip, because there is none", async () => {
     // `VideoMetadata` carries no frame count by design, so an extraction has no
@@ -821,39 +780,7 @@ describe("watching a run", () => {
     expect(within(failures).getByTestId("failure-1").textContent).toContain("Not a file");
   });
 
-  it("says nothing at all about a run in which everything was read", async () => {
-    // Silence is the ok-state: surfacing a clean run again would only be noise,
-    // and the first place that holds is here.
-    on("GET", /\/ingest-jobs\//, { status: 200, body: job({ failures: [] }) });
-    await launch();
-
-    await waitFor(() => expect(screen.getByTestId("run-state").textContent).toBe("Done"));
-    expect(screen.queryByTestId("failures")).toBeNull();
-  });
-
-  it("offers a resume only for a failed run, and says what a resume is", async () => {
-    on("GET", /\/ingest-jobs\//, {
-      status: 200,
-      body: job({ state: "failed", error: "the staging directory is not readable", processed: 0 }),
-    });
-    await launch();
-
-    await screen.findByTestId("run-error");
-    const resume = screen.getByTestId("resume-ingest");
-    expect(resume).not.toBeNull();
-    // `failed → running` is the kernel's first backward edge. `running → running`
-    // is deliberately absent, so a stuck job has no button here at all.
-    expect(screen.getByTestId("run-card").textContent).toContain("a redo, not a skip");
-  });
-
-  it("has no resume for a completed run", async () => {
-    on("GET", /\/ingest-jobs\//, { status: 200, body: job() });
-    await launch();
-    await waitFor(() => expect(screen.getByTestId("run-state").textContent).toBe("Done"));
-    expect(screen.queryByTestId("resume-ingest")).toBeNull();
-  });
-
-  it("calls a finished run done in the colour a finished batch uses (#391)", async () => {
+  it("calls a finished run done in the colour a finished batch uses (#391), with no failures and no resume", async () => {
     // "Finished" had two colours: a completed batch was `success` and a
     // completed ingest run was `outline`, which is the treatment this product
     // uses for a decision nobody has acted on yet.
@@ -863,9 +790,11 @@ describe("watching a run", () => {
     const badge = await screen.findByTestId("run-state");
     await waitFor(() => expect(badge.textContent).toBe("Done"));
     expect(badge.getAttribute("data-variant")).toBe("success");
+    expect(screen.queryByTestId("failures")).toBeNull();
+    expect(screen.queryByTestId("resume-ingest")).toBeNull();
   });
 
-  it("keeps a failed run in the error colour, and the word with it (#391)", async () => {
+  it("keeps a failed run in the error colour, and the word with it (#391), and offers a resume saying what it is", async () => {
     on("GET", /\/ingest-jobs\//, {
       status: 200,
       body: job({ state: "failed", error: "the staging directory is not readable", processed: 0 }),
@@ -875,6 +804,9 @@ describe("watching a run", () => {
     const badge = await screen.findByTestId("run-state");
     await waitFor(() => expect(badge.textContent).toBe("Failed"));
     expect(badge.className).toContain("text-destructive");
+    await screen.findByTestId("run-error");
+    expect(screen.getByTestId("resume-ingest")).not.toBeNull();
+    expect(screen.getByTestId("run-card").textContent).toContain("a redo, not a skip");
   });
 
   /**

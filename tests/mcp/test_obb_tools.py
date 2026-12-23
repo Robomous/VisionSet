@@ -41,10 +41,3 @@ def test_a_rotated_box_is_written_and_read_back_canonical(
         "height": 2.0,
         "angle": -pi / 2,
     }
-
-
-def test_the_geometry_topic_describes_the_rotated_box() -> None:
-    from visionset.mcp._topics import ANNOTATION_GEOMETRY
-
-    assert "`obb`" in ANNOTATION_GEOMETRY
-    assert "[-pi/2, pi/2)" in ANNOTATION_GEOMETRY

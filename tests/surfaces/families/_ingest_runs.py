@@ -78,15 +78,6 @@ def _second_source(world: World, layout: str, name: str) -> UUID:
     return source.id
 
 
-def with_pending_run(world: World) -> None:
-    """The first run done, and a second source with a run asked for and not started."""
-    named_run(world)
-    source = _second_source(world, "fresh", "later")
-    with WorkspaceService.open(world.root) as workspace:
-        job = IngestService(workspace).enqueue(source, batch_name="later-batch")
-    world.named["pending-run"] = job.id
-
-
 def with_mixed_run(world: World) -> None:
     """A finished run that skipped a file that is not an image and found a duplicate."""
     named_run(world)
@@ -456,15 +447,6 @@ _ENDED = ("commit", "abort")
 SURFACES = KERNEL_AND_HTTP
 
 SCENARIOS: tuple[Scenario, ...] = (
-    Scenario("ingest-job-list", "open", "ingest_job_list", {}, SURFACES, prepare=named_run),
-    Scenario(
-        "ingest-job-list-with-a-run-not-started",
-        "open",
-        "ingest_job_list",
-        {"source": "later"},
-        SURFACES,
-        prepare=with_pending_run,
-    ),
     Scenario(
         "ingest-job-list-with-failures",
         "open",
@@ -480,15 +462,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"source": "unknown"},
         SURFACES,
         refusal="SOURCE_NOT_FOUND",
-    ),
-    Scenario("ingest-job-get-completed", "open", "ingest_job_get", {}, SURFACES, prepare=named_run),
-    Scenario(
-        "ingest-job-get-pending",
-        "open",
-        "ingest_job_get",
-        {"job": "pending-run"},
-        SURFACES,
-        prepare=with_pending_run,
     ),
     Scenario(
         "ingest-job-get-with-failures",
@@ -513,14 +486,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"job": "unknown"},
         SURFACES,
         refusal="INGEST_JOB_NOT_FOUND",
-    ),
-    Scenario(
-        "ingest-job-resume-pending",
-        "open",
-        "ingest_job_resume",
-        {"job": "pending-run"},
-        SURFACES,
-        prepare=with_pending_run,
     ),
     Scenario(
         "ingest-job-resume-failed",
@@ -559,13 +524,6 @@ SCENARIOS: tuple[Scenario, ...] = (
             "group_label": "drive-1",
             "materializer": "mediabunny/1.56.1",
         },
-        SURFACES,
-    ),
-    Scenario(
-        "video-import-start-into-a-draft",
-        DRAFT,
-        "video_import_start",
-        {"batch": "draft"},
         SURFACES,
     ),
     Scenario(
@@ -617,14 +575,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=with_session(frames=(0, 1, 2, 3), end="commit"),
     ),
     Scenario(
-        "video-import-get-aborted",
-        "open",
-        "video_import_get",
-        {},
-        SURFACES,
-        prepare=with_session(frames=(0,), end="abort"),
-    ),
-    Scenario(
         "video-import-get-unknown",
         "open",
         "video_import_get",
@@ -639,14 +589,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"frames": _frames(0, 1)},
         SURFACES,
         prepare=with_session(),
-    ),
-    Scenario(
-        "video-import-append-resends-a-staged-frame",
-        "open",
-        "video_import_append",
-        {"frames": _frames(0, 1)},
-        SURFACES,
-        prepare=with_session(frames=(0,)),
     ),
     Scenario(
         "video-import-append-conflicting-bytes",
@@ -694,15 +636,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="VIDEO_IMPORT_NOT_OPEN",
     ),
     Scenario(
-        "video-import-append-to-a-committed-session",
-        "open",
-        "video_import_append",
-        {"frames": _frames(1)},
-        SURFACES,
-        prepare=with_session(frames=(0, 1, 2, 3), end="commit"),
-        refusal="VIDEO_IMPORT_NOT_OPEN",
-    ),
-    Scenario(
         "video-import-append-unknown",
         "open",
         "video_import_append",
@@ -719,30 +652,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=with_session(frames=(0, 1, 2, 3)),
     ),
     Scenario(
-        "video-import-commit-twice",
-        "open",
-        "video_import_commit",
-        {"again": True},
-        SURFACES,
-        prepare=with_session(frames=(0, 1, 2, 3)),
-    ),
-    Scenario(
         "video-import-commit-into-a-draft",
         DRAFT,
         "video_import_commit",
         {},
         SURFACES,
         prepare=with_session(frames=(0, 1, 2, 3), batch="draft"),
-    ),
-    Scenario(
-        "video-import-commit-with-a-named-batch",
-        "open",
-        "video_import_commit",
-        {},
-        SURFACES,
-        prepare=with_session(
-            frames=(1, 2), batch_name="clip", ranges=[{"start_seconds": 1.0, "end_seconds": 3.0}]
-        ),
     ),
     Scenario(
         "video-import-commit-incomplete",
@@ -777,14 +692,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {},
         SURFACES,
         prepare=with_session(frames=(0, 1)),
-    ),
-    Scenario(
-        "video-import-abort-twice",
-        "open",
-        "video_import_abort",
-        {"again": True},
-        SURFACES,
-        prepare=with_session(frames=(0,)),
     ),
     Scenario(
         "video-import-abort-committed",

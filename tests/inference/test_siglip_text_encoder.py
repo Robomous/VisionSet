@@ -270,16 +270,22 @@ def test_the_real_text_tower_answers_in_the_shape_the_encoder_reads() -> None:
     assert list(vector.values) == pytest.approx(expected, abs=1e-6)
 
 
-@pytest.mark.parametrize("text", ["", "   ", "a\x00b", "line\nbreak", "x" * 301])
-def test_an_unsupported_text_is_refused_before_the_model_is_loaded(text: str) -> None:
-    classifier = SiglipClassifier(MODEL_ID, REVISION, device="cpu", precision=None)
+def test_an_unsupported_text_is_refused_before_the_model_is_loaded() -> None:
+    for text in [
+        "",
+        "   ",
+        "a\x00b",
+        "line\nbreak",
+        "x" * 301,
+    ]:
+        classifier = SiglipClassifier(MODEL_ID, REVISION, device="cpu", precision=None)
 
-    def never() -> Any:
-        raise AssertionError("the model was loaded")
+        def never() -> Any:
+            raise AssertionError("the model was loaded")
 
-    classifier.loaded = never  # type: ignore[method-assign]
-    with pytest.raises(TextQueryInvalid):
-        SiglipTextEncoder(classifier=classifier).embed_text(text)
+        classifier.loaded = never  # type: ignore[method-assign]
+        with pytest.raises(TextQueryInvalid):
+            SiglipTextEncoder(classifier=classifier).embed_text(text)
 
 
 def test_weights_missing_from_the_cache_are_a_refusal() -> None:

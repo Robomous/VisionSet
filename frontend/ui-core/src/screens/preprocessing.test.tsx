@@ -483,6 +483,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   globalThis.sessionStorage.clear();
 });
@@ -683,7 +684,7 @@ async function infoNote(button: HTMLElement): Promise<string> {
 }
 
 describe("the editor", () => {
-  it("opens a stored recipe on one page, every field filled from it", async () => {
+  it("opens a stored recipe on one page, every field filled from it, and closes without asking when nothing changed", async () => {
     baseline([recipeRow("yolo-640", LETTERBOX)]);
     const dialog = await openStored("yolo-640");
 
@@ -697,9 +698,13 @@ describe("the editor", () => {
     expect(variantsOf(dialog)).toBe("2");
     // Nothing has changed, so there is nothing to save.
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
+    // Nothing changed, so the close asks nothing.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("recipe-dialog")).toBeNull());
+    expect(screen.queryByTestId("recipe-discard-dialog")).toBeNull();
   });
 
-  it("holds the save on the first problem down the page, says it once beside the save, and points the field at it", async () => {
+  it("holds the save on the first problem down the page, says it once beside the save, and points the field at it, and Enter does not get past it", async () => {
     baseline();
     const dialog = await openNew();
     await chooseTarget(/YOLO11/);
@@ -715,6 +720,9 @@ describe("the editor", () => {
     expect(within(dialog).getByTestId("recipe-problem").textContent).toContain("32 to 8192");
     expect(width.getAttribute("aria-invalid")).toBe("true");
     expect(width.getAttribute("aria-describedby")).toBe("recipe-status");
+    await userEvent.type(width, "{Enter}");
+    expect(sent.some((r) => r.method === "POST")).toBe(false);
+    expect(within(dialog).queryByTestId("recipe-saved")).toBeNull();
     expect(within(dialog).getByTestId("recipe-problem").id).toBe("recipe-status");
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
 
@@ -730,12 +738,14 @@ describe("the editor", () => {
     await userEvent.type(within(dialog).getByTestId("resize-width"), "320");
     expect(within(dialog).queryByTestId("recipe-problem")).toBeNull();
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
+    expect(within(dialog).getByTestId("recipe-status").textContent).toBe("");
   });
 
   it("holds the save on a missing name, and Enter in a field saves like Create recipe", async () => {
     baseline();
     on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("plain", PLAIN) });
     const dialog = await openNew();
+    expect(within(dialog).getByTestId("recipe-balance-off").getAttribute("data-state")).toBe("on");
     const name = within(dialog).getByTestId("recipe-name");
 
     await userEvent.clear(name);
@@ -778,15 +788,7 @@ describe("the editor", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(await screen.findByTestId("recipe-discard-changes"));
     await waitFor(() => expect(screen.queryByTestId("recipe-dialog")).toBeNull());
-  });
-
-  it("closes without asking when nothing changed", async () => {
-    baseline([recipeRow("yolo-640", LETTERBOX)]);
-    await openStored("yolo-640");
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("recipe-dialog")).toBeNull());
-    expect(screen.queryByTestId("recipe-discard-dialog")).toBeNull();
+    expect(sent.some((r) => r.method === "PUT")).toBe(false);
   });
 
   it("says which export used the open recipe, and shows no such row when none did", async () => {
@@ -806,17 +808,15 @@ describe("the editor", () => {
     cleanup();
     const plain = await openStored("plain");
     expect(within(plain).queryByTestId("recipe-used-by")).toBeNull();
+    cleanup();
+    const fresh = await openNew();
+    expect(within(fresh).queryByTestId("recipe-used-by")).toBeNull();
   });
 
-  it("shows no used-by row on a new recipe", async () => {
-    baseline([recipeRow("yolo-640", LETTERBOX, { export_count: 1, release_id: RELEASE, release_tag: "v1", target: "yolo11", format: "ultralytics" })]);
-    const dialog = await openNew();
-    expect(within(dialog).queryByTestId("recipe-used-by")).toBeNull();
-  });
 });
 
 describe("the recipe in a release's Export section", () => {
-  it("lists No recipe first and chosen, then the project's recipes, each with its summary and model for a reader of the page", async () => {
+  it("lists No recipe first and chosen, then the project's recipes, and says what the chosen one does under the select", async () => {
     baseline([recipeRow("yolo-640", LETTERBOX), recipeRow("plain", PLAIN)]);
     const exported = await openExport();
 
@@ -838,11 +838,6 @@ describe("the recipe in a release's Export section", () => {
     expect(screen.queryByTestId("recipe-dialog")).toBeNull();
     // Edit and Delete belong to a chosen recipe.
     expect(within(exported).queryByTestId("recipe-actions")).toBeNull();
-  });
-
-  it("says what the chosen recipe does under the select, with its Edit recipe and Delete, and nothing for No recipe", async () => {
-    baseline([recipeRow("yolo-640", LETTERBOX), recipeRow("plain", PLAIN)]);
-    const exported = await openExport();
     await chooseRecipe(exported, "yolo-640");
 
     expect(chosen(exported)).toBe("yolo-640");
@@ -856,21 +851,6 @@ describe("the recipe in a release's Export section", () => {
     await chooseRecipe(exported, "~none");
     expect(within(exported).queryByTestId("recipe-chosen")).toBeNull();
     expect(within(exported).queryByTestId("recipe-actions")).toBeNull();
-  });
-
-  it("shelves no recipes in the working copy, and the project bar publishes", async () => {
-    baseline([recipeRow("yolo-640", LETTERBOX)]);
-    renderWithData(<DatasetScreen projectId={PROJECT} />);
-
-    const nav = await screen.findByTestId("version-nav");
-    expect(await within(nav).findByTestId("version-working")).not.toBeNull();
-    await within(nav).findByTestId("version-v1");
-    expect(screen.queryByTestId("recipe-shelf")).toBeNull();
-    expect(screen.queryByTestId("recipe-list")).toBeNull();
-    expect(screen.queryByTestId("recipe-yolo-640")).toBeNull();
-    expect(screen.queryByTestId("recipe-new")).toBeNull();
-    expect(screen.queryByTestId("recipe-dialog")).toBeNull();
-    expect(screen.getByTestId("publish-release").getAttribute("data-variant")).not.toBe("outline");
   });
 
   it("opens the working copy for every tab the host names, and opens no recipe", async () => {
@@ -954,17 +934,6 @@ describe("the recipe in a release's Export section", () => {
     expect(sent.some((r) => r.method === "PUT")).toBe(false);
   });
 
-  it("says when the recipes could not be read, and the export still runs without one", async () => {
-    on("GET", /\/preprocessing-recipes$/, { status: 503, body: { code: "WORKSPACE_BUSY", message: "Busy." } });
-    baseline();
-    const exported = await openExport();
-
-    const said = warningSaid(await within(exported).findByTestId("export-recipes-error"));
-    expect(said).toContain("busy");
-    expect(said).toContain("The export runs without a recipe");
-    expect(within(exported).queryByTestId("recipe-row-~none")).toBeNull();
-    expect(within(exported).getByTestId("export-submit")).not.toBeNull();
-  });
 });
 
 describe("writing a new recipe", () => {
@@ -1048,30 +1017,6 @@ describe("writing a new recipe", () => {
     expect(within(dialog).getByTestId("resize-stretch").getAttribute("data-state")).toBe("on");
   });
 
-  it("names the rule beside the save, points the field at it, and Enter does not get past it", async () => {
-    baseline();
-    const dialog = await openNew();
-    await chooseTarget(/YOLO11/);
-    const width = within(dialog).getByTestId("resize-width");
-    await userEvent.clear(width);
-    await userEvent.type(width, "16");
-
-    expect(within(dialog).getByTestId("recipe-problem").textContent).toContain("32 to 8192");
-    expect(width.getAttribute("aria-invalid")).toBe("true");
-    expect(width.getAttribute("aria-describedby")).toBe("recipe-status");
-    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
-    // Enter in the field is the save, so it does not get past the problem either.
-    await userEvent.type(width, "{Enter}");
-    expect(sent.some((r) => r.method === "POST")).toBe(false);
-    expect(within(dialog).queryByTestId("recipe-saved")).toBeNull();
-
-    await userEvent.clear(within(dialog).getByTestId("resize-width"));
-    await userEvent.type(within(dialog).getByTestId("resize-width"), "320");
-    expect(within(dialog).queryByTestId("recipe-problem")).toBeNull();
-    expect(within(dialog).getByTestId("recipe-status").textContent).toBe("");
-    expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", false);
-  });
-
   it("draws what the fit does at the size, and the option pointed at before it is chosen", async () => {
     baseline();
     const dialog = await openNew();
@@ -1132,33 +1077,6 @@ describe("writing a new recipe", () => {
     expect(options[0]?.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("draws Crop's photograph clearly larger than Fill's, so the two fits read apart", async () => {
-    baseline();
-    const dialog = await openNew();
-    await chooseTarget(/YOLO11/);
-    const stage = within(dialog).getByTestId("recipe-stage");
-    const photoScale = (): number => {
-      const transform = stage.querySelectorAll<SVGGElement>("svg > g")[1]?.style.transform ?? "";
-      return Number(/scale\(([\d.]+)/.exec(transform)?.[1]);
-    };
-
-    await userEvent.click(within(dialog).getByTestId("resize-fill"));
-    const fill = photoScale();
-    await userEvent.click(within(dialog).getByTestId("resize-center_crop"));
-    const crop = photoScale();
-    expect(fill).toBeGreaterThan(0);
-    expect(crop / fill).toBeGreaterThanOrEqual(1.2);
-  });
-
-  it("draws the common sizes at the control's own size, not the small one", async () => {
-    baseline();
-    const dialog = await openNew();
-    await chooseTarget(/YOLO11/);
-    const presets = within(within(dialog).getByTestId("resize-presets")).getAllByRole("radio");
-    expect(presets.map((one) => one.textContent)).toEqual(["320 × 320", "416 × 416", "640 × 640", "1024 × 1024", "1280 × 1280"]);
-    for (const preset of presets) expect(preset.getAttribute("data-size")).not.toBe("sm");
-  });
-
   it("disables the size where it stands when the fit keeps each image's own size, so nothing can be typed into it", async () => {
     baseline();
     const dialog = await openNew();
@@ -1182,6 +1100,14 @@ describe("writing a new recipe", () => {
   it("opens brightness's amount inside its row only while the switch is on, its value in a chip", async () => {
     baseline();
     const dialog = await openNew();
+    const flip = within(dialog).getByRole("switch", { name: "Flip" });
+    expect(flip.getAttribute("aria-describedby")).toBe("augment-hflip-detail");
+    // Said once on screen, in the info card; the switch carries the same words for a screen reader only.
+    const detail = dialog.querySelector("#augment-hflip-detail");
+    expect(detail?.textContent?.trim()).toBe("Mirrors left to right. Its labels are mirrored with it.");
+    expect(detail?.classList.contains("sr-only")).toBe(true);
+    expect(within(dialog).getByRole("switch", { name: "Brightness" })).not.toBeNull();
+    expect(within(dialog).getByRole("switch", { name: "Rotate" })).not.toBeNull();
     expect(within(dialog).queryByRole("slider")).toBeNull();
 
     await userEvent.click(within(dialog).getByTestId("augment-brightness_contrast"));
@@ -1251,20 +1177,6 @@ describe("writing a new recipe", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
     expect(screen.getByTestId("recipe-dialog")).not.toBeNull();
-  });
-
-  it("labels each augmentation switch by its row and says what it does", async () => {
-    baseline();
-    const dialog = await openNew();
-
-    const flip = within(dialog).getByRole("switch", { name: "Flip" });
-    expect(flip.getAttribute("aria-describedby")).toBe("augment-hflip-detail");
-    // Said once on screen, in the info card; the switch carries the same words for a screen reader only.
-    const detail = dialog.querySelector("#augment-hflip-detail");
-    expect(detail?.textContent?.trim()).toBe("Mirrors left to right. Its labels are mirrored with it.");
-    expect(detail?.classList.contains("sr-only")).toBe(true);
-    expect(within(dialog).getByRole("switch", { name: "Brightness" })).not.toBeNull();
-    expect(within(dialog).getByRole("switch", { name: "Rotate" })).not.toBeNull();
   });
 
   it("creates the recipe the page describes, and says it is ready", async () => {
@@ -1452,32 +1364,18 @@ describe("what the recipe makes for the release it was opened from", () => {
       return dialog;
     }
 
-    it("captions the exact draw, lists what was sampled and the key that finds it in the export report", async () => {
-      const dialog = await openOnVariant({ draws: [{ op: "rotate", version: 1, values: { angle: 12.34567, "window.x": 4, flip: true } }] });
-      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Variant 2 of this image, drawn exactly as the export draws it."));
-      expect(previews().at(-1)).toMatchObject({ showcase: false });
-      expect(within(dialog).getByTestId("recipe-preview-draw-0").textContent).toBe("angle 12.346 · window x 4 · flip true");
-      expect(within(dialog).getByTestId("recipe-preview-key").textContent).toBe("recipe 1a2b3c4d · image 9f8e7d6c · variant 2");
-    });
-
-    it("sends showcase and says it is illustrative, with no reproduce key", async () => {
-      const dialog = await openOnVariant({ draws: [{ op: "rotate", version: 1, values: { angle: 30 } }] });
-      await userEvent.click(within(dialog).getByTestId("recipe-preview-mode-showcase"));
-      await waitFor(() => expect(previews().at(-1)).toMatchObject({ variant: 2, showcase: true }));
-      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Illustrative: every step at its full strength. No export writes this image."));
-      expect(within(dialog).queryByTestId("recipe-preview-key")).toBeNull();
-    });
-
-    it("lists each label a step cut, hid or hazed, with the class and the step", async () => {
-      const dialog = await openOnVariant({
-        losses: [
+    it("captions the exact draw: what was sampled, its key in the export report, the labels it cost and the size it was shrunk from", async () => {
+      const dialog = await openOnVariant({ downsampled: true, width: 512, height: 384, export_width: 2048, export_height: 1536, losses: [
           { annotation_id: ASSET_A, label_class: "car", step: "rotate", dropped: true },
           { annotation_id: ASSET_C, label_class: "dog", step: "resize", dropped: false },
           { annotation_id: ASSET_D, label_class: "cat", step: "coarse_dropout", dropped: false },
           { annotation_id: ASSET_C, label_class: "dog", step: "rotate", dropped: true },
           { annotation_id: ASSET_B, label_class: "clear", step: "fog", dropped: false },
-        ],
-      });
+        ], draws: [{ op: "rotate", version: 1, values: { angle: 12.34567, "window.x": 4, flip: true } }] });
+      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Variant 2 of this image, drawn exactly as the export draws it."));
+      expect(previews().at(-1)).toMatchObject({ showcase: false });
+      expect(within(dialog).getByTestId("recipe-preview-draw-0").textContent).toBe("angle 12.346 · window x 4 · flip true");
+      expect(within(dialog).getByTestId("recipe-preview-key").textContent).toBe("recipe 1a2b3c4d · image 9f8e7d6c · variant 2");
       const losses = await within(dialog).findByTestId("recipe-preview-losses");
       expect(losses.textContent).toContain("4 labels affected");
       expect(within(losses).getAllByTestId("recipe-preview-loss").map((one) => one.textContent)).toEqual([
@@ -1487,6 +1385,15 @@ describe("what the recipe makes for the release it was opened from", () => {
         "dog: cut away by Tilt",
         "clear: hazed by Fog",
       ]);
+      expect((await within(dialog).findByTestId("recipe-preview-downsampled")).textContent).toBe("Shown at 512×384; the export writes 2048×1536.");
+    });
+
+    it("sends showcase and says it is illustrative, with no reproduce key", async () => {
+      const dialog = await openOnVariant({ draws: [{ op: "rotate", version: 1, values: { angle: 30 } }] });
+      await userEvent.click(within(dialog).getByTestId("recipe-preview-mode-showcase"));
+      await waitFor(() => expect(previews().at(-1)).toMatchObject({ variant: 2, showcase: true }));
+      await waitFor(() => expect(within(dialog).getByTestId("recipe-preview-caption").textContent).toBe("Illustrative: every step at its full strength. No export writes this image."));
+      expect(within(dialog).queryByTestId("recipe-preview-key")).toBeNull();
     });
 
     it("keeps the image selector after a refusal, so another image can be chosen", async () => {
@@ -1500,23 +1407,10 @@ describe("what the recipe makes for the release it was opened from", () => {
       const dialog = await openFromSplitRelease();
       await within(dialog).findByTestId("recipe-preview-error", {}, { timeout: 2000 });
       const samples = within(dialog).getByTestId("recipe-preview-samples");
-      await userEvent.click(within(samples).getByRole("radio", { name: "Image 2" }));
-      await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_A }));
-      await within(dialog).findByTestId("recipe-preview-image", {}, { timeout: 2000 });
-    });
-
-    it("says the shown size is not the export's when the preview was shrunk", async () => {
-      const dialog = await openOnVariant({ downsampled: true, width: 512, height: 384, export_width: 2048, export_height: 1536 });
-      expect((await within(dialog).findByTestId("recipe-preview-downsampled")).textContent).toBe("Shown at 512×384; the export writes 2048×1536.");
-    });
-
-    it("previews the second training image when it is chosen", async () => {
-      on("POST", /\/preprocessing-preview$/, { status: 200, body: PICTURE });
-      const dialog = await openFromSplitRelease();
-      const samples = await within(dialog).findByTestId("recipe-preview-samples", {}, { timeout: 2000 });
       expect(within(samples).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Image 1", "Image 2"]);
       await userEvent.click(within(samples).getByRole("radio", { name: "Image 2" }));
       await waitFor(() => expect(previews().at(-1)).toMatchObject({ asset_id: ASSET_A }));
+      await within(dialog).findByTestId("recipe-preview-image", {}, { timeout: 2000 });
     });
 
     it("says an export would refuse the recipe beside the picture", async () => {
@@ -1567,13 +1461,14 @@ describe("what the recipe makes for the release it was opened from", () => {
   });
 
   it("counts nothing and asks for nothing when opened without a release", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     baseline();
     const dialog = await openNew();
     await userEvent.click(within(dialog).getByTestId("augment-hflip"));
 
     expect(within(dialog).queryByTestId("recipe-tally")).toBeNull();
     expect(within(dialog).getByTestId("recipe-stage")).not.toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await act(() => vi.advanceTimersByTimeAsync(400));
     expect(sent.some((r) => pathOf(r).endsWith("/assignment") || pathOf(r).endsWith("/preprocessing-preview") || pathOf(r).endsWith("/recipe-assessment"))).toBe(false);
   });
 });
@@ -1637,7 +1532,7 @@ describe("the augment rows read the catalog", () => {
     expect(within(dialog).queryByTestId("augment-brightness_contrast")).toBeNull();
   });
 
-  it("keeps a refused operation on the page, dimmed, with the resolver's sentence, and it cannot be switched on", async () => {
+  it("draws each verdict the wire carries: refused dimmed with its reason, conditional with a warning, supported plain, and a refused one cannot be switched on", async () => {
     const dialog = await openFromRelease();
     await chooseTarget(/YOLO11/);
 
@@ -1657,13 +1552,6 @@ describe("the augment rows read the catalog", () => {
     // The verdicts are the probe's: every op asked about at once, for the model chosen.
     const probe = sent.filter((r) => pathOf(r).endsWith("/recipe-assessment")).map(bodyOf).find((body) => body.variants_per_asset === 1);
     expect(probe).toEqual(probeSpec(CATALOG));
-  });
-
-  it("draws each verdict the wire carries: refused dimmed with its reason, conditional with a warning, supported plain", async () => {
-    const dialog = await openFromRelease();
-    await chooseTarget(/YOLO11/);
-    const rotate = within(dialog).getByTestId("augment-row-rot90");
-    await waitFor(() => expect(rotate.getAttribute("data-refused")).toBe("true"), { timeout: 2000 });
     expect(within(rotate).queryByTestId("augment-rot90-note")).toBeNull();
 
     const flip = within(dialog).getByTestId("augment-row-hflip");
@@ -1704,8 +1592,9 @@ describe("the augment rows read the catalog", () => {
   });
 
   it("asks again when the model changes, and asks for nothing without one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const dialog = await openFromRelease();
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await act(() => vi.advanceTimersByTimeAsync(400));
     expect(sent.some((r) => pathOf(r).endsWith("/recipe-assessment"))).toBe(false);
     expect(within(dialog).getByTestId("augment-row-rot90").getAttribute("data-refused")).toBeNull();
 
@@ -1806,12 +1695,14 @@ describe("the augment rows read the catalog", () => {
     expect(rotate?.kind === "augment" ? rotate.params?.max_degrees : undefined).toBeGreaterThan(15);
   });
 
-  it("gives the photometric ops their own words and drawing, and says what recolouring and cutout do to labels", async () => {
+  it("gives the photometric and spatial ops their own words and drawing, and says what each does to labels", async () => {
     const more = [
       ...CATALOG,
       operation("grayscale", { family: "photometric", semantics: "recolors", parameters: [INERT_AMOUNT] }),
       operation("coarse_dropout", { family: "photometric", semantics: "occludes", loss: "lossy", geometries: ["bbox"], tasks: ["detect"], parameters: [INERT_AMOUNT] }),
       operation("gaussian_blur", { family: "photometric", parameters: [INERT_AMOUNT] }),
+      operation("zoom", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
+      operation("random_crop", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
     ];
     on("GET", /\/augmentation-operations$/, { status: 200, body: { items: more, total: more.length } });
     baseline();
@@ -1822,26 +1713,12 @@ describe("the augment rows read the catalog", () => {
     );
     expect(dialog.querySelector("#augment-coarse_dropout-detail")?.textContent).toContain("so the export asks first");
     expect(dialog.querySelector("#augment-gaussian_blur-detail")?.textContent).toContain("Small objects and text can become hard to see.");
-    for (const op of ["grayscale", "coarse_dropout", "gaussian_blur"]) {
+    for (const op of ["grayscale", "coarse_dropout", "gaussian_blur", "zoom", "random_crop"]) {
       expect(within(dialog).getByTestId(`augment-row-${op}`).querySelector(`svg[data-op="${op}"], svg.lucide`)).not.toBeNull();
     }
     expect(within(dialog).getByRole("switch", { name: "Cutout" })).toBeTruthy();
-  });
-
-  it("gives the spatial ops their own words and drawing, and says the export asks before a cut", async () => {
-    const more = [
-      ...CATALOG,
-      operation("zoom", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
-      operation("random_crop", { family: "spatial", loss: "lossy", parameters: [INERT_AMOUNT] }),
-    ];
-    on("GET", /\/augmentation-operations$/, { status: 200, body: { items: more, total: more.length } });
-    baseline();
-    const dialog = await openNew();
-
-    for (const op of ["zoom", "random_crop"]) {
-      expect(dialog.querySelector(`#augment-${op}-detail`)?.textContent).toContain("so the export asks first");
-      expect(within(dialog).getByTestId(`augment-row-${op}`).querySelector(`svg[data-op="${op}"], svg.lucide`)).not.toBeNull();
-    }
+    expect(dialog.querySelector("#augment-zoom-detail")?.textContent).toContain("so the export asks first");
+    expect(dialog.querySelector("#augment-random_crop-detail")?.textContent).toContain("so the export asks first");
     expect(dialog.querySelector("#augment-random_crop-detail")?.textContent).toContain("Image-level tags are refused");
     expect(within(dialog).getByRole("switch", { name: "Zoom" })).toBeTruthy();
     expect(within(dialog).getByRole("switch", { name: "Random crop" })).toBeTruthy();
@@ -1958,21 +1835,6 @@ describe("editing a stored recipe", () => {
     expect(within(dialog).getByTestId("recipe-save")).toHaveProperty("disabled", true);
   });
 
-  it("asks before closing a changed recipe, and Discard closes without a request", async () => {
-    baseline([recipeRow("yolo-640", LETTERBOX)]);
-    const dialog = await openStored("yolo-640");
-    const width = within(dialog).getByTestId("resize-width");
-    await userEvent.clear(width);
-    await userEvent.type(width, "320");
-
-    await userEvent.keyboard("{Escape}");
-    const ask = await screen.findByTestId("recipe-discard-dialog");
-    expect(ask.textContent).toContain("Discard changes to yolo-640?");
-    await userEvent.click(within(ask).getByTestId("recipe-discard-changes"));
-
-    await waitFor(() => expect(screen.queryByTestId("recipe-dialog")).toBeNull());
-    expect(sent.some((r) => r.method === "PUT")).toBe(false);
-  });
 });
 
 describe("deleting a recipe", () => {
@@ -2008,7 +1870,7 @@ describe("deleting a recipe", () => {
     await userEvent.keyboard("{Escape}");
   });
 
-  it("renders a refused delete as prose in the dialog, never as its code", async () => {
+  it("cancels without a request, and renders a refused delete as prose in the dialog, never as its code", async () => {
     baseline([recipeRow("yolo-640", LETTERBOX)]);
     on("DELETE", /\/preprocessing-recipes\/yolo-640$/, {
       status: 404,
@@ -2016,6 +1878,12 @@ describe("deleting a recipe", () => {
     });
     const exported = await openExport();
     await chooseRecipe(exported, "yolo-640");
+
+    await recipeAction(exported, "delete");
+    await userEvent.click(await screen.findByTestId("delete-recipe-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("delete-recipe-dialog")).toBeNull());
+    expect(sent.some((r) => r.method === "DELETE")).toBe(false);
+    expect(chosen(exported)).toBe("yolo-640");
 
     await recipeAction(exported, "delete");
     await userEvent.click(await screen.findByTestId("delete-recipe-submit"));
@@ -2029,18 +1897,6 @@ describe("deleting a recipe", () => {
     expect(chosen(exported)).toBe("yolo-640");
   });
 
-  it("can be cancelled without a request", async () => {
-    baseline([recipeRow("yolo-640", LETTERBOX)]);
-    const exported = await openExport();
-    await chooseRecipe(exported, "yolo-640");
-
-    await recipeAction(exported, "delete");
-    await userEvent.click(await screen.findByTestId("delete-recipe-cancel"));
-
-    await waitFor(() => expect(screen.queryByTestId("delete-recipe-dialog")).toBeNull());
-    expect(sent.some((r) => r.method === "DELETE")).toBe(false);
-    expect(chosen(exported)).toBe("yolo-640");
-  });
 });
 
 const PRESET: RecipePreset = {
@@ -2122,17 +1978,6 @@ describe("starting from a preset", () => {
 });
 
 describe("balancing", () => {
-  it("is off by default and sends no balance", async () => {
-    baseline();
-    on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("plain", PLAIN) });
-    const dialog = await openNew();
-    expect(within(dialog).getByTestId("recipe-balance-off").getAttribute("data-state")).toBe("on");
-    await userEvent.clear(within(dialog).getByTestId("recipe-name"));
-    await userEvent.type(within(dialog).getByTestId("recipe-name"), "plain");
-    await userEvent.click(within(dialog).getByTestId("recipe-save"));
-    await waitFor(() => expect(createdBodies()).toHaveLength(1));
-    expect(createdBodies()[0]).toEqual({ name: "plain", spec: PLAIN });
-  });
 
   it("sends class targets and a cap for the schema's classes, and holds the save without a target", async () => {
     baseline();

@@ -168,28 +168,21 @@ def test_the_baseline_creates_every_table_the_row_classes_declare(tmp_path: Path
     store.close()
 
 
-@pytest.mark.parametrize(("index", "terms"), sorted(_UNIQUENESS_INDEXES.items()))
-def test_the_baseline_carries_each_uniqueness_index(
-    tmp_path: Path, index: str, terms: tuple[str, ...]
-) -> None:
+def test_the_baseline_carries_each_uniqueness_index(tmp_path: Path) -> None:
     store = SqliteMetadataStore(tmp_path / "visionset.db")
     store.initialize()
-    statement = next((sql for sql in _schema(store) if index in sql), None)
-    assert statement is not None, f"{index} is not in the baseline schema"
-    for term in terms:
-        assert term in statement
-    store.close()
-
-
-def test_a_source_position_is_unique_as_a_pair(tmp_path: Path) -> None:
-    store = SqliteMetadataStore(tmp_path / "visionset.db")
-    store.initialize()
+    schema = _schema(store)
+    for index, terms in _UNIQUENESS_INDEXES.items():
+        statement = next((sql for sql in schema if index in sql), None)
+        assert statement is not None, f"{index} is not in the baseline schema"
+        for term in terms:
+            assert term in statement, index
     assert ("source_id", "position") in _unique_index_columns(store, "frame_occurrence")
     store.close()
 
 
 def test_a_uniqueness_index_actually_refuses_a_duplicate(tmp_path: Path) -> None:
-    """One of them exercised for real, so the parametrized test above means something.
+    """One of them exercised for real, so the test above means something.
 
     ``token`` is the subject because its rule is the case-insensitive one, which
     a plain ``CREATE UNIQUE INDEX`` would not give: without ``COLLATE NOCASE``
@@ -1091,10 +1084,7 @@ _DECLARED_TAILS = {
 }
 
 
-@pytest.mark.parametrize(("table", "tail"), sorted(_DECLARED_TAILS.items()))
-def test_the_newest_columns_are_declared_last_on_their_row_class(
-    tmp_path: Path, table: str, tail: list[str]
-) -> None:
+def test_the_newest_columns_are_declared_last_on_their_row_class(tmp_path: Path) -> None:
     """The column-order assertion, widened against the baseline.
 
     SQLite *appends* a column added by ``ALTER TABLE``, so a column declared
@@ -1112,11 +1102,12 @@ def test_the_newest_columns_are_declared_last_on_their_row_class(
     """
     store = SqliteMetadataStore(tmp_path / "visionset.db")
     store.initialize()
-    with store.engine.connect() as connection:
-        created = [c["name"] for c in inspect(connection).get_columns(table)]
-    declared = [column.name for column in Base.metadata.tables[table].columns]
-    assert created == declared
-    assert declared[-len(tail) :] == tail
+    for table, tail in _DECLARED_TAILS.items():
+        with store.engine.connect() as connection:
+            created = [c["name"] for c in inspect(connection).get_columns(table)]
+        declared = [column.name for column in Base.metadata.tables[table].columns]
+        assert created == declared, table
+        assert declared[-len(tail) :] == tail, table
     store.close()
 
 

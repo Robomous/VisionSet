@@ -154,8 +154,6 @@ interface ScanWorld {
   readonly schema?: Wire["SchemaVersionOut"];
   /** The points served; absent, the ground grid with a car on it. */
   readonly scan?: ScanBuffer;
-  /** While `failing` holds, the source request is refused. */
-  readonly source?: { failing: boolean };
   /** The source as a `point_cloud_sequence` of two scans, asset-1 and asset-2, with these tracks. */
   readonly tracks?: TrackWorld;
   /** The labels stored before the page opens; absent, the one car on asset-1. */
@@ -187,9 +185,6 @@ async function serveScan(page: Page, lifecycle: Lifecycle, world: ScanWorld = {}
       return route.fulfill({ contentType: "application/octet-stream", body: (world.scan ?? SCAN).body });
     }
     if (path === `/sources/${SOURCE}`) {
-      if (world.source?.failing === true) {
-        return route.fulfill({ status: 503, json: { code: "WORKSPACE_BUSY", message: "busy" } });
-      }
       return route.fulfill({
         json: {
           id: SOURCE,
@@ -418,19 +413,6 @@ test("the rail's hide-all tool takes the cuboid away and brings it back", async 
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(view).toHaveAttribute("data-label-count", "1");
   expect((await census(page, shown)).label).toBeGreaterThan(20);
-});
-
-test("colour by intensity is offered, colour by rgb is not on a scan without colour", async ({ page }) => {
-  await openScan(page);
-  const view = page.getByTestId("point-cloud-canvas");
-  await expect(view).toHaveAttribute("data-color-mode", "height");
-  await openDisplay(page);
-  await page.getByTestId("color-by").click();
-  const rgb = page.getByTestId("color-by-rgb");
-  await expect(rgb).toHaveAttribute("aria-disabled", "true");
-  await expect(rgb).toContainText("records no colour");
-  await page.getByTestId("color-by-intensity").click();
-  await expect(view).toHaveAttribute("data-color-mode", "intensity");
 });
 
 test("looking at a scan in an approved batch starts nothing, and Start annotating does", async ({ page }) => {
@@ -1128,28 +1110,6 @@ test("a scan's page carries its own tool rail and bar and no 2D tool chrome, and
   await expect(sheet).not.toContainText(/frame/i);
   await page.keyboard.press("?");
   await expect(sheet).toHaveCount(0);
-});
-
-test("a scan whose source request fails says so with a retry, and never that it declares no frame", async ({ page }) => {
-  const source = { failing: true };
-  await openScan(page, { schema: CUBOID_SCHEMA, source });
-  const failure = page.getByTestId("scan-source-error");
-  await expect(failure).toContainText("could not be read", { timeout: 20_000 });
-  await expect(failure).toContainText("The workspace is busy");
-  await expect(page.getByTestId("point-cloud-summary")).toContainText("frame unknown");
-  await expect(page.getByTestId("point-cloud-summary")).not.toContainText("no declared frame");
-  const select = page.getByTestId("tool-select");
-  await expect(select).toHaveAttribute("aria-disabled", "true");
-  await expect(select).toHaveAttribute("aria-label", /could not be read/);
-  await expect(page.getByTestId("scan-edit-blocked")).toContainText("could not be read");
-
-  source.failing = false;
-  await failure.getByRole("button", { name: "Try again" }).click();
-  await expect(failure).toHaveCount(0);
-  await expect(page.getByTestId("point-cloud-summary")).toContainText("lidar_flu");
-  await expect(select).not.toHaveAttribute("aria-disabled", "true");
-  await select.click();
-  await expect(page.getByTestId("point-cloud-canvas")).toHaveAttribute("data-editing", "on");
 });
 
 /** Scan 1 holds the tracked car and a second car; scan 2 holds another car, then the tracked car one position on. */

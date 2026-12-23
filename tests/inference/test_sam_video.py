@@ -7,7 +7,7 @@ import importlib.util
 import io
 import os
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final
@@ -186,11 +186,14 @@ class World:
 
 
 @pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch) -> World:
+def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     require_local_inference()
     made = World()
     monkeypatch.setattr(LocalSam2VideoProvider, "_load_video", lambda self: made.load())
-    return made
+    # Every imported module's objects sit outside the collections `released` runs.
+    gc.freeze()
+    yield made
+    gc.unfreeze()
 
 
 def provider(device: str = "cpu", precision: str | None = None) -> LocalSam2VideoProvider:
@@ -328,20 +331,22 @@ def test_one_object_seeded_with_two_geometry_types_is_refused_before_anything_lo
     assert world.loads == 0
 
 
-@pytest.mark.parametrize(
-    ("content", "match"),
-    [(b"not an image", "not a decodable image"), (png(WIDTH + 1, HEIGHT), "decodes to 33 by 24")],
-)
 def test_a_frame_that_is_not_the_stated_image_is_refused_before_anything_loads(
-    world: World, content: bytes, match: str
+    world: World,
 ) -> None:
-    frames = frames_of(2, content)
+    for content, match in [
+        (b"not an image", "not a decodable image"),
+        (png(WIDTH + 1, HEIGHT), "decodes to 33 by 24"),
+    ]:
+        frames = frames_of(2, content)
 
-    with pytest.raises(InvalidSequenceRequest, match=match):
-        list(
-            propagate_sequence(provider(), SequenceRequest(frames=frames, seeds=(seed(frames, 0),)))
-        )
-    assert world.loads == 0
+        with pytest.raises(InvalidSequenceRequest, match=match):
+            list(
+                propagate_sequence(
+                    provider(), SequenceRequest(frames=frames, seeds=(seed(frames, 0),))
+                )
+            )
+        assert world.loads == 0
 
 
 def test_requests_the_session_cannot_serve_never_reach_it() -> None:
@@ -513,23 +518,24 @@ def test_running_out_of_memory_mid_run_is_refused_with_a_remedy_and_releases(wor
     assert world.released()
 
 
-@pytest.mark.parametrize("kind", ["box", "mask"])
-def test_running_out_of_memory_placing_a_seed_is_refused_and_releases(
-    world: World, kind: str
-) -> None:
-    import torch
+def test_running_out_of_memory_placing_a_seed_is_refused_and_releases(world: World) -> None:
+    for kind in [
+        "box",
+        "mask",
+    ]:
+        import torch
 
-    geometry = BOX if kind == "box" else a_mask()
-    world.fail_prompt = torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 1.00 GiB")
-    frames = frames_of(2)
+        geometry = BOX if kind == "box" else a_mask()
+        world.fail_prompt = torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 1.00 GiB")
+        frames = frames_of(2)
 
-    with pytest.raises(InferenceOutOfMemory, match="ran out of memory"):
-        list(
-            propagate_sequence(
-                provider(), SequenceRequest(frames=frames, seeds=(seed(frames, 0, geometry),))
+        with pytest.raises(InferenceOutOfMemory, match="ran out of memory"):
+            list(
+                propagate_sequence(
+                    provider(), SequenceRequest(frames=frames, seeds=(seed(frames, 0, geometry),))
+                )
             )
-        )
-    assert world.released()
+        assert world.released()
 
 
 def test_the_model_is_released_when_opening_the_video_session_fails(world: World) -> None:
@@ -579,58 +585,56 @@ def test_an_admitted_checkpoint_is_built_with_a_sequence_session(
     assert runner._runtimes == SEQUENCE_ADMITTED[(model_id, revision)]
 
 
-@pytest.mark.parametrize(
-    ("model_id", "revision", "family"),
-    [
-        (TINY, "0" * 40, "sam2_video"),
-        ("someone/sam2-finetune", TINY_REVISION, "sam2_video"),
-        ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911", "sam"),
-        ("facebook/sam3", "3c879f39826c281e95690f02c7821c4de09afae7", "sam3_video"),
-        (TINY, TINY_REVISION, "sam3_video"),
-    ],
-)
 def test_any_other_pair_stays_a_single_image_runner_and_is_refused_a_session(
-    model_id: str, revision: str, family: str, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
-    runner = SamProvider().build(
-        connection(model_id, revision), family=family, workspace_root=tmp_path
-    )
-    assert type(runner) is LocalSamProvider
-    assert not opens_sessions(model_id, revision, family)
-    with pytest.raises(SequenceSessionUnsupported):
-        require_sequence_segmenter(runner)
-
-
-@pytest.mark.parametrize(
-    ("device", "precision"), [("cuda:0", "fp16"), ("cuda", "FP16 "), ("mps", None)]
-)
-def test_an_admitted_checkpoint_on_a_runtime_it_was_not_admitted_on_refuses_before_loading(
-    world: World, device: str, precision: str | None
-) -> None:
-    frames = frames_of(2)
-    with pytest.raises(
-        SequenceSessionUnsupported, match="admitted for propagation on cpu, cuda, not"
+    for case0, (model_id, revision, family) in enumerate(
+        [
+            (TINY, "0" * 40, "sam2_video"),
+            ("someone/sam2-finetune", TINY_REVISION, "sam2_video"),
+            ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911", "sam"),
+            ("facebook/sam3", "3c879f39826c281e95690f02c7821c4de09afae7", "sam3_video"),
+            (TINY, TINY_REVISION, "sam3_video"),
+        ]
     ):
-        provider(device, precision).open_session(
-            SequenceRequest(frames=frames, seeds=(seed(frames, 0),))
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        runner = SamProvider().build(
+            connection(model_id, revision), family=family, workspace_root=case_dir
         )
-    assert world.loads == 0
+        assert type(runner) is LocalSamProvider
+        assert not opens_sessions(model_id, revision, family)
+        with pytest.raises(SequenceSessionUnsupported):
+            require_sequence_segmenter(runner)
 
 
-@pytest.mark.parametrize(
-    ("device", "precision", "runtime"),
-    [
+def test_an_admitted_checkpoint_on_a_runtime_it_was_not_admitted_on_refuses_before_loading(
+    world: World,
+) -> None:
+    for device, precision in [
+        ("cuda:0", "fp16"),
+        ("cuda", "FP16 "),
+        ("mps", None),
+    ]:
+        frames = frames_of(2)
+        with pytest.raises(
+            SequenceSessionUnsupported, match="admitted for propagation on cpu, cuda, not"
+        ):
+            provider(device, precision).open_session(
+                SequenceRequest(frames=frames, seeds=(seed(frames, 0),))
+            )
+        assert world.loads == 0
+
+
+def test_the_runtime_is_the_device_kind_and_half_precision_only_on_cuda() -> None:
+    for device, precision, runtime in [
         ("cpu", None, "cpu"),
         ("cpu", "fp16", "cpu"),
         ("cuda:1", "fp32", "cuda"),
         ("cuda:0", "fp16", "cuda-fp16"),
         ("mps", "fp16", "mps"),
-    ],
-)
-def test_the_runtime_is_the_device_kind_and_half_precision_only_on_cuda(
-    device: str, precision: str | None, runtime: str
-) -> None:
-    assert runtime_of(device, precision) == runtime
+    ]:
+        assert runtime_of(device, precision) == runtime
 
 
 def test_the_admitted_pairs_are_curated_sam2_revisions() -> None:

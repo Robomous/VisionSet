@@ -182,6 +182,7 @@ def test_candidates_carry_their_own_scores_in_order(
 ) -> None:
     connection = a_connection(client, monkeypatch)
     asset = an_asset(client, runner, project, tmp_path)
+    before = client.get(f"/projects/{project}/assets/{asset}").json()
 
     response = ask(client, project_id=project, asset_id=asset, connection_id=connection)
 
@@ -203,22 +204,6 @@ def test_candidates_carry_their_own_scores_in_order(
         "over_limit": 0,
     }
     assert provider.requests[0].minimum_confidence == 0.35
-
-
-def test_nothing_is_written(
-    client: TestClient,
-    runner: InlineDispatcher,
-    project: str,
-    tmp_path: Path,
-    provider: Provider,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    connection = a_connection(client, monkeypatch)
-    asset = an_asset(client, runner, project, tmp_path)
-    before = client.get(f"/projects/{project}/assets/{asset}").json()
-
-    ask(client, project_id=project, asset_id=asset, connection_id=connection)
-
     assert client.get(f"/projects/{project}/assets/{asset}").json() == before
 
 
@@ -281,22 +266,18 @@ def test_a_local_model_on_an_absent_device_is_refused_and_not_run_on_the_cpu(
     assert provider.requests == []
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_a_malformed_request_is_refused(client: TestClient, project: str) -> None:
+    for body in (
         {"label_class": ""},
         {"allowed_geometries": []},
         {"phrase": ""},
         {"minimum_confidence": 1.5},
         {"positive": [{"x": 1, "y": 1}]},
-    ],
-)
-def test_a_malformed_request_is_refused(client: TestClient, project: str, body: Any) -> None:
-    response = ask(
-        client, project_id=project, asset_id=str(uuid4()), connection_id=str(uuid4()), **body
-    )
-
-    assert response.status_code == 422
+    ):
+        response = ask(
+            client, project_id=project, asset_id=str(uuid4()), connection_id=str(uuid4()), **body
+        )
+        assert response.status_code == 422, body
 
 
 def test_suggest_takes_none_of_the_detect_fields(client: TestClient, project: str) -> None:

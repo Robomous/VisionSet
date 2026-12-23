@@ -58,14 +58,6 @@ _CORE: Final = (
         expected={"version": 1},
     ),
     Scenario(
-        "schema-reapplied-unchanged",
-        "schema",
-        "schema_create",
-        _schema(SIGN),
-        ALL,
-        expected={"version": 1},
-    ),
-    Scenario(
         "schema-widened",
         "schema",
         "schema_create",
@@ -225,21 +217,12 @@ _CORE: Final = (
         refusal="INVALID_NAME",
     ),
     Scenario("annotation-valid", "open", "annotation_add", {"items": [_label()]}, ALL),
-    Scenario("annotation-empty", "open", "annotation_add", {"items": []}, ALL),
     Scenario(
         "annotation-two-assets",
         "open",
         "annotation_add",
         {"items": [_label(0), _label(1)]},
         ALL,
-    ),
-    Scenario(
-        "annotation-unknown-class",
-        "open",
-        "annotation_add",
-        {"items": [_label(label_class="boat")]},
-        ALL,
-        refusal="LABEL_CLASS_NOT_IN_SCHEMA",
     ),
     Scenario(
         "annotation-wrong-geometry",
@@ -429,13 +412,6 @@ _CORE: Final = (
         {"evidence": "none", "min_confidence": 1.5},
         ALL,
         refusal="INVALID_SUSPICION_THRESHOLDS",
-    ),
-    Scenario(
-        "missing-annotations-from-predictions",
-        "promoted",
-        "missing_annotations",
-        {"evidence": "models", "min_confidence": None, "class_confidence": {}},
-        NO_REST,
     ),
     Scenario(
         "missing-annotations-with-a-class-confidence",

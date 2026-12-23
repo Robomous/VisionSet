@@ -122,7 +122,7 @@ def _refusal(root: Path, *argv: str) -> str:
     return code
 
 
-def test_proposing_on_a_reviewed_asset_writes_nothing_and_leaves_the_reviewed_label_alone(
+def test_a_reviewed_label_survives_proposing_and_both_kinds_of_acceptance(
     root: Path, tmp_path: Path
 ) -> None:
     _, job, (asset, _) = _opened(root, tmp_path)
@@ -130,38 +130,16 @@ def test_proposing_on_a_reviewed_asset_writes_nothing_and_leaves_the_reviewed_la
     _annotate(root, tmp_path, job, _label(asset))
     before = _snapshot(root, job, asset)
     assert before[1] is AssetProgress.ANNOTATED
+    (reviewed,) = before[0]
 
-    _, proposed = _propose(root, tmp_path, job, asset, "multi")
-
+    path, proposed = _propose(root, tmp_path, job, asset, "multi")
     assert [one["label_class"] for one in proposed["proposals"]] == ["sign", "car"]
     assert _snapshot(root, job, asset) == before
 
-
-def test_an_unreviewed_acceptance_on_a_reviewed_asset_is_refused_and_the_label_is_untouched(
-    root: Path, tmp_path: Path
-) -> None:
-    _, job, (asset, _) = _opened(root, tmp_path)
-    ok(root, "job", "start", job)
-    _annotate(root, tmp_path, job, _label(asset))
-    path, _ = _propose(root, tmp_path, job, asset, "multi")
-    before = _snapshot(root, job, asset)
-
     assert _refusal(root, "inference", "accept", str(path)) == "ASSET_NOT_WRITABLE"
-
     assert _snapshot(root, job, asset) == before
 
-
-def test_a_reviewed_acceptance_lands_beside_a_reviewed_label_and_replaces_nothing(
-    root: Path, tmp_path: Path
-) -> None:
-    _, job, (asset, _) = _opened(root, tmp_path)
-    ok(root, "job", "start", job)
-    _annotate(root, tmp_path, job, _label(asset))
-    (reviewed,), _ = _snapshot(root, job, asset)
-    path, proposed = _propose(root, tmp_path, job, asset, "multi")
-
     accepted = payload(root, "inference", "accept", str(path), "--reviewed")
-
     stored, progress = _snapshot(root, job, asset)
     assert progress is AssetProgress.ANNOTATED
     assert stored[0] == reviewed
@@ -169,52 +147,33 @@ def test_a_reviewed_acceptance_lands_beside_a_reviewed_label_and_replaces_nothin
     assert len(accepted["written"]) == len(proposed["proposals"]) == 2
 
 
-@pytest.mark.parametrize("reviewed", [[], ["--reviewed"]])
-def test_an_asset_marked_skipped_takes_no_acceptance_either_way(
-    root: Path, tmp_path: Path, reviewed: list[str]
+def test_a_skipped_asset_a_completed_job_and_a_closed_batch_take_no_acceptance(
+    root: Path, tmp_path: Path
 ) -> None:
-    _, job, (asset, _) = _opened(root, tmp_path)
-    path, _ = _propose(root, tmp_path, job, asset, "multi")
-    ok(root, "job", "start", job)
-    ok(root, "job", "mark", job, asset, "--progress", "skipped")
-    before = _snapshot(root, job, asset)
-
-    assert _refusal(root, "inference", "accept", str(path), *reviewed) == "ASSET_NOT_WRITABLE"
-
-    assert _snapshot(root, job, asset) == (before[0], AssetProgress.SKIPPED) == before
-
-
-@pytest.mark.parametrize("reviewed", [[], ["--reviewed"]])
-def test_a_completed_job_takes_no_acceptance_and_proposes_no_more(
-    root: Path, tmp_path: Path, reviewed: list[str]
-) -> None:
-    _, job, (asset, other) = _opened(root, tmp_path)
-    path, _ = _propose(root, tmp_path, job, asset, "multi")
-    ok(root, "job", "start", job)
-    _annotate(root, tmp_path, job, _label(asset))
-    ok(root, "job", "mark", job, other, "--progress", "skipped")
-    ok(root, "job", "complete", job)
-    before = _snapshot(root, job, asset)
-
-    assert _refusal(root, "inference", "accept", str(path), *reviewed) == "JOB_FINISHED"
-    assert _refusal(root, "inference", "propose", job, asset, "multi") == "JOB_FINISHED"
-
-    assert _snapshot(root, job, asset) == before
-
-
-def test_a_batch_no_longer_open_takes_no_acceptance(root: Path, tmp_path: Path) -> None:
     batch, job, (asset, other) = _opened(root, tmp_path)
     path, _ = _propose(root, tmp_path, job, asset, "multi")
+    for_skipped, _ = _propose(root, tmp_path, job, other, "multi")
     ok(root, "job", "start", job)
-    _annotate(root, tmp_path, job, _label(asset))
     ok(root, "job", "mark", job, other, "--progress", "skipped")
+    skipped = _snapshot(root, job, other)
+    assert skipped[1] is AssetProgress.SKIPPED
+
+    def refused_either_way(document: Path, code: str) -> None:
+        for flags in ([], ["--reviewed"]):
+            assert _refusal(root, "inference", "accept", str(document), *flags) == code
+
+    refused_either_way(for_skipped, "ASSET_NOT_WRITABLE")
+    assert _snapshot(root, job, other) == skipped
+
+    _annotate(root, tmp_path, job, _label(asset))
     ok(root, "job", "complete", job)
-    ok(root, "batch", "complete", batch)
     before = _snapshot(root, job, asset)
+    refused_either_way(path, "JOB_FINISHED")
+    assert _refusal(root, "inference", "propose", job, asset, "multi") == "JOB_FINISHED"
+    assert _snapshot(root, job, asset) == before
 
-    refused = _refusal(root, "inference", "accept", str(path), "--reviewed")
-
-    assert refused == "BATCH_NOT_IN_ANNOTATION"
+    ok(root, "batch", "complete", batch)
+    refused_either_way(path, "BATCH_NOT_IN_ANNOTATION")
     assert _snapshot(root, job, asset) == before
 
 
@@ -237,9 +196,7 @@ def test_a_proposal_made_against_a_schema_pin_that_moved_is_stale_and_writes_not
     assert _snapshot(root, job, asset) == ([], AssetProgress.UNANNOTATED)
 
 
-def test_a_document_with_one_forged_proposal_stores_none_of_the_genuine_ones(
-    root: Path, tmp_path: Path
-) -> None:
+def test_a_forged_or_malformed_document_stores_nothing(root: Path, tmp_path: Path) -> None:
     _, job, (asset, _) = _opened(root, tmp_path)
     _, proposed = _propose(root, tmp_path, job, asset, "multi")
     genuine, other = proposed["proposals"]
@@ -249,21 +206,10 @@ def test_a_document_with_one_forged_proposal_stores_none_of_the_genuine_ones(
 
     for flags in ([], ["--reviewed"]):
         assert _refusal(root, "inference", "accept", str(document), *flags) == "PROPOSAL_MISMATCH"
+    for text in ("not json", "[]", "{}"):
+        document.write_text(text, encoding="utf-8")
+        assert run(root, "inference", "accept", str(document)).exit_code == 2, text
 
-    assert _snapshot(root, job, asset) == ([], AssetProgress.UNANNOTATED)
-
-
-@pytest.mark.parametrize("text", ["not json", "[]", "{}"])
-def test_a_document_that_is_not_a_proposal_set_is_a_usage_error_and_writes_nothing(
-    root: Path, tmp_path: Path, text: str
-) -> None:
-    _, job, (asset, _) = _opened(root, tmp_path)
-    document = tmp_path / "bad.json"
-    document.write_text(text, encoding="utf-8")
-
-    result = run(root, "inference", "accept", str(document))
-
-    assert result.exit_code == 2
     assert _snapshot(root, job, asset) == ([], AssetProgress.UNANNOTATED)
 
 

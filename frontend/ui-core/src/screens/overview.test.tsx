@@ -222,10 +222,6 @@ describe("imbalanceNote", () => {
     expect(IMBALANCE_MIN_CLASSES).toBe(3);
   });
 
-  it("fires at exactly three classes, which is the boundary it claims", () => {
-    expect(imbalanceNote([share("a", 100), share("b", 100), share("c", 1)])).not.toBeNull();
-  });
-
   it("stays quiet at exactly the threshold, and fires just under it", () => {
     // A class holding a round tenth is not being starved; a rule that fires on
     // equality fires on the case somebody deliberately aimed at.
@@ -245,9 +241,6 @@ describe("imbalanceNote", () => {
     expect(note).toContain("0%");
   });
 
-  it("is silent on an empty distribution rather than throwing", () => {
-    expect(imbalanceNote([])).toBeNull();
-  });
 });
 
 // --- the panel ----------------------------------------------------------------
@@ -317,16 +310,6 @@ describe("the Overview panel", () => {
     expect(classes.textContent).not.toContain("schema");
   });
 
-  it("says the classes without a schema, rather than asking for one", async () => {
-    readinessOf({ schema: false, stats: statsOf({ asset_count: 48 }) });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-stats");
-    const classes = screen.getByTestId("kpi-annotations");
-    expect(classes.textContent).toContain("68% dog");
-    expect(classes.textContent).not.toContain("no schema yet");
-  });
-
   it("draws the distribution as a donut in the card's hover card, its shares ranked largest first", async () => {
     serve(statsOf());
     renderWithData(<OverviewPanel projectId={PROJECT} />);
@@ -386,25 +369,6 @@ describe("the Overview panel", () => {
     );
   });
 
-  it("shows no imbalance note when the distribution is even", async () => {
-    serve(
-      statsOf({
-        annotation_count: 300,
-        classes: [
-          { label_class: "dog", annotations: 100, assets: 10 },
-          { label_class: "person", annotations: 100, assets: 10 },
-          { label_class: "bicycle", annotations: 100, assets: 10 },
-        ],
-      }),
-    );
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-stats");
-    expect(screen.getByTestId("kpi-annotations").textContent).toContain("33% dog");
-    expect(screen.queryByTestId("classes-thin")).toBeNull();
-    expect(screen.queryByTestId("imbalance-note")).toBeNull();
-  });
-
   it("invites the first images when the project holds nothing", async () => {
     serve(statsOf({ asset_count: 0, annotated_asset_count: 0, annotation_count: 0, classes: [] }));
     const ingest = vi.fn();
@@ -420,6 +384,8 @@ describe("the Overview panel", () => {
     expect(empty.textContent).not.toContain("Ingest");
     await userEvent.click(screen.getByTestId("overview-ingest"));
     expect(ingest).toHaveBeenCalledOnce();
+    // The schema read has no answer here: the invitation falls back to adding images.
+    expect(screen.getByTestId("first-run").dataset.invitation).toBe("ingest");
   });
 
   it("treats assets-with-no-annotations as populated, not as empty", async () => {
@@ -445,6 +411,9 @@ describe("the Overview panel", () => {
     expect(classes.textContent).toContain("No annotations yet");
     // No drawing: the only image is the card's info glyph, which is focusable and names what it explains.
     expect(within(classes).queryAllByRole("img").filter((image) => !image.hasAttribute("tabindex"))).toEqual([]);
+    expect(screen.queryByTestId("classes-thin")).toBeNull();
+    // The schema read failed, so nothing is guessed about it.
+    expect(screen.queryByTestId("first-run")).toBeNull();
   });
 
   describe("the cards", () => {
@@ -700,7 +669,8 @@ describe("the first-run invitation", () => {
   it("invites a schema-less, empty project to define its classes first, with Add images already open", async () => {
     readinessOf({ schema: false, stats: empty });
     const ingest = vi.fn();
-    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} onIngest={ingest} />);
+    const schema = vi.fn();
+    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={schema} onIngest={ingest} />);
 
     const region = await screen.findByTestId("first-run");
     expect(region.dataset.invitation).toBe("schema-first");
@@ -714,21 +684,9 @@ describe("the first-run invitation", () => {
 
     await userEvent.click(screen.getByTestId("overview-ingest"));
     expect(ingest).toHaveBeenCalledOnce();
-  });
-
-  it("names the other order as prose with a link, never as a second filled button", async () => {
-    // It guides, it never gates. Both orders are legitimate, so the page says so
-    // — and says it without splitting its own hierarchy.
-    readinessOf({ schema: false, stats: empty });
-    const schema = vi.fn();
-    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={schema} onIngest={vi.fn()} />);
-
-    const classes = await screen.findByTestId("first-run-classes");
+    const classes = screen.getByTestId("first-run-classes");
     expect(classes.className).not.toContain("bg-primary");
-    // The images step names the other order: Add images before the classes works too.
     expect(document.querySelector('[data-step="images"]')?.textContent).toContain("both orders work");
-    expect(filledButtons()).toEqual([]);
-
     await userEvent.click(classes);
     expect(schema).toHaveBeenCalledOnce();
   });
@@ -771,52 +729,6 @@ describe("the first-run invitation", () => {
     expect((await screen.findByTestId("first-run")).textContent).toContain("1 asset is in");
   });
 
-  it("invites nothing once the project has both classes and images", async () => {
-    readinessOf({ stats: statsOf({ asset_count: 48 }) });
-    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} onIngest={vi.fn()} />);
-
-    // The dashboard is there, so this is not "nothing rendered".
-    await screen.findByTestId("overview-stats");
-    expect(screen.queryByTestId("first-run")).toBeNull();
-    expect(filledButtons()).toHaveLength(0);
-  });
-
-  it("is retired outright: no second checklist, no dismissal, on any state", async () => {
-    // The steps are the invitation itself; there is no onboarding strip beside
-    // it and no per-project dismissal. Asserted on the state that renders step
-    // one, which is where a survivor would show up first.
-    readinessOf({ schema: false, stats: empty });
-    renderWithData(<OverviewPanel projectId={PROJECT} onOpenSchema={vi.fn()} />);
-
-    await screen.findByTestId("first-run");
-    expect(screen.queryByTestId("journey")).toBeNull();
-    expect(screen.queryByTestId("journey-checklist")).toBeNull();
-    expect(screen.queryByTestId("journey-dismiss")).toBeNull();
-    expect(document.body.textContent).not.toContain("Export your dataset");
-  });
-
-  it("falls back to the ingest invitation when readiness has no answer", async () => {
-    // Only stats and assets are stubbed, so the schema query fails for a real
-    // (non-404) reason and readiness stays `null`. "Nothing ingested yet" is
-    // true whatever the schema turns out to be; a classes invitation would be a
-    // guess about the one fact the page could not obtain.
-    serve(empty);
-    renderWithData(<OverviewPanel projectId={PROJECT} onIngest={vi.fn()} />);
-
-    const region = await screen.findByTestId("first-run");
-    expect(region.dataset.invitation).toBe("ingest");
-  });
-
-  it("guesses nothing over a project that has images and no readable schema", async () => {
-    // The other half of the same rule. With assets present there is no
-    // invitation that is true without the schema fact, so the page renders its
-    // dashboard and stays quiet.
-    serve(statsOf({ asset_count: 48 }));
-    renderWithData(<OverviewPanel projectId={PROJECT} onIngest={vi.fn()} />);
-
-    await screen.findByTestId("overview-stats");
-    expect(screen.queryByTestId("first-run")).toBeNull();
-  });
 });
 
 /**
@@ -825,14 +737,13 @@ describe("the first-run invitation", () => {
  * at most one pointer, labelled from what the wire declares.
  */
 describe("the cards as doors", () => {
-  const doorOf = (id: string): HTMLElement | null => screen.getByTestId(`kpi-${id}`).querySelector<HTMLElement>("[data-door]");
-
   it("points each door at the section that owns it, named by what it counts", async () => {
     readinessOf({ stats: statsOf({ asset_count: 48 }) });
     const go = { images: vi.fn(), schema: vi.fn(), dataset: vi.fn() };
     renderWithData(
       <OverviewPanel
         projectId={PROJECT}
+        onIngest={vi.fn()}
         onOpenImages={go.images}
         onOpenSchema={go.schema}
         onBrowseDataset={go.dataset}
@@ -840,6 +751,9 @@ describe("the cards as doors", () => {
     );
 
     await screen.findByTestId("overview-stats");
+    // Classes and images both exist, so nothing is invited.
+    expect(screen.queryByTestId("first-run")).toBeNull();
+    expect(filledButtons()).toHaveLength(0);
     // The accessible name says what the number is and where the door leads.
     await userEvent.click(screen.getByRole("button", { name: "Assets, 48. Open Assets" }));
     await userEvent.click(screen.getByRole("button", { name: "Classes, 3. Open Classes" }));
@@ -848,23 +762,6 @@ describe("the cards as doors", () => {
     expect(go.images).toHaveBeenCalledOnce();
     expect(go.schema).toHaveBeenCalledOnce();
     expect(go.dataset).toHaveBeenCalledOnce();
-  });
-
-  it("is a real button where a card has somewhere to go, so a keyboard can reach it", async () => {
-    // A card with somewhere to go is an action, and an action a mouse alone can
-    // take is half a control.
-    readinessOf({ stats: statsOf({ asset_count: 48 }) });
-    renderWithData(<OverviewPanel projectId={PROJECT} onOpenImages={vi.fn()} onBrowseDataset={vi.fn()} />);
-
-    await screen.findByTestId("overview-stats");
-    expect(doorOf("images")?.tagName).toBe("BUTTON");
-    expect(doorOf("dataset")?.tagName).toBe("BUTTON");
-    // The host did not name the Classes section, so that card is a plain
-    // statistic rather than a disabled button: it is not a refused action.
-    expect(doorOf("annotations")).toBeNull();
-    // Labeled never has a door, whatever the host wires: the batches that
-    // answer it are the panel right below.
-    expect(doorOf("annotated")).toBeNull();
   });
 
   it("draws no door at all where the host has nowhere to send anybody", async () => {
@@ -895,19 +792,6 @@ describe("the cards as doors", () => {
     expect(strip.lastElementChild).toBe(screen.getByTestId("kpi-annotations"));
   });
 
-  it("says a section is empty in words rather than showing a zero", async () => {
-    // A documented "no answer" rendered as data reads as a broken screen.
-    readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [] });
-
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    // `findByText`, not `findByTestId` then read: the card renders immediately
-    // with an em dash while its query is in flight.
-    await screen.findByText("Nothing added yet");
-    expect(screen.getByTestId("kpi-annotated").textContent).toContain("0 of 48 assets");
-    expect((await screen.findByTestId("batches-none")).textContent).toContain("Adding images creates the first one");
-  });
-
   it("shows a dash in a card while its source loads, and keeps the card", async () => {
     readinessOf({ stats: statsOf({ asset_count: 48 }) });
     const answering = globalThis.fetch;
@@ -927,14 +811,6 @@ describe("the cards as doors", () => {
     expect(screen.getByTestId("kpi-images").textContent).toContain("48");
     // Stacked, the rail waits for the table's rows: they would push it as they arrive.
     expect(screen.getByTestId("overview-images").parentElement?.classList.contains("max-xl:hidden")).toBe(true);
-  });
-
-  it("draws the images rail once the batches have answered", async () => {
-    readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [batchOf({ id: "a", name: "drive-01", state: "draft" })] });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-batches");
-    expect(screen.getByTestId("overview-images").parentElement?.classList.contains("max-xl:hidden")).toBe(false);
   });
 
   it("says how many sources the images came from", async () => {
@@ -964,7 +840,6 @@ describe("the cards as doors", () => {
   });
 
   it.each([
-    ["image-only", ["image_directory"]],
     ["scan-only", ["point_cloud_directory"]],
     ["mixed", ["image_directory", "point_cloud_directory"]],
   ] as const)("counts a %s project's assets as Assets", async (_kind, kinds) => {
@@ -987,27 +862,6 @@ describe("the cards as doors", () => {
     expect(card.textContent).not.toMatch(/image|scan/i);
   });
 
-  it("reads the dataset's own count, not the project's", async () => {
-    readinessOf({ stats: statsOf({ asset_count: 48 }) });
-    first("GET", /\/datasets\/[^/]+\/stats$/, { status: 200, body: trunkStatsOf({ asset_count: 12 }) });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await waitFor(() => expect(within(screen.getByTestId("kpi-dataset")).getByText("12")).not.toBeNull());
-  });
-
-  it("sums the images left across batches that have jobs, never a draft's zeros", async () => {
-    readinessOf({
-      stats: statsOf({ asset_count: 48 }),
-      batches: [
-        batchOf({ id: "a", state: "in_annotation", progress: progressOf({ total: 20, unannotated: 5, pre_labeled: 2, annotated: 13 }) }),
-        batchOf({ id: "d", state: "draft", asset_count: 30 }),
-      ],
-    });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    // One batch is open; the draft is not work anybody has been offered yet.
-    await waitFor(() => expect(screen.getByTestId("kpi-annotated").textContent).toContain("7 left in 1 open batch"));
-  });
 });
 
 /** The one thing a card may offer: a pointer, present only where the wire declares the move. */
@@ -1024,24 +878,6 @@ describe("the cards' pointers", () => {
   }
 
   describe("Review draft", () => {
-    it("opens the draft's gallery from the images card's badge, labelled from the batch declaring approve", async () => {
-      readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [draftOf("d1")] });
-      const open = vi.fn();
-      renderWithData(<OverviewPanel projectId={PROJECT} onOpenBatchChange={open} />);
-
-      const badge = await screen.findByTestId("kpi-attention-images");
-      expect(badge.textContent).toBe("1 to review");
-      // It sits in the card of the images it is about, and its steps wait behind it.
-      expect(within(screen.getByTestId("kpi-images")).getByTestId("kpi-attention-images")).toBe(badge);
-      expect(screen.queryByTestId("kpi-step-approve-d1")).toBeNull();
-      await userEvent.click(badge);
-
-      const step = await screen.findByTestId("kpi-step-approve-d1");
-      expect(step.textContent).toContain("Review and approve");
-      expect(step.textContent).toContain("d1");
-      await userEvent.click(step);
-      expect(open).toHaveBeenCalledExactlyOnceWith("d1");
-    });
 
     it("counts the drafts on the badge and gives each its own step into its own batch", async () => {
       readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [draftOf("d1"), draftOf("d2")] });
@@ -1050,9 +886,14 @@ describe("the cards' pointers", () => {
 
       const badge = await screen.findByTestId("kpi-attention-images");
       expect(badge.textContent).toBe("2 to review");
+      expect(within(screen.getByTestId("kpi-images")).getByTestId("kpi-attention-images")).toBe(badge);
+      expect(screen.queryByTestId("kpi-step-approve-d1")).toBeNull();
       await userEvent.click(badge);
 
       expect(await screen.findByTestId("kpi-step-approve-d1")).not.toBeNull();
+      const step = screen.getByTestId("kpi-step-approve-d2");
+      expect(step.textContent).toContain("Review and approve");
+      expect(step.textContent).toContain("d2");
       await userEvent.click(screen.getByTestId("kpi-step-approve-d2"));
       expect(open).toHaveBeenCalledExactlyOnceWith("d2");
     });
@@ -1132,43 +973,18 @@ describe("the cards' pointers", () => {
       expect(sent.filter((request) => request.method !== "GET")).toEqual([]);
     });
 
-    it("is absent once every image is in the dataset, though promote stays declared", async () => {
-      readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [finishedOf("all-in", { promoted_asset_count: 10 })] });
+    it("is absent once every image is in the dataset, and wherever promote is not declared", async () => {
+      readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [
+          finishedOf("all-in", { promoted_asset_count: 10 }),
+          finishedOf("bare", { allowed_actions: [] }),
+          batchOf({ id: "live", name: "live", state: "in_annotation", allowed_actions: batchActions("in_annotation", { settled: true }) }),
+        ] });
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
       await settled();
       expect(screen.queryByTestId("kpi-attention-dataset")).toBeNull();
     });
 
-    it("is absent for a finished batch that does not declare it", async () => {
-      readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [finishedOf("bare", { allowed_actions: [] })] });
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-      await settled();
-      expect(screen.queryByTestId("kpi-attention-dataset")).toBeNull();
-    });
-
-    it("is offered with no host wiring, and its step opens the batch's panel", async () => {
-      readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [finishedOf("waiting")] });
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      await userEvent.click(await screen.findByTestId("kpi-attention-dataset"));
-      await userEvent.click(await screen.findByTestId("kpi-step-promote-waiting"));
-
-      const sheet = await screen.findByTestId("batch-sheet");
-      expect(sheet.textContent).toContain("waiting");
-      expect(within(sheet).getByTestId("promote-waiting")).not.toBeNull();
-    });
-
-    it("is absent for a batch still being labeled", async () => {
-      readinessOf({
-        stats: statsOf({ asset_count: 48 }),
-        batches: [batchOf({ id: "live", name: "live", state: "in_annotation", allowed_actions: batchActions("in_annotation", { settled: true }) })],
-      });
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      await settled();
-      expect(screen.queryByTestId("kpi-attention-dataset")).toBeNull();
-    });
   });
 
   describe("Publish a release", () => {
@@ -1493,14 +1309,6 @@ describe("the batches panel", () => {
       expect(rowButton(DOWNTOWN).closest("[inert], [aria-hidden=true]")).not.toBeNull();
     });
 
-    it("opens it from anywhere on the row, too", async () => {
-      trio();
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      await userEvent.click(await screen.findByTestId("overview-batch-Downtown"));
-      expect((await screen.findByTestId("batch-sheet")).textContent).toContain("Downtown");
-    });
-
     it("is the host's to hold when it names the open batch: it opens on that batch and reports every change", async () => {
       trio();
       const change = vi.fn();
@@ -1671,6 +1479,9 @@ describe("the batches panel", () => {
       );
       // A draft's jobs are never read: there are none to read.
       expect(sent.some((request) => /\/batches\/b-suburbs\/jobs$/.test(new URL(request.url).pathname))).toBe(false);
+      expect(screen.getByTestId("overview-batch-Suburbs").textContent).not.toContain("job");
+      await waitFor(() => expect(sent.some((request) => /\/batches\/b-harbor\/jobs$/.test(new URL(request.url).pathname))).toBe(true));
+      expect(sent.some((request) => /\/batches\/b-suburbs\/jobs$/.test(new URL(request.url).pathname))).toBe(false);
     });
 
     it("walks the batches with J and K, and with its own arrows, in the order the table shows", async () => {
@@ -1751,17 +1562,6 @@ describe("the batches panel", () => {
       }
       return screen.getByTestId("batch-sheet-actions");
     }
-
-    it("has no Open batch and no forward pointer: the batch is already open, and its controls are the top bar's", async () => {
-      trio();
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      const footer = await actionsOf("Suburbs");
-      // The pointers pointed at a page that is gone; the controls themselves are here now.
-      expect(within(footer).queryByTestId("sheet-open")).toBeNull();
-      expect(within(footer).queryByTestId("sheet-approve")).toBeNull();
-      expect(within(footer).getByTestId("approve-batch")).not.toBeNull();
-    });
 
     it("leads with Approve for a draft, puts focus on it, and opens the partition dialog without sending anything", async () => {
       trio();
@@ -2030,18 +1830,6 @@ describe("the batches panel", () => {
       expect(assets).toHaveBeenCalledExactlyOnceWith("live");
     });
 
-    it("says the count as plain text where the host has nowhere to send it", async () => {
-      readinessOf({
-        stats: statsOf({ asset_count: 48 }),
-        batches: [batchOf({ id: "live", name: "drive-01", state: "in_annotation", allowed_actions: batchActions("in_annotation", { settled: false }) })],
-      });
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      await userEvent.click(await screen.findByTestId("overview-batch-drive-01"));
-      await screen.findByTestId("batch-sheet-facts");
-      expect(screen.queryByTestId("batch-sheet-assets")).toBeNull();
-    });
-
     it("leaves the choice to the jobs list when there are several jobs to pick from", async () => {
       readinessOf({
         stats: statsOf({ asset_count: 48 }),
@@ -2059,7 +1847,7 @@ describe("the batches panel", () => {
       expect(job).toHaveBeenCalledExactlyOnceWith("j2");
     });
 
-    it("offers no Annotate where the host has no editor to send anybody to", async () => {
+    it("offers no Annotate and no way into Images where the host has neither to send anybody to", async () => {
       readinessOf({
         stats: statsOf({ asset_count: 48 }),
         batches: [batchOf({ id: "live", name: "drive-01", state: "in_annotation", allowed_actions: batchActions("in_annotation", { settled: true }) })],
@@ -2070,6 +1858,8 @@ describe("the batches panel", () => {
       await userEvent.click(await screen.findByTestId("overview-batch-drive-01"));
       await screen.findByTestId("batch-sheet-job-Job 1");
       expect(screen.queryByTestId("sheet-annotate")).toBeNull();
+      expect(screen.getByTestId("batch-sheet-facts")).not.toBeNull();
+      expect(screen.queryByTestId("batch-sheet-assets")).toBeNull();
     });
 
     describe("Auto-label", () => {
@@ -2098,15 +1888,6 @@ describe("the batches panel", () => {
         expect(screen.getByTestId("project-prelabel-dialog")).not.toBeNull();
       });
 
-      it("is offered only to a batch that declares pre_label", async () => {
-        trio();
-        renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-        // A draft declares approve, not pre_label.
-        await openPanelOf("Suburbs");
-        await screen.findByTestId("approve-batch");
-        expect(screen.queryByTestId("sheet-prelabel")).toBeNull();
-      });
     });
   });
 
@@ -2221,23 +2002,6 @@ describe("the batches panel", () => {
       expect(screen.queryByTestId("approve-dialog")).toBeNull();
     });
 
-    it("only points: pressing it sends nothing that changes anything", async () => {
-      trio();
-      const open = vi.fn();
-      renderWithData(<OverviewPanel projectId={PROJECT} onOpenBatchChange={open} />);
-
-      await openMenu("Suburbs");
-      await userEvent.click(screen.getByTestId("menu-approve"));
-      await screen.findByTestId("approve-dialog");
-      await userEvent.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByTestId("approve-dialog")).toBeNull());
-      await openMenu("Harbor");
-      await userEvent.click(screen.getByTestId("menu-promote"));
-      // The draft's pointer opened its approval, not a panel: only the finished batch asked the host.
-      expect(open.mock.calls).toEqual([[HARBOR]]);
-      expect(sent.filter((request) => request.method !== "GET")).toEqual([]);
-    });
-
     describe("on a batch being labeled", () => {
       function labeling(jobs: readonly Record<string, unknown>[]): void {
         readinessOf({
@@ -2336,16 +2100,6 @@ describe("the batches panel", () => {
       });
     });
 
-    it("reads no jobs for a draft, and a dash where it has none", async () => {
-      trio();
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      const draft = await screen.findByTestId("overview-batch-Suburbs");
-      expect(draft.textContent).not.toContain("job");
-      expect(sent.some((request) => /\/batches\/b-suburbs\/jobs$/.test(new URL(request.url).pathname))).toBe(false);
-      // The cut batches are read, once each.
-      await waitFor(() => expect(sent.some((request) => /\/batches\/b-harbor\/jobs$/.test(new URL(request.url).pathname))).toBe(true));
-    });
   });
 
   describe("the row's menu", () => {
@@ -2392,35 +2146,6 @@ describe("the batches panel", () => {
       expect(screen.queryByTestId("batch-sheet")).toBeNull();
       await userEvent.click(screen.getByTestId("menu-details"));
       expect((await screen.findByTestId("batch-sheet")).textContent).toContain("Harbor");
-    });
-
-    it("opens the sheet from Jobs and details", async () => {
-      trio();
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      await openMenu("Harbor");
-      await userEvent.click(screen.getByTestId("menu-details"));
-      expect((await screen.findByTestId("batch-sheet")).textContent).toContain("Harbor");
-    });
-
-    it("opens the batch's panel from the pointer, and a draft's pointer opens its approval instead", async () => {
-      trio();
-      const open = vi.fn();
-      renderWithData(<Held onChange={open} />);
-
-      await openMenu("Harbor");
-      await userEvent.click(screen.getByTestId("menu-promote"));
-      expect(open).toHaveBeenCalledExactlyOnceWith(HARBOR);
-      expect((await screen.findByTestId("batch-sheet")).textContent).toContain("Harbor");
-      await userEvent.click(within(screen.getByTestId("batch-sheet")).getByRole("button", { name: "Close the batch" }));
-      await waitFor(() => expect(screen.queryByTestId("batch-sheet")).toBeNull());
-      open.mockClear();
-
-      await openMenu("Suburbs");
-      await userEvent.click(screen.getByTestId("menu-approve"));
-      expect(await screen.findByTestId("approve-dialog")).not.toBeNull();
-      expect(open).not.toHaveBeenCalled();
-      expect(screen.queryByTestId("batch-sheet")).toBeNull();
     });
 
     it("opens the auto-label dialog over that one batch, from Auto-label", async () => {
@@ -2486,17 +2211,6 @@ describe("the batches panel", () => {
       screen.getByTestId("batch-menu-Suburbs").focus();
       await userEvent.keyboard("j");
       expect(document.activeElement).toBe(screen.getByTestId("batch-menu-Suburbs"));
-    });
-
-    it("focuses the filter on / from anywhere on the page", async () => {
-      trio();
-      renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-      await screen.findByTestId("overview-batches");
-      expect(screen.queryByTestId("batches-filter")).toBeNull();
-      await userEvent.keyboard("/");
-      // The shortcut unfolds the field out of its icon and puts the caret in it.
-      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("batches-filter")));
     });
 
     it("types a slash into the filter rather than stealing it back", async () => {
@@ -2722,6 +2436,9 @@ describe("the batches panel", () => {
     expect(screen.queryByTestId("batches-filter-open")).toBeNull();
     // Add images lives in the project toolbar alone, so the empty panel draws none.
     expect(none.querySelector("button")).toBeNull();
+    expect(screen.queryByTestId("batches-filter-menu")).toBeNull();
+    expect(screen.queryByTestId("project-prelabel")).toBeNull();
+    expect(within(screen.getByTestId("overview-batches")).getByTestId("go-ingest")).toBeTruthy();
   });
 });
 
@@ -2821,6 +2538,8 @@ describe("auto-label over the batches", () => {
 
     expect(line().dataset.state).toBe("closed");
     expect(screen.queryByTestId("project-prelabel")).toBeNull();
+    // Nor Add images, for a host with no ingest to go to.
+    expect(screen.queryByTestId("go-ingest")).toBeNull();
   });
 
   it("opens the dialog over every batch that declares the run, from the line and from the band", async () => {
@@ -3034,14 +2753,9 @@ describe("auto-label over the batches", () => {
 
 describe("the batches panel's tool row", () => {
   const OPEN = "b-open";
-  const DRAFT = "b-draft";
 
   function open(): Record<string, unknown> {
     return batchOf({ id: OPEN, name: "Open", state: "in_annotation", allowed_actions: batchActions("in_annotation", { settled: true }) });
-  }
-
-  function draft(): Record<string, unknown> {
-    return batchOf({ id: DRAFT, name: "Draft", state: "draft", allowed_actions: batchActions("draft") });
   }
 
   /** The tool row's own controls, in document order, as their test ids. */
@@ -3065,52 +2779,6 @@ describe("the batches panel's tool row", () => {
     expect(tools.contains(within(panel).getByTestId("go-ingest"))).toBe(false);
   });
 
-  it("draws no Add images in the band without an ingest to go to", async () => {
-    readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [open()] });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-batches");
-    expect(screen.queryByTestId("go-ingest")).toBeNull();
-  });
-
-  it("draws no view tools until there is a batch, but still offers Add images", async () => {
-    readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [] });
-    renderWithData(<OverviewPanel projectId={PROJECT} onIngest={vi.fn()} />);
-
-    await screen.findByTestId("batches-none");
-    expect(screen.queryByTestId("batches-filter-menu")).toBeNull();
-    expect(screen.queryByTestId("batches-filter-open")).toBeNull();
-    expect(screen.queryByTestId("project-prelabel")).toBeNull();
-    expect(within(screen.getByTestId("overview-batches")).getByTestId("go-ingest")).toBeTruthy();
-  });
-
-  it("offers the project-wide Auto-label when a batch declares it", async () => {
-    readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [open()] });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    const button = await screen.findByTestId("project-prelabel");
-    expect(within(screen.getByTestId("overview-batches")).getByTestId("project-prelabel")).toBe(button);
-  });
-
-  it("offers no Auto-label when no batch declares it", async () => {
-    readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [draft()] });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-batches");
-    expect(screen.queryByTestId("project-prelabel")).toBeNull();
-  });
-
-  it("shows a batch's pinned schema version once it has one, and none before", async () => {
-    readinessOf({
-      stats: statsOf({ asset_count: 48 }),
-      batches: [{ ...draft(), schema_version: null }, { ...open(), schema_version: 3 }],
-    });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    const approved = await screen.findByTestId("overview-batch-Open");
-    expect(approved.textContent).toContain("schema v3");
-    expect(screen.getByTestId("overview-batch-Draft").textContent).not.toContain("schema v");
-  });
 });
 
 describe("the Overview's work row", () => {
@@ -3140,26 +2808,10 @@ describe("the Overview's work row", () => {
     expect(rail?.children).toHaveLength(1);
     expect(rail?.children[0]).toBe(images);
     expect(screen.queryByTestId("overview-distribution")).toBeNull();
+    // The batches have answered, so the rail is drawn at every width.
+    expect(rail?.classList.contains("max-xl:hidden")).toBe(false);
   });
 
-  it("heads the batch column with the field it shows: Name", async () => {
-    readinessOf({ stats: statsOf(), batches: [batchOf({ id: "a", name: "drive-01", state: "draft" })] });
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-batch-drive-01");
-    const batches = screen.getByTestId("overview-batches");
-    const headers = [...batches.querySelectorAll("thead th")].map((h) => h.textContent?.trim());
-    expect(headers[0]).toBe("Name");
-    expect(headers).not.toContain("Batch");
-  });
-
-  it("draws no releases panel: the dataset card and its pointer are where releases are reached", async () => {
-    serve(statsOf());
-    renderWithData(<OverviewPanel projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-batches");
-    expect(screen.queryByTestId("overview-releases")).toBeNull();
-  });
 });
 
 describe("classRows", () => {

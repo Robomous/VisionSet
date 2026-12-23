@@ -8,6 +8,7 @@ whole matrix in one place and checks each verdict against the bytes.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import UUID
 
@@ -54,11 +55,12 @@ PATHS = [
 ]
 
 
-@pytest.fixture
-def released(tmp_path: Path) -> tuple[Fixture, UUID]:
-    fixture = Fixture(tmp_path, images=2, classes=LANE_CLASSES)
+@pytest.fixture(scope="module")
+def released(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    fixture = Fixture(tmp_path_factory.mktemp("released"), images=2, classes=LANE_CLASSES)
     fixture.label({0: [_lane(PATHS[0])], 1: [_lane(PATHS[1])]})
-    return fixture, fixture.publish()
+    yield fixture, fixture.publish()
+    fixture.close()
 
 
 def _lane(points: list[tuple[float, float]]) -> Annotation:
@@ -93,15 +95,30 @@ def test_the_declarations_match_the_pinned_matrix() -> None:
             assert GeometryType.POLYLINE not in declared, name
 
 
+#: Writes everything these human, judged polylines hold, so it asks nothing.
+CARRIES_ALL = frozenset({"openlane-2d"})
+
+
 @pytest.mark.parametrize("format_name", SHIPPED)
 def test_each_exporter_writes_reduces_or_drops_polylines_as_pinned(
     tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
 ) -> None:
+    """A format writing a polyline asks for consent; one writing none refuses even with it."""
     fixture, release_id = released
+    plugin = exporters()[format_name]
     dest = tmp_path / "out"
-    report = export_or_refused(fixture.releases, release_id, exporters()[format_name], dest)
+    if format_name in CARRIES_ALL:
+        unconsented = fixture.releases.export(release_id, plugin, tmp_path / "unconsented")
+        assert unconsented.compatibility.uncarried == ()
+        assert not unconsented.compatibility.consent_required
+    else:
+        refusal = LossyExportNotConsented if format_name in WRITING else ExportSourceUnreadable
+        with pytest.raises(refusal):
+            fixture.releases.export(release_id, plugin, dest)
+        assert not dest.exists()
+
+    report = export_or_refused(fixture.releases, release_id, plugin, dest)
     written = _written(format_name, dest)
-    fixture.close()
 
     # The release holds polylines only, so a format writing none is refused.
     assert dest.exists() is (format_name in WRITING)
@@ -116,46 +133,12 @@ def test_each_exporter_writes_reduces_or_drops_polylines_as_pinned(
         assert lane.reason is not None and "polyline" in lane.reason
 
 
-#: Writes everything these human, judged polylines hold, so it asks nothing.
-CARRIES_ALL = frozenset({"openlane-2d"})
-
-
-@pytest.mark.parametrize("format_name", sorted(set(SHIPPED) - CARRIES_ALL))
-def test_every_exporter_needs_lossy_consent_for_a_polyline_release(
-    tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
-) -> None:
-    """A format writing a polyline asks for consent; one writing none refuses even with it."""
-    fixture, release_id = released
-    dest = tmp_path / "out"
-
-    refusal = LossyExportNotConsented if format_name in WRITING else ExportSourceUnreadable
-    with pytest.raises(refusal):
-        fixture.releases.export(release_id, exporters()[format_name], dest)
-    fixture.close()
-
-    assert not dest.exists()
-
-
-@pytest.mark.parametrize("format_name", sorted(CARRIES_ALL))
-def test_a_format_carrying_every_judged_vertex_exports_without_consent(
-    tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
-) -> None:
-    fixture, release_id = released
-    report = fixture.releases.check_export(release_id, exporters()[format_name])
-    fixture.releases.export(release_id, exporters()[format_name], tmp_path / "out")
-    fixture.close()
-
-    assert report.uncarried == ()
-    assert not report.consent_required
-
-
 def test_cvat_images_writes_each_polyline_vertex_by_vertex(
     tmp_path: Path, released: tuple[Fixture, UUID]
 ) -> None:
     fixture, release_id = released
     dest = tmp_path / "out"
     fixture.releases.export(release_id, exporters()["cvat-images"], dest, allow_lossy=True)
-    fixture.close()
 
     root = ElementTree.parse(dest / "annotations.xml").getroot()
     written = sorted(
@@ -169,17 +152,6 @@ def test_cvat_images_writes_each_polyline_vertex_by_vertex(
 
 
 NO_VERTEX_SLOT = ("tusimple", "culane", "curvelanes", "bdd100k-lane")
-
-
-@pytest.mark.parametrize("format_name", NO_VERTEX_SLOT)
-def test_a_format_with_no_vertex_slot_reports_the_visibility_it_drops(
-    released: tuple[Fixture, UUID], format_name: str
-) -> None:
-    fixture, release_id = released
-    report = fixture.releases.check_export(release_id, exporters()[format_name])
-    assert ExportFacet.VERTEX_VISIBILITY in report.uncarried
-    assert report.consent_required
-    fixture.close()
 
 
 def test_a_lane_that_records_no_visibility_holds_no_such_facet(tmp_path: Path) -> None:
@@ -221,13 +193,13 @@ def test_openlane_reports_an_unjudged_vertex_its_binary_flag_writes_as_visible(
     assert not (tmp_path / "refused").exists()
 
 
-@pytest.mark.parametrize("format_name", NO_VERTEX_SLOT)
-def test_a_format_dropping_visibility_whole_does_not_also_report_the_unjudged_vertex(
-    unjudged: tuple[Fixture, UUID], format_name: str
+def test_a_format_with_no_vertex_slot_reports_the_visibility_and_not_the_unjudged_vertex(
+    released: tuple[Fixture, UUID], unjudged: tuple[Fixture, UUID]
 ) -> None:
-    fixture, release_id = unjudged
-    report = fixture.releases.check_export(release_id, exporters()[format_name])
-    fixture.close()
-
-    assert ExportFacet.VERTEX_VISIBILITY in report.uncarried
-    assert ExportFacet.UNJUDGED_VERTICES not in report.uncarried
+    for format_name in NO_VERTEX_SLOT:
+        for fixture, release_id in (released, unjudged):
+            report = fixture.releases.check_export(release_id, exporters()[format_name])
+            assert ExportFacet.VERTEX_VISIBILITY in report.uncarried, format_name
+            assert ExportFacet.UNJUDGED_VERTICES not in report.uncarried, format_name
+            assert report.consent_required, format_name
+    unjudged[0].close()

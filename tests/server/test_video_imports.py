@@ -12,7 +12,7 @@ from collections.abc import Iterator, Sequence
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -183,7 +183,7 @@ def test_no_operation_in_the_contract_accepts_video_bytes() -> None:
 # --- opening a session -------------------------------------------------------
 
 
-def test_starting_an_import_opens_it_and_counts_the_frames_to_come(
+def test_starting_an_import_opens_it_and_registers_a_video_source_of_its_own(
     client: TestClient, project: str
 ) -> None:
     response = start(client, project)
@@ -196,25 +196,15 @@ def test_starting_an_import_opens_it_and_counts_the_frames_to_come(
     assert body["expected_frame_count"] == EXPECTED
     assert body["received_frame_count"] == 0
     assert body["batch_id"] is None
-
-
-def test_an_import_registers_a_video_source_of_its_own(client: TestClient, project: str) -> None:
-    first = start(client, project).json()
-    second = start(client, project).json()
-
-    assert first["source_id"] != second["source_id"]
-    source = client.get(f"/sources/{first['source_id']}")
+    source = client.get(f"/sources/{body['source_id']}")
     assert source.status_code == 200
     assert source.json()["kind"] == "video"
     assert source.json()["video"]["extraction_fps"] == 1.0
 
-
-def test_a_declared_cut_is_echoed_canonically_on_the_source(
-    client: TestClient, project: str
-) -> None:
-    body = start(
+    cut = start(
         client,
         project,
+        materializer="mediabunny/1.56.1",
         extraction_fps=2,
         ranges=[
             {"start_seconds": 1.2, "end_seconds": 1.8},
@@ -222,20 +212,40 @@ def test_a_declared_cut_is_echoed_canonically_on_the_source(
         ],
         scale_percent=50,
     ).json()
+    assert cut["source_id"] != body["source_id"]
+    video = client.get(f"/sources/{cut['source_id']}").json()["video"]
+    assert video["ranges"] == [{"start_seconds": 0.2, "end_seconds": 1.8}]
+    assert video["scale_percent"] == 50
+    # A record no client can read is a record that cannot make anything legible.
+    assert (video["materializer"], video["policy_version"]) == ("mediabunny/1.56.1", 1)
 
-    source = client.get(f"/sources/{body['source_id']}").json()
-    assert source["video"]["ranges"] == [{"start_seconds": 0.2, "end_seconds": 1.8}]
-    assert source["video"]["scale_percent"] == 50
 
-
-def test_a_selection_that_holds_no_frame_is_422_rather_than_an_empty_batch(
+def test_an_import_that_cannot_be_started_is_refused_with_its_code(
     client: TestClient, project: str
 ) -> None:
-    """Narrower than one interval at the rate: the kernel's bare ValueError never 500s."""
-    response = start(client, project, ranges=[{"start_seconds": 0.5, "end_seconds": 0.6}])
+    cases: list[tuple[dict[str, Any], int, str]] = [
+        # Narrower than one interval at the rate: the kernel's bare ValueError never 500s.
+        ({"ranges": [{"start_seconds": 0.5, "end_seconds": 0.6}]}, 422, "VALIDATION_ERROR"),
+        # Every field in bounds, their product not: only the ceiling sees it.
+        (
+            {"metadata": {**METADATA, "duration_seconds": 1e18}, "extraction_fps": 1e5},
+            422,
+            "VIDEO_IMPORT_TOO_LARGE",
+        ),
+        ({"display_name": "   "}, 422, "INVALID_NAME"),
+        ({"group_label": "   "}, 422, "INVALID_NAME"),
+        # A body that names a batch and asks for a new one says two different things.
+        ({"batch_id": str(uuid4()), "batch_name": "drive"}, 422, "VALIDATION_ERROR"),
+        ({"batch_id": str(uuid4())}, 404, "BATCH_NOT_FOUND"),
+    ]
+    for body, status, code in cases:
+        response = start(client, project, **body)
+        assert response.status_code == status, response.text
+        assert response.json()["code"] == code, body
 
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
+    unknown = start(client, str(uuid4()))
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "PROJECT_NOT_FOUND")
+    assert client.get(f"/projects/{project}/sources").json()["total"] == 0
 
 
 def test_a_non_finite_number_in_the_body_is_422_rather_than_a_500(
@@ -262,21 +272,6 @@ def test_a_non_finite_number_in_the_body_is_422_rather_than_a_500(
     assert response.json()["code"] == "VALIDATION_ERROR"
 
 
-def test_a_cut_that_would_stage_an_absurd_number_of_frames_is_422(
-    client: TestClient, project: str
-) -> None:
-    """Every field in bounds, their product not: the ceiling is the only thing that sees it."""
-    response = start(
-        client,
-        project,
-        metadata={**METADATA, "duration_seconds": 1e18},
-        extraction_fps=1e5,
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VIDEO_IMPORT_TOO_LARGE"
-
-
 def test_a_project_may_not_hold_more_open_sessions_than_the_cap(
     client: TestClient, project: str
 ) -> None:
@@ -290,50 +285,43 @@ def test_a_project_may_not_hold_more_open_sessions_than_the_cap(
     assert response.json()["code"] == "TOO_MANY_OPEN_VIDEO_IMPORTS"
 
 
-def test_a_frame_that_is_not_the_size_the_session_declared_is_refused(
+def test_a_frame_the_session_cannot_hold_is_refused_and_not_staged(
     client: TestClient, session: str, tmp_path: Path
 ) -> None:
-    """Frame and descriptor agree perfectly; what they disagree with is the session."""
-    bigger = (FRAME_SIZE[0] * 2, FRAME_SIZE[1] * 2)
+    """The heavy part is a **valid** JPEG of exactly the geometry this session stores, made
+    heavy by padding segments, so without the weight ceiling it is accepted:
+    `FRAMES_PER_REQUEST` bounds how many parts arrive and never how big one is, and
+    Starlette's `max_part_size` skips anything with a file behind it. That the refusal
+    comes before the decode is `tests/kernel/test_video_import_service.py`'s.
 
-    response = post_frames(
-        client,
-        session,
-        [jpeg(tmp_path, seed=0, size=bigger)],
-        [described(0, width=bigger[0], height=bigger[1])],
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "UNSUPPORTED_MEDIA"
-
-
-def test_a_part_too_heavy_to_be_a_frame_of_this_session_is_refused(
-    client: TestClient, session: str
-) -> None:
-    """`FRAMES_PER_REQUEST` bounds how many parts arrive, and never how big one is.
-
-    Thirty-two unbounded parts spool to disk and then load whole; nothing in the
-    stack said otherwise, because Starlette's `max_part_size` bounds only the
-    non-file fields — `on_part_data` skips the check for anything with a file
-    behind it, which is every `files` part.
-
-    The part is a **valid** JPEG of exactly the geometry this session stores, made
-    heavy by padding segments, so nothing else in the chain has a reason to refuse
-    it: without the weight ceiling it is accepted. What is asserted at this layer
-    is the status and the code; that the refusal comes before the decode is
-    `tests/kernel/test_video_import_service.py`'s.
+    `requested_timestamp` is the ordinal's grid point, derived here and not taken: a body
+    claiming 9000 used to be written straight onto the asset. A sample drawn for a grid
+    point is the last one at or before it, never a later one, inside the clip or past it.
     """
-    response = post_frames(client, session, [padded_jpeg(200_000)], [described(0)])
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "UNSUPPORTED_MEDIA"
-
-
-def test_a_blank_name_is_the_kernels_own_422(client: TestClient, project: str) -> None:
-    response = start(client, project, display_name="   ")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "INVALID_NAME"
+    bigger = (FRAME_SIZE[0] * 2, FRAME_SIZE[1] * 2)
+    png = write_image(tmp_path / "made" / "frame.png", size=FRAME_SIZE, seed=0).read_bytes()
+    first, second = jpeg(tmp_path, seed=0), jpeg(tmp_path, seed=1)
+    media, grid = "UNSUPPORTED_MEDIA", "FRAME_TIMESTAMP_OFF_GRID"
+    for part, descriptor, code in (
+        # Frame and descriptor agree; what they disagree with is the session.
+        (
+            jpeg(tmp_path, seed=0, size=bigger),
+            described(0, width=bigger[0], height=bigger[1]),
+            media,
+        ),
+        (padded_jpeg(200_000), described(0), media),
+        (png, described(0), media),
+        (b"not an image at all", described(0), media),
+        (first, described(0, width=FRAME_SIZE[0] * 2), media),
+        (second, described(1, requested_timestamp=9000.0), grid),
+        (second, described(1, source_timestamp=1.5), grid),
+        (second, described(1, source_timestamp=99.0), grid),
+        (first, described(EXPECTED), "FRAME_ORDINAL_OUT_OF_RANGE"),
+    ):
+        response = post_frames(client, session, [part], [descriptor])
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == code, descriptor
+    assert client.get(f"/video-imports/{session}").json()["received_frame_count"] == 0
 
 
 def _declared_with(field: str, value: str) -> dict[str, Any]:
@@ -342,43 +330,15 @@ def _declared_with(field: str, value: str) -> dict[str, Any]:
     return {field: value}
 
 
-@pytest.mark.parametrize(
-    "field", ["display_name", "batch_name", "materializer", "codec", "group_label"]
-)
-def test_a_declared_string_is_bounded_at_the_wire(
-    client: TestClient, project: str, field: str
-) -> None:
-    at_limit = start(client, project, **_declared_with(field, "x" * WIRE_TEXT_MAX_LENGTH))
-    over = start(client, project, **_declared_with(field, "x" * (WIRE_TEXT_MAX_LENGTH + 1)))
+def test_a_declared_string_is_bounded_at_the_wire(client: TestClient, project: str) -> None:
+    for field in ("display_name", "batch_name", "materializer", "codec", "group_label"):
+        at_limit = start(client, project, **_declared_with(field, "x" * WIRE_TEXT_MAX_LENGTH))
+        over = start(client, project, **_declared_with(field, "x" * (WIRE_TEXT_MAX_LENGTH + 1)))
 
-    assert at_limit.status_code == 201, at_limit.text
-    assert over.status_code == 422, over.text
-    assert over.json()["code"] == "VALIDATION_ERROR"
-    assert over.json()["detail"]["errors"][0]["type"] == "string_too_long"
-
-
-def test_a_blank_group_label_is_a_422_invalid_name(client: TestClient, project: str) -> None:
-    response = start(client, project, group_label="   ")
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "INVALID_NAME"
-
-
-def test_naming_a_batch_twice_over_is_a_422(client: TestClient, project: str) -> None:
-    """A body that names a batch and asks for a new one says two different things."""
-    response = start(client, project, batch_id=str(uuid4()), batch_name="drive")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_an_unknown_target_batch_is_404_before_a_frame_is_decoded(
-    client: TestClient, project: str
-) -> None:
-    response = start(client, project, batch_id=str(uuid4()))
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "BATCH_NOT_FOUND"
+        assert at_limit.status_code == 201, at_limit.text
+        assert over.status_code == 422, over.text
+        assert over.json()["code"] == "VALIDATION_ERROR"
+        assert over.json()["detail"]["errors"][0]["type"] == "string_too_long"
 
 
 def test_a_target_batch_past_draft_is_409_before_a_frame_is_decoded(
@@ -390,165 +350,59 @@ def test_a_target_batch_past_draft_is_409_before_a_frame_is_decoded(
     assert response.json()["code"] == "BATCH_NOT_EDITABLE"
 
 
-def test_starting_an_import_in_an_unknown_project_is_404(client: TestClient) -> None:
-    response = start(client, str(uuid4()))
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
 # --- reading -----------------------------------------------------------------
 
 
-def test_reading_an_import_answers_its_progress(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    send(client, session, tmp_path, 0, 1)
-
-    response = client.get(f"/video-imports/{session}")
-
-    assert response.status_code == 200
-    assert response.json()["received_frame_count"] == 2
-    assert response.json()["expected_frame_count"] == EXPECTED
-
-
-def test_reading_an_unknown_import_is_404(client: TestClient) -> None:
-    response = client.get(f"/video-imports/{uuid4()}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "VIDEO_IMPORT_NOT_FOUND"
+def test_an_unknown_import_is_404_on_every_route(client: TestClient, tmp_path: Path) -> None:
+    unknown = f"/video-imports/{uuid4()}"
+    for response in (
+        client.get(unknown),
+        send(client, str(uuid4()), tmp_path, 0),
+        client.post(f"{unknown}/commit"),
+        client.delete(unknown),
+    ):
+        assert response.status_code == 404
+        assert response.json()["code"] == "VIDEO_IMPORT_NOT_FOUND"
 
 
 # --- staging frames ----------------------------------------------------------
 
 
-def test_appending_frames_advances_the_session(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    response = send(client, session, tmp_path, 0, 1, 2)
-
-    assert response.status_code == 200, response.text
-    assert response.json()["received_frame_count"] == 3
-    assert response.json()["state"] == "open"
-
-
-def test_nothing_staged_is_an_asset_of_the_project(
+def test_appending_frames_advances_the_session_and_nothing_else(
     client: TestClient, project: str, session: str, tmp_path: Path
 ) -> None:
-    """The invariant the session exists for, asserted where a client would see it."""
-    send(client, session, tmp_path, 0, 1)
-
-    assert client.get(f"/projects/{project}/assets").json()["total"] == 0
-    assert client.get(f"/projects/{project}/batches").json()["total"] == 0
-
-
-def test_resending_the_same_frame_is_a_retry_rather_than_progress(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    send(client, session, tmp_path, 0, 1)
-
+    """Nothing staged is an asset, which is the invariant the session exists for; a frame
+    sent again is a retry rather than progress; and aborting leaves the project as it was."""
+    appended = send(client, session, tmp_path, 0, 1)
+    assert appended.status_code == 200, appended.text
+    assert appended.json()["received_frame_count"] == 2
+    assert appended.json()["state"] == "open"
     again = send(client, session, tmp_path, 1)
-
     assert again.status_code == 200, again.text
     assert again.json()["received_frame_count"] == 2
 
+    other = post_frames(client, session, [jpeg(tmp_path, seed=99)], [described(0)])
+    assert other.status_code == 409, other.text
+    assert other.json()["code"] == "FRAME_CONTENT_CONFLICT"
+    early = client.post(f"/video-imports/{session}/commit")
+    assert early.status_code == 409, early.text
+    assert early.json()["code"] == "VIDEO_IMPORT_INCOMPLETE"
 
-def test_the_same_ordinal_with_different_bytes_is_a_conflict(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    send(client, session, tmp_path, 0)
+    read = client.get(f"/video-imports/{session}")
+    assert read.status_code == 200
+    assert read.json()["received_frame_count"] == 2
+    assert read.json()["expected_frame_count"] == EXPECTED
 
-    response = post_frames(client, session, [jpeg(tmp_path, seed=99)], [described(0)])
+    def untouched() -> bool:
+        listings = [client.get(f"/projects/{project}/{one}") for one in ("assets", "batches")]
+        return [one.json()["total"] for one in listings] == [0, 0]
 
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "FRAME_CONTENT_CONFLICT"
-
-
-def test_an_ordinal_past_the_expected_count_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    response = send(client, session, tmp_path, EXPECTED)
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "FRAME_ORDINAL_OUT_OF_RANGE"
-
-
-def test_a_part_in_another_image_format_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    """JPEG is the format of a frame, checked rather than asked for politely."""
-    png = write_image(tmp_path / "made" / "frame.png", size=FRAME_SIZE, seed=0).read_bytes()
-
-    response = post_frames(client, session, [png], [described(0)])
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "UNSUPPORTED_MEDIA"
-
-
-def test_a_part_that_is_not_an_image_at_all_is_refused(client: TestClient, session: str) -> None:
-    response = post_frames(client, session, [b"not an image at all"], [described(0)])
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "UNSUPPORTED_MEDIA"
-
-
-def test_a_descriptor_that_disagrees_with_its_bytes_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    """A declaration checked against the decode: the two grids have drifted apart."""
-    response = post_frames(
-        client, session, [jpeg(tmp_path, seed=0)], [described(0, width=FRAME_SIZE[0] * 2)]
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "UNSUPPORTED_MEDIA"
-
-
-def test_a_timestamp_that_contradicts_its_ordinal_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    """`requested_timestamp` is the ordinal's grid point, derived here and not taken.
-
-    `ordinal=1` on a 1 fps session is 1.0s. A body claiming 9000 used to be
-    written straight onto the asset as the moment it came from.
-    """
-    response = post_frames(
-        client, session, [jpeg(tmp_path, seed=1)], [described(1, requested_timestamp=9000.0)]
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "FRAME_TIMESTAMP_OFF_GRID"
-
-
-def test_a_source_timestamp_after_the_grid_point_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    """The sample drawn for a grid point is the last one at or before it, never a later one."""
-    response = post_frames(
-        client, session, [jpeg(tmp_path, seed=1)], [described(1, source_timestamp=1.5)]
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "FRAME_TIMESTAMP_OFF_GRID"
-
-
-def test_a_source_timestamp_past_the_declared_duration_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    """Outside the clip is a special case of after the grid point; one rule answers both."""
-    response = post_frames(
-        client, session, [jpeg(tmp_path, seed=1)], [described(1, source_timestamp=99.0)]
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "FRAME_TIMESTAMP_OFF_GRID"
-
-
-def test_appending_to_an_unknown_import_is_404(client: TestClient, tmp_path: Path) -> None:
-    response = send(client, str(uuid4()), tmp_path, 0)
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "VIDEO_IMPORT_NOT_FOUND"
+    assert untouched()
+    for _ in range(2):
+        response = client.delete(f"/video-imports/{session}")
+        assert response.status_code == 204, response.text
+    assert client.get(f"/video-imports/{session}").json()["state"] == "aborted"
+    assert untouched()
 
 
 # --- the chunk is bounded ----------------------------------------------------
@@ -616,48 +470,25 @@ def test_exactly_the_cap_is_accepted_by_the_parser(
     assert response.json()["code"] == "FRAME_ORDINAL_OUT_OF_RANGE"
 
 
-def test_fewer_descriptors_than_parts_is_refused(
+def test_descriptors_that_do_not_describe_the_parts_are_refused(
     client: TestClient, session: str, tmp_path: Path
 ) -> None:
-    response = post_frames(
-        client, session, [jpeg(tmp_path, seed=0), jpeg(tmp_path, seed=1)], [described(0)]
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-@pytest.mark.parametrize(
-    "bad",
-    ["not json", '[{"ordinal": -1}]', '[{"ordinal": 0}]', '{"ordinal": 0}'],
-    ids=["not-json", "negative-ordinal", "missing-fields", "not-an-array"],
-)
-def test_a_malformed_descriptor_array_is_refused(
-    client: TestClient, session: str, tmp_path: Path, bad: str
-) -> None:
-    response = post_frames(client, session, [jpeg(tmp_path, seed=0)], bad)
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
+    frame, other = jpeg(tmp_path, seed=0), jpeg(tmp_path, seed=1)
+    malformed = ("not json", '[{"ordinal": -1}]', '[{"ordinal": 0}]', '{"ordinal": 0}')
+    responses = [post_frames(client, session, [frame], bad) for bad in malformed]
+    responses.append(post_frames(client, session, [frame, other], [described(0)]))
+    for response in responses:
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 # --- committing --------------------------------------------------------------
 
 
-def test_committing_an_incomplete_import_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    send(client, session, tmp_path, 0, 1)
-
-    response = client.post(f"/video-imports/{session}/commit")
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "VIDEO_IMPORT_INCOMPLETE"
-
-
-def test_committing_a_complete_import_answers_the_batch_it_made(
+def test_committing_a_complete_import_answers_the_batch_it_made_and_closes_it(
     client: TestClient, project: str, session: str, tmp_path: Path
 ) -> None:
+    """A client that retried a timed-out commit must not get a second batch."""
     send(client, session, tmp_path, *range(EXPECTED))
 
     response = client.post(f"/video-imports/{session}/commit")
@@ -669,20 +500,19 @@ def test_committing_a_complete_import_answers_the_batch_it_made(
     assert batch["asset_count"] == EXPECTED
     assert batch["name"] == "drive.mp4"
     assert client.get(f"/batches/{batch['id']}/assets").json()["total"] == EXPECTED
+
+    again = client.post(f"/video-imports/{session}/commit")
+    assert (again.status_code, again.json()["id"]) == (200, batch["id"])
+    assert client.get(f"/projects/{project}/batches").json()["total"] == 1
+    for refused in (
+        send(client, session, tmp_path, 0),
+        client.delete(f"/video-imports/{session}"),
+    ):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "VIDEO_IMPORT_NOT_OPEN"
     closed = client.get(f"/video-imports/{session}").json()
     assert closed["state"] == "committed"
     assert closed["batch_id"] == batch["id"]
-
-
-def test_committing_names_the_batch_the_import_asked_for(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    import_id = start(client, project, batch_name="drive, morning").json()["id"]
-    send(client, import_id, tmp_path, *range(EXPECTED))
-
-    batch = client.post(f"/video-imports/{import_id}/commit").json()
-
-    assert batch["name"] == "drive, morning"
 
 
 def test_committing_adds_to_the_draft_the_import_named(
@@ -751,6 +581,11 @@ def test_a_clip_range_that_does_not_start_at_zero_is_importable(
     ).json()["id"]
     assert client.get(f"/video-imports/{import_id}").json()["expected_frame_count"] == 2
 
+    # `0` is inside the count and outside a selection that starts at two seconds.
+    outside = post_frames(client, import_id, [jpeg(tmp_path, seed=0)], [described(0)])
+    assert outside.status_code == 422, outside.text
+    assert outside.json()["code"] == "FRAME_ORDINAL_OUT_OF_RANGE"
+
     response = post_frames(
         client,
         import_id,
@@ -761,20 +596,6 @@ def test_a_clip_range_that_does_not_start_at_zero_is_importable(
     assert response.status_code == 200, response.text
     assert response.json()["received_frame_count"] == 2
     assert client.post(f"/video-imports/{import_id}/commit").status_code == 200
-
-
-def test_an_ordinal_the_selection_does_not_hold_is_refused(
-    client: TestClient, project: str, tmp_path: Path
-) -> None:
-    """`0` is inside the count and outside a selection that starts at two seconds."""
-    import_id = start(client, project, ranges=[{"start_seconds": 2.0, "end_seconds": 4.0}]).json()[
-        "id"
-    ]
-
-    response = post_frames(client, import_id, [jpeg(tmp_path, seed=0)], [described(0)])
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "FRAME_ORDINAL_OUT_OF_RANGE"
 
 
 def test_a_video_source_cannot_be_asked_for_an_ingest_run(client: TestClient, project: str) -> None:
@@ -794,109 +615,20 @@ def test_a_video_source_cannot_be_asked_for_an_ingest_run(client: TestClient, pr
     assert client.get(f"/sources/{source_id}/ingest-jobs").json()["total"] == 0
 
 
-def test_the_source_publishes_how_its_frames_were_decomposed(
-    client: TestClient, project: str
-) -> None:
-    """A record no client can read is a record that cannot make anything legible."""
-    import_id = start(client, project, materializer="mediabunny/1.56.1").json()["id"]
-    source_id = client.get(f"/video-imports/{import_id}").json()["source_id"]
-
-    video = client.get(f"/sources/{source_id}").json()["video"]
-
-    assert video["materializer"] == "mediabunny/1.56.1"
-    assert video["policy_version"] == 1
-
-
-def test_committing_twice_answers_the_same_batch(
-    client: TestClient, project: str, session: str, tmp_path: Path
-) -> None:
-    """A client that retried a timed-out request must not get a second batch."""
-    send(client, session, tmp_path, *range(EXPECTED))
-
-    first = client.post(f"/video-imports/{session}/commit").json()
-    second = client.post(f"/video-imports/{session}/commit")
-
-    assert second.status_code == 200, second.text
-    assert second.json()["id"] == first["id"]
-    assert client.get(f"/projects/{project}/batches").json()["total"] == 1
-
-
-def test_appending_to_a_committed_import_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    send(client, session, tmp_path, *range(EXPECTED))
-    client.post(f"/video-imports/{session}/commit")
-
-    response = send(client, session, tmp_path, 0)
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "VIDEO_IMPORT_NOT_OPEN"
-
-
-def test_committing_an_unknown_import_is_404(client: TestClient) -> None:
-    response = client.post(f"/video-imports/{uuid4()}/commit")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "VIDEO_IMPORT_NOT_FOUND"
-
-
-# --- aborting ----------------------------------------------------------------
-
-
-def test_aborting_leaves_the_project_exactly_as_it_was(
-    client: TestClient, project: str, session: str, tmp_path: Path
-) -> None:
-    send(client, session, tmp_path, 0, 1)
-
-    response = client.delete(f"/video-imports/{session}")
-
-    assert response.status_code == 204, response.text
-    assert client.get(f"/video-imports/{session}").json()["state"] == "aborted"
-    assert client.get(f"/projects/{project}/assets").json()["total"] == 0
-    assert client.get(f"/projects/{project}/batches").json()["total"] == 0
-
-
-def test_aborting_twice_is_the_same_answer(client: TestClient, session: str) -> None:
-    assert client.delete(f"/video-imports/{session}").status_code == 204
-    assert client.delete(f"/video-imports/{session}").status_code == 204
-
-
-def test_aborting_a_committed_import_is_refused(
-    client: TestClient, session: str, tmp_path: Path
-) -> None:
-    send(client, session, tmp_path, *range(EXPECTED))
-    client.post(f"/video-imports/{session}/commit")
-
-    response = client.delete(f"/video-imports/{session}")
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "VIDEO_IMPORT_NOT_OPEN"
-
-
-def test_aborting_an_unknown_import_is_404(client: TestClient) -> None:
-    response = client.delete(f"/video-imports/{uuid4()}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "VIDEO_IMPORT_NOT_FOUND"
-
-
 # --- the guard ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("POST", "/projects/{project}/video-imports"),
-        ("GET", "/video-imports/00000000-0000-0000-0000-000000000000"),
-        ("POST", "/video-imports/00000000-0000-0000-0000-000000000000/frames"),
-        ("POST", "/video-imports/00000000-0000-0000-0000-000000000000/commit"),
-        ("DELETE", "/video-imports/00000000-0000-0000-0000-000000000000"),
-    ],
-)
 def test_every_video_import_route_refuses_a_request_with_no_token(
-    client: TestClient, project: str, method: str, path: str
+    client: TestClient, project: str
 ) -> None:
-    response = client.request(method, path.format(project=project), headers={"Authorization": ""})
-
-    assert response.status_code == 401
-    assert response.json()["code"] == "UNAUTHORIZED"
+    one = f"/video-imports/{UUID(int=0)}"
+    for method, path in (
+        ("POST", f"/projects/{project}/video-imports"),
+        ("GET", one),
+        ("POST", f"{one}/frames"),
+        ("POST", f"{one}/commit"),
+        ("DELETE", one),
+    ):
+        response = client.request(method, path, headers={"Authorization": ""})
+        assert response.status_code == 401, f"{method} {path}"
+        assert response.json()["code"] == "UNAUTHORIZED"

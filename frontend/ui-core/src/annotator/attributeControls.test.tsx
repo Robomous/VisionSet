@@ -310,12 +310,6 @@ describe("where the attributes open", () => {
     await waitFor(() => expect(screen.queryByTestId("object-attributes-form")).toBeNull());
   });
 
-  it("says each missing attribute in the row's dot and counts them in the form's head", async () => {
-    await selectedCar();
-    const form = screen.getByTestId("object-attributes-form");
-    expect(within(form).getByTestId("object-attributes-needed").textContent).toContain("2 needed");
-    expect(screen.getByTestId("object-missing-0").getAttribute("aria-label")).toBe("Needs a value: colour, parked");
-  });
 });
 
 describe("focus and the keyboard", () => {
@@ -361,14 +355,11 @@ describe("focus and the keyboard", () => {
 });
 
 describe("a select that reads whole as segments", () => {
-  it("is a radiogroup named for its attribute", async () => {
-    await selectedCar();
+
+  it("is a radiogroup named for its attribute that sets the value as one undoable edit", async () => {
+    const store = await selectedCar();
     const group = screen.getByRole("radiogroup", { name: "colour" });
     expect(within(group).getAllByRole("radio").map((one) => one.textContent)).toEqual(["red", "blue", "green"]);
-  });
-
-  it("sets the value as one undoable edit", async () => {
-    const store = await selectedCar();
     await userEvent.click(screen.getByTestId("object-attributes-0-colour-blue"));
 
     // A loaded annotation carries what it was saved with — defaults are seeded on
@@ -438,6 +429,7 @@ describe("a boolean", () => {
     await userEvent.click(toggle);
     expect(attributes(store)["occluded"]).toBe(true);
     expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByTestId("object-attributes-0-occluded-clear")).toBeNull();
 
     await userEvent.click(toggle);
     expect(attributes(store)["occluded"]).toBe(false);
@@ -455,10 +447,6 @@ describe("a boolean", () => {
     expect(within(form).getByText("Yes")).not.toBeNull();
   });
 
-  it("offers no clear: a boolean is answered, not emptied", async () => {
-    await selectedCar({ occluded: true });
-    expect(screen.queryByTestId("object-attributes-0-occluded-clear")).toBeNull();
-  });
 });
 
 describe("a number", () => {
@@ -581,6 +569,7 @@ describe("a string", () => {
 describe("required is information, never a gate", () => {
   it("marks the row and each empty required attribute, and the mark goes once answered", async () => {
     const store = await selectedCar();
+    expect(screen.getByTestId("object-attributes-needed").textContent).toContain("2 needed");
     expect(screen.getByTestId("object-missing-0").getAttribute("aria-label")).toBe("Needs a value: colour, parked");
     expect(screen.getByTestId("object-attributes-0-colour-missing")).not.toBeNull();
     expect(screen.getByTestId("object-attributes-0-parked-missing")).not.toBeNull();
@@ -631,11 +620,7 @@ describe("when the document cannot be written", () => {
     await userEvent.click(screen.getByTestId("object-attributes-0-occluded"));
     expect(attributes(store)).toEqual({ colour: "red", make: "kia", doors: 3, plate: "X", occluded: true });
     expect(store.getSnapshot().undoLabel).toBeNull();
-  });
-
-  it("still opens, so the values can be read: the edit button is on the row", async () => {
-    await selectedCar({ colour: "red" }, true);
-    expect(screen.getByTestId("object-attributes-form")).not.toBeNull();
     expect(screen.getByTestId("object-attributes-0-colour-red").getAttribute("aria-checked")).toBe("true");
   });
+
 });

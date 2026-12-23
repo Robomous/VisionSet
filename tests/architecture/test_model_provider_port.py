@@ -115,8 +115,7 @@ def test_the_port_names_no_filesystem_device_or_process_type(port: Path) -> None
 
 
 @pytest.mark.parametrize("port", list(PORTS.values()), ids=list(PORTS))
-@pytest.mark.parametrize("library", ["torch", "transformers", "numpy", "accelerate", "PIL"])
-def test_the_port_names_no_array_or_model_library(library: str, port: Path) -> None:
+def test_the_port_names_no_array_or_model_library(port: Path) -> None:
     """Machine-enforced by import-linter for the whole kernel, and asserted here
     at the modules where a signature could smuggle one in as a type.
 
@@ -124,7 +123,8 @@ def test_the_port_names_no_array_or_model_library(library: str, port: Path) -> N
     array library is *for*, so the temptation to type one as a tensor is real and
     would end the port's implementability across a network in one line.
     """
-    assert not any(name.split(".")[0] == library for name in imported_modules(port))
+    banned = {"torch", "transformers", "numpy", "accelerate", "PIL"}
+    assert {name.split(".")[0] for name in imported_modules(port)} & banned == set()
 
 
 def test_the_protocol_takes_a_request_and_yields_answers() -> None:

@@ -228,14 +228,14 @@ def a_classifier() -> SiglipClassifier:
     return _Unloadable(MODEL_ID, REVISION, device="cpu", precision="fp32")
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [ClassListPrompt(classes=("cat",)), PointPrompt(positive=((1.0, 1.0),)), NoPrompt()],
-    ids=["classes", "points", "none"],
-)
-def test_every_other_prompt_kind_is_refused_naming_text_prompts(prompt: Prompt) -> None:
-    with pytest.raises(UnsupportedPrompt, match="text prompts"):
-        list(a_classifier().predict(a_request(prompt)))
+def test_every_other_prompt_kind_is_refused_naming_text_prompts() -> None:
+    for prompt in [
+        ClassListPrompt(classes=("cat",)),
+        PointPrompt(positive=((1.0, 1.0),)),
+        NoPrompt(),
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="text prompts"):
+            list(a_classifier().predict(a_request(prompt)))
 
 
 @pytest.mark.parametrize("task", [Task.DETECT, Task.SEGMENT])

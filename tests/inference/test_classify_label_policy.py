@@ -138,21 +138,16 @@ def _propose(fixture: Fixture, asset: UUID, **options: object):  # type: ignore[
     )
 
 
-@pytest.mark.parametrize(
-    ("requested", "tasks", "expected"),
-    [
+def test_the_classify_floor_applies_only_when_unset_and_the_run_only_classifies() -> None:
+    for requested, tasks, expected in [
         (None, (Task.CLASSIFY,), DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE),
         (None, (Task.DETECT,), DEFAULT_MINIMUM_CONFIDENCE),
         (None, (Task.CLASSIFY, Task.DETECT), DEFAULT_MINIMUM_CONFIDENCE),
         (None, (), DEFAULT_MINIMUM_CONFIDENCE),
         (0.5, (Task.CLASSIFY,), 0.5),
         (0.0, (Task.DETECT,), 0.0),
-    ],
-)
-def test_the_classify_floor_applies_only_when_unset_and_the_run_only_classifies(
-    requested: float | None, tasks: tuple[Task, ...], expected: float
-) -> None:
-    assert minimum_confidence_for(requested, tasks) == expected
+    ]:
+        assert minimum_confidence_for(requested, tasks) == expected
 
 
 def test_single_label_is_refused_for_a_run_that_finds_regions() -> None:

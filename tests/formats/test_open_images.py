@@ -260,51 +260,51 @@ def test_splits_and_versioned_file_names_read_their_own_pictures(tmp_path: Path)
 # --- refusals -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("columns", "match"),
-    [
-        ({"XMin": "left"}, "XMin 'left' is not a number"),
-        ({"YMax": ""}, "YMax '' is not a number"),
-        ({"XMin": "nan"}, "non-finite"),
-        ({"YMin": "inf"}, "non-finite"),
-        ({"XMin": "0.5", "XMax": "0.5"}, "maximum must exceed its minimum"),
-        ({"YMin": "0.6", "YMax": "0.4"}, "maximum must exceed its minimum"),
-        ({"ImageID": ""}, "is not an id"),
-        ({"ImageID": "../a"}, "is not an id"),
-        ({"ImageID": "a.png"}, "is not an id"),
-        ({"LabelName": ""}, "LabelName is blank"),
-        ({"LabelName": "/m/unknown"}, "not in the class descriptions"),
-        ({"Confidence": "1.5"}, "Confidence '1.5'"),
-        ({"Confidence": "high"}, "Confidence 'high'"),
-        ({"IsOccluded": "yes"}, "IsOccluded 'yes' is not 1, 0 or -1"),
-        ({"IsGroupOf": "2"}, "IsGroupOf '2'"),
-    ],
-)
-def test_a_malformed_row_is_refused_by_file_and_line(
-    tmp_path: Path, columns: dict[str, str], match: str
-) -> None:
-    src = _write(tmp_path, [_row(), _row(**columns)])
-    with pytest.raises(ImportSourceUnreadable, match=match) as refusal:
-        OpenImagesImporter().read(src)
-    assert "train-annotations-bbox.csv line 3" in str(refusal.value)
+def test_a_malformed_row_is_refused_by_file_and_line(tmp_path: Path) -> None:
+    for case0, (columns, match) in enumerate(
+        [
+            ({"XMin": "left"}, "XMin 'left' is not a number"),
+            ({"YMax": ""}, "YMax '' is not a number"),
+            ({"XMin": "nan"}, "non-finite"),
+            ({"YMin": "inf"}, "non-finite"),
+            ({"XMin": "0.5", "XMax": "0.5"}, "maximum must exceed its minimum"),
+            ({"YMin": "0.6", "YMax": "0.4"}, "maximum must exceed its minimum"),
+            ({"ImageID": ""}, "is not an id"),
+            ({"ImageID": "../a"}, "is not an id"),
+            ({"ImageID": "a.png"}, "is not an id"),
+            ({"LabelName": ""}, "LabelName is blank"),
+            ({"LabelName": "/m/unknown"}, "not in the class descriptions"),
+            ({"Confidence": "1.5"}, "Confidence '1.5'"),
+            ({"Confidence": "high"}, "Confidence 'high'"),
+            ({"IsOccluded": "yes"}, "IsOccluded 'yes' is not 1, 0 or -1"),
+            ({"IsGroupOf": "2"}, "IsGroupOf '2'"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir, [_row(), _row(**columns)])
+        with pytest.raises(ImportSourceUnreadable, match=match) as refusal:
+            OpenImagesImporter().read(src)
+        assert "train-annotations-bbox.csv line 3" in str(refusal.value)
 
 
-@pytest.mark.parametrize(
-    ("text", "match"),
-    [
-        ("ImageID,LabelName,XMin,XMax,YMin\n", "lacks YMax"),
-        ("ImageID,LabelName,XMin,XMax,YMin,YMax,XMin\n", "names a column twice"),
-        ("ImageID,LabelName,XMin,XMax,YMin,YMax\na,/m/0k4j,0.1,0.2,0.1\n", "5 fields"),
-        ("ImageID,LabelName,XMin,XMax,YMin,YMax\na,/m/0k4j,0.1,0.2,0.1,0.2,7\n", "7 fields"),
-        ('ImageID,LabelName,XMin,XMax,YMin,YMax\n"a,/m/0k4j\n', "not readable CSV"),
-        ("", "has no header"),
-    ],
-)
-def test_a_malformed_box_file_is_refused(tmp_path: Path, text: str, match: str) -> None:
-    _write(tmp_path, [_row()])
-    (tmp_path / "train-annotations-bbox.csv").write_text(text, encoding="utf-8")
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        OpenImagesImporter().read(tmp_path)
+def test_a_malformed_box_file_is_refused(tmp_path: Path) -> None:
+    for case0, (text, match) in enumerate(
+        [
+            ("ImageID,LabelName,XMin,XMax,YMin\n", "lacks YMax"),
+            ("ImageID,LabelName,XMin,XMax,YMin,YMax,XMin\n", "names a column twice"),
+            ("ImageID,LabelName,XMin,XMax,YMin,YMax\na,/m/0k4j,0.1,0.2,0.1\n", "5 fields"),
+            ("ImageID,LabelName,XMin,XMax,YMin,YMax\na,/m/0k4j,0.1,0.2,0.1,0.2,7\n", "7 fields"),
+            ('ImageID,LabelName,XMin,XMax,YMin,YMax\n"a,/m/0k4j\n', "not readable CSV"),
+            ("", "has no header"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        _write(case_dir, [_row()])
+        (case_dir / "train-annotations-bbox.csv").write_text(text, encoding="utf-8")
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            OpenImagesImporter().read(case_dir)
 
 
 def test_two_mids_sharing_a_display_name_are_refused_as_ambiguous(tmp_path: Path) -> None:
@@ -320,24 +320,23 @@ def test_an_unused_shared_display_name_is_not_ambiguous(tmp_path: Path) -> None:
     assert [c.name for c in dataset.classes] == ["Car"]
 
 
-@pytest.mark.parametrize(
-    ("described", "match"),
-    [
-        ([("/m/a", "Car"), ("/m/a", "Auto")], "'/m/a' is described twice"),
-        ([("/m/a", "Car", "extra")], "not LabelName,DisplayName"),
-        ([(" ", "Car")], "LabelName is blank"),
-    ],
-)
-def test_a_malformed_class_file_is_refused(
-    tmp_path: Path, described: list[tuple[str, ...]], match: str
-) -> None:
-    src = tmp_path
-    src.mkdir(exist_ok=True)
-    with (src / DESCRIPTIONS_FILENAME).open("w", encoding="utf-8", newline="") as handle:
-        csv.writer(handle).writerows(described)
-    _write(src, [_row(label="/m/a")])
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        OpenImagesImporter().read(src)
+def test_a_malformed_class_file_is_refused(tmp_path: Path) -> None:
+    for case0, (described, match) in enumerate(
+        [
+            ([("/m/a", "Car"), ("/m/a", "Auto")], "'/m/a' is described twice"),
+            ([("/m/a", "Car", "extra")], "not LabelName,DisplayName"),
+            ([(" ", "Car")], "LabelName is blank"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = case_dir
+        src.mkdir(exist_ok=True)
+        with (src / DESCRIPTIONS_FILENAME).open("w", encoding="utf-8", newline="") as handle:
+            csv.writer(handle).writerows(described)
+        _write(src, [_row(label="/m/a")])
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            OpenImagesImporter().read(src)
 
 
 def test_a_blank_display_name_in_use_is_refused(tmp_path: Path) -> None:

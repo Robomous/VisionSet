@@ -1,7 +1,7 @@
 /**
- * Propagation from keyframes and its correction loop, in a real browser: stale suggestions
- * and their repropagation, the sequence's propagation jobs, and an accept taken back and
- * stored again from the keyboard.
+ * Propagation from keyframes, in a real browser: the canvas held while an accept is
+ * undone, the notice an undo leaves, a suggestion followed to its frame, and the
+ * popover's width. The correction loop is `ui-core`'s `propagationFlow.test.tsx`.
  *
  * The world is trackTimeline.spec.ts's: asset-1 is a reviewed keyframe at position 1, and
  * the run proposes a label on position 3 (asset-2) and position 4 (asset-1 again).
@@ -110,7 +110,6 @@ function run(id: string, extra: Partial<Wire["SequenceRunOut"]> = {}): Wire["Seq
 }
 
 const FIRST = [proposal("prop-a", "occ-3", 90), proposal("prop-b", "occ-4", 100)];
-const SWAPPED = [proposal("prop-a2", "occ-3", 95), proposal("prop-b2", "occ-4", 100)];
 
 function propagation(stale: boolean): PropagationWorld {
   return {
@@ -164,57 +163,6 @@ async function repropagate(page: Page): Promise<void> {
   await expect(page.getByTestId("propagation-refresh-cancel")).toBeVisible();
 }
 
-test("stale suggestions say why, and repropagating swaps them in once the run succeeds", async ({ page }) => {
-  const propagating = propagation(true);
-  const sent = await launched(page, world(propagating));
-  await repropagate(page);
-
-  const refreshes = requestsTo(sent, "POST", "/sequence-proposals/refresh");
-  expect(refreshes).toHaveLength(1);
-  const body = JSON.parse(refreshes[0]!.postData() ?? "{}") as Wire["SequenceRefreshRequest"];
-  expect(body.proposals.map((one) => one.id)).toEqual(["prop-a", "prop-b"]);
-  expect(body.seeds.map((one) => one.occurrence_id)).toEqual(["occ-1"]);
-
-  propagating.stale.clear();
-  propagating.refresh = run(PROPAGATION_REFRESH_ID, {
-    proposals: proposed(...SWAPPED),
-    refresh: { affected: ["occ-3"], carried: [{ old_id: "prop-b", new_id: "prop-b2" }], superseded: ["prop-a"] },
-  });
-  await expect(page.getByTestId("propagation-done")).toContainText("Repropagated frame 2 · source 3", { timeout: 15_000 });
-  await expect(page.getByTestId("propagation-list").locator("li")).toHaveCount(2);
-  await expect(page.getByTestId("propagation-proposal-prop-a2")).toHaveCount(1);
-  await expect(page.getByTestId("propagation-proposal-prop-a")).toHaveCount(0);
-  await expect(page.getByTestId("propagation-invalidated")).toHaveCount(0);
-});
-
-test("cancelling a repropagation keeps the suggestions shown", async ({ page }) => {
-  const sent = await launched(page, world(propagation(true)));
-  await repropagate(page);
-
-  await page.getByTestId("propagation-refresh-cancel").click();
-  await expect(page.getByTestId("propagation-done")).toContainText("Repropagation cancelled — the suggestions shown are kept", { timeout: 15_000 });
-  expect(requestsTo(sent, "POST", `/background-jobs/${PROPAGATION_REFRESH_ID}/cancel`)).toHaveLength(1);
-  await expect(page.getByTestId("propagation-proposal-prop-a")).toHaveCount(1);
-  await expect(page.getByTestId("propagation-invalidated-count")).toBeVisible();
-});
-
-test("the jobs list shows the launched runs and cancels an active one", async ({ page }) => {
-  const sent = await launched(page, world(propagation(true)));
-  const jobs = page.getByRole("region", { name: "Propagation jobs" });
-  await expect(jobs.getByTestId(`propagation-job-${PROPAGATION_RUN_ID}`)).toHaveAttribute("data-state", "succeeded");
-  await expect(jobs.getByTestId(`propagation-job-${PROPAGATION_RUN_ID}`)).toContainText("Propagation · done");
-  await expect(page.getByTestId(`propagation-job-cancel-${PROPAGATION_RUN_ID}`)).toHaveCount(0);
-
-  await repropagate(page);
-  const row = jobs.getByTestId(`propagation-job-${PROPAGATION_REFRESH_ID}`);
-  await expect(row).toHaveAttribute("data-state", "running", { timeout: 10_000 });
-  await expect(row).toContainText("Repropagation · running");
-  await page.getByTestId(`propagation-job-cancel-${PROPAGATION_REFRESH_ID}`).click();
-  await expect.poll(() => requestsTo(sent, "POST", `/background-jobs/${PROPAGATION_REFRESH_ID}/cancel`).length).toBe(1);
-  await expect(row).toHaveAttribute("data-state", "cancelled", { timeout: 10_000 });
-  await expect(page.getByTestId(`propagation-job-cancel-${PROPAGATION_REFRESH_ID}`)).toHaveCount(0);
-});
-
 async function accepted(page: Page, tracks: TrackWorld): Promise<Request[]> {
   const sent = await launched(page, tracks);
   await page.getByTestId("propagation-select-pending").click();
@@ -223,47 +171,6 @@ async function accepted(page: Page, tracks: TrackWorld): Promise<Request[]> {
   await expect(page.getByTestId("propagation-undo-accept")).toBeVisible();
   return sent;
 }
-
-test("Ctrl+Z takes an accept back, and Ctrl+Shift+Z stores it again", async ({ page }) => {
-  const tracks = world(propagation(false));
-  const sent = await accepted(page, tracks);
-  expect(tracks.propagation!.labels!.filter((one) => one.id.startsWith("prop-"))).toHaveLength(2);
-  await expect(page.getByTestId("tool-undo")).toHaveAttribute("aria-label", /^Undo accept — /);
-
-  await focusCanvas(page);
-  await page.keyboard.press("ControlOrMeta+z");
-  const notice = page.getByTestId("accept-history-notice");
-  await expect(notice).toContainText("Accept undone — removed 2 labels on source frames 3–4");
-  const deletes = requestsTo(sent, "DELETE", "/annotations");
-  expect(deletes).toHaveLength(1);
-  expect(new URL(deletes[0]!.url()).searchParams.getAll("id").sort()).toEqual(["prop-a", "prop-b"]);
-  expect(tracks.propagation!.labels!.some((one) => one.id.startsWith("prop-"))).toBe(false);
-
-  await focusCanvas(page);
-  await page.keyboard.press("ControlOrMeta+Shift+z");
-  await expect(notice).toContainText("Accept redone");
-  const accepts = requestsTo(sent, "POST", "/sequence-proposals/accept");
-  expect(accepts).toHaveLength(2);
-  const [first, again] = accepts.map((one) => JSON.parse(one.postData() ?? "{}") as Wire["SequenceAcceptRequest"]);
-  expect(again!.origin).toEqual(first!.origin);
-  expect(again!.proposals.map((one) => one.id)).toEqual(first!.proposals.map((one) => one.id));
-  expect(tracks.propagation!.labels!.filter((one) => one.id.startsWith("prop-"))).toHaveLength(2);
-});
-
-test("an undo is refused, and nothing removed, when an accepted label was edited since", async ({ page }) => {
-  const tracks = world(propagation(false));
-  const sent = await accepted(page, tracks);
-  const edited = tracks.propagation!.labels!.find((one) => one.id === "prop-a")!;
-  edited.geometry = { type: "bbox", x: 5, y: 5, width: 10, height: 10 };
-
-  await focusCanvas(page);
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByTestId("accept-history-notice")).toHaveText(
-    "Undo refused — The label on frame 2 · source 3 was edited since the accept — nothing was removed, so the correction stays.",
-  );
-  expect(requestsTo(sent, "DELETE", "/annotations")).toEqual([]);
-  expect(tracks.propagation!.labels!.filter((one) => one.id.startsWith("prop-"))).toHaveLength(2);
-});
 
 test("the frame takes no edits while an undo's delete is out, so nothing lands between the read-back and the delete", async ({ page }) => {
   const tracks = world(propagation(false));

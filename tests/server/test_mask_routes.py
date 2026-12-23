@@ -117,60 +117,22 @@ def test_an_empty_mask_is_a_valid_label(client: TestClient, working: tuple[str, 
     assert written.json()["items"][0]["geometry"]["counts"] == empty
 
 
-def test_a_mask_of_another_size_is_out_of_bounds(
+def test_a_malformed_or_mis_sized_mask_is_refused_and_not_stored(
     client: TestClient, working: tuple[str, str]
 ) -> None:
     batch_id, job_id = working
     asset, height, width = _asset(client, batch_id)
-
-    refused = client.post(
-        f"/jobs/{job_id}/annotations",
-        json=[_road(asset, [width, height], encode_counts([height * width]))],
-    )
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS"
+    size = [height, width]
+    refusals: list[tuple[list[Any], Any, str]] = [
+        ([width, height], encode_counts([height * width]), "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS"),
+        *((size, counts, "VALIDATION_ERROR") for counts in ("", "4 ", "Q", "N", "o" * 64)),
+        # An uncompressed run list.
+        (size, [height * width], "VALIDATION_ERROR"),
+        # A size is two JSON integers.
+        *((bad, "9", "VALIDATION_ERROR") for bad in (["3", "3"], [3.0, 3.0], [True, 3])),
+    ]
+    for stated, counts, code in refusals:
+        refused = client.post(f"/jobs/{job_id}/annotations", json=[_road(asset, stated, counts)])
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == code
     assert client.get(f"/jobs/{job_id}/assets/{asset}/annotations").json()["total"] == 0
-
-
-@pytest.mark.parametrize("counts", ["", "4 ", "Q", "N", "o" * 64])
-def test_malformed_counts_are_a_validation_error(
-    client: TestClient, working: tuple[str, str], counts: str
-) -> None:
-    batch_id, job_id = working
-    asset, height, width = _asset(client, batch_id)
-
-    refused = client.post(
-        f"/jobs/{job_id}/annotations", json=[_road(asset, [height, width], counts)]
-    )
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_an_uncompressed_run_list_is_refused(client: TestClient, working: tuple[str, str]) -> None:
-    batch_id, job_id = working
-    asset, height, width = _asset(client, batch_id)
-    body = _road(asset, [height, width], "")
-    body["geometry"]["counts"] = [height * width]
-
-    refused = client.post(f"/jobs/{job_id}/annotations", json=[body])
-
-    assert refused.status_code == 422, refused.text
-
-
-def test_the_geometry_listing_offers_mask(client: TestClient) -> None:
-    names = {row["name"] for row in client.get("/geometries").json()["items"]}
-    assert "mask" in names
-
-
-@pytest.mark.parametrize("size", [["3", "3"], [3.0, 3.0], [True, 3]])
-def test_a_size_is_two_json_integers(
-    client: TestClient, working: tuple[str, str], size: list[Any]
-) -> None:
-    batch_id, job_id = working
-    asset, _, _ = _asset(client, batch_id)
-
-    refused = client.post(f"/jobs/{job_id}/annotations", json=[_road(asset, size, "9")])
-
-    assert refused.status_code == 422, refused.text

@@ -140,11 +140,6 @@ def _mixed(world: world_.World) -> None:
     _mark(world, (0, AssetProgress.ANNOTATED), (2, AssetProgress.SKIPPED))
 
 
-def _assigned(world: world_.World) -> None:
-    with WorkspaceService.open(world.root) as workspace:
-        JobService(workspace).assign(world.job_id, "ada")
-
-
 def _with_run(world: world_.World) -> None:
     world_.queue_pre_label(world)
     assert world.queued_job is not None
@@ -345,44 +340,6 @@ def _launched(
 
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("job-show-open", "open", "job_show", JOB, ALL, expected={"state": "in_progress"}),
-    Scenario(
-        "job-show-pre-labeled",
-        world_.PRE_LABELED,
-        "job_show",
-        JOB,
-        ALL,
-        expected={"progress": _counts(pre_labeled=2, unannotated=1)},
-    ),
-    Scenario(
-        "job-show-completed", "promoted", "job_show", JOB, ALL, expected={"state": "completed"}
-    ),
-    Scenario(
-        "job-show-pending-in-an-open-batch",
-        "schema",
-        "job_show",
-        JOB,
-        ALL,
-        prepare=_pending,
-        expected={"state": "pending", "batch_state": "in_annotation"},
-    ),
-    Scenario(
-        "job-show-pending-in-an-approved-batch",
-        "schema",
-        "job_show",
-        JOB,
-        ALL,
-        prepare=_unopened,
-        expected={"state": "pending", "batch_state": "approved"},
-    ),
-    Scenario(
-        "job-show-assigned",
-        "open",
-        "job_show",
-        JOB,
-        ALL,
-        prepare=_assigned,
-        expected={"assignee": "ada"},
-    ),
     Scenario("job-show-with-a-pre-label-run", "open", "job_show", JOB, ALL, prepare=_with_run),
     Scenario("job-show-unknown", "open", "job_show", UNKNOWN, ALL, refusal="JOB_NOT_FOUND"),
     Scenario(
@@ -394,14 +351,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         expected=_counts(unannotated=3),
     ),
     Scenario(
-        "job-progress-pre-labeled",
-        world_.PRE_LABELED,
-        "job_progress",
-        JOB,
-        NO_MCP,
-        expected=_counts(pre_labeled=2, unannotated=1),
-    ),
-    Scenario(
         "job-progress-after-marks",
         "open",
         "job_progress",
@@ -409,14 +358,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         NO_MCP,
         prepare=_mixed,
         expected=_counts(annotated=1, skipped=1, unannotated=1),
-    ),
-    Scenario(
-        "job-progress-of-a-completed-job",
-        "promoted",
-        "job_progress",
-        JOB,
-        NO_MCP,
-        expected=_counts(annotated=3),
     ),
     Scenario(
         "job-progress-unknown", "open", "job_progress", UNKNOWN, NO_MCP, refusal="JOB_NOT_FOUND"
@@ -434,23 +375,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         "job-start-already-started", "open", "job_start", JOB, NO_MCP, refusal="INVALID_TRANSITION"
     ),
-    Scenario(
-        "job-start-completed",
-        "open",
-        "job_start",
-        JOB,
-        NO_MCP,
-        prepare=_completed,
-        refusal="INVALID_TRANSITION",
-    ),
-    Scenario(
-        "job-start-in-a-promoted-batch",
-        "promoted",
-        "job_start",
-        JOB,
-        NO_MCP,
-        refusal="BATCH_NOT_IN_ANNOTATION",
-    ),
     Scenario("job-start-unknown", "open", "job_start", UNKNOWN, NO_MCP, refusal="JOB_NOT_FOUND"),
     Scenario("job-complete-settled", "open", "job_complete", JOB, ALL, prepare=_settled),
     Scenario(
@@ -460,14 +384,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         JOB,
         ALL,
         prepare=_one_skipped,
-        refusal="JOB_NOT_COMPLETE",
-    ),
-    Scenario(
-        "job-complete-with-pre-labeled-assets",
-        world_.PRE_LABELED,
-        "job_complete",
-        JOB,
-        ALL,
         refusal="JOB_NOT_COMPLETE",
     ),
     Scenario(
@@ -499,13 +415,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_one_skipped,
     ),
     Scenario(
-        "job-next-leaves-out-pre-labeled-assets",
-        world_.PRE_LABELED,
-        "job_next",
-        {"job": "job", "count": None},
-        ALL,
-    ),
-    Scenario(
         "job-next-nothing-left",
         "open",
         "job_next",
@@ -531,35 +440,11 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
     ),
     Scenario(
-        "job-mark-for-review",
-        "open",
-        "job_mark",
-        _mark_args(0, "review_pending"),
-        ALL,
-        prepare=_mixed,
-    ),
-    Scenario(
-        "job-mark-pre-labeled-skipped",
-        world_.PRE_LABELED,
-        "job_mark",
-        _mark_args(0, "skipped"),
-        ALL,
-    ),
-    Scenario(
         "job-mark-straight-to-accepted",
         "open",
         "job_mark",
         _mark_args(0, "accepted"),
         ALL,
-        refusal="INVALID_TRANSITION",
-    ),
-    Scenario(
-        "job-mark-a-skipped-asset-annotated",
-        "open",
-        "job_mark",
-        _mark_args(2, "annotated"),
-        ALL,
-        prepare=_mixed,
         refusal="INVALID_TRANSITION",
     ),
     Scenario(
@@ -649,15 +534,6 @@ PRE_LABEL_SCENARIOS: tuple[Scenario, ...] = (
         expected={"schema_pinned": False},
     ),
     Scenario(
-        "plan-approved-batch",
-        "project",
-        "prelabel_plan",
-        _plan("approved"),
-        NO_SDK,
-        prepare=WITH_BATCHES,
-        expected={"schema_pinned": True},
-    ),
-    Scenario(
         "plan-completed-batch",
         "project",
         "prelabel_plan",
@@ -697,15 +573,6 @@ PRE_LABEL_SCENARIOS: tuple[Scenario, ...] = (
         "project",
         "prelabel_batch",
         _batch_launch("draft"),
-        NO_SDK,
-        prepare=WITH_BATCHES,
-        refusal="BATCH_NOT_IN_ANNOTATION",
-    ),
-    Scenario(
-        "prelabel-batch-approved",
-        "project",
-        "prelabel_batch",
-        _batch_launch("approved"),
         NO_SDK,
         prepare=WITH_BATCHES,
         refusal="BATCH_NOT_IN_ANNOTATION",

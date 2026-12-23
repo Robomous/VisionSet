@@ -82,89 +82,53 @@ def test_the_thumbnail_format_is_one_of_them() -> None:
 # --- the asset itself ---------------------------------------------------------
 
 
-def test_an_asset_is_readable_by_id_under_its_project(
+def test_an_asset_and_its_bytes_are_readable_under_its_project(
     client: TestClient, ingested: tuple[str, str, bytes]
 ) -> None:
-    project_id, asset_id, _ = ingested
+    """The preview is a re-encode at a pinned size, so it is not the source bytes."""
+    project_id, asset_id, written = ingested
+    url = f"/projects/{project_id}/assets/{asset_id}"
 
-    body = client.get(f"/projects/{project_id}/assets/{asset_id}").json()
-
+    body = client.get(url).json()
     assert body["id"] == asset_id
     assert body["project_id"] == project_id
     assert body["format"] == "png"
     assert len(body["content_hash"]) == 64
 
+    content = client.get(f"{url}/content")
+    assert content.status_code == 200
+    assert content.content == written
+    assert content.headers["content-type"] == "image/png"
+    assert content.headers["etag"] == f'"{body["content_hash"]}"'
+    assert content.headers["cache-control"] == "public, max-age=31536000, immutable"
 
-@pytest.mark.parametrize(
-    "suffix", ["", "/content", "/thumbnail"], ids=["the-asset", "its-content", "its-thumbnail"]
-)
-def test_an_unknown_asset_is_404_with_its_own_code(client: TestClient, suffix: str) -> None:
-    """All three reads of one asset refuse the same way.
-
-    The suffix is the only thing that varies, and the table is what makes a fourth
-    read added without its refusal visible by its absence.
-    """
-    project_id = project_with_schema(client)
-
-    response = client.get(f"/projects/{project_id}/assets/{uuid4()}{suffix}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "ASSET_NOT_FOUND"
+    thumbnail = client.get(f"{url}/thumbnail")
+    assert thumbnail.status_code == 200
+    assert thumbnail.headers["content-type"] == "image/jpeg"
+    assert thumbnail.content.startswith(b"\xff\xd8\xff")
+    assert thumbnail.content != written
+    assert thumbnail.headers["etag"] == f'"{body["thumbnail_hash"]}"'
+    assert "immutable" in thumbnail.headers["cache-control"]
 
 
-def test_an_asset_of_another_project_reads_as_missing(
+def test_a_read_the_project_does_not_hold_is_refused_the_same_way_on_every_route(
     client: TestClient, ingested: tuple[str, str, bytes]
 ) -> None:
-    _, asset_id, _ = ingested
+    project_id, asset_id, _ = ingested
     elsewhere = client.post("/projects", json={"name": "elsewhere"}).json()["id"]
 
-    response = client.get(f"/projects/{elsewhere}/assets/{asset_id}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "ASSET_NOT_FOUND"
-
-
-def test_an_unknown_project_is_refused_as_the_project(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}/assets/{uuid4()}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
-# --- the content --------------------------------------------------------------
-
-
-def test_the_content_download_is_the_bytes_that_were_uploaded(
-    client: TestClient, ingested: tuple[str, str, bytes]
-) -> None:
-    project_id, asset_id, written = ingested
-
-    response = client.get(f"/projects/{project_id}/assets/{asset_id}/content")
-
-    assert response.status_code == 200
-    assert response.content == written
-
-
-def test_the_content_type_is_what_the_ingest_probed(
-    client: TestClient, ingested: tuple[str, str, bytes]
-) -> None:
-    project_id, asset_id, _ = ingested
-
-    response = client.get(f"/projects/{project_id}/assets/{asset_id}/content")
-
-    assert response.headers["content-type"] == "image/png"
-
-
-def test_the_content_url_is_immutable_and_tagged_with_the_content_hash(
-    client: TestClient, ingested: tuple[str, str, bytes]
-) -> None:
-    project_id, asset_id, _ = ingested
-    content_hash = client.get(f"/projects/{project_id}/assets/{asset_id}").json()["content_hash"]
-
-    headers = client.get(f"/projects/{project_id}/assets/{asset_id}/content").headers
-
-    assert headers["etag"] == f'"{content_hash}"'
-    assert headers["cache-control"] == "public, max-age=31536000, immutable"
+    for url, code in (
+        *(
+            (f"/projects/{project_id}/assets/{uuid4()}{suffix}", "ASSET_NOT_FOUND")
+            for suffix in ("", "/content", "/thumbnail")
+        ),
+        (f"/projects/{elsewhere}/assets/{asset_id}", "ASSET_NOT_FOUND"),
+        (f"/projects/{uuid4()}/assets/{uuid4()}", "PROJECT_NOT_FOUND"),
+        (f"/projects/{uuid4()}/assets", "PROJECT_NOT_FOUND"),
+    ):
+        response = client.get(url)
+        assert response.status_code == 404
+        assert response.json()["code"] == code, url
 
 
 def test_a_content_blob_that_is_gone_is_damage_rather_than_a_404(
@@ -181,44 +145,6 @@ def test_a_content_blob_that_is_gone_is_damage_rather_than_a_404(
     assert response.status_code == 500
     assert response.json()["code"] == "WORKSPACE_CORRUPT"
     assert digest not in response.text
-
-
-# --- the preview --------------------------------------------------------------
-
-
-def test_the_thumbnail_download_is_a_jpeg(
-    client: TestClient, ingested: tuple[str, str, bytes]
-) -> None:
-    project_id, asset_id, _ = ingested
-
-    response = client.get(f"/projects/{project_id}/assets/{asset_id}/thumbnail")
-
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "image/jpeg"
-    assert response.content.startswith(b"\xff\xd8\xff")
-
-
-def test_the_thumbnail_is_not_the_original(
-    client: TestClient, ingested: tuple[str, str, bytes]
-) -> None:
-    """A preview is a re-encode at a pinned size, so it must not be the source bytes."""
-    project_id, asset_id, written = ingested
-
-    preview = client.get(f"/projects/{project_id}/assets/{asset_id}/thumbnail").content
-
-    assert preview != written
-
-
-def test_the_thumbnail_url_is_immutable_and_tagged_with_the_thumbnail_hash(
-    client: TestClient, ingested: tuple[str, str, bytes]
-) -> None:
-    project_id, asset_id, _ = ingested
-    body = client.get(f"/projects/{project_id}/assets/{asset_id}").json()
-
-    headers = client.get(f"/projects/{project_id}/assets/{asset_id}/thumbnail").headers
-
-    assert headers["etag"] == f'"{body["thumbnail_hash"]}"'
-    assert "immutable" in headers["cache-control"]
 
 
 def test_an_asset_with_no_cached_preview_is_refused_by_its_own_code(
@@ -283,31 +209,34 @@ def test_a_project_with_no_assets_answers_an_empty_page_rather_than_404(
 
     assert response.status_code == 200
     assert response.json() == {"items": [], "total": 0}
+    assert client.get(f"/projects/{project_id}/assets", params={"limit": 0}).status_code == 422
 
 
-def test_the_listing_carries_every_asset_of_the_project(
+def test_a_window_is_a_slice_of_one_stable_listing_and_total_counts_the_project(
     client: TestClient, runner: InlineDispatcher, tmp_path: Path
 ) -> None:
-    project_id = project_with_schema(client)
-    batch_from_ingest(client, runner, tmp_path, project_id, images=4)
+    """What the Overview's six tiles and its `+N` overflow are computed from.
 
-    body = client.get(f"/projects/{project_id}/assets").json()
-
-    assert body["total"] == 4
-    assert len(body["items"]) == 4
-
-
-def test_limit_bounds_the_page_and_total_still_counts_the_project(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    """What the Overview's six tiles and its `+N` overflow are computed from."""
+    Nothing records arrival order, so this cannot assert recency — but a listing that
+    reshuffled between polls would make the tiles jump under a cursor. The thumbnail hash
+    travels because a NULL one is a placeholder tile, not a broken image.
+    """
     project_id = project_with_schema(client)
     batch_from_ingest(client, runner, tmp_path, project_id, images=5)
+    url = f"/projects/{project_id}/assets"
 
-    body = client.get(f"/projects/{project_id}/assets", params={"limit": 2}).json()
+    whole = client.get(url).json()
+    windowed = client.get(url, params={"limit": 2, "offset": 1}).json()
+    past = client.get(url, params={"offset": 99})
 
-    assert len(body["items"]) == 2
-    assert body["total"] == 5
+    assert (len(whole["items"]), whole["total"]) == (5, 5)
+    assert client.get(url).json() == whole
+    assert (windowed["items"], windowed["total"]) == (whole["items"][1:3], 5)
+    assert past.status_code == 200
+    assert past.json() == {"items": [], "total": 5}
+    for asset in whole["items"]:
+        assert "thumbnail_hash" in asset
+        assert (asset["width"], asset["height"]) != (None, None)
 
 
 def test_a_source_narrows_the_listing_and_its_total(
@@ -349,98 +278,8 @@ def test_a_source_narrows_the_listing_and_its_total(
     assert {asset["source_id"] for asset in one["items"]} == {sources[0]["id"]}
     assert client.get(f"/projects/{project_id}/assets").json()["total"] == 5
 
-
-def test_a_source_of_another_project_is_a_404_not_an_empty_page(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    project_id = project_with_schema(client)
-    batch_from_ingest(client, runner, tmp_path, project_id, images=1)
-    source_id = client.get(f"/projects/{project_id}/sources").json()["items"][0]["id"]
     other = client.post("/projects", json={"name": "other"}).json()["id"]
-
-    response = client.get(f"/projects/{other}/assets", params={"source_id": source_id})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "SOURCE_NOT_FOUND"
-
-
-def test_the_order_is_the_same_on_every_call(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    """Stability is the property the gallery actually needs.
-
-    Nothing records arrival order, so this cannot assert recency — but a
-    listing that reshuffled between polls would make the tiles jump under a
-    cursor, which is worse than an arbitrary six.
-    """
-    project_id = project_with_schema(client)
-    batch_from_ingest(client, runner, tmp_path, project_id, images=5)
-
-    first = [asset["id"] for asset in client.get(f"/projects/{project_id}/assets").json()["items"]]
-    again = [asset["id"] for asset in client.get(f"/projects/{project_id}/assets").json()["items"]]
-
-    assert first == again
-
-
-def test_a_window_is_a_prefix_of_the_whole_listing(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    """A client paging with `limit` sees the same sequence it would have seen whole."""
-    project_id = project_with_schema(client)
-    batch_from_ingest(client, runner, tmp_path, project_id, images=5)
-
-    whole = [asset["id"] for asset in client.get(f"/projects/{project_id}/assets").json()["items"]]
-    windowed = client.get(f"/projects/{project_id}/assets", params={"limit": 2, "offset": 1}).json()
-
-    assert [asset["id"] for asset in windowed["items"]] == whole[1:3]
-
-
-def test_an_offset_past_the_end_is_an_empty_page_and_not_an_error(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    project_id = project_with_schema(client)
-    batch_from_ingest(client, runner, tmp_path, project_id, images=2)
-
-    response = client.get(f"/projects/{project_id}/assets", params={"offset": 99})
-
-    assert response.status_code == 200
-    assert (response.json()["items"], response.json()["total"]) == ([], 2)
-
-
-def test_an_asset_carries_the_thumbnail_hash_a_tile_decides_on(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    """A NULL hash is a placeholder tile, not a broken image — so it must travel."""
-    project_id = project_with_schema(client)
-    batch_from_ingest(client, runner, tmp_path, project_id, images=1)
-
-    (asset,) = client.get(f"/projects/{project_id}/assets").json()["items"]
-
-    assert "thumbnail_hash" in asset
-    assert (asset["width"], asset["height"]) != (None, None)
-
-
-def test_the_listing_never_reaches_into_another_project(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    mine = project_with_schema(client, name="mine")
-    theirs = project_with_schema(client, name="theirs")
-    batch_from_ingest(client, runner, tmp_path, mine, images=3)
-
-    assert client.get(f"/projects/{mine}/assets").json()["total"] == 3
-    assert client.get(f"/projects/{theirs}/assets").json()["total"] == 0
-
-
-def test_listing_an_unknown_project_is_404_project_not_found(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}/assets")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
-def test_a_non_positive_limit_is_refused_rather_than_silently_ignored(
-    client: TestClient,
-) -> None:
-    project_id = client.post("/projects", json={"name": "empty"}).json()["id"]
-
-    assert client.get(f"/projects/{project_id}/assets", params={"limit": 0}).status_code == 422
+    assert client.get(f"/projects/{other}/assets").json()["total"] == 0
+    foreign = client.get(f"/projects/{other}/assets", params={"source_id": source_id})
+    assert foreign.status_code == 404
+    assert foreign.json()["code"] == "SOURCE_NOT_FOUND"

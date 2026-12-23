@@ -86,19 +86,14 @@ def _post_raw(client: TestClient, job_id: str, text: str) -> Any:
 # --- the spec on a schema ------------------------------------------------------
 
 
-def test_the_spec_is_published_and_read_back_verbatim(client: TestClient, project: str) -> None:
+def test_the_spec_is_read_back_verbatim_and_a_class_without_one_answers_null(
+    client: TestClient, project: str
+) -> None:
     classes = {
         one["name"]: one for one in client.get(f"/projects/{project}/schema").json()["classes"]
     }
 
     assert classes["face"]["keypoints"] == SPEC
-
-
-def test_a_class_without_a_spec_answers_null(client: TestClient, project: str) -> None:
-    classes = {
-        one["name"]: one for one in client.get(f"/projects/{project}/schema").json()["classes"]
-    }
-
     assert classes["sign"]["keypoints"] is None
     assert classes["pose"]["keypoints"] is None
 
@@ -116,58 +111,30 @@ def test_names_are_stored_stripped(client: TestClient) -> None:
     assert response.json()["published"]["classes"][0]["keypoints"]["names"] == ["left_eye", "nose"]
 
 
-@pytest.mark.parametrize(
-    ("label_class", "wording"),
-    [
-        (
-            {**FACE, "keypoints": {"names": ["a", "b"], "skeleton": [[0, 2]]}},
-            "names keypoint 2",
-        ),
-        ({**FACE, "keypoints": {"names": ["a", "b"], "skeleton": [[1, 1]]}}, "to itself"),
-        (
-            {**FACE, "keypoints": {"names": ["a", "b"], "skeleton": [[0, 1], [1, 0]]}},
-            "appears twice",
-        ),
-        ({**FACE, "keypoints": {"names": ["a", " "]}}, "non-blank"),
-        ({**FACE, "keypoints": {"names": ["Nose", "nose"]}}, "share a name"),
-        ({**FACE, "keypoints": {"names": []}}, "at least 1 item"),
-        ({**FACE, "geometries": ["bbox"]}, "does not accept the keypoints geometry"),
-    ],
-    ids=[
-        "out-of-range",
-        "self-loop",
-        "duplicate-edge",
-        "blank",
-        "repeated",
-        "empty",
-        "no-geometry",
-    ],
-)
-def test_an_invalid_spec_is_422_in_the_kernels_wording(
-    client: TestClient, label_class: dict[str, Any], wording: str
-) -> None:
+def test_an_invalid_spec_is_422_in_the_kernels_wording(client: TestClient) -> None:
     created = client.post("/projects", json={"name": "faces"}).json()["id"]
-
-    response = client.post(f"/projects/{created}/schema/versions", json={"classes": [label_class]})
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
-    assert wording in response.text
+    refusals: list[tuple[dict[str, Any], str]] = [
+        ({"keypoints": {"names": ["a", "b"], "skeleton": [[0, 2]]}}, "names keypoint 2"),
+        ({"keypoints": {"names": ["a", "b"], "skeleton": [[1, 1]]}}, "to itself"),
+        ({"keypoints": {"names": ["a", "b"], "skeleton": [[0, 1], [1, 0]]}}, "appears twice"),
+        ({"keypoints": {"names": ["a", " "]}}, "non-blank"),
+        ({"keypoints": {"names": ["Nose", "nose"]}}, "share a name"),
+        ({"keypoints": {"names": []}}, "at least 1 item"),
+        ({"geometries": ["bbox"]}, "does not accept the keypoints geometry"),
+        # A skeleton index is a non-negative JSON integer, never coerced.
+        *(
+            ({"keypoints": {"names": ["a", "b"], "skeleton": [[0, index]]}}, "")
+            for index in (True, 1.0, "1", -1)
+        ),
+    ]
+    for changed, wording in refusals:
+        response = client.post(
+            f"/projects/{created}/schema/versions", json={"classes": [{**FACE, **changed}]}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "VALIDATION_ERROR"
+        assert wording in response.text
     assert client.get(f"/projects/{created}/schema/versions").json()["total"] == 0
-
-
-@pytest.mark.parametrize("index", [True, 1.0, "1", -1], ids=["bool", "float", "string", "negative"])
-def test_a_skeleton_index_is_a_non_negative_json_integer(client: TestClient, index: Any) -> None:
-    created = client.post("/projects", json={"name": "faces"}).json()["id"]
-    spec = {"names": ["a", "b"], "skeleton": [[0, index]]}
-
-    response = client.post(
-        f"/projects/{created}/schema/versions",
-        json={"classes": [{**FACE, "keypoints": spec}]},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_a_draft_holds_an_unfinished_spec_and_publish_refuses_it(
@@ -190,22 +157,21 @@ def test_a_draft_holds_an_unfinished_spec_and_publish_refuses_it(
     assert refused.json()["code"] == "INVALID_SCHEMA"
 
 
-@pytest.mark.parametrize("edge", [[True, 1], [1.0, 2], ["1", 2]])
 def test_a_draft_skeleton_index_is_an_integer_never_coerced(
-    client: TestClient, project: str, edge: list[object]
+    client: TestClient, project: str
 ) -> None:
-    face = {**FACE, "keypoints": {"names": ["left_eye", "right_eye"], "skeleton": [edge]}}
-
-    refused = client.put(f"/projects/{project}/schema/drafts/curated", json={"classes": [face]})
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "VALIDATION_ERROR"
+    for edge in ([True, 1], [1.0, 2], ["1", 2]):
+        face = {**FACE, "keypoints": {"names": ["left_eye", "right_eye"], "skeleton": [edge]}}
+        refused = client.put(f"/projects/{project}/schema/drafts/curated", json={"classes": [face]})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_a_draft_spec_round_trips_and_publishes(client: TestClient, project: str) -> None:
     widened = {"names": [*SPEC["names"]], "skeleton": [[0, 1]]}
     classes = [SIGN, {**FACE, "keypoints": widened}, POSE]
     saved = client.put(f"/projects/{project}/schema/drafts/curated", json={"classes": classes})
+    assert saved.json()["classes"][0]["keypoints"] is None
     assert saved.json()["classes"][1]["keypoints"] == widened
 
     published = client.post(
@@ -217,16 +183,10 @@ def test_a_draft_spec_round_trips_and_publishes(client: TestClient, project: str
     assert published.json()["published"]["classes"][1]["keypoints"] == widened
 
 
-def test_a_draft_class_without_a_spec_answers_null(client: TestClient, project: str) -> None:
-    saved = client.put(f"/projects/{project}/schema/drafts/curated", json={"classes": [SIGN]})
-
-    assert saved.json()["classes"][0]["keypoints"] is None
-
-
 # --- annotations ---------------------------------------------------------------
 
 
-def test_keypoints_are_stored_and_read_back_unchanged(
+def test_keypoints_are_stored_unchanged_and_an_update_replaces_them(
     client: TestClient, working: tuple[str, str, str]
 ) -> None:
     _, job_id, asset = working
@@ -238,8 +198,33 @@ def test_keypoints_are_stored_and_read_back_unchanged(
 
     assert written.status_code == 201, written.text
     expected = {"type": "keypoints", "points": POINTS, "visibility": VISIBILITY}
-    assert written.json()["items"][0]["geometry"] == expected
+    (created,) = written.json()["items"]
+    assert created["geometry"] == expected
     assert [one["geometry"] for one in _stored(client, job_id, asset)] == [expected]
+
+    def update(points: Any, **geometry: Any) -> Any:
+        return client.patch(
+            f"/jobs/{job_id}/annotations",
+            json=[
+                {
+                    "id": created["id"],
+                    "label_class": "face",
+                    "geometry": {"type": "keypoints", "points": points, **geometry},
+                    "provenance": "human",
+                }
+            ],
+        )
+
+    refused = update(POINTS[:2])
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "KEYPOINT_COUNT_MISMATCH"
+    assert [one["geometry"] for one in _stored(client, job_id, asset)] == [expected]
+
+    moved = [[3.0, 4.0], [5.0, 6.0], [3.0, 4.0]]
+    updated = update(moved, visibility=[0, 2, 1])
+    assert updated.status_code == 200, updated.text
+    (stored,) = _stored(client, job_id, asset)
+    assert stored["geometry"] == {"type": "keypoints", "points": moved, "visibility": [0, 2, 1]}
 
 
 def test_unknown_visibility_stays_absent(client: TestClient, working: tuple[str, str, str]) -> None:
@@ -251,85 +236,53 @@ def test_unknown_visibility_stays_absent(client: TestClient, working: tuple[str,
     assert stored["geometry"] == {"type": "keypoints", "points": POINTS}
 
 
-def test_an_update_replaces_the_points_and_their_visibility(
+def test_keypoints_the_contract_or_the_spec_refuses_are_422_and_never_stored(
     client: TestClient, working: tuple[str, str, str]
 ) -> None:
     _, job_id, asset = working
-    (created,) = client.post(
-        f"/jobs/{job_id}/annotations",
-        json=[_keypoints(asset, POINTS, visibility=VISIBILITY)],
-    ).json()["items"]
-    moved = [[3.0, 4.0], [5.0, 6.0], [3.0, 4.0]]
+    url = f"/jobs/{job_id}/annotations"
 
-    updated = client.patch(
-        f"/jobs/{job_id}/annotations",
-        json=[
-            {
-                "id": created["id"],
-                "label_class": "face",
-                "geometry": {"type": "keypoints", "points": moved, "visibility": [0, 2, 1]},
-                "provenance": "human",
-            }
-        ],
-    )
+    def refused(response: Any, code: str) -> None:
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == code
+        assert _stored(client, job_id, asset) == []
 
-    assert updated.status_code == 200, updated.text
-    (stored,) = _stored(client, job_id, asset)
-    assert stored["geometry"] == {"type": "keypoints", "points": moved, "visibility": [0, 2, 1]}
-
-
-@pytest.mark.parametrize("count", [2, 4])
-def test_a_count_other_than_the_specs_is_keypoint_count_mismatch(
-    client: TestClient, working: tuple[str, str, str], count: int
-) -> None:
-    _, job_id, asset = working
-    points = [[float(n), float(n)] for n in range(count)]
-
-    refused = client.post(f"/jobs/{job_id}/annotations", json=[_keypoints(asset, points)])
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "KEYPOINT_COUNT_MISMATCH"
-    assert _stored(client, job_id, asset) == []
+    for count in (2, 4):
+        points = [[float(n), float(n)] for n in range(count)]
+        refused(client.post(url, json=[_keypoints(asset, points)]), "KEYPOINT_COUNT_MISMATCH")
+    refused(client.post(url, json=[_keypoints(asset, [], label_class="pose")]), "VALIDATION_ERROR")
+    template = json.dumps([_keypoints(asset, [[1.0, 2.0], [3.0, 4.0], [5.0, 0.123456]])])
+    for literal in ("1e999", "-1e999", "NaN", "Infinity"):
+        refused(
+            _post_raw(client, job_id, template.replace("0.123456", literal)), "VALIDATION_ERROR"
+        )
+    states: list[Any] = [
+        [2, 1, True],
+        [2, 1, 3],
+        [2, 1, None],
+        None,
+        [2, 1],
+        [2.0, 1, 0],
+        ["2", 1, 0],
+    ]
+    for visibility in states:
+        refused(
+            client.post(url, json=[_keypoints(asset, POINTS, visibility=visibility)]),
+            "VALIDATION_ERROR",
+        )
 
 
-def test_an_update_to_another_count_is_keypoint_count_mismatch(
-    client: TestClient, working: tuple[str, str, str]
-) -> None:
-    _, job_id, asset = working
-    (created,) = client.post(
-        f"/jobs/{job_id}/annotations", json=[_keypoints(asset, POINTS)]
-    ).json()["items"]
-
-    refused = client.patch(
-        f"/jobs/{job_id}/annotations",
-        json=[
-            {
-                "id": created["id"],
-                "label_class": "face",
-                "geometry": {"type": "keypoints", "points": POINTS[:2]},
-                "provenance": "human",
-            }
-        ],
-    )
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "KEYPOINT_COUNT_MISMATCH"
-    assert [one["geometry"]["points"] for one in _stored(client, job_id, asset)] == [POINTS]
-
-
-@pytest.mark.parametrize("count", [1, 5])
 def test_a_class_without_a_spec_takes_any_count(
-    client: TestClient, working: tuple[str, str, str], count: int
+    client: TestClient, working: tuple[str, str, str]
 ) -> None:
     _, job_id, asset = working
-    points = [[float(n), float(n)] for n in range(count)]
-
-    written = client.post(
-        f"/jobs/{job_id}/annotations", json=[_keypoints(asset, points, label_class="pose")]
-    )
-
-    assert written.status_code == 201, written.text
-    assert written.json()["items"][0]["geometry"]["points"] == points
+    for count in (1, 5):
+        points = [[float(n), float(n)] for n in range(count)]
+        written = client.post(
+            f"/jobs/{job_id}/annotations", json=[_keypoints(asset, points, label_class="pose")]
+        )
+        assert written.status_code == 201, written.text
+        assert written.json()["items"][0]["geometry"]["points"] == points
 
 
 def test_a_spec_added_over_labels_whose_count_fits_is_still_would_orphan(
@@ -348,40 +301,6 @@ def test_a_spec_added_over_labels_whose_count_fits_is_still_would_orphan(
 
     assert refused.status_code == 409, refused.text
     assert refused.json()["code"] == "SCHEMA_CHANGE_WOULD_ORPHAN"
-
-
-@pytest.mark.parametrize("literal", ["1e999", "-1e999", "NaN", "Infinity"])
-def test_a_nonfinite_coordinate_is_a_validation_error(
-    client: TestClient, working: tuple[str, str, str], literal: str
-) -> None:
-    _, job_id, asset = working
-    template = json.dumps([_keypoints(asset, [[1.0, 2.0], [3.0, 4.0], [5.0, 0.123456]])])
-
-    refused = _post_raw(client, job_id, template.replace("0.123456", literal))
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "VALIDATION_ERROR"
-    assert _stored(client, job_id, asset) == []
-
-
-@pytest.mark.parametrize(
-    "visibility",
-    [[2, 1, True], [2, 1, 3], [2, 1, None], None, [2, 1], [2.0, 1, 0], ["2", 1, 0]],
-    ids=["bool", "three", "null-state", "null", "short", "float", "string"],
-)
-def test_an_invalid_visibility_is_a_validation_error(
-    client: TestClient, working: tuple[str, str, str], visibility: Any
-) -> None:
-    _, job_id, asset = working
-
-    refused = client.post(
-        f"/jobs/{job_id}/annotations",
-        json=[_keypoints(asset, POINTS, visibility=visibility)],
-    )
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "VALIDATION_ERROR"
-    assert _stored(client, job_id, asset) == []
 
 
 def test_keypoints_on_a_scan_are_invalid_annotation(
@@ -405,17 +324,6 @@ def test_keypoints_on_a_scan_are_invalid_annotation(
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "INVALID_ANNOTATION"
     assert _stored(client, job_id, scan) == []
-
-
-def test_no_points_is_a_validation_error(client: TestClient, working: tuple[str, str, str]) -> None:
-    _, job_id, asset = working
-
-    refused = client.post(
-        f"/jobs/{job_id}/annotations", json=[_keypoints(asset, [], label_class="pose")]
-    )
-
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["code"] == "VALIDATION_ERROR"
 
 
 # --- releases and export -------------------------------------------------------
@@ -456,6 +364,13 @@ def test_a_release_holding_keypoints_is_manifest_version_12_with_both_verbatim(
     (geometry,) = [one["geometry"] for asset in document["assets"] for one in asset["annotations"]]
     assert geometry == {"type": "keypoints", "points": POINTS, "visibility": VISIBILITY}
 
+    report = client.get(
+        f"/releases/{release_id}/export-compatibility", params={"format": "coco"}
+    ).json()
+    (face,) = [one for one in report["classes"] if one["label_class"] == "face"]
+    assert (face["status"], face["annotations"]) == ("supported", 1)
+    assert report["compatible"] is True
+
 
 def test_a_release_without_keypoints_keeps_its_earlier_version(
     client: TestClient, runner: InlineDispatcher, tmp_path: Path
@@ -488,37 +403,6 @@ def test_a_release_without_keypoints_keeps_its_earlier_version(
     assert all("keypoints" not in one for one in document["classes"])
 
 
-def test_a_format_without_keypoints_reports_the_keypoints_class_dropped(
-    client: TestClient, released: tuple[str, str]
-) -> None:
-    release_id, _ = released
-
-    report = client.get(
-        f"/releases/{release_id}/export-compatibility", params={"format": "voc"}
-    ).json()
-
-    (face,) = [one for one in report["classes"] if one["label_class"] == "face"]
-    assert face["status"] == "dropped"
-    assert face["annotations"] == 1
-    assert "keypoints" in face["reason"]
-    assert report["compatible"] is False
-
-
-def test_coco_reports_the_keypoints_class_written_whole(
-    client: TestClient, released: tuple[str, str]
-) -> None:
-    release_id, _ = released
-
-    report = client.get(
-        f"/releases/{release_id}/export-compatibility", params={"format": "coco"}
-    ).json()
-
-    (face,) = [one for one in report["classes"] if one["label_class"] == "face"]
-    assert face["status"] == "supported"
-    assert face["annotations"] == 1
-    assert report["compatible"] is True
-
-
 def test_an_export_dropping_every_keypoint_is_refused_whatever_the_consent(
     client: TestClient, released: tuple[str, str], tmp_path: Path
 ) -> None:
@@ -531,7 +415,11 @@ def test_an_export_dropping_every_keypoint_is_refused_whatever_the_consent(
         assert refused.status_code == 409, refused.text
         assert refused.json()["code"] == "EXPORT_SOURCE_UNREADABLE"
         assert "carries keypoints" in refused.json()["message"]
-    preview = client.get(f"/releases/{release_id}/export-compatibility", params={"format": "voc"})
-    (face,) = [one for one in preview.json()["classes"] if one["label_class"] == "face"]
-    assert face["status"] == "dropped"
+    report = client.get(
+        f"/releases/{release_id}/export-compatibility", params={"format": "voc"}
+    ).json()
+    (face,) = [one for one in report["classes"] if one["label_class"] == "face"]
+    assert (face["status"], face["annotations"]) == ("dropped", 1)
+    assert "keypoints" in face["reason"]
+    assert report["compatible"] is False
     assert not (tmp_path / "ws" / "exports").exists()

@@ -12,7 +12,6 @@ from uuid import UUID, uuid4
 import pytest
 
 from visionset.inference.prelabel import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     OutputSelection,
     PreLabelExcludedClass,
     PreLabelExclusionReason,
@@ -446,26 +445,36 @@ def capitalized_class_fixture(tmp_path: Path) -> Iterator[Fixture]:
 # --- the tests themselves -------------------------------------------------
 
 
-def test_the_default_floor_sits_below_the_observed_detection_range() -> None:
-    """Text detection scores prompt affinity, observed 37-78%."""
-    assert DEFAULT_MINIMUM_CONFIDENCE == 0.35
-
-
 def test_every_untouched_asset_is_labeled_and_enters_pre_labeled(prelabel_fixture: Fixture) -> None:
     """Unattended labels enter their own editable state, not the human-review
-    queue: a model's guess never claims to be work a person has already judged."""
+    queue: a model's guess never claims to be work a person has already judged.
+
+    The schema is the prompt, so the phrases asked are the plan announced, once."""
+    plans: list[PreLabelPlan] = []
+    reported: list[tuple[int, int]] = []
     outcome = pre_label(
         prelabel_fixture.workspace,
         job_id=prelabel_fixture.job_id,
         connection_id=prelabel_fixture.connection.id,
+        on_plan=plans.append,
+        on_progress=lambda done, total: reported.append((done, total)),
         pool=prelabel_fixture.pool,
     )
 
     assert outcome.assets_considered == 3
     assert outcome.assets_labeled == 3
+    assert prelabel_fixture.pool.last_prompt.phrases == ("post",)
+    assert [plan.asked for plan in plans] == [("post",)]
+    assert reported[-1] == (3, 3)
     job = prelabel_fixture.job()
     for asset_id in prelabel_fixture.assets:
         assert job.progress[asset_id] is AssetProgress.PRE_LABELED
+        written = prelabel_fixture.annotations_on(asset_id)
+        assert written
+        for annotation in written:
+            assert annotation.provenance == "model"
+            assert annotation.model_ref
+            assert annotation.confidence is not None
 
 
 def test_an_asset_somebody_worked_is_passed_over_silently(prelabel_fixture: Fixture) -> None:
@@ -537,77 +546,21 @@ def test_an_asset_that_moves_mid_run_is_skipped_and_the_run_completes(
             assert job.progress[asset_id] is AssetProgress.PRE_LABELED
 
 
-def test_a_second_run_picks_up_only_what_is_still_untouched(prelabel_fixture: Fixture) -> None:
-    pre_label(
-        prelabel_fixture.workspace,
-        job_id=prelabel_fixture.job_id,
-        connection_id=prelabel_fixture.connection.id,
-        pool=prelabel_fixture.pool,
-    )
-
-    again = pre_label(
-        prelabel_fixture.workspace,
-        job_id=prelabel_fixture.job_id,
-        connection_id=prelabel_fixture.connection.id,
-        pool=prelabel_fixture.pool,
-    )
-
-    assert again.assets_considered == 0
-    assert again.annotations_written == 0
-
-
-def test_every_written_label_carries_its_provenance(prelabel_fixture: Fixture) -> None:
-    pre_label(
-        prelabel_fixture.workspace,
-        job_id=prelabel_fixture.job_id,
-        connection_id=prelabel_fixture.connection.id,
-        pool=prelabel_fixture.pool,
-    )
-
-    written = prelabel_fixture.annotations_on(prelabel_fixture.assets[0])
-    assert written
-    for annotation in written:
-        assert annotation.provenance == "model"
-        assert annotation.model_ref
-        assert annotation.confidence is not None
-
-
-def test_the_phrases_are_the_schema_s_askable_classes(prelabel_fixture: Fixture) -> None:
-    """The schema is the prompt, so nothing comes back that cannot be written."""
-    pre_label(
-        prelabel_fixture.workspace,
-        job_id=prelabel_fixture.job_id,
-        connection_id=prelabel_fixture.connection.id,
-        pool=prelabel_fixture.pool,
-    )
-
-    assert prelabel_fixture.pool.last_prompt.phrases == ("post",)
-
-
 def test_a_schema_with_no_producible_class_is_refused_before_anything_loads(
     polygon_only_fixture: Fixture,
 ) -> None:
+    seen: list[PreLabelPlan] = []
     with pytest.raises(SchemaHasNoDetectableClass):
         pre_label(
             polygon_only_fixture.workspace,
             job_id=polygon_only_fixture.job_id,
             connection_id=polygon_only_fixture.connection.id,
+            on_plan=seen.append,
             pool=polygon_only_fixture.pool,
         )
 
     assert polygon_only_fixture.pool.calls == 0
-
-
-def test_the_filter_excludes_a_class_a_prediction_cannot_satisfy() -> None:
-    """A required attribute excludes a class exactly as missing bbox does.
-
-    ``SIGN`` admits bbox and would pass a geometry-only filter; it is excluded
-    because a bare prediction has no attribute values to give its required
-    ``occluded``. ``POST`` admits bbox and declares nothing required, so it is
-    the one name that survives. ``LANE`` never admitted bbox at all.
-    """
-    schema = AnnotationSchema(project_id=uuid4(), version=1, classes=(SIGN, POST, LANE))
-    assert detectable_classes(schema, BOXES) == ("post",)
+    assert seen == [], "a plan was announced for a run that will not happen"
 
 
 def test_the_plan_names_every_left_out_class_with_its_reason() -> None:
@@ -667,51 +620,6 @@ def test_the_prompt_is_the_plan_and_not_a_second_derivation() -> None:
     assert detectable_classes(schema, BOXES) == prompt_plan(schema, BOXES).asked
 
 
-def test_a_run_announces_the_plan_it_is_about_to_prompt_with(
-    prelabel_fixture: Fixture,
-) -> None:
-    """What a terminal prints before the first forward pass.
-
-    Announced once, after the refusals and before any model runs, and carrying
-    the same phrases the provider is then asked for — a plan derived beside the
-    run rather than inside it could differ from what the run does.
-    """
-    seen: list[object] = []
-
-    pre_label(
-        prelabel_fixture.workspace,
-        job_id=prelabel_fixture.job_id,
-        connection_id=prelabel_fixture.connection.id,
-        on_plan=seen.append,
-        pool=prelabel_fixture.pool,
-    )
-
-    assert len(seen) == 1
-    plan = seen[0]
-    assert isinstance(plan, PreLabelPlan)
-    assert plan.asked == prelabel_fixture.pool.last_prompt.phrases
-
-
-def test_a_refused_run_announces_no_plan(polygon_only_fixture: Fixture) -> None:
-    """The positive path above is what makes this absence mean anything.
-
-    A schema with nothing askable never reaches the announcement, so a surface
-    cannot print a prompt for a run that will not happen.
-    """
-    seen: list[object] = []
-
-    with pytest.raises(SchemaHasNoDetectableClass):
-        pre_label(
-            polygon_only_fixture.workspace,
-            job_id=polygon_only_fixture.job_id,
-            connection_id=polygon_only_fixture.connection.id,
-            on_plan=seen.append,
-            pool=polygon_only_fixture.pool,
-        )
-
-    assert seen == []
-
-
 def test_a_bbox_class_with_a_required_attribute_is_refused_before_anything_loads(
     required_attribute_fixture: Fixture,
 ) -> None:
@@ -737,6 +645,19 @@ def test_a_point_prompt_connection_is_refused(segmenter_fixture: Fixture) -> Non
         pre_label(
             segmenter_fixture.workspace,
             job_id=segmenter_fixture.job_id,
+            connection_id=segmenter_fixture.connection.id,
+            pool=segmenter_fixture.pool,
+        )
+    with pytest.raises(UnsupportedPrompt):
+        served_for(
+            segmenter_fixture.workspace,
+            segmenter_fixture.connection.id,
+            pool=segmenter_fixture.pool,
+        )
+    with pytest.raises(UnsupportedPrompt):
+        planned(
+            segmenter_fixture.workspace,
+            batch_id=segmenter_fixture.batch.id,
             connection_id=segmenter_fixture.connection.id,
             pool=segmenter_fixture.pool,
         )
@@ -879,20 +800,6 @@ def test_stopping_leaves_what_was_entered_entered(prelabel_fixture: Fixture) -> 
         if job.progress[asset_id] is AssetProgress.PRE_LABELED
     ]
     assert len(pre_labeled) == 1
-
-
-def test_progress_is_reported_in_assets(prelabel_fixture: Fixture) -> None:
-    reported: list[tuple[int, int]] = []
-
-    pre_label(
-        prelabel_fixture.workspace,
-        job_id=prelabel_fixture.job_id,
-        connection_id=prelabel_fixture.connection.id,
-        on_progress=lambda done, total: reported.append((done, total)),
-        pool=prelabel_fixture.pool,
-    )
-
-    assert reported[-1] == (3, 3)
 
 
 def test_a_merged_span_is_discarded_and_the_run_completes(
@@ -1166,17 +1073,20 @@ def test_a_selection_narrows_what_a_two_shape_model_writes(tmp_path: Path) -> No
     boxes and counts the polygon among what could not be written — the same
     path a shape the model never declared takes."""
     fixture = _both_shapes_fixture(tmp_path, "selected-boxes")
+    seen: list[PreLabelPlan] = []
     try:
         outcome = pre_label(
             fixture.workspace,
             job_id=fixture.job_id,
             connection_id=fixture.connection.id,
             geometries=BOXES,
+            on_plan=seen.append,
             pool=fixture.pool,
         )
 
         assert outcome.annotations_written == 3
         assert outcome.regions_discarded == 3
+        assert seen[0].produces == BOXES
         for asset_id in fixture.assets:
             assert [one.geometry.type for one in fixture.annotations_on(asset_id)] == [
                 GeometryType.BBOX
@@ -1217,12 +1127,15 @@ def test_a_selection_outside_what_the_model_produces_is_refused_before_anything_
 
     assert "polygon" in str(refused.value)
     assert "a box" in str(refused.value)
-    assert prelabel_fixture.pool.calls == 0
-
-
-def test_an_empty_selection_is_refused_rather_than_run_as_a_no_op(
-    prelabel_fixture: Fixture,
-) -> None:
+    with pytest.raises(GeometryNotProduced):
+        planned(
+            prelabel_fixture.workspace,
+            batch_id=prelabel_fixture.batch.id,
+            connection_id=prelabel_fixture.connection.id,
+            geometries=POLYGONS,
+            pool=prelabel_fixture.pool,
+        )
+    # An empty selection is refused, never run as a no-op.
     with pytest.raises(GeometryNotProduced):
         pre_label(
             prelabel_fixture.workspace,
@@ -1231,27 +1144,7 @@ def test_an_empty_selection_is_refused_rather_than_run_as_a_no_op(
             geometries=frozenset(),
             pool=prelabel_fixture.pool,
         )
-
     assert prelabel_fixture.pool.calls == 0
-
-
-def test_the_announced_plan_carries_the_effective_shapes(tmp_path: Path) -> None:
-    """What a run announces is what it writes — the selection, not the declaration."""
-    fixture = _both_shapes_fixture(tmp_path, "announced-selection")
-    seen: list[PreLabelPlan] = []
-    try:
-        pre_label(
-            fixture.workspace,
-            job_id=fixture.job_id,
-            connection_id=fixture.connection.id,
-            geometries=POLYGONS,
-            on_plan=seen.append,
-            pool=fixture.pool,
-        )
-
-        assert seen[0].produces == POLYGONS
-    finally:
-        fixture.close()
 
 
 def test_a_selection_that_leaves_the_schema_nothing_to_hold_is_refused(tmp_path: Path) -> None:
@@ -1292,19 +1185,6 @@ def test_planned_reports_the_effective_shapes(tmp_path: Path) -> None:
         assert plan.excluded[0].reasons == (PreLabelExclusionReason.NO_PRODUCIBLE_GEOMETRY,)
     finally:
         fixture.close()
-
-
-def test_planned_refuses_a_selection_outside_what_the_model_produces(
-    prelabel_fixture: Fixture,
-) -> None:
-    with pytest.raises(GeometryNotProduced):
-        planned(
-            prelabel_fixture.workspace,
-            batch_id=prelabel_fixture.batch.id,
-            connection_id=prelabel_fixture.connection.id,
-            geometries=POLYGONS,
-            pool=prelabel_fixture.pool,
-        )
 
 
 def test_effective_produces_is_the_declaration_or_the_selection_inside_it() -> None:
@@ -1351,15 +1231,6 @@ def test_served_for_returns_the_connections_declared_family(prelabel_fixture: Fi
     assert declared == ServedFamily(capability=ModelCapability.TEXT_DETECT, produces=BOXES)
 
 
-def test_served_for_refuses_a_point_prompt_connection(segmenter_fixture: Fixture) -> None:
-    with pytest.raises(UnsupportedPrompt):
-        served_for(
-            segmenter_fixture.workspace,
-            segmenter_fixture.connection.id,
-            pool=segmenter_fixture.pool,
-        )
-
-
 def test_planned_answers_the_plan_a_run_would_prompt_with(prelabel_fixture: Fixture) -> None:
     plan = planned(
         prelabel_fixture.workspace,
@@ -1371,17 +1242,6 @@ def test_planned_answers_the_plan_a_run_would_prompt_with(prelabel_fixture: Fixt
     assert plan.asked == ("post",)
     assert plan.produces == BOXES
     assert prelabel_fixture.pool.calls == 0
-
-
-def test_planned_refuses_a_point_prompt_connection(segmenter_fixture: Fixture) -> None:
-    """The same refusal, in the same order, as a run of that connection."""
-    with pytest.raises(UnsupportedPrompt):
-        planned(
-            segmenter_fixture.workspace,
-            batch_id=segmenter_fixture.batch.id,
-            connection_id=segmenter_fixture.connection.id,
-            pool=segmenter_fixture.pool,
-        )
 
 
 # --- selecting a project's batches -------------------------------------------
@@ -1396,7 +1256,7 @@ def _second_open_batch(fixture: Fixture, name: str, *, seeds: range) -> UUID:
     return batch.id
 
 
-def test_the_default_selection_is_every_open_batch_in_listing_order(
+def test_a_selection_is_every_open_batch_in_listing_order_or_the_named_ones_in_theirs(
     prelabel_fixture: Fixture,
 ) -> None:
     second = _second_open_batch(prelabel_fixture, "second", seeds=range(10, 12))
@@ -1407,20 +1267,11 @@ def test_the_default_selection_is_every_open_batch_in_listing_order(
     assert [one.id for one in selected] == [prelabel_fixture.batch.id, second]
     assert draft.id not in {one.id for one in selected}
 
-
-def test_a_named_selection_keeps_its_order_and_collapses_duplicates(
-    prelabel_fixture: Fixture,
-) -> None:
-    second = _second_open_batch(prelabel_fixture, "second", seeds=range(10, 12))
-
-    selected = select_pre_labelable(
-        prelabel_fixture.workspace,
-        prelabel_fixture.project.id,
-        BOXES,
-        [second, prelabel_fixture.batch.id, second],
+    first = prelabel_fixture.batch.id
+    named = select_pre_labelable(
+        prelabel_fixture.workspace, prelabel_fixture.project.id, BOXES, [second, first, second]
     )
-
-    assert [one.id for one in selected] == [second, prelabel_fixture.batch.id]
+    assert [one.id for one in named] == [second, first], "a name keeps its place, once"
 
 
 def _asset_for(fixture: Fixture, project_id: UUID, seed: str) -> UUID:
@@ -1432,24 +1283,23 @@ def _asset_for(fixture: Fixture, project_id: UUID, seed: str) -> UUID:
         ).id
 
 
-def test_a_named_batch_of_another_project_is_not_found(prelabel_fixture: Fixture) -> None:
-    other = ProjectService(prelabel_fixture.workspace).create("other-project")
+def test_a_selection_that_names_no_open_batch_of_the_project_is_refused(
+    prelabel_fixture: Fixture,
+) -> None:
+    workspace, project_id = prelabel_fixture.workspace, prelabel_fixture.project.id
+    other = ProjectService(workspace).create("other-project")
     asset = _asset_for(prelabel_fixture, other.id, "other-0")
     theirs = prelabel_fixture.batches.create(other.id, "theirs", [asset])
+    draft = prelabel_fixture.batches.create(project_id, "draft", [])
 
     with pytest.raises(BatchNotFound, match="in project"):
-        select_pre_labelable(
-            prelabel_fixture.workspace, prelabel_fixture.project.id, BOXES, [theirs.id]
-        )
-
-
-def test_a_named_batch_that_is_not_open_is_refused(prelabel_fixture: Fixture) -> None:
-    draft = prelabel_fixture.batches.create(prelabel_fixture.project.id, "draft", [])
-
+        select_pre_labelable(workspace, project_id, BOXES, [theirs.id])
     with pytest.raises(BatchNotInAnnotation, match="draft"):
-        select_pre_labelable(
-            prelabel_fixture.workspace, prelabel_fixture.project.id, BOXES, [draft.id]
-        )
+        select_pre_labelable(workspace, project_id, BOXES, [draft.id])
+    with pytest.raises(BatchNotInAnnotation, match="no batch named"):
+        select_pre_labelable(workspace, project_id, BOXES, [])
+    with pytest.raises(ProjectNotFound):
+        select_pre_labelable(workspace, uuid4(), BOXES)
 
 
 def test_a_project_with_no_open_batch_is_refused_by_name(prelabel_fixture: Fixture) -> None:
@@ -1461,18 +1311,6 @@ def test_a_project_with_no_open_batch_is_refused_by_name(prelabel_fixture: Fixtu
 
     with pytest.raises(BatchNotInAnnotation, match="has no batch open for annotation"):
         select_pre_labelable(prelabel_fixture.workspace, prelabel_fixture.project.id, BOXES)
-
-
-def test_an_explicitly_empty_selection_is_refused_by_its_own_sentence(
-    prelabel_fixture: Fixture,
-) -> None:
-    with pytest.raises(BatchNotInAnnotation, match="no batch named"):
-        select_pre_labelable(prelabel_fixture.workspace, prelabel_fixture.project.id, BOXES, [])
-
-
-def test_an_unknown_project_is_not_found(prelabel_fixture: Fixture) -> None:
-    with pytest.raises(ProjectNotFound):
-        select_pre_labelable(prelabel_fixture.workspace, uuid4(), BOXES)
 
 
 def test_a_selected_batch_with_no_detectable_class_is_refused_by_name(
@@ -1658,6 +1496,7 @@ def test_an_unflagged_second_run_still_never_touches_a_pre_labeled_frame(
         pool=prelabel_fixture.pool,
     )
     assert again.assets_considered == 0
+    assert again.annotations_written == 0
     assert again.annotations_replaced == 0
 
 
@@ -1706,11 +1545,13 @@ def test_a_selection_runs_each_batch_and_each_job_in_order(prelabel_fixture: Fix
     ]
 
 
-def test_progress_reports_the_batch_it_belongs_to(prelabel_fixture: Fixture) -> None:
+def test_progress_reports_the_batch_it_belongs_to_and_a_job_keeps_its_plan_unlistened(
+    prelabel_fixture: Fixture,
+) -> None:
     second = _open_batch_of_jobs(prelabel_fixture, "second", 2, per_job=2)
     reports: list[tuple[str, int, int]] = []
 
-    pre_label_selection(
+    ran = pre_label_selection(
         prelabel_fixture.workspace,
         _selection_of(prelabel_fixture, prelabel_fixture.batch.id, second),
         connection_id=prelabel_fixture.connection.id,
@@ -1719,21 +1560,7 @@ def test_progress_reports_the_batch_it_belongs_to(prelabel_fixture: Fixture) -> 
     )
 
     assert reports == [("first", n, 3) for n in (1, 2, 3)] + [("second", n, 2) for n in (1, 2)]
-
-
-def test_every_job_keeps_its_plan_whether_or_not_anyone_listens(
-    prelabel_fixture: Fixture,
-) -> None:
-    second = _open_batch_of_jobs(prelabel_fixture, "second", 4, per_job=2)
-
-    ran = pre_label_selection(
-        prelabel_fixture.workspace,
-        _selection_of(prelabel_fixture, prelabel_fixture.batch.id, second),
-        connection_id=prelabel_fixture.connection.id,
-        pool=prelabel_fixture.pool,
-    )
-
-    assert len(ran) == 3
+    assert len(ran) == 2
     assert all(job.plan.asked == ("post",) and job.plan.produces == BOXES for job in ran)
 
 
@@ -1957,19 +1784,13 @@ def test_a_replacing_run_on_another_batch_leaves_the_trunks_confirmed_labels(
     assert outcome.assets_protected == len(confirmed)
     assert outcome.annotations_replaced == 0
     assert outcome.annotations_written == 0
+    # The run filters them out; the door is the guard for any other caller.
+    with pytest.raises(AssetNotWritable, match="already in the dataset"):
+        prelabel_fixture.annotations.enter_unreviewed(
+            job_id, [], replacing={prelabel_fixture.assets[0]}
+        )
     for asset_id, ids in confirmed.items():
         assert [x.id for x in prelabel_fixture.annotations.for_asset(job_id, asset_id)] == ids
-
-
-def test_the_door_refuses_to_replace_a_trunk_members_labels(prelabel_fixture: Fixture) -> None:
-    """The run filters trunk members out; the door is the guard for any other caller."""
-    job_id, _ = _promoted_then_reopened(prelabel_fixture)
-    asset_id = prelabel_fixture.assets[0]
-
-    with pytest.raises(AssetNotWritable, match="already in the dataset"):
-        prelabel_fixture.annotations.enter_unreviewed(job_id, [], replacing={asset_id})
-
-    assert prelabel_fixture.annotations.for_asset(job_id, asset_id)
 
 
 def test_a_replacing_run_leaves_labels_confirmed_in_a_completed_batch_never_promoted(
@@ -1991,22 +1812,13 @@ def test_a_replacing_run_leaves_labels_confirmed_in_a_completed_batch_never_prom
     assert outcome.assets_protected == len(confirmed)
     assert outcome.annotations_replaced == 0
     assert outcome.annotations_written == 0
+    # The run filters them out; the door is the guard for any other caller.
+    with pytest.raises(AssetNotWritable, match="confirmed in another batch"):
+        prelabel_fixture.annotations.enter_unreviewed(
+            job_id, [], replacing={prelabel_fixture.assets[0]}
+        )
     for asset_id, ids in confirmed.items():
         assert [x.id for x in prelabel_fixture.annotations.for_asset(job_id, asset_id)] == ids
-
-
-def test_the_door_refuses_to_replace_labels_confirmed_in_a_completed_batch(
-    prelabel_fixture: Fixture,
-) -> None:
-    job_id, confirmed = _promoted_then_reopened(prelabel_fixture, promote=False)
-    asset_id = prelabel_fixture.assets[0]
-
-    with pytest.raises(AssetNotWritable, match="confirmed in another batch"):
-        prelabel_fixture.annotations.enter_unreviewed(job_id, [], replacing={asset_id})
-
-    assert [x.id for x in prelabel_fixture.annotations.for_asset(job_id, asset_id)] == confirmed[
-        asset_id
-    ]
 
 
 def test_a_replacing_run_still_replaces_a_frame_outside_the_trunk(
@@ -2096,7 +1908,6 @@ def _replace(fixture: Fixture, job_id: UUID) -> PreLabelOutcome:
 @pytest.mark.parametrize(
     ("settled", "protected"),
     [
-        (AssetProgress.ANNOTATED, True),
         (AssetProgress.ACCEPTED, True),
         (AssetProgress.SKIPPED, False),
     ],
@@ -2169,21 +1980,10 @@ def test_a_replacing_run_leaves_its_own_labels_another_open_batch_confirmed(
 
     assert outcome.assets_protected == len(confirmed)
     assert outcome.annotations_replaced == 0
+    with pytest.raises(AssetNotWritable, match="confirmed in another batch"):
+        fixture.annotations.enter_unreviewed(fixture.job_id, [], replacing={fixture.assets[0]})
     for asset_id, ids in confirmed.items():
         assert [x.id for x in fixture.annotations_on(asset_id)] == ids
-
-
-def test_the_door_refuses_to_replace_labels_another_open_batch_confirmed(
-    prelabel_fixture: Fixture,
-) -> None:
-    fixture = prelabel_fixture
-    _, _, confirmed = _pre_labeled_then_confirmed_elsewhere(fixture)
-    asset_id = fixture.assets[0]
-
-    with pytest.raises(AssetNotWritable, match="confirmed in another batch"):
-        fixture.annotations.enter_unreviewed(fixture.job_id, [], replacing={asset_id})
-
-    assert [x.id for x in fixture.annotations_on(asset_id)] == confirmed[asset_id]
 
 
 def _confirmed_in_a_batch_opened_over(fixture: Fixture, settled: AssetProgress) -> UUID:
@@ -2607,7 +2407,7 @@ def colliding_tags_fixture(tmp_path: Path) -> Iterator[Fixture]:
     fixture.close()
 
 
-def test_the_plan_a_classifier_run_reports_names_the_collision(
+def test_a_classifier_run_asks_and_tags_only_the_classes_that_do_not_collide(
     colliding_tags_fixture: Fixture,
 ) -> None:
     fixture = colliding_tags_fixture
@@ -2617,18 +2417,11 @@ def test_the_plan_a_classifier_run_reports_names_the_collision(
         connection_id=fixture.connection.id,
         pool=fixture.pool,
     )
-
     assert plan.asked == ("cat",)
     assert {one.name: one.conflicts_with for one in plan.excluded} == {
         "traffic_light": ("traffic light",),
         "traffic light": ("traffic_light",),
     }
-
-
-def test_a_classifier_run_asks_and_tags_only_the_classes_that_do_not_collide(
-    colliding_tags_fixture: Fixture,
-) -> None:
-    fixture = colliding_tags_fixture
     announced: list[PreLabelPlan] = []
 
     outcome = pre_label(

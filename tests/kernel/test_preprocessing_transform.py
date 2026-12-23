@@ -235,15 +235,15 @@ def test_a_transform_leaves_unknown_visibility_unknown() -> None:
     assert _geometry_of(_only_variant(spec, POLYLINE), PolylineGeometry).visibility is None
 
 
-@pytest.mark.parametrize("content_hash", [f"content-{candidate}" for candidate in range(8)])
-def test_an_hflip_variant_is_never_its_source(content_hash: str) -> None:
+def test_an_hflip_variant_is_never_its_source() -> None:
     """Whatever the seed draws, a variant mirrors: an unmirrored one would copy the base image."""
-    spec = _spec(AugmentStep(op=AugmentOp.HFLIP), variants=1)
-    asset = _asset(BBOX, POLYLINE, content_hash=content_hash)
-    view = transform_manifest(_manifest(asset), spec, _train(asset))
-    (variant,) = [file for file in view.files if file.variant == 1]
-    assert _geometry_of(variant, BboxGeometry) != BBOX
-    assert _geometry_of(variant, PolylineGeometry) != POLYLINE
+    for content_hash in (f"content-{candidate}" for candidate in range(8)):
+        spec = _spec(AugmentStep(op=AugmentOp.HFLIP), variants=1)
+        asset = _asset(BBOX, POLYLINE, content_hash=content_hash)
+        view = transform_manifest(_manifest(asset), spec, _train(asset))
+        (variant,) = [file for file in view.files if file.variant == 1]
+        assert _geometry_of(variant, BboxGeometry) != BBOX
+        assert _geometry_of(variant, PolylineGeometry) != POLYLINE
 
 
 def test_brightness_contrast_changes_no_geometry_and_no_size() -> None:
@@ -293,34 +293,32 @@ def test_rot90_refuses_a_polyline_and_names_the_step_geometry_and_asset() -> Non
 
 
 @pytest.mark.parametrize("op", list(AugmentOp))
-@pytest.mark.parametrize("geometry", EVERY_GEOMETRY, ids=lambda geometry: geometry.type.value)
-def test_a_step_transforms_exactly_the_geometries_it_declares(
-    op: AugmentOp, geometry: Geometry
-) -> None:
-    step = AugmentStep(op=op)
-    spec = _spec(step, variants=1)
-    asset = _asset(geometry)
-    donors = (
-        [_asset(content_hash=f"d{index}") for index in range(3)]
-        if step.operation.reads_donors
-        else []
-    )
+def test_a_step_transforms_exactly_the_geometries_it_declares(op: AugmentOp) -> None:
+    for geometry in EVERY_GEOMETRY:
+        step = AugmentStep(op=op)
+        spec = _spec(step, variants=1)
+        asset = _asset(geometry)
+        donors = (
+            [_asset(content_hash=f"d{index}") for index in range(3)]
+            if step.operation.reads_donors
+            else []
+        )
 
-    if geometry.type in step.supported_geometries:
-        view = transform_manifest(_manifest(asset, *donors), spec, _train(asset, *donors))
-        (variant,) = [
-            file for file in view.files if file.variant == 1 and file.asset_id == asset.asset_id
-        ]
-        if not variant.annotations:
-            # A lossy step may cut the label away, and then it says so.
-            assert [loss.dropped for loss in variant.augment_losses] == [True]
-            return
-        assert variant.annotations[0].geometry.type is geometry.type
-        return
-    with pytest.raises(PreprocessingStepUnsupportedGeometry) as caught:
-        transform_manifest(_manifest(asset, *donors), spec, _train(asset, *donors))
-    assert (caught.value.step, caught.value.geometry) == (op.value, geometry.type.value)
-    assert caught.value.asset_id == str(asset.asset_id)
+        if geometry.type in step.supported_geometries:
+            view = transform_manifest(_manifest(asset, *donors), spec, _train(asset, *donors))
+            (variant,) = [
+                file for file in view.files if file.variant == 1 and file.asset_id == asset.asset_id
+            ]
+            if not variant.annotations:
+                # A lossy step may cut the label away, and then it says so.
+                assert [loss.dropped for loss in variant.augment_losses] == [True]
+                continue
+            assert variant.annotations[0].geometry.type is geometry.type
+            continue
+        with pytest.raises(PreprocessingStepUnsupportedGeometry) as caught:
+            transform_manifest(_manifest(asset, *donors), spec, _train(asset, *donors))
+        assert (caught.value.step, caught.value.geometry) == (op.value, geometry.type.value)
+        assert caught.value.asset_id == str(asset.asset_id)
 
 
 def test_the_refusal_reads_the_declaration_not_the_arithmetic(

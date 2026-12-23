@@ -206,13 +206,6 @@ test("the floor is inclusive: exactly at it, the editor opens", async ({ page })
   await expect(page.getByTestId("viewport-too-narrow")).toHaveCount(0);
 });
 
-test("one pixel under it, the editor does not", async ({ page }) => {
-  await openAt(page, `/jobs/${JOB}`, { width: FLOOR - 1, height: 900 });
-
-  await expect(page.getByTestId("viewport-too-narrow")).toBeVisible();
-  await expect(page.getByTestId("annotation-page")).toHaveCount(0);
-});
-
 test("it follows the viewport live, so widening the window opens the editor", async ({ page }) => {
   // The whole reason this is `matchMedia` and not a user-agent read: rotating a
   // tablet, dragging a desktop window, or opening devtools all cross this

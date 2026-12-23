@@ -82,47 +82,55 @@ def test_boxes_and_single_ring_polygons_are_read_without_loss(tmp_path: Path) ->
     assert [label.confidence for label in image.labels] == [None, 0.5]
 
 
-@pytest.mark.parametrize(
-    ("row", "kind", "kept"),
-    [
-        ({"category_id": 1, "segmentation": {"counts": "x", "size": [24, 32]}}, "label", 0),
-        ({"category_id": 1, "bbox": [1, 1, 4, 4], "iscrowd": 1}, "attribute", 1),
-        (
-            {"category_id": 2, "segmentation": [[0, 0, 4, 0, 0, 4], [8, 8, 9, 8, 8, 9]]},
-            "geometry",
-            1,
-        ),
-        ({"category_id": 1, "segmentation": {"counts": [3, 1], "size": [2, 3]}}, "label", 0),
-        ({"category_id": 1, "segmentation": {"counts": [700, 69], "size": [24, 32]}}, "label", 0),
-        ({"category_id": 1, "segmentation": {"counts": "PP", "size": [24]}}, "label", 0),
-        ({"category_id": 2, "segmentation": [[0, 0, 4, 0, 0, 4], [8, 8, 9]]}, "label", 0),
-        ({"category_id": 2, "segmentation": [[0, 0, 4, 0]]}, "label", 0),
-        ({"category_id": 1, "bbox": [1, 1, 0, 4]}, "label", 0),
-        ({"category_id": 2, "segmentation": [[0, 0, 4, 4, 8, 8]]}, "label", 0),
-        ({"category_id": 2, "segmentation": [[3, 3, 3, 3, 3, 3]]}, "label", 0),
-        ({"category_id": 2, "segmentation": [[0, 0, 4, 0, 8, 0, 2, 0]]}, "label", 0),
-        ({"category_id": 9, "bbox": [1, 1, 4, 4]}, "label", 0),
-        ({"category_id": 1, "bbox": [500, 500, 4, 4]}, "label", 0),
-        (
-            {"category_id": 1, "bbox": [1, 1, 4, 4], "keypoints": [2, 2, 2], "num_keypoints": 1},
-            "geometry",
-            1,
-        ),
-        (
-            {"category_id": 1, "bbox": [1, 1, 4, 4], "attributes": {"occluded": [True]}},
-            "attribute",
-            1,
-        ),
-        ({"category_id": 1, "bbox": [1, 1, 4, 4], "score": 7}, "attribute", 1),
-    ],
-)
-def test_what_the_kernel_cannot_represent_is_reported_by_kind(
-    tmp_path: Path, row: dict[str, Any], kind: str, kept: int
-) -> None:
-    dataset = CocoImporter().read(_write(tmp_path, _document([row])))
+def test_what_the_kernel_cannot_represent_is_reported_by_kind(tmp_path: Path) -> None:
+    for case0, (row, kind, kept) in enumerate(
+        [
+            ({"category_id": 1, "segmentation": {"counts": "x", "size": [24, 32]}}, "label", 0),
+            ({"category_id": 1, "bbox": [1, 1, 4, 4], "iscrowd": 1}, "attribute", 1),
+            (
+                {"category_id": 2, "segmentation": [[0, 0, 4, 0, 0, 4], [8, 8, 9, 8, 8, 9]]},
+                "geometry",
+                1,
+            ),
+            ({"category_id": 1, "segmentation": {"counts": [3, 1], "size": [2, 3]}}, "label", 0),
+            (
+                {"category_id": 1, "segmentation": {"counts": [700, 69], "size": [24, 32]}},
+                "label",
+                0,
+            ),
+            ({"category_id": 1, "segmentation": {"counts": "PP", "size": [24]}}, "label", 0),
+            ({"category_id": 2, "segmentation": [[0, 0, 4, 0, 0, 4], [8, 8, 9]]}, "label", 0),
+            ({"category_id": 2, "segmentation": [[0, 0, 4, 0]]}, "label", 0),
+            ({"category_id": 1, "bbox": [1, 1, 0, 4]}, "label", 0),
+            ({"category_id": 2, "segmentation": [[0, 0, 4, 4, 8, 8]]}, "label", 0),
+            ({"category_id": 2, "segmentation": [[3, 3, 3, 3, 3, 3]]}, "label", 0),
+            ({"category_id": 2, "segmentation": [[0, 0, 4, 0, 8, 0, 2, 0]]}, "label", 0),
+            ({"category_id": 9, "bbox": [1, 1, 4, 4]}, "label", 0),
+            ({"category_id": 1, "bbox": [500, 500, 4, 4]}, "label", 0),
+            (
+                {
+                    "category_id": 1,
+                    "bbox": [1, 1, 4, 4],
+                    "keypoints": [2, 2, 2],
+                    "num_keypoints": 1,
+                },
+                "geometry",
+                1,
+            ),
+            (
+                {"category_id": 1, "bbox": [1, 1, 4, 4], "attributes": {"occluded": [True]}},
+                "attribute",
+                1,
+            ),
+            ({"category_id": 1, "bbox": [1, 1, 4, 4], "score": 7}, "attribute", 1),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = CocoImporter().read(_write(case_dir, _document([row])))
 
-    assert [(loss.kind.value, loss.count) for loss in dataset.losses] == [(kind, 1)]
-    assert sum(len(image.labels) for image in dataset.images) == kept
+        assert [(loss.kind.value, loss.count) for loss in dataset.losses] == [(kind, 1)]
+        assert sum(len(image.labels) for image in dataset.images) == kept
 
 
 def test_an_annotation_on_an_unlisted_image_is_a_label_loss(tmp_path: Path) -> None:
@@ -133,15 +141,22 @@ def test_an_annotation_on_an_unlisted_image_is_a_label_loss(tmp_path: Path) -> N
     assert [(loss.kind, loss.subject) for loss in dataset.losses] == [(ImportLossKind.LABEL, "car")]
 
 
-@pytest.mark.parametrize("file_name", ["../escape.png", "/etc/passwd", "a/../../b.png", "C:/x.png"])
-def test_an_image_path_leaving_the_source_refuses_the_whole_import(
-    tmp_path: Path, file_name: str
-) -> None:
-    document = _document([])
-    document["images"][0]["file_name"] = file_name
+def test_an_image_path_leaving_the_source_refuses_the_whole_import(tmp_path: Path) -> None:
+    for case0, file_name in enumerate(
+        [
+            "../escape.png",
+            "/etc/passwd",
+            "a/../../b.png",
+            "C:/x.png",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        document = _document([])
+        document["images"][0]["file_name"] = file_name
 
-    with pytest.raises(ImportSourceUnreadable):
-        CocoImporter().read(_write(tmp_path, document))
+        with pytest.raises(ImportSourceUnreadable):
+            CocoImporter().read(_write(case_dir, document))
 
 
 def test_a_source_without_instances_or_with_broken_json_is_refused(tmp_path: Path) -> None:
@@ -343,15 +358,23 @@ def test_only_instances_files_are_read_and_the_others_are_reported(tmp_path: Pat
     ]
 
 
-@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
-def test_a_non_finite_number_refuses_the_file(tmp_path: Path, constant: str) -> None:
-    raw = json.dumps(_document([{"category_id": 1, "bbox": [1, 1, 4, 4]}]))
-    target = tmp_path / "annotations" / "instances_x.json"
-    target.parent.mkdir(parents=True)
-    target.write_text(raw.replace("[1, 1, 4, 4]", f"[{constant}, 1, 4, 4]"), encoding="utf-8")
+def test_a_non_finite_number_refuses_the_file(tmp_path: Path) -> None:
+    for case0, constant in enumerate(
+        [
+            "NaN",
+            "Infinity",
+            "-Infinity",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        raw = json.dumps(_document([{"category_id": 1, "bbox": [1, 1, 4, 4]}]))
+        target = case_dir / "annotations" / "instances_x.json"
+        target.parent.mkdir(parents=True)
+        target.write_text(raw.replace("[1, 1, 4, 4]", f"[{constant}, 1, 4, 4]"), encoding="utf-8")
 
-    with pytest.raises(ImportSourceUnreadable, match="non-finite"):
-        CocoImporter().read(tmp_path)
+        with pytest.raises(ImportSourceUnreadable, match="non-finite"):
+            CocoImporter().read(case_dir)
 
 
 def test_an_exponent_that_overflows_to_infinity_loses_the_label(tmp_path: Path) -> None:

@@ -125,21 +125,16 @@ def test_equal_requests_are_equal_values() -> None:
     assert ClassSelection().is_unfiltered and not first.is_unfiltered
 
 
-@pytest.mark.parametrize(
-    ("include", "exclude", "message"),
-    [
+def test_a_malformed_request_is_refused_with_the_code() -> None:
+    for include, exclude, message in (
         (["car"], ["truck"], "not both"),
         ([" "], [], "blank"),
         ([], [""], "blank"),
-    ],
-    ids=["both-policies", "blank-include", "blank-exclude"],
-)
-def test_a_malformed_request_is_refused_with_the_code(
-    include: list[str], exclude: list[str], message: str
-) -> None:
-    with pytest.raises(InvalidClassSelection, match=message) as caught:
-        ClassSelection.of(include=include, exclude=exclude)
-    assert error_code(caught.value) == "INVALID_CLASS_SELECTION"
+    ):
+        with pytest.raises(InvalidClassSelection, match=message) as caught:
+            ClassSelection.of(include=include, exclude=exclude)
+            pytest.fail(f"{(include, exclude, message)!r} was accepted")
+        assert error_code(caught.value) == "INVALID_CLASS_SELECTION", (include, exclude, message)
 
 
 def test_resolution_keeps_the_frozen_order_whatever_the_request_order() -> None:
@@ -339,32 +334,29 @@ def test_an_include_list_writes_what_the_matching_exclusion_writes(fixture: Fixt
     )
 
 
-@pytest.mark.parametrize(
-    ("chosen", "message"),
-    [
+def test_an_inapplicable_selection_is_refused_before_anything_is_written(fixture: Fixture) -> None:
+    release = _released(fixture, classes=(SIGN, CAR, TRUCK, LANE))
+    dest = fixture.root.parent / "out"
+    for chosen, message in (
         (ClassSelection(exclude=("bus",)), "'bus'"),
         (ClassSelection(include=("bus", "car")), "'bus'"),
         (ClassSelection(exclude=("sign", "car", "truck", "lane")), "leaves no class"),
         (ClassSelection(include=("lane",)), "removes every one"),
-    ],
-    ids=["unknown-exclude", "unknown-include", "no-class-left", "every-label-removed"],
-)
-def test_an_inapplicable_selection_is_refused_before_anything_is_written(
-    fixture: Fixture, chosen: ClassSelection, message: str
-) -> None:
-    release = _released(fixture, classes=(SIGN, CAR, TRUCK, LANE))
-    dest = fixture.root.parent / "out"
-
-    for ask in (
-        lambda: fixture.releases.check_export(release.id, ImageWriter(), class_selection=chosen),
-        lambda: fixture.releases.require_export_consent(
-            release.id, ImageWriter(), allow_lossy=True, class_selection=chosen
-        ),
-        lambda: fixture.releases.export(release.id, ImageWriter(), dest, class_selection=chosen),
     ):
-        with pytest.raises(InvalidClassSelection, match=message):
-            ask()
-    assert not dest.exists()
+        for ask in (
+            lambda selection: fixture.releases.check_export(
+                release.id, ImageWriter(), class_selection=selection
+            ),
+            lambda selection: fixture.releases.require_export_consent(
+                release.id, ImageWriter(), allow_lossy=True, class_selection=selection
+            ),
+            lambda selection: fixture.releases.export(
+                release.id, ImageWriter(), dest, class_selection=selection
+            ),
+        ):
+            with pytest.raises(InvalidClassSelection, match=message):
+                ask(chosen)
+        assert not dest.exists(), (chosen, message)
 
 
 def test_a_selection_resolves_against_the_frozen_classes_not_the_live_schema(

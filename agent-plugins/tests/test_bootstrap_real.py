@@ -6,9 +6,11 @@ through its own environment variables, which is also how an air-gapped user woul
 
 from __future__ import annotations
 
+import atexit
 import base64
 import contextlib
 import csv
+import functools
 import hashlib
 import http.server
 import io
@@ -37,7 +39,7 @@ from bootstrap import (
     cached_prefixes,
 )
 from bootstrap import bootstrap as run_bootstrap
-from discover import Bundle, Host, ProbeResult, Tier, discover, load_bundle, run_bounded
+from discover import Bundle, Host, ProbeResult, Tier, discover, run_bounded
 
 STUB = """import sys
 
@@ -447,9 +449,10 @@ class RealSafetyTest(unittest.TestCase):
         self.assertEqual(cached_prefixes(host=self.ws.host())[0], second.prefix)
 
     def test_pip_configuration_that_moves_the_install_is_refused(self) -> None:
-        for key in ("target", "prefix"):
+        # pip prints a value holding an apostrophe in the other quote style.
+        for key, name in (("target", "out'side"), ("prefix", "elsewhere")):
             with self.subTest(key=key):
-                elsewhere = self.ws.root / f"elsewhere-{key}"
+                elsewhere = self.ws.root / name
                 conf = self.ws.root / f"pip-{key}.conf"
                 conf.write_text(f"[install]\n{key} = {elsewhere}\n", encoding="utf-8")
                 self.ws.env["PIP_CONFIG_FILE"] = str(conf)
@@ -473,16 +476,6 @@ class RealSafetyTest(unittest.TestCase):
         self.assertEqual(Path(second.prefix).resolve(), Path(first.prefix).resolve())
         self.assertTrue(Path(first.console_script).is_file())
         self.assertEqual(len(list((real / "vs" / "runtimes").iterdir())), 1)
-
-    def test_a_quoted_target_in_pip_configuration_is_still_refused(self) -> None:
-        elsewhere = self.ws.root / "out'side"
-        conf = self.ws.root / "pip.conf"
-        conf.write_text(f"[install]\ntarget = {elsewhere}\n", encoding="utf-8")
-        self.ws.env["PIP_CONFIG_FILE"] = str(conf)
-        with self.assertRaises(BootstrapError) as raised:
-            self.ws.bootstrap()
-        self.assertIs(raised.exception.code, Code.BAD_PIP_CONFIG)
-        self.assertFalse(elsewhere.exists())
 
     def test_a_pip_configuration_pip_cannot_read_fails_closed(self) -> None:
         conf = self.ws.root / "pip.conf"
@@ -790,7 +783,8 @@ def without_requirements(wheel: Path, dropped: set[str]) -> None:
     write_wheel(wheel, files, dist_info)
 
 
-def repository_wheelhouse(site_packages: Path, out: Path, env: Mapping[str, str]) -> None:
+@functools.cache
+def repository_wheelhouse(site_packages: Path) -> Path:
     """This checkout's wheel and its locked dependencies, for pip to install with no index.
 
     The inference runtime is left out of both, so the plugin installs the repository wheel the
@@ -798,7 +792,13 @@ def repository_wheelhouse(site_packages: Path, out: Path, env: Mapping[str, str]
     which carries no torch to repack, and a full one would spend minutes copying gigabytes of
     CUDA libraries no plugin test loads. A real plugin install is unaffected and still pulls the
     runtime; the `wheel` CI job installs the built wheel with it.
+
+    Built once per process: pip only reads it.
     """
+    scratch = tempfile.TemporaryDirectory()
+    atexit.register(scratch.cleanup)
+    out = Path(scratch.name)
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
     uv = shutil.which("uv")
     assert uv is not None
     build = [uv, "build", "--wheel", "--out-dir", str(out), str(_support.REPO)]
@@ -821,38 +821,7 @@ def repository_wheelhouse(site_packages: Path, out: Path, env: Mapping[str, str]
         for match in re.finditer(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==", exported, re.M)
     }
     repack_installed(site_packages, names, out)
-
-
-@unittest.skipIf(os.name == "nt", "POSIX processes and paths")
-class RepositoryWheelTest(unittest.TestCase):
-    """The real distribution, built from this checkout, installed with every dependency offline."""
-
-    def test_a_clean_install_of_the_repository_wheel(self) -> None:
-        uv = shutil.which("uv")
-        python = _support.REPO / ".venv" / "bin" / "python"
-        if uv is None or not python.is_file():
-            self.skipTest("needs uv and a synced repository environment")
-        site = next((_support.REPO / ".venv" / "lib").glob("python3*/site-packages"), None)
-        if site is None:
-            self.skipTest("no site-packages in the repository environment")
-        bundle = load_bundle(_support.RUNTIME / "bundle.json")
-        with tempfile.TemporaryDirectory() as scratch:
-            ws = Workspace(Path(scratch))
-            env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-            repository_wheelhouse(site, ws.wheels, env)
-            result, runner = ws.bootstrap(
-                bundle.compatibility, python=str(python), install_timeout=600
-            )
-            self.assertEqual(runner.installs(), 1)
-            self.assertEqual(result.version, bundle.compatibility.removeprefix("=="))
-            found = discover(
-                compatibility=bundle.compatibility,
-                host=ws.host(),
-                cached=cached_prefixes(host=ws.host()),
-                probe_timeout=60,
-            )
-            assert found.selected is not None, found
-            self.assertEqual(found.selected.candidate.path, result.console_script)
+    return out
 
 
 if __name__ == "__main__":

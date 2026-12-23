@@ -281,139 +281,136 @@ def _orderings(points: Any) -> list[tuple[tuple[float, float], ...]]:
     return turns + [tuple(reversed(one)) for one in turns]
 
 
-@pytest.mark.parametrize("ordering", range(8))
-def test_any_start_corner_in_either_direction_is_the_same_canonical_box(
-    tmp_path: Path, ordering: int
-) -> None:
-    points = _orderings(RECTANGLE)[ordering]
-    dataset = _read(_source(tmp_path, f"0 {_normalized(points)}\n"))
+def test_any_start_corner_in_either_direction_is_the_same_canonical_box(tmp_path: Path) -> None:
+    for case0, ordering in enumerate(range(8)):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        points = _orderings(RECTANGLE)[ordering]
+        dataset = _read(_source(case_dir, f"0 {_normalized(points)}\n"))
 
-    (image,) = dataset.images
-    (label,) = image.labels
-    assert dataset.losses == ()
-    geometry = label.geometry
-    assert isinstance(geometry, ObbGeometry)
-    assert (geometry.cx, geometry.cy) == pytest.approx((43.0, 26.0))
-    assert (geometry.width, geometry.height) == pytest.approx((40.0, 10.0))
-    reference = _read(_source(tmp_path / "ref", f"0 {_normalized(RECTANGLE)}\n"))
-    canonical = reference.images[0].labels[0].geometry
-    assert isinstance(canonical, ObbGeometry)
-    assert same_box(geometry, canonical)
-    assert geometry.angle == pytest.approx(canonical.angle, abs=1e-9)
-    assert [(c.name, c.geometries) for c in dataset.classes] == [
-        ("ship", (GeometryType.OBB,)),
-        ("plane", (GeometryType.OBB,)),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("points", "reason"),
-    [
-        (((30.0, 10.0), (62.0, 34.0), (50.0, 42.0), (24.0, 18.0)), "not a rectangle"),
-        (((20.0, 10.0), (60.0, 10.0), (54.0, 20.0), (26.0, 20.0)), "not a rectangle"),
-        (((20.0, 10.0), (60.0, 10.0), (66.0, 20.0), (26.0, 20.0)), "not a rectangle"),
-        (((30.0, 10.0), (62.0, 34.0), (24.0, 18.0), (56.0, 42.0)), "not a rectangle"),
-        (((10.0, 10.0), (20.0, 10.0), (30.0, 10.0), (40.0, 10.0)), "no area"),
-        (((10.0, 10.0), (10.0, 10.0), (10.0, 10.0), (10.0, 10.0)), "no area"),
-    ],
-    ids=["skewed", "trapezoid", "parallelogram", "bow-tie", "collinear", "a-point"],
-)
-def test_a_quadrilateral_that_is_not_a_rectangle_is_a_label_loss(
-    tmp_path: Path, points: Any, reason: str
-) -> None:
-    dataset = _read(_source(tmp_path, f"0 {_normalized(points)}\n1 {_normalized(RECTANGLE)}\n"))
-
-    ((kind, subject, why, count),) = _losses(dataset)
-    assert (kind, subject, count) == (ImportLossKind.LABEL, "ship", 1)
-    assert reason in why
-    assert [label.class_name for label in dataset.images[0].labels] == ["plane"]
+        (image,) = dataset.images
+        (label,) = image.labels
+        assert dataset.losses == ()
+        geometry = label.geometry
+        assert isinstance(geometry, ObbGeometry)
+        assert (geometry.cx, geometry.cy) == pytest.approx((43.0, 26.0))
+        assert (geometry.width, geometry.height) == pytest.approx((40.0, 10.0))
+        reference = _read(_source(case_dir / "ref", f"0 {_normalized(RECTANGLE)}\n"))
+        canonical = reference.images[0].labels[0].geometry
+        assert isinstance(canonical, ObbGeometry)
+        assert same_box(geometry, canonical)
+        assert geometry.angle == pytest.approx(canonical.angle, abs=1e-9)
+        assert [(c.name, c.geometries) for c in dataset.classes] == [
+            ("ship", (GeometryType.OBB,)),
+            ("plane", (GeometryType.OBB,)),
+        ]
 
 
-@pytest.mark.parametrize(
-    "points",
-    [
-        ((0, 0), (60, 0), (44, 45), (16, 45)),
-        ((0, 0), (40, 0), (63, 40), (23, 40)),
-        ((41, 18), (62, 25), (59, 32), (34, 25)),
-    ],
-    ids=["trapezoid-45-pixels", "parallelogram-30-degrees", "small-box-corner-4-pixels-off"],
-)
-def test_a_quadrilateral_spelled_to_whole_pixels_is_still_a_label_loss(
-    tmp_path: Path, points: Any
-) -> None:
-    row = " ".join(f"{x / SIZE[0]:.2f} {y / SIZE[1]:.2f}" for x, y in points)
-    dataset = _read(_source(tmp_path, f"0 {row}\n"))
+def test_a_quadrilateral_that_is_not_a_rectangle_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, (points, reason) in enumerate(
+        [
+            (((30.0, 10.0), (62.0, 34.0), (50.0, 42.0), (24.0, 18.0)), "not a rectangle"),
+            (((20.0, 10.0), (60.0, 10.0), (54.0, 20.0), (26.0, 20.0)), "not a rectangle"),
+            (((20.0, 10.0), (60.0, 10.0), (66.0, 20.0), (26.0, 20.0)), "not a rectangle"),
+            (((30.0, 10.0), (62.0, 34.0), (24.0, 18.0), (56.0, 42.0)), "not a rectangle"),
+            (((10.0, 10.0), (20.0, 10.0), (30.0, 10.0), (40.0, 10.0)), "no area"),
+            (((10.0, 10.0), (10.0, 10.0), (10.0, 10.0), (10.0, 10.0)), "no area"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = _read(_source(case_dir, f"0 {_normalized(points)}\n1 {_normalized(RECTANGLE)}\n"))
 
-    assert _losses(dataset) == [(ImportLossKind.LABEL, "ship", NOT_A_RECTANGLE, 1)]
-
-
-@pytest.mark.parametrize("decimals", [6, 3])
-@pytest.mark.parametrize(
-    "truth",
-    [
-        ObbGeometry(cx=50.0, cy=25.0, width=40.0, height=12.0, angle=0.4),
-        ObbGeometry(cx=50.0, cy=25.0, width=30.0, height=9.0, angle=-1.1),
-    ],
-)
-def test_corners_rounded_to_the_rows_decimals_are_the_nearest_rectangle(
-    tmp_path: Path, truth: ObbGeometry, decimals: int
-) -> None:
-    row = " ".join(
-        f"{x / SIZE[0]:.{decimals}f} {y / SIZE[1]:.{decimals}f}" for x, y in obb_corners(truth)
-    )
-    dataset = _read(_source(tmp_path, f"0 {row}\n"))
-
-    assert set(_losses(dataset)) <= {(ImportLossKind.GEOMETRY, "ship", FITTED, 1)}
-    (label,) = dataset.images[0].labels
-    fitted = label.geometry
-    assert isinstance(fitted, ObbGeometry)
-    unit = 10.0**-decimals
-    for found, expected in zip(obb_corners(fitted), obb_corners(truth), strict=True):
-        assert abs(found[0] - expected[0]) <= unit * SIZE[0]
-        assert abs(found[1] - expected[1]) <= unit * SIZE[1]
-    if decimals == 3:
-        assert _losses(dataset) == [(ImportLossKind.GEOMETRY, "ship", FITTED, 1)]
+        ((kind, subject, why, count),) = _losses(dataset)
+        assert (kind, subject, count) == (ImportLossKind.LABEL, "ship", 1)
+        assert reason in why
+        assert [label.class_name for label in dataset.images[0].labels] == ["plane"]
 
 
-@pytest.mark.parametrize(
-    ("row", "subject"),
-    [
-        ("9 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36", "class 9"),
-        ("-1 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36", "label row"),
-        ("x 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36", "label row"),
-        ("0 0.5 0.5 0.1 0.1", "ship"),
-        ("0 0.3 0.2 0.62 0.68 0.56 0.84", "ship"),
-        ("0 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36 0.1", "ship"),
-        ("0 0.3 0.2 0.62 0.68 0.56 0.84 0.24 1e999", "ship"),
-        ("0 0.3 0.2 0.62 0.68 0.56 0.84 0.24 abc", "ship"),
-        ("0 5.3 5.2 5.62 5.68 5.56 5.84 5.24 5.36", "ship"),
-    ],
-    ids=[
-        "unknown-class",
-        "negative-class",
-        "class-not-a-number",
-        "a-detection-row",
-        "three-corners",
-        "an-odd-extra-value",
-        "overflow",
-        "not-a-number",
-        "wholly-outside",
-    ],
-)
-def test_a_row_the_format_cannot_hold_is_a_label_loss(
-    tmp_path: Path, row: str, subject: str
-) -> None:
-    dataset = _read(_source(tmp_path, f"{row}\n1 {_normalized(RECTANGLE)}\n"))
+def test_a_quadrilateral_spelled_to_whole_pixels_is_still_a_label_loss(tmp_path: Path) -> None:
+    for case0, points in enumerate(
+        [
+            ((0, 0), (60, 0), (44, 45), (16, 45)),
+            ((0, 0), (40, 0), (63, 40), (23, 40)),
+            ((41, 18), (62, 25), (59, 32), (34, 25)),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        row = " ".join(f"{x / SIZE[0]:.2f} {y / SIZE[1]:.2f}" for x, y in points)
+        dataset = _read(_source(case_dir, f"0 {row}\n"))
 
-    ((kind, found, _, count),) = _losses(dataset)
-    assert (kind, found, count) == (ImportLossKind.LABEL, subject, 1)
-    assert len(dataset.images[0].labels) == 1
+        assert _losses(dataset) == [(ImportLossKind.LABEL, "ship", NOT_A_RECTANGLE, 1)]
 
 
-@pytest.mark.parametrize("token", ["nan", "inf", "-Infinity"])
-def test_a_spelled_out_non_finite_number_refuses_the_file(tmp_path: Path, token: str) -> None:
-    with pytest.raises(ImportSourceUnreadable, match="non-finite"):
-        _read(_source(tmp_path, f"0 {token} 0.2 0.62 0.68 0.56 0.84 0.24 0.36\n"))
+def test_corners_rounded_to_the_rows_decimals_are_the_nearest_rectangle(tmp_path: Path) -> None:
+    for case0, decimals in enumerate(
+        [
+            6,
+            3,
+        ]
+    ):
+        for case1, truth in enumerate(
+            [
+                ObbGeometry(cx=50.0, cy=25.0, width=40.0, height=12.0, angle=0.4),
+                ObbGeometry(cx=50.0, cy=25.0, width=30.0, height=9.0, angle=-1.1),
+            ]
+        ):
+            case_dir = tmp_path / f"{case0}-{case1}"
+            case_dir.mkdir()
+            row = " ".join(
+                f"{x / SIZE[0]:.{decimals}f} {y / SIZE[1]:.{decimals}f}"
+                for x, y in obb_corners(truth)
+            )
+            dataset = _read(_source(case_dir, f"0 {row}\n"))
+
+            assert set(_losses(dataset)) <= {(ImportLossKind.GEOMETRY, "ship", FITTED, 1)}
+            (label,) = dataset.images[0].labels
+            fitted = label.geometry
+            assert isinstance(fitted, ObbGeometry)
+            unit = 10.0**-decimals
+            for found, expected in zip(obb_corners(fitted), obb_corners(truth), strict=True):
+                assert abs(found[0] - expected[0]) <= unit * SIZE[0]
+                assert abs(found[1] - expected[1]) <= unit * SIZE[1]
+            if decimals == 3:
+                assert _losses(dataset) == [(ImportLossKind.GEOMETRY, "ship", FITTED, 1)]
+
+
+def test_a_row_the_format_cannot_hold_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, (row, subject) in enumerate(
+        [
+            ("9 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36", "class 9"),
+            ("-1 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36", "label row"),
+            ("x 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36", "label row"),
+            ("0 0.5 0.5 0.1 0.1", "ship"),
+            ("0 0.3 0.2 0.62 0.68 0.56 0.84", "ship"),
+            ("0 0.3 0.2 0.62 0.68 0.56 0.84 0.24 0.36 0.1", "ship"),
+            ("0 0.3 0.2 0.62 0.68 0.56 0.84 0.24 1e999", "ship"),
+            ("0 0.3 0.2 0.62 0.68 0.56 0.84 0.24 abc", "ship"),
+            ("0 5.3 5.2 5.62 5.68 5.56 5.84 5.24 5.36", "ship"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = _read(_source(case_dir, f"{row}\n1 {_normalized(RECTANGLE)}\n"))
+
+        ((kind, found, _, count),) = _losses(dataset)
+        assert (kind, found, count) == (ImportLossKind.LABEL, subject, 1)
+        assert len(dataset.images[0].labels) == 1
+
+
+def test_a_spelled_out_non_finite_number_refuses_the_file(tmp_path: Path) -> None:
+    for case0, token in enumerate(
+        [
+            "nan",
+            "inf",
+            "-Infinity",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match="non-finite"):
+            _read(_source(case_dir, f"0 {token} 0.2 0.62 0.68 0.56 0.84 0.24 0.36\n"))
 
 
 def test_an_empty_label_file_is_a_picture_with_nothing_in_it(tmp_path: Path) -> None:

@@ -87,9 +87,8 @@ def stop_after(answers: int) -> Callable[[], bool]:
     return stop
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
+def test_each_field_is_typed_and_refused_before_anything_runs(world: World) -> None:
+    for change in [
         {"job_id": "not-a-uuid"},
         {"connection_id": 7},
         {"seeds": "frame 0"},
@@ -99,18 +98,13 @@ def stop_after(answers: int) -> Callable[[], bool]:
         {"direction": "sideways"},
         {"runtime": 3},
         {"window": 4},
-    ],
-    ids=lambda change: next(iter(change)),
-)
-def test_each_field_is_typed_and_refused_before_anything_runs(
-    world: World, change: dict[str, Any]
-) -> None:
-    with pytest.raises(InvalidSequenceRequest) as refused:
-        contract(world).propose(asked(world, **change))
+    ]:
+        with pytest.raises(InvalidSequenceRequest) as refused:
+            contract(world).propose(asked(world, **change))
 
-    assert next(iter(change)) in str(refused.value)
-    assert error_code(refused.value) == "INVALID_SEQUENCE_REQUEST"
-    assert world.pool.built == 0 and world.pool.requests == []
+        assert next(iter(change)) in str(refused.value)
+        assert error_code(refused.value) == "INVALID_SEQUENCE_REQUEST"
+        assert world.pool.built == 0 and world.pool.requests == []
 
 
 def test_direction_is_required_and_has_no_default(world: World) -> None:
@@ -283,27 +277,25 @@ def test_a_request_model_is_frozen_and_a_range_is_typed(world: World) -> None:
         request.direction = PropagationDirection.BACKWARD  # type: ignore[misc]
 
 
-@pytest.mark.parametrize(
-    "change",
-    [{"direction": "sideways"}, {"seeds": "x"}, {"job_id": "not-a-uuid"}],
-    ids=lambda change: next(iter(change)),
-)
-def test_an_unvalidated_request_instance_is_validated_again(
-    world: World, change: dict[str, Any]
-) -> None:
-    valid = ProposeSequenceRequest.model_validate(asked(world))
-    forged = [
-        valid.model_copy(update=change),
-        ProposeSequenceRequest.model_construct(**{**dict(valid), **change}),
-    ]
+def test_an_unvalidated_request_instance_is_validated_again(world: World) -> None:
+    for change in [
+        {"direction": "sideways"},
+        {"seeds": "x"},
+        {"job_id": "not-a-uuid"},
+    ]:
+        valid = ProposeSequenceRequest.model_validate(asked(world))
+        forged = [
+            valid.model_copy(update=change),
+            ProposeSequenceRequest.model_construct(**{**dict(valid), **change}),
+        ]
 
-    for request in forged:
-        with pytest.raises(InvalidSequenceRequest, match=next(iter(change))):
-            contract(world).propose(request)
-    with pytest.raises(InvalidSequenceRequest, match="direction"):
-        fields = {key: value for key, value in dict(valid).items() if key != "direction"}
-        contract(world).propose(ProposeSequenceRequest.model_construct(**fields))
-    assert world.pool.built == 0
+        for request in forged:
+            with pytest.raises(InvalidSequenceRequest, match=next(iter(change))):
+                contract(world).propose(request)
+        with pytest.raises(InvalidSequenceRequest, match="direction"):
+            fields = {key: value for key, value in dict(valid).items() if key != "direction"}
+            contract(world).propose(ProposeSequenceRequest.model_construct(**fields))
+        assert world.pool.built == 0
 
 
 def test_a_reversed_range_built_without_validation_keeps_its_own_code(world: World) -> None:

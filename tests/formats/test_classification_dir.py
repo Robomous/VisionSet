@@ -251,25 +251,24 @@ def test_every_fold_holds_every_class_and_each_picture_sits_in_its_assigned_fold
 CLASS_DIRS = ("night", "unused", "weather")
 
 
-@pytest.mark.parametrize(
-    ("name", "problem"),
-    [
-        ("road/sign", "single directory name"),
-        (".hidden", "starts with a dot"),
-        ("cafe\u0301", "NFC"),
-        ("tab\there", "control character"),
-    ],
-)
-def test_a_class_that_cannot_name_a_directory_refuses_the_export(
-    tmp_path: Path, name: str, problem: str
-) -> None:
-    classes = (LabelClass(name=name, geometries=(GeometryType.CLASSIFICATION_TAG,)),)
-    fixture = _fixture(tmp_path, {0: [_tag(name)]}, classes=classes, images=1)
-    release_id = fixture.publish()
+def test_a_class_that_cannot_name_a_directory_refuses_the_export(tmp_path: Path) -> None:
+    for case0, (name, problem) in enumerate(
+        [
+            ("road/sign", "single directory name"),
+            (".hidden", "starts with a dot"),
+            ("cafe\u0301", "NFC"),
+            ("tab\there", "control character"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        classes = (LabelClass(name=name, geometries=(GeometryType.CLASSIFICATION_TAG,)),)
+        fixture = _fixture(case_dir, {0: [_tag(name)]}, classes=classes, images=1)
+        release_id = fixture.publish()
 
-    with pytest.raises(ExportSourceUnreadable, match=problem):
-        _export(fixture, release_id, tmp_path / "out")
-    fixture.close()
+        with pytest.raises(ExportSourceUnreadable, match=problem):
+            _export(fixture, release_id, case_dir / "out")
+        fixture.close()
 
 
 def test_two_classes_equal_ignoring_case_refuse_the_export(tmp_path: Path) -> None:
@@ -373,27 +372,26 @@ def test_a_source_without_split_directories_is_read_as_flat_class_directories(
     assert _labels(dataset) == {"zebra/a.png": "zebra", "Ärger/b.png": "Ärger"}
 
 
-@pytest.mark.parametrize(
-    ("layout", "message"),
-    [
-        (["train/cat/deeper/a.png"], "inside the class directory 'train/cat'"),
-        (["cat/deeper/a.png"], "inside the class directory 'cat'"),
-        (["train/cat/a.png", "extra/cat/b.png"], "beside other directories"),
-        (["val/cat/a.png", "validation/cat/b.png"], "all name the val split"),
-        (["train/Cat/a.png", "val/cat/b.png"], "differ only in case"),
-        (["train/cafe\u0301/a.png"], "NFC"),
-        (["train/a.png"], "holds no class directory"),
-    ],
-)
-def test_an_ambiguous_or_malformed_tree_is_refused(
-    tmp_path: Path, layout: list[str], message: str
-) -> None:
-    src = tmp_path / "src"
-    for seed, relative in enumerate(layout):
-        _picture(src / relative, seed=seed)
+def test_an_ambiguous_or_malformed_tree_is_refused(tmp_path: Path) -> None:
+    for case0, (layout, message) in enumerate(
+        [
+            (["train/cat/deeper/a.png"], "inside the class directory 'train/cat'"),
+            (["cat/deeper/a.png"], "inside the class directory 'cat'"),
+            (["train/cat/a.png", "extra/cat/b.png"], "beside other directories"),
+            (["val/cat/a.png", "validation/cat/b.png"], "all name the val split"),
+            (["train/Cat/a.png", "val/cat/b.png"], "differ only in case"),
+            (["train/cafe\u0301/a.png"], "NFC"),
+            (["train/a.png"], "holds no class directory"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = case_dir / "src"
+        for seed, relative in enumerate(layout):
+            _picture(src / relative, seed=seed)
 
-    with pytest.raises(ImportSourceUnreadable, match=message):
-        ClassificationDirImporter().read(src)
+        with pytest.raises(ImportSourceUnreadable, match=message):
+            ClassificationDirImporter().read(src)
 
 
 def test_a_symbolic_link_out_of_the_source_or_to_a_directory_is_refused(tmp_path: Path) -> None:

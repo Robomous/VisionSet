@@ -210,29 +210,29 @@ def _binary(rows: Sequence[tuple[float, float, float, float]] = ROWS) -> bytes:
     )
 
 
-@pytest.mark.parametrize("frame", list(ScanFrame))
-def test_a_scan_in_any_frame_reads_back_in_lidar_flu_with_its_boxes(
-    tmp_path: Path, frame: ScanFrame
-) -> None:
-    box = Cuboid3DGeometry(center=(6.0, -1.5, 0.4), size=(4.0, 1.7, 1.5), yaw=0.6)
-    asset = _scan_asset(_binary(), frame, [_cuboid("Car", box, 0.5)])
+def test_a_scan_in_any_frame_reads_back_in_lidar_flu_with_its_boxes(tmp_path: Path) -> None:
+    for case0, frame in enumerate(list(ScanFrame)):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        box = Cuboid3DGeometry(center=(6.0, -1.5, 0.4), size=(4.0, 1.7, 1.5), yaw=0.6)
+        asset = _scan_asset(_binary(), frame, [_cuboid("Car", box, 0.5)])
 
-    dest = _export([asset], tmp_path / "out", {asset.content_hash: _binary()})
-    dataset = KittiImporter().read(dest)
+        dest = _export([asset], case_dir / "out", {asset.content_hash: _binary()})
+        dataset = KittiImporter().read(dest)
 
-    assert dataset.frame is ScanFrame.LIDAR_FLU
-    (scan,) = dataset.scans
-    raw = (dest / scan.path).read_bytes()
-    points = list(struct.iter_unpack("<ffff", raw))
-    expected = [(*to_lidar_flu(row[:3], frame), row[3]) for row in ROWS]
-    assert [pytest.approx(point) for point in points] == expected
-    (label,) = scan.labels
-    back = label.geometry
-    assert isinstance(back, Cuboid3DGeometry)
-    assert _close(back.center, to_lidar_flu(box.center, frame))
-    assert back.size == box.size
-    assert _angle_between(back.yaw, box.yaw) <= RADIANS
-    assert label.confidence == 0.5
+        assert dataset.frame is ScanFrame.LIDAR_FLU
+        (scan,) = dataset.scans
+        raw = (dest / scan.path).read_bytes()
+        points = list(struct.iter_unpack("<ffff", raw))
+        expected = [(*to_lidar_flu(row[:3], frame), row[3]) for row in ROWS]
+        assert [pytest.approx(point) for point in points] == expected
+        (label,) = scan.labels
+        back = label.geometry
+        assert isinstance(back, Cuboid3DGeometry)
+        assert _close(back.center, to_lidar_flu(box.center, frame))
+        assert back.size == box.size
+        assert _angle_between(back.yaw, box.yaw) <= RADIANS
+        assert label.confidence == 0.5
 
 
 def test_the_layout_is_one_split_per_fold_named_by_content(tmp_path: Path) -> None:

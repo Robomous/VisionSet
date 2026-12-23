@@ -246,7 +246,7 @@ def request_schemas(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_the_request_walk_finds_the_models_routes_name_and_the_ones_they_nest() -> None:
     """The roster is non-empty and reaches past the models a route names.
 
-    Without this the parametrised test below would pass by iterating nothing,
+    Without this the test below would pass by iterating nothing,
     which is the failure mode a derived roster is most prone to. `SuggestPoint`
     is the witness for depth: no route mentions it, `SuggestRequest` nests it.
     """
@@ -258,17 +258,19 @@ def test_the_request_walk_finds_the_models_routes_name_and_the_ones_they_nest() 
     assert not [name for name in found if name.startswith("Body_")]
 
 
-@pytest.mark.parametrize("name", sorted(request_schemas(app.openapi())))
-def test_every_request_model_forbids_unknown_fields(name: str) -> None:
+def test_every_request_model_forbids_unknown_fields() -> None:
     """One rule, one roster, no model quietly outside it.
 
     A field a caller misspells has to be refused rather than dropped: accepted
     and ignored, the caller gets a 200 and the old value, with nothing anywhere
     saying the edit did not take.
     """
-    assert request_schemas(app.openapi())[name].get("additionalProperties") is False, (
-        f"{name} accepts unknown fields; every other request model forbids them"
-    )
+    lenient = [
+        name
+        for name, schema in request_schemas(app.openapi()).items()
+        if schema.get("additionalProperties") is not False
+    ]
+    assert lenient == [], "these accept unknown fields; every other request model forbids them"
 
 
 OPEN_MARKER = "x-visionset-open"

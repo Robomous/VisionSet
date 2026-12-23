@@ -1,11 +1,12 @@
 """The dataset and release reads keep every reference, so a swapped or collapsed one would fail.
 
-Each test takes what the surfaces agreed on and changes one reference in it, as a surface that
-got the relationship wrong would: the comparison the parity scenarios make must then fail.
+`test_cross_surface_parity.py` holds every surface to one outcome, so each test reads that
+outcome from the scenario's first surface and pins the references in it.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -22,10 +23,9 @@ BY_NAME = {scenario.name: scenario for scenario in SCENARIOS}
 
 def _agreed(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Outcome:
     tmp_path.mkdir(parents=True, exist_ok=True)
-    outcomes = run_scenario(BY_NAME[name], tmp_path, monkeypatch)
-    reference = outcomes["sdk"] if "sdk" in outcomes else next(iter(outcomes.values()))
-    assert all(one == reference for one in outcomes.values()), outcomes
-    return reference
+    scenario = BY_NAME[name]
+    first = scenario.surfaces[0]
+    return run_scenario(replace(scenario, surfaces=(first,)), tmp_path, monkeypatch)[first]
 
 
 def test_a_dataset_is_told_apart_from_its_project(

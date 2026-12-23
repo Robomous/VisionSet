@@ -394,10 +394,14 @@ describe("reviewing and accepting", () => {
     expect(screen.getByTestId("proposal-accept-shown").textContent).toBe("Accept all shown (6)");
     await userEvent.click(screen.getByTestId("proposal-accept-shown"));
     await waitFor(() => expect(accepts()).toHaveLength(1));
-    const body = JSON.parse(accepts()[0]!.body) as { proposals: { id: string }[] };
+    const body = JSON.parse(accepts()[0]!.body) as { proposals: { id: string; geometry: unknown }[] };
     expect(body.proposals.map((one) => one.id)).toEqual([1, 2, 3, 4, 5, 6].map(id));
     await waitFor(() => expect(screen.queryByTestId("proposal-list")).toBeNull());
     expect(await screen.findByTestId("mask-section")).toBeTruthy();
+    // Every geometry is sent and stored in the asset's own pixels, unscaled.
+    const offered = new Map(mixedProposals().map((one) => [one["id"], one["geometry"]]));
+    for (const one of body.proposals) expect(one.geometry).toEqual(offered.get(one.id));
+    expect(stored.find((row) => (row["geometry"] as { type: string }).type === "bbox")?.["geometry"]).toEqual({ type: "bbox", x: 10, y: 10, width: 40, height: 30 });
   });
 
   it("the next save does not create the accepted rows again, and undoing one deletes it through the save", async () => {
@@ -428,19 +432,6 @@ describe("reviewing and accepting", () => {
     await waitFor(() => expect(writes().map((one) => one.method)).toEqual(["DELETE", "POST"]));
     const [created] = JSON.parse(writes()[1]!.body) as Record<string, unknown>[];
     expect(created?.["suggested_by"]).toEqual({ connection_id: DETECTOR, prompt: "text_detect", task: "detect" });
-  });
-
-  it("sends and stores every accepted geometry in the asset's own pixels, unscaled", async () => {
-    await openPage();
-    await propose();
-    await waitFor(() => expect(rows()).toHaveLength(7));
-    await userEvent.click(screen.getByTestId("proposal-accept-shown"));
-    await waitFor(() => expect(accepts()).toHaveLength(1));
-    const { proposals } = JSON.parse(accepts()[0]!.body) as { proposals: { id: string; geometry: unknown }[] };
-    const offered = new Map(mixedProposals().map((one) => [one["id"], one["geometry"]]));
-    expect(proposals.length).toBeGreaterThan(0);
-    for (const one of proposals) expect(one.geometry).toEqual(offered.get(one.id));
-    expect(stored.find((row) => (row["geometry"] as { type: string }).type === "bbox")?.["geometry"]).toEqual({ type: "bbox", x: 10, y: 10, width: 40, height: 30 });
   });
 
   it("offers no proposal run on a frame whose labels are protected", async () => {
@@ -622,7 +613,7 @@ describe("detector to pose", () => {
     expect(screen.queryByTestId("proposal-poser")).toBeNull();
   });
 
-  it("asks the detector with the pose model as its second stage, for the keypoints classes", async () => {
+  it("asks the detector with the pose model as its second stage, for the keypoints classes, and accepts one person of two into the pose layer", async () => {
     await openPage();
     await choosePoser();
     expect(screen.queryByTestId("proposal-task")).toBeNull();
@@ -638,13 +629,6 @@ describe("detector to pose", () => {
     });
     expect(screen.getByTestId("proposal-kind").textContent).toBe("Composite pipeline");
     expect(screen.getByTestId("proposal-skeleton-excluded").textContent).toBe("Left out: hand (names other joints than the pose model).");
-  });
-
-  it("accepts one person of two into the pose layer", async () => {
-    await openPage();
-    await choosePoser();
-    await userEvent.click(screen.getByTestId("proposal-run"));
-    await waitFor(() => expect(rows()).toHaveLength(2));
     await userEvent.click(screen.getByTestId("proposal-check-" + id(2)));
     await userEvent.click(screen.getByTestId("proposal-accept-selected"));
     await waitFor(() => expect(accepts()).toHaveLength(1));

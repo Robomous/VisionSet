@@ -116,11 +116,11 @@ def test_every_limit_the_page_lists_has_an_expectation_here() -> None:
     assert set(_limits_table()) == set(EXPECTED)
 
 
-@pytest.mark.parametrize("limit", sorted(EXPECTED))
-def test_the_page_states_the_value_the_code_enforces(limit: str) -> None:
-    value = _limits_table()[limit]
-    for fragment in EXPECTED[limit]:
-        assert fragment in value, (limit, fragment, value)
+def test_the_page_states_the_value_the_code_enforces() -> None:
+    for limit in sorted(EXPECTED):
+        value = _limits_table()[limit]
+        for fragment in EXPECTED[limit]:
+            assert fragment in value, (limit, fragment, value)
 
 
 def test_the_default_export_budget_is_the_pair_of_numbers_the_page_states() -> None:
@@ -163,14 +163,19 @@ def test_the_default_cache_allows_two_decodes_at_once_and_makes_a_third_wait() -
     gate.release()
 
 
-@pytest.mark.parametrize(("variants", "accepted"), [(0, True), (8, True), (9, False), (-1, False)])
-def test_variants_per_asset_runs_from_zero_to_eight(variants: int, accepted: bool) -> None:
-    steps = (AugmentStep(op=AugmentOp.HFLIP),) if variants else ()
-    if accepted:
-        assert RecipeSpec(target=None, steps=steps, variants_per_asset=variants)
-    else:
-        with pytest.raises(ValidationError):
-            RecipeSpec(target=None, steps=steps, variants_per_asset=variants)
+def test_variants_per_asset_runs_from_zero_to_eight() -> None:
+    for variants, accepted in (
+        (0, True),
+        (8, True),
+        (9, False),
+        (-1, False),
+    ):
+        steps = (AugmentStep(op=AugmentOp.HFLIP),) if variants else ()
+        if accepted:
+            assert RecipeSpec(target=None, steps=steps, variants_per_asset=variants)
+        else:
+            with pytest.raises(ValidationError):
+                RecipeSpec(target=None, steps=steps, variants_per_asset=variants)
 
 
 @pytest.fixture()

@@ -423,29 +423,20 @@ test("the class palette draws the schema's colour and the derived hue side by si
  * Measured here as well as on the real screen, because the styleguide is where the
  * bar is looked at in isolation and a regression would be seen first.
  */
-test("the tab bar sits one rhythm step above its content", async ({ page }) => {
-  await page.goto("/styleguide");
-
-  const scope = page.getByTestId("tabs-segmented");
-  const list = await scope.locator('[role="tablist"]').boundingBox();
-  const panel = await scope.locator('[role="tabpanel"][data-state="active"]').boundingBox();
-  expect(list).not.toBeNull();
-  expect(panel).not.toBeNull();
-  expect(panel!.y - (list!.y + list!.height)).toBeCloseTo(8, 0);
-});
-
-test("a line tab bar sits a layout unit above its content", async ({ page }) => {
-  // The other value the one declaration knows: a `line` bar reads as navigation
-  // over a page's content, and content under navigation takes 16px rather than
-  // the switch's 8. Measured on the strip sample, which is a `line` bar.
-  await page.goto("/styleguide");
-
-  const scope = page.getByTestId("sg-project-nav-strip");
-  const list = await scope.locator('[role="tablist"]').boundingBox();
-  const panel = await scope.locator('[role="tabpanel"][data-state="active"]').boundingBox();
-  expect(list).not.toBeNull();
-  expect(panel).not.toBeNull();
-  expect(panel!.y - (list!.y + list!.height)).toBeCloseTo(16, 0);
+test("a tab bar sits one rhythm step above its content, and a line bar a layout unit", async ({ page }) => {
+  // A `line` bar reads as navigation over a page's content, and content under
+  // navigation takes 16px rather than the switch's 8.
+  for (const [sample, gap] of [
+    ["tabs-segmented", 8],
+    ["sg-project-nav-strip", 16],
+  ] as const) {
+    const scope = page.getByTestId(sample);
+    const list = await scope.locator('[role="tablist"]').boundingBox();
+    const panel = await scope.locator('[role="tabpanel"][data-state="active"]').boundingBox();
+    expect(list).not.toBeNull();
+    expect(panel).not.toBeNull();
+    expect(panel!.y - (list!.y + list!.height), sample).toBeCloseTo(gap, 0);
+  }
 });
 
 /**

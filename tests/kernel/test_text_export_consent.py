@@ -110,44 +110,39 @@ def test_a_keeping_format_gives_the_string_and_legibility_back_but_not_the_desig
     assert all(one.text is None for one in schema.classes)
 
 
-@pytest.mark.parametrize("format_name", sorted(exporters()))
 def test_every_format_either_carries_the_transcription_or_asks_before_dropping_it(
-    tmp_path: Path, format_name: str
+    tmp_path: Path,
 ) -> None:
     fixture, release_id = _release(tmp_path)
-    plugin = exporters()[format_name]
-    report = fixture.releases.check_export(release_id, plugin)
-    dest = tmp_path / "refused"
+    for format_name, plugin in exporters().items():
+        report = fixture.releases.check_export(release_id, plugin)
+        dest = tmp_path / format_name
 
-    if format_name in CARRIERS | KEEPERS:
-        assert ExportFacet.TRANSCRIPTION not in report.uncarried
-        fixture.close()
-        return
-    if writes_no_label(report):
-        assert report.refusal is not None
-        with pytest.raises(ExportSourceUnreadable):
-            fixture.releases.export(release_id, plugin, dest, allow_lossy=True)
-    else:
-        assert ExportFacet.TRANSCRIPTION in report.uncarried
-        assert report.consent_required
-        with pytest.raises(LossyExportNotConsented) as refusal:
-            fixture.releases.export(release_id, plugin, dest)
-        assert "transcription" in str(refusal.value)
-        assert refusal.value.compatibility == report
-        assert not dest.exists() or not any(dest.iterdir())
+        if format_name in CARRIERS | KEEPERS:
+            assert ExportFacet.TRANSCRIPTION not in report.uncarried, format_name
+        elif writes_no_label(report):
+            assert report.refusal is not None, format_name
+            with pytest.raises(ExportSourceUnreadable):
+                fixture.releases.export(release_id, plugin, dest, allow_lossy=True)
+        else:
+            assert ExportFacet.TRANSCRIPTION in report.uncarried, format_name
+            assert report.consent_required, format_name
+            with pytest.raises(LossyExportNotConsented) as refusal:
+                fixture.releases.export(release_id, plugin, dest)
+            assert "transcription" in str(refusal.value), format_name
+            assert refusal.value.compatibility == report, format_name
+            assert not dest.exists() or not any(dest.iterdir()), format_name
     fixture.close()
 
 
-@pytest.mark.parametrize("format_name", sorted(set(exporters()) - CARRIERS - KEEPERS))
-def test_a_release_without_a_text_class_never_reports_the_transcription(
-    tmp_path: Path, format_name: str
-) -> None:
+def test_a_release_without_a_text_class_never_reports_the_transcription(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path, images=1, classes=(SIGN,))
     fixture.label({0: [annotation("sign", BboxGeometry(x=1, y=1, width=8, height=8))]})
-    report = fixture.releases.check_export(fixture.publish(), exporters()[format_name])
+    release_id = fixture.publish()
+    for format_name in set(exporters()) - CARRIERS - KEEPERS:
+        report = fixture.releases.check_export(release_id, exporters()[format_name])
+        assert ExportFacet.TRANSCRIPTION not in report.uncarried, format_name
     fixture.close()
-
-    assert ExportFacet.TRANSCRIPTION not in report.uncarried
 
 
 def test_a_text_label_dropped_by_geometry_is_not_also_a_lost_transcription(

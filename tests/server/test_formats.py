@@ -44,21 +44,15 @@ def test_the_shipped_format_is_listed_without_any_override(client: TestClient) -
     assert "dummy" in {row["name"] for row in body["items"]}
 
 
-def test_a_format_says_whether_it_loses_information(client: TestClient) -> None:
+def test_formats_come_back_in_name_order_saying_whether_each_loses_information(
+    client: TestClient,
+) -> None:
+    """A listing whose order depended on entry-point scan order would not be stable."""
     with_exporters(client.app, WritingExporter(), LossyExporter())
 
     rows = client.get("/formats").json()["items"]
 
-    assert {row["name"]: row["lossy"] for row in rows} == {"writing": False, "lossy": True}
-
-
-def test_formats_come_back_in_name_order(client: TestClient) -> None:
-    """A listing whose order depended on entry-point scan order would not be stable."""
-    with_exporters(client.app, WritingExporter(), LossyExporter())
-
-    names = [row["name"] for row in client.get("/formats").json()["items"]]
-
-    assert names == sorted(names)
+    assert [(row["name"], row["lossy"]) for row in rows] == [("lossy", True), ("writing", False)]
 
 
 def test_the_listing_uses_the_envelope_like_every_other_collection(
@@ -90,9 +84,10 @@ def test_the_listing_uses_the_envelope_like_every_other_collection(
     }
 
 
-def test_the_listing_is_protected(client: TestClient) -> None:
+def test_every_listing_is_protected(client: TestClient) -> None:
     with TestClient(client.app) as anonymous:
-        assert anonymous.get("/formats").status_code == 401
+        for path in ("/formats", "/formats/matrix", "/export-targets"):
+            assert anonymous.get(path).status_code == 401, path
 
 
 # --- the verification matrix ---------------------------------------------------
@@ -119,11 +114,6 @@ def test_the_matrix_reads_the_exporters_the_server_resolves(client: TestClient) 
     assert [(row["format"], row["status"], row["evidence"]) for row in exported] == [
         ("writing", "no_recorded_evidence", [])
     ]
-
-
-def test_the_matrix_is_protected(client: TestClient) -> None:
-    with TestClient(client.app) as anonymous:
-        assert anonymous.get("/formats/matrix").status_code == 401
 
 
 # --- the target catalog --------------------------------------------------------
@@ -179,8 +169,3 @@ def test_the_shipped_catalog_names_every_yolo_target_and_the_dialect_each_resolv
     # Every installed format is reachable through the catalog.
     formats = {row["name"] for row in client.get("/formats").json()["items"]}
     assert {row["format"] for row in rows.values()} == formats
-
-
-def test_the_catalog_is_protected(client: TestClient) -> None:
-    with TestClient(client.app) as anonymous:
-        assert anonymous.get("/export-targets").status_code == 401

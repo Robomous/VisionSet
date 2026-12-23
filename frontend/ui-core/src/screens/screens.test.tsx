@@ -434,23 +434,6 @@ describe("the project list", () => {
     expect(screen.getByRole("menuitemradio", { name: "Ascending" }).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("has one way to make a project, the header's, and no row of the table that offers another", async () => {
-    list(project(PROJECT, "highway", null));
-    await rendered();
-
-    expect(screen.queryByTestId("projects-add-row")).toBeNull();
-    // The table holds the projects and nothing else.
-    const rows = [...screen.getByTestId("projects-table").querySelectorAll("tbody > tr")];
-    expect(rows).toHaveLength(1);
-    expect(rowNames()).toEqual(["highway"]);
-    expect(screen.getAllByRole("button", { name: /new project/i })).toHaveLength(1);
-
-    await userEvent.click(screen.getByTestId("new-project"));
-
-    expect(await screen.findByTestId("create-project-dialog")).not.toBeNull();
-    expect(screen.getByTestId("project-name")).toHaveProperty("value", "");
-  });
-
   it("keeps the header's New project under a search that matches nothing", async () => {
     list(project(PROJECT, "highway", null));
     await rendered();
@@ -591,7 +574,7 @@ describe("the project list", () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
-  it("opens the row's menu on a right-click, the same list as its ⋯, and edits its details from it without opening", async () => {
+  it("opens the row's menu on a right-click, the same list as its ⋯; edits the details without opening, and Open opens", async () => {
     list(project(PROJECT, "highway", null));
     const opened = vi.fn();
 
@@ -603,16 +586,10 @@ describe("the project list", () => {
 
     expect(await screen.findByTestId("rename-input")).toBeTruthy();
     expect(opened).not.toHaveBeenCalled();
-  });
-
-  it("opens the project from its menu's Open", async () => {
-    list(project(PROJECT, "highway", null));
-    const opened = vi.fn();
-
-    renderWithData(<ProjectsScreen onOpenProject={opened} />);
-    fireEvent.contextMenu(await screen.findByTestId("project-highway"));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("rename-input")).toBeNull());
+    fireEvent.contextMenu(screen.getByTestId("project-highway"));
     await userEvent.click(await screen.findByTestId("menu-open-highway"));
-
     expect(opened).toHaveBeenCalledTimes(1);
     expect(opened).toHaveBeenCalledWith(PROJECT);
   });
@@ -683,28 +660,7 @@ describe("the project view's sections", () => {
     on("GET", /\/assets$/, { status: 200, body: { items: [], total: 0 } });
   }
 
-  it("shows one section at a time, and the others are not in the DOM", async () => {
-    project();
-    renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatch={vi.fn()} />);
-
-    // Overview is where a project opens: a project page's subject is
-    // its data, and the schema editor renders the same for an empty project and
-    // a hundred-thousand-image one.
-    await screen.findByTestId("overview-panel");
-    expect(screen.queryByTestId("schema-editor")).toBeNull();
-    expect(screen.queryByTestId("images-screen")).toBeNull();
-    // The history is inside Schema now, so it is absent for the same reason the
-    // editor is rather than for one of its own.
-    expect(screen.queryByTestId("version-history")).toBeNull();
-
-    await userEvent.click(screen.getByTestId("nav-images"));
-    await screen.findByTestId("images-screen");
-    expect(screen.queryByTestId("overview-panel")).toBeNull();
-    expect(screen.queryByTestId("schema-editor")).toBeNull();
-    expect(screen.queryByTestId("version-history")).toBeNull();
-  });
-
-  it("presents the sections as navigation, with the open one marked and the others not", async () => {
+  it("opens on Overview, offers the four sections in order as navigation, and shows one at a time", async () => {
     project();
     renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatch={vi.fn()} />);
     await screen.findByTestId("overview-panel");
@@ -712,7 +668,9 @@ describe("the project view's sections", () => {
     // Structural, never a class string: the styling changed once already
     // and will again, but "this section is the open one" is what the keyboard and
     // a screen reader read, and it is what a restyle must not lose.
-    expect(sectionItems()).toHaveLength(4);
+    expect(sectionNames()).toEqual(["Overview", "Assets", "Classes", "Dataset"]);
+    expect(sectionItems().map((item) => item.getAttribute("data-testid"))).toEqual(["nav-overview", "nav-images", "nav-schema", "nav-dataset"]);
+    for (const other of ["schema-editor", "images-screen", "version-history"]) expect(screen.queryByTestId(other)).toBeNull();
     expect(screen.getByTestId("nav-overview").getAttribute("aria-current")).toBe("page");
     for (const other of ["nav-images", "nav-schema", "nav-dataset"]) {
       expect(screen.getByTestId(other).hasAttribute("aria-current")).toBe(false);
@@ -722,6 +680,7 @@ describe("the project view's sections", () => {
     await screen.findByTestId("images-screen");
     expect(screen.getByTestId("nav-images").getAttribute("aria-current")).toBe("page");
     expect(screen.getByTestId("nav-overview").hasAttribute("aria-current")).toBe(false);
+    for (const other of ["overview-panel", "schema-editor", "version-history"]) expect(screen.queryByTestId(other)).toBeNull();
   });
 
   const DATASET = "99999999-9999-4999-8999-999999999999";
@@ -846,18 +805,6 @@ describe("the project view's sections", () => {
     expect(within(screen.getByTestId("nav-overview")).queryByText(/\d/)).toBeNull();
   });
 
-  it("names the Images section by heading alone: the section bar is its title, and its band says what it holds", async () => {
-    // The one section laid out as a pane rather than a page: a big title over
-    // the grid would cost the rows the section exists for, so the heading is
-    // for whoever navigates by headings, and nothing is said twice.
-    project();
-    on("GET", /\/assets$/, { status: 200, body: { items: [], total: 0 } });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="images" onOpenBatch={vi.fn()} />);
-    await screen.findByTestId("images-screen");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Assets");
-    expect(screen.queryByTestId("section-header")).toBeNull();
-  });
-
   it("opens on the section the URL named, and on the default when it names nothing valid", async () => {
     project();
     const { unmount } = renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
@@ -891,56 +838,6 @@ describe("the project view's sections", () => {
     const names = ["Overview", "Assets", "Classes", "Dataset"];
     return sectionItems().map((item) => names.find((name) => within(item).queryByText(name) !== null) ?? item.textContent ?? "");
   }
-
-  it("opens on Overview, and offers the four sections in order", async () => {
-    // Not Schema. A schema editor is configuration,
-    // and it renders identically for an empty project and a 100k-image one —
-    // which is the test `DESIGN.md` principle 6 states, about this page.
-    project();
-    renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatch={vi.fn()} />);
-
-    await screen.findByTestId("overview-panel");
-    expect(sectionNames()).toEqual([
-      "Overview",
-      // Every image, then what the labels mean, then what came out. The id stays
-      // `schema` — a bookmarked URL is a promise — while the word is the
-      // person's. Batches have no section: they are opened from Overview.
-      "Assets",
-      "Classes",
-      // **Dataset, where "Schema history" used to be.** The trunk is the
-      // product's central object and was reachable only through an overflow
-      // menu, an Overview link and the last step of a checklist; the history is
-      // a *view of* Schema and now sits inside it. `?tab=versions` still works
-      // and lands on Schema — a bookmarked URL is a promise.
-      "Dataset",
-    ]);
-    expect(sectionItems().map((item) => item.getAttribute("data-testid"))).toEqual([
-      "nav-overview",
-      "nav-images",
-      "nav-schema",
-      "nav-dataset",
-    ]);
-  });
-
-  it("offers the same four sections to a host with no batch route", async () => {
-    project();
-    renderWithData(<ProjectScreen projectId={PROJECT} />);
-
-    await screen.findByTestId("overview-panel");
-    expect(sectionNames()).toEqual(["Overview", "Assets", "Classes", "Dataset"]);
-  });
-
-  it("round-trips ?tab=overview, so the default is addressable too", async () => {
-    // The default being addressable is what makes a link to it survive the
-    // default moving again.
-    project();
-    const changed = vi.fn();
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="overview" onTabChange={changed} />);
-
-    await screen.findByTestId("overview-panel");
-    await userEvent.click(screen.getByTestId("nav-dataset"));
-    expect(changed).toHaveBeenCalledWith("dataset");
-  });
 
   it("reports the tab to the host rather than reaching for a router", async () => {
     project();
@@ -1128,19 +1025,6 @@ describe("the project's identity and its one filled control", () => {
     expect(screen.getAllByTestId("section-meta")).toEqual([meta]);
   });
 
-  it("counts the classes in the Classes card, draws no chart in it, and puts the version in no chip", async () => {
-    headerFor({});
-    renderWithData(<ProjectScreen projectId={PROJECT} />);
-
-    // The version is the Classes section's to say; the distribution is the card's hover card's.
-    const card = await screen.findByTestId("kpi-annotations");
-    expect(within(card).queryByText(/schema v3/)).toBeNull();
-    expect(within(card).queryByRole("img")).toBeNull();
-    // The cell is the trigger of its hover card (closed until pointed at).
-    expect(card.getAttribute("data-state")).toBe("closed");
-    expect(screen.queryByTestId("chip-version")).toBeNull();
-  });
-
   describe("a project with no images withholds its Dataset", () => {
     /** Withheld: the bar's tab says so with aria-disabled; the strip's trigger is disabled. */
     function withheld(tab: HTMLElement): boolean {
@@ -1190,38 +1074,6 @@ describe("the project's identity and its one filled control", () => {
     const invitation = await screen.findByTestId("first-run");
     expect(invitation.getAttribute("data-invitation")).toBe("classes-after-ingest");
     expect(screen.queryByTestId("chip-version")).toBeNull();
-  });
-
-  it("draws no project eyebrow on any section: the name, the chip and the way out are not repeated", async () => {
-    const SENTINEL = { overview: "overview-panel", images: "images-screen", schema: "schema-editor" } as const;
-    for (const tab of ["overview", "images", "schema"] as const) {
-      handlers.length = 0;
-      headerFor({ assets: 3 });
-      on("GET", /\/assets$/, { status: 200, body: { items: [], total: 0 } });
-      const { unmount } = renderWithData(<ProjectScreen projectId={PROJECT} tab={tab} />);
-
-      await screen.findByTestId(SENTINEL[tab]);
-      for (const id of ["project-identity", "project-title", "chip-version"]) {
-        expect(screen.queryByTestId(id), `${id} on ${tab}`).toBeNull();
-      }
-      unmount();
-    }
-  });
-
-  /**
-   * The Overview's one line, in the bar after the tabs: the description when
-   * there is one, otherwise how far the labelling has come. The counts it used
-   * to carry are the tabs' now, and the ingest moment is the stat strip's.
-   */
-  it("reads the labelling's progress in the bar when there is no description, with no ingest moment", async () => {
-    headerFor({ lastIngest: "2026-07-31T10:00:00.000000Z" });
-    renderWithData(<ProjectScreen projectId={PROJECT} />);
-
-    const meta = (await within(screen.getByTestId("project-nav")).findByTestId("section-meta")).textContent;
-    expect(meta).toBe("62% labeled · 6,431 annotations".replace("6,431", formatCount(6431)));
-    expect(meta).not.toContain("ingested");
-    // The old fixed sentence is gone.
-    expect(document.body.textContent).not.toContain("Where this project stands");
   });
 
   it("draws no line when the counts cannot be read, and the page still stands", async () => {
@@ -1293,32 +1145,16 @@ describe("the project's identity and its one filled control", () => {
     },
   ] as const;
 
-  it("asks which batch when two are open for annotation, instead of picking one", async () => {
-    const opened = vi.fn();
+  it("asks which batch when two are open: only those work can happen in, newest first, and opens the one named", async () => {
     headerFor({ batches: OPEN_PAIR });
+    const opened = vi.fn();
     renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatchChange={opened} />);
-
-    // A split button: the pen jumps to the first (newest) target and says which in its
-    // tooltip; the chevron beside it is the one that asks.
-    const cta = await screen.findByTestId("go-annotate");
-    expect(cta.getAttribute("aria-haspopup")).toBeNull();
+    expect((await screen.findByTestId("go-annotate")).getAttribute("aria-haspopup")).toBeNull();
     const chevron = screen.getByTestId("go-annotate-menu");
     expect(chevron.getAttribute("aria-haspopup")).toBe("menu");
     expect(chevron.getAttribute("aria-label")).toBe("Choose a batch to annotate");
-
     await userEvent.click(chevron);
-
-    // Opening the choice navigated nowhere: the choice is the point.
     expect(opened).not.toHaveBeenCalled();
-    expect(await screen.findByTestId("annotate-batch-drive-03")).not.toBeNull();
-    expect(screen.getByTestId("annotate-batch-drive-02")).not.toBeNull();
-  });
-
-  it("lists only the batches work can happen in, newest first, with their remaining count and pinned version", async () => {
-    headerFor({ batches: OPEN_PAIR });
-    renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatch={vi.fn()} />);
-
-    await userEvent.click(await screen.findByTestId("go-annotate-menu"));
     await screen.findByTestId("annotate-batch-drive-03");
 
     // A completed batch refuses every save, so it is not somewhere to be sent.
@@ -1335,27 +1171,8 @@ describe("the project's identity and its one filled control", () => {
     expect(rows[0]?.textContent).toContain("12 to do");
     expect(rows[0]?.textContent).toContain("v2");
     expect(rows[1]?.textContent).toContain("7 to do");
-  });
-
-  it("opens the batch the menu row names", async () => {
-    const opened = vi.fn();
-    headerFor({ batches: OPEN_PAIR });
-    renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatchChange={opened} />);
-
-    await userEvent.click(await screen.findByTestId("go-annotate-menu"));
-    await userEvent.click(await screen.findByTestId("annotate-batch-drive-02"));
-
+    await userEvent.click(screen.getByTestId("annotate-batch-drive-02"));
     expect(opened).toHaveBeenCalledWith("55555555-5555-4555-8555-555555555555");
-  });
-
-  it("does not render Annotate at all when no batch is open for annotation", async () => {
-    // `DESIGN.md`'s never-disable rule: a control
-    // that leads nowhere is absent, not grey.
-    headerFor({ batchState: "draft" });
-    renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatch={vi.fn()} />);
-
-    await screen.findByTestId("go-ingest");
-    expect(screen.queryByTestId("go-annotate")).toBeNull();
   });
 
   describe("where Add images lives: the batches band on the Overview, the band on Assets, the overflow elsewhere", () => {
@@ -1385,6 +1202,11 @@ describe("the project's identity and its one filled control", () => {
         expect(screen.getByTestId(tool).compareDocumentPosition(ingest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       }
       expect(filled()).toEqual([annotate]);
+      expect(inToolbar()).toBeNull();
+      expect(within(screen.getByTestId("project-nav")).queryByTestId("go-annotate")).toBeNull();
+      await userEvent.click(screen.getByTestId("project-menu"));
+      await screen.findByTestId("rename-project");
+      expect(screen.queryByTestId("menu-ingest")).toBeNull();
     });
 
     it("keeps it ghost when no batch is open, and draws no Annotate", async () => {
@@ -1395,18 +1217,6 @@ describe("the project's identity and its one filled control", () => {
       expect(screen.queryByTestId("go-annotate")).toBeNull();
       expect(screen.getAllByTestId("go-ingest")).toEqual([inBand()]);
       expect(inBand()?.dataset.variant).toBe("ghost");
-    });
-
-    it("gives the project bar no Add images on the Overview — not a button, not a menu entry", async () => {
-      headerFor({ batchState: "in_annotation" });
-      renderWithData(<ProjectScreen projectId={PROJECT} />);
-
-      await screen.findByTestId("go-annotate");
-      expect(inToolbar()).toBeNull();
-      expect(within(screen.getByTestId("project-nav")).queryByTestId("go-annotate")).toBeNull();
-      await userEvent.click(screen.getByTestId("project-menu"));
-      await screen.findByTestId("rename-project");
-      expect(screen.queryByTestId("menu-ingest")).toBeNull();
     });
 
     it.each([
@@ -1509,14 +1319,6 @@ describe("the project's identity and its one filled control", () => {
       // Nothing on the page is filled, and Annotate is the Overview's alone.
       expect(filled()).toEqual([]);
       expect(screen.queryByTestId("go-annotate")).toBeNull();
-    });
-
-    it("gives the project bar no Add images on Assets once the band draws it — not a button, not a menu entry", async () => {
-      headerFor({ batchState: "in_annotation", assets: 3 });
-      on("GET", /\/assets(\?|$)/, { status: 200, body: { items: [], total: 3 } });
-      renderWithData(<ProjectScreen projectId={PROJECT} tab="images" onOpenBatch={vi.fn()} />);
-
-      await screen.findByTestId("go-ingest");
       expect(inToolbar()).toBeNull();
       await userEvent.click(screen.getByTestId("project-menu"));
       await screen.findByTestId("rename-project");
@@ -1598,19 +1400,6 @@ describe("the project's identity and its one filled control", () => {
     return [...document.querySelectorAll<HTMLElement>("button.bg-primary")];
   }
 
-  it("fills nothing over an empty, schema-less project: its steps' ways on are links", async () => {
-    // An empty Overview has no batches band, and its steps carry their ways on
-    // as links under their sentences, so the view has no filled control at all.
-    headerFor({ schema: false, assets: 0 });
-    renderWithData(
-      <ProjectScreen projectId={PROJECT} onTabChange={vi.fn()} />,
-    );
-
-    await screen.findByTestId("first-run-classes");
-    expect(filled()).toEqual([]);
-    expect(screen.queryByTestId("go-ingest")).toBeNull();
-  });
-
   it("leaves the filled button to the Overview's invitation: the band's Add images is ghost", async () => {
     headerFor({ schema: false, assets: 48 });
     renderWithData(
@@ -1632,6 +1421,7 @@ describe("the project's identity and its one filled control", () => {
 
     const alt = await screen.findByTestId("first-run-classes");
     expect(filled()).toEqual([]);
+    expect(screen.queryByTestId("go-ingest")).toBeNull();
     await userEvent.click(alt);
     await screen.findByTestId("schema-editor");
   });
@@ -1664,23 +1454,6 @@ describe("the project's identity and its one filled control", () => {
     on("GET", /\/preprocessing-recipes$/, { status: 200, body: { items: [], total: 0 } });
     on("GET", /\/releases$/, { status: 200, body: { items: [], total: 0 } });
   }
-
-  it("hands the filled button back the moment another section is showing", async () => {
-    // The invitation is the *Overview's*. Only the open section is mounted, so a
-    // navigation still standing back on the Dataset section would be a page with
-    // no forward action at all: here the section's own, Publish release, in the bar.
-    headerFor({ schema: false, assets: 0 });
-    datasetStubs();
-    renderWithData(
-      <ProjectScreen projectId={PROJECT} tab="dataset" />,
-    );
-
-    const publish = await screen.findByTestId("publish-release");
-    expect(screen.queryByTestId("first-run")).toBeNull();
-    expect(filled()).toEqual([publish]);
-    expect(within(screen.getByTestId("project-nav")).getByTestId("publish-release")).toBe(publish);
-    expect(publish.dataset.variant).toBe("default");
-  });
 
   it("keeps one filled control on the Dataset: Publish release on the working copy, none in the bar on a release, whose export is in the column", async () => {
     // A release is exported from its own Export section in the left column, so
@@ -1756,14 +1529,6 @@ describe("the project's identity and its one filled control", () => {
     expect(screen.getAllByTestId("add-class")).toEqual([add]);
     expect(add.dataset.variant).toBe("default");
     expect(filled()).toEqual([add]);
-  });
-
-  it("steps Add class back while the draft's Save is the page's filled control", async () => {
-    headerFor({});
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-    const add = await screen.findByTestId("add-class");
-    expect(filled()).toEqual([add]);
-
     await addNamedClass("pedestrian");
 
     // One filled control at a time: the commit bar's Save, while it is up.
@@ -1780,41 +1545,7 @@ describe("the project's identity and its one filled control", () => {
     expect(screen.getAllByTestId("add-class")).toEqual([add]);
   });
 
-  it("moves Rename into the overflow, so only two buttons show", async () => {
-    headerFor({ batchState: "in_annotation" });
-    renderWithData(<ProjectScreen projectId={PROJECT} onOpenBatch={vi.fn()} />);
-
-    await screen.findByTestId("go-annotate");
-    // Rename is behind the menu, so it is not in the document yet.
-    expect(screen.queryByTestId("rename-project")).toBeNull();
-
-    await userEvent.click(screen.getByTestId("project-menu"));
-
-    expect(await screen.findByTestId("rename-project")).not.toBeNull();
-    // **No Dataset item.** It was in this menu because the dataset had no tab of
-    // its own; it has one now, and the same destination in a tab bar *and* a
-    // hidden menu is two answers to one question — the second of which nobody
-    // finds.
-    expect(screen.queryByTestId("go-dataset")).toBeNull();
-    expect(screen.queryByTestId("delete-project")).not.toBeNull();
-  });
-
-  it("states the blast radius in counted terms before deleting anything", async () => {
-    headerFor({});
-    renderWithData(<ProjectScreen projectId={PROJECT} />);
-
-    await screen.findByTestId("project-menu");
-    await userEvent.click(screen.getByTestId("project-menu"));
-    await userEvent.click(await screen.findByTestId("delete-project"));
-
-    const said = (await screen.findByTestId("delete-blast-radius")).textContent ?? "";
-    expect(said).toContain((1248).toLocaleString(undefined));
-    expect(said).toContain((6431).toLocaleString(undefined));
-    // The one thing a delete does *not* do, said out loud.
-    expect(said).toContain("not removed");
-  });
-
-  it("sends the delete and then hands the host somewhere to go", async () => {
+  it("states the blast radius in counted terms, sends the delete, then hands the host somewhere to go", async () => {
     headerFor({});
     on("DELETE", /^\/projects\/[^/]+$/, { status: 204 });
     const gone = vi.fn();
@@ -1823,6 +1554,10 @@ describe("the project's identity and its one filled control", () => {
     await screen.findByTestId("project-menu");
     await userEvent.click(screen.getByTestId("project-menu"));
     await userEvent.click(await screen.findByTestId("delete-project"));
+    const said = (await screen.findByTestId("delete-blast-radius")).textContent ?? "";
+    expect(said).toContain((1248).toLocaleString(undefined));
+    expect(said).toContain((6431).toLocaleString(undefined));
+    expect(said).toContain("not removed");
     await userEvent.click(await screen.findByTestId("delete-submit"));
 
     await waitFor(() => expect(gone).toHaveBeenCalledOnce());

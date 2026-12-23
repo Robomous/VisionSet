@@ -16,13 +16,13 @@
  *
  * | v1 scenario | here |
  * | --- | --- |
- * | the strip shows a Polyline tool | *the strip offers the tool a lane class earns* |
- * | pressing `L` activates it | *a class hotkey arms it* — the key is the class's digit, because tools are derived from classes and not dispatched (`tool.ts`) |
+ * | the strip shows a Polyline tool | `showcase.spec.ts`, which walks every tool the schema earns |
+ * | pressing `L` activates it | `showcase.spec.ts` — the key is the class's digit, because tools are derived from classes and not dispatched (`tool.ts`) |
  * | drawing produces an SVG `<polyline>` | *drawing a lane places its points in the order they were clicked* |
  * | a floating bar shows the point count | **not ported** — there is no floating bar, and the point count lives on the Annotations panel |
  * | right-click undoes the last pending point | *backspace takes back the last point* — every non-primary press is a pan and never reaches the machine, so the keyboard is the browser's only spelling |
  * | dragging the body moves it | *a lane moves as one, and undo puts it back* |
- * | Delete removes the selected polyline | *delete removes the selected lane* |
+ * | Delete removes the selected polyline | `keyboard.spec.ts`; the action is the same for every shape |
  *
  * Two things v1 could not assert at all and this does: that a session is **one**
  * undo step however many points it has, and that the stored point order is the
@@ -39,7 +39,6 @@ import {
   expectCounts,
   focusCanvas,
   frameOf,
-  toggleClick,
   vertices,
   wire,
   type Frame,
@@ -71,29 +70,6 @@ async function drawLane(page: Page, frame: Frame, points: readonly Point[] = LAN
   }
   await page.keyboard.press("Enter");
 }
-
-test("the strip offers the tool a lane class earns", async ({ page }) => {
-  await frameOf(page);
-
-  const tool = page.getByTestId("tool-polyline");
-  await expect(tool).toBeVisible();
-  // Live, not disabled-with-reason: it spent one release as the strip's worked
-  // example of not-yet-drawable, and it has a tool now.
-  await expect(tool).not.toHaveAttribute("aria-disabled", /.*/);
-  await expect(tool).toHaveAttribute("title", "Polyline (5)");
-});
-
-test("a class hotkey arms it, and the strip reports the derived tool", async ({ page }) => {
-  await frameOf(page);
-  await focusCanvas(page);
-
-  await page.keyboard.press(LANE_HOTKEY);
-
-  // v1 pressed `L` for a stored `activeTool`. Here the tool *is* the active class,
-  // so the key is the class's digit and the strip is reporting rather than holding.
-  await expect(page.getByTestId("tool-polyline")).toHaveAttribute("data-active", "true");
-  await expect(page.getByTestId("tool-select")).toHaveAttribute("data-active", "false");
-});
 
 test("drawing a lane places its points in the order they were clicked", async ({ page }) => {
   const frame = await frameOf(page);
@@ -219,18 +195,6 @@ test("a selected lane draws its vertices, and one of them drags", async ({ page 
   expect(Math.round(edited.geometry.points[2][1])).toBe(260);
 });
 
-test("delete removes the selected lane", async ({ page }) => {
-  const frame = await frameOf(page);
-  await drawLane(page, frame);
-  await page.keyboard.press("v");
-  await expectCounts(page, 1, 1);
-
-  await focusCanvas(page);
-  await page.keyboard.press("Delete");
-
-  await expectCounts(page, 0, 0);
-});
-
 type Lane = { geometry: { points: number[][]; visibility?: number[] } };
 
 async function lastLane(page: Page): Promise<Lane> {
@@ -289,19 +253,6 @@ test("a vertex inserted after an occluded one is occluded too", async ({ page })
   await expect(vertices(page)).toHaveCount(4);
   expect((await lastLane(page)).geometry.visibility).toEqual([1, 1, 2, 2]);
   await expect(page.getByTestId("vertex-toggle-1")).toHaveAttribute("aria-pressed", "true");
-});
-
-test("deleting an occluded vertex takes its mark with it", async ({ page }) => {
-  const frame = await frameOf(page);
-  await drawLane(page, frame);
-  await page.keyboard.press("v");
-  await occludeFromKeyboard(page, 1);
-
-  await toggleClick(page, frame.at(LANE[1].x, LANE[1].y));
-
-  await expect(vertices(page)).toHaveCount(2);
-  expect((await lastLane(page)).geometry.visibility).toEqual([2, 2]);
-  await expect(page.getByTestId("annotation-layer").locator('[data-occluded="true"]')).toHaveCount(0);
 });
 
 /** Where screenshots for a reviewer land, when `VISIONSET_E2E_SHOTS` names a directory. */

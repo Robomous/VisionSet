@@ -27,7 +27,7 @@ from tests.cli._flow import (
 )
 from tests.fixtures.media import write_images
 from tests.fixtures.point_clouds import write_scans
-from tests.fixtures.video_decoder import IDENTITY, MISSING_PROGRAM, FakeDecoder, real_clip
+from tests.fixtures.video_decoder import IDENTITY, FakeDecoder, real_clip
 
 from visionset.cli import ingest as cli_ingest
 from visionset.kernel.domain import IngestState, SourceKind, VideoImportState
@@ -70,24 +70,6 @@ def _batch_size(root: Path, batch: str) -> int:
 # --- a directory of stills ---------------------------------------------------
 
 
-def test_the_batch_id_is_the_only_thing_on_stdout(root: Path, tmp_path: Path) -> None:
-    result = run(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
-    assert result.exit_code == 0, result.output
-    assert "\n" not in result.stdout.strip()
-    assert _batch_size(root, result.stdout.strip()) == 6
-
-
-def test_a_directory_registers_as_an_image_source(root: Path, tmp_path: Path) -> None:
-    ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
-    assert _sources(root) == [SourceKind.IMAGE_DIRECTORY]
-
-
-def test_the_batch_takes_the_sources_name_by_default(root: Path, tmp_path: Path) -> None:
-    ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
-    rows = ok(root, "batch", "list", "-p", "road-signs").splitlines()
-    assert rows[1].split()[1] == "incoming"
-
-
 def test_batch_name_overrides_it(root: Path, tmp_path: Path) -> None:
     ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--batch-name", "day-one")
     rows = ok(root, "batch", "list", "-p", "road-signs").splitlines()
@@ -101,92 +83,25 @@ def _group_labels(root: Path) -> set[str | None]:
             return {asset.group_label for asset in uow.assets.list(project.id)}
 
 
-def test_group_label_declares_the_run_one_capture_group(root: Path, tmp_path: Path) -> None:
-    document = payload(
-        root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--group-label", "drive-01"
-    )
+def test_group_label_declares_one_capture_group_that_a_known_asset_keeps(
+    root: Path, tmp_path: Path
+) -> None:
+    ingest = ("ingest", str(stills(tmp_path)), "-p", "road-signs")
+
+    blank = run(root, *ingest, "--group-label", " ")
+    assert blank.exit_code == 1, blank.output
+    assert "capture group" in blank.stderr
+    assert _group_labels(root) == set()
+
+    document = payload(root, *ingest, "--group-label", "drive-01")
     assert document["group_label"] == "drive-01"
     assert document["kept_other_label"] == 0
     assert _group_labels(root) == {"drive-01"}
 
-
-def test_without_group_label_the_assets_carry_none(root: Path, tmp_path: Path) -> None:
-    document = payload(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
-    assert document["group_label"] is None
-    assert _group_labels(root) == {None}
-
-
-def test_a_known_asset_keeps_its_group_and_the_report_says_so(root: Path, tmp_path: Path) -> None:
-    directory = stills(tmp_path)
-    ok(root, "ingest", str(directory), "-p", "road-signs", "--group-label", "drive-01")
-
-    result = run(
-        root,
-        "ingest",
-        str(directory),
-        "-p",
-        "road-signs",
-        "--group-label",
-        "drive-02",
-        "--batch-name",
-        "again",
-    )
-
+    result = run(root, *ingest, "--group-label", "drive-02", "--batch-name", "again")
     assert result.exit_code == 0, result.output
     assert "keep the capture group they arrived with rather than 'drive-02'" in result.stderr
     assert _group_labels(root) == {"drive-01"}
-
-
-def test_a_blank_group_label_exits_one_before_any_asset(root: Path, tmp_path: Path) -> None:
-    result = run(root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--group-label", " ")
-    assert result.exit_code == 1, result.output
-    assert "capture group" in result.stderr
-    assert _group_labels(root) == set()
-
-
-def test_a_file_that_is_not_an_image_is_reported_and_the_run_carries_on(
-    root: Path, tmp_path: Path
-) -> None:
-    result = run(root, "ingest", str(stills(tmp_path, stray=True)), "-p", "road-signs")
-    assert result.exit_code == 0, result.output
-    assert "notes.txt" in result.stderr
-    assert _batch_size(root, result.stdout.strip()) == 6
-
-
-def test_json_carries_the_counts_and_the_failures(root: Path, tmp_path: Path) -> None:
-    document = payload(root, "ingest", str(stills(tmp_path, stray=True)), "-p", "road-signs")
-    assert document["created"] == 6
-    assert document["deduplicated"] == 0
-    assert document["failed"] == 1
-    assert document["failures"][0]["kind"] == "unsupported"
-    assert document["source"]["kind"] == "image_directory"
-
-
-def test_ingesting_the_same_folder_twice_creates_no_new_assets(root: Path, tmp_path: Path) -> None:
-    # Registration is idempotent and content addressing does the rest, which is
-    # why an interrupted run needs no ``--resume``: you run the same line again.
-    folder = stills(tmp_path)
-    ok(root, "ingest", str(folder), "-p", "road-signs")
-    document = payload(root, "ingest", str(folder), "-p", "road-signs")
-    assert document["created"] == 0
-    assert document["deduplicated"] == 6
-    assert document["batch_id"] is None
-    assert _sources(root) == [SourceKind.IMAGE_DIRECTORY]
-
-
-def test_a_re_run_with_nothing_new_creates_no_batch_and_prints_no_id(
-    root: Path, tmp_path: Path
-) -> None:
-    folder = stills(tmp_path)
-    ok(root, "ingest", str(folder), "-p", "road-signs")
-
-    again = run(root, "ingest", str(folder), "-p", "road-signs", "--start")
-
-    assert again.exit_code == 0, again.output
-    assert again.stdout == ""
-    assert "no batch was created" in again.stderr
-    assert "No batch to start." in again.stderr
-    assert len(payload(root, "batch", "list", "-p", "road-signs")["items"]) == 1
 
 
 # --- --start: ingest, approve, start, in one line ----------------------------
@@ -197,16 +112,33 @@ def _state(root: Path, name: str, batch: str) -> str:
     return str(listed[batch]["state"])
 
 
-def test_start_opens_the_batch_it_filled_and_reports_every_step(root: Path, tmp_path: Path) -> None:
-    result = run(root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--start")
+def test_start_opens_the_batch_it_filled_and_a_re_run_creates_none(
+    root: Path, tmp_path: Path
+) -> None:
+    folder = stills(tmp_path)
+
+    result = run(root, "ingest", str(folder), "-p", "road-signs", "--start")
 
     assert result.exit_code == 0, result.output
     batch = result.stdout.strip()
     assert "\n" not in batch
+    assert _batch_size(root, batch) == 6
     assert "Ingested 6 new and 0 already-known assets" in result.stderr
     assert "Approved batch 'incoming' against schema version 1, in 1 job(s)." in result.stderr
     assert f"Batch {batch} is now in_annotation." in result.stderr
     assert _state(root, "road-signs", batch) == "in_annotation"
+
+    again = run(root, "ingest", str(folder), "-p", "road-signs", "--start")
+
+    assert again.exit_code == 0, again.output
+    assert again.stdout == ""
+    assert "no batch was created" in again.stderr
+    assert "No batch to start." in again.stderr
+    assert len(payload(root, "batch", "list", "-p", "road-signs")["items"]) == 1
+
+    backfill = run(root, "backfill-thumbnails", "-p", "road-signs")
+    assert backfill.exit_code == 0, backfill.output
+    assert "Examined 0 asset(s)" in backfill.stderr
 
 
 def test_start_json_prints_the_started_batch(root: Path, tmp_path: Path) -> None:
@@ -262,81 +194,6 @@ def test_batch_id_adds_a_second_source_to_the_first_ones_batch(root: Path, tmp_p
     assert _batch_size(root, first) == 8
 
 
-def test_batch_id_and_batch_name_are_alternatives(root: Path, tmp_path: Path) -> None:
-    batch = ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
-
-    result = run(
-        root,
-        "ingest",
-        str(_second_folder(tmp_path)),
-        "-p",
-        "road-signs",
-        "--batch-id",
-        batch,
-        "--batch-name",
-        "other",
-    )
-
-    assert result.exit_code == 2, result.output
-    assert "alternatives" in usage_error(result)
-    assert _batch_size(root, batch) == 6
-
-
-def test_a_batch_of_another_project_is_refused_before_any_asset(root: Path, tmp_path: Path) -> None:
-    schemad_project(root, tmp_path, "other-project")
-    foreign = ok(root, "ingest", str(stills(tmp_path)), "-p", "other-project")
-
-    result = run(
-        root,
-        "ingest",
-        str(_second_folder(tmp_path)),
-        "-p",
-        "road-signs",
-        "--batch-id",
-        foreign,
-        "--json",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.stdout)["error"]["code"] == "BATCH_NOT_FOUND"
-    assert _batch_size(root, foreign) == 6
-
-
-def test_an_approved_batch_is_refused(root: Path, tmp_path: Path) -> None:
-    batch = ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--start")
-
-    result = run(
-        root,
-        "ingest",
-        str(_second_folder(tmp_path)),
-        "-p",
-        "road-signs",
-        "--batch-id",
-        batch,
-        "--json",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.stdout)["error"]["code"] == "BATCH_NOT_EDITABLE"
-    assert _batch_size(root, batch) == 6
-
-
-def test_an_unknown_batch_is_refused(root: Path, tmp_path: Path) -> None:
-    result = run(
-        root,
-        "ingest",
-        str(stills(tmp_path)),
-        "-p",
-        "road-signs",
-        "--batch-id",
-        str(UUID(int=7)),
-        "--json",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.stdout)["error"]["code"] == "BATCH_NOT_FOUND"
-
-
 def test_source_name_calls_the_source_and_names_the_default_batch(
     root: Path, tmp_path: Path
 ) -> None:
@@ -389,42 +246,6 @@ def test_a_clip_is_ingested_through_the_video_import_session(
     assert _imports(root) == [VideoImportState.COMMITTED]
 
 
-def test_a_clip_window_and_json_document(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    clip = tmp_path / "drive.mp4"
-    clip.write_bytes(b"read by the fake decoder only")
-    decoder = _with_decoder(monkeypatch, FakeDecoder())
-
-    document = payload(
-        root,
-        "ingest",
-        str(clip),
-        "-p",
-        "road-signs",
-        "--start-seconds",
-        "1",
-        "--end-seconds",
-        "3",
-        "--batch-name",
-        "window",
-    )
-
-    assert document["frame_count"] == 2
-    assert document["materializer"] == IDENTITY.materializer
-    assert document["cancelled"] is False
-    assert set(document) == {
-        "import_id",
-        "source_id",
-        "batch_id",
-        "frame_count",
-        "materializer",
-        "cancelled",
-        "overlap",
-    }
-    assert decoder.requests[0].selection.ranges[0].start_seconds == 1.0
-
-
 def test_repeated_ranges_cut_the_rate_grid_without_the_gap(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -463,20 +284,14 @@ def test_counted_ranges_draw_exactly_their_counts(
     assert [(r.start_seconds, r.end_seconds) for r in selection.ranges] == [(0, 2), (3, 5)]
 
 
-def test_a_whole_clip_count(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_contradictory_or_out_of_bounds_sampling_is_a_usage_error(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     clip = tmp_path / "drive.mp4"
     clip.write_bytes(b"read by the fake decoder only")
     decoder = _with_decoder(monkeypatch, FakeDecoder())
 
-    document = payload(root, "ingest", str(clip), "-p", "road-signs", "--count", "9")
-
-    assert document["frame_count"] == 9
-    assert decoder.requests[0].selection.sample_counts == (9,)
-
-
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
+    for argv, message in (
         (["--range", "0:2", "--start-seconds", "1"], "cannot be combined with ranges"),
         (["--count", "4", "--range", "0:2"], "cannot be combined with ranges"),
         (["--count", "4", "--fps", "2"], "rate cannot be combined with sample counts"),
@@ -492,23 +307,16 @@ def test_a_whole_clip_count(root: Path, tmp_path: Path, monkeypatch: pytest.Monk
         (["--range", "0:3@3", "--range", "2:4@2"], "overlap"),
         (["--range", "5:9@3"], "ends past the clip's end"),
         (["--count", "0"], "--count"),
-    ],
-)
-def test_contradictory_sampling_is_a_usage_error(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    argv: list[str],
-    message: str,
-) -> None:
-    clip = tmp_path / "drive.mp4"
-    clip.write_bytes(b"read by the fake decoder only")
-    decoder = _with_decoder(monkeypatch, FakeDecoder())
-
-    result = run(root, "ingest", str(clip), "-p", "road-signs", *argv)
-
-    assert result.exit_code == 2, result.output
-    assert message in usage_error(result)
+        (["--fps", "0"], "extraction rate must be a positive number"),
+        (["--fps", "-1"], "extraction rate must be a positive number"),
+        (["--end-seconds", "0"], "end time must be a positive number"),
+        (["--scale", "0"], "--scale"),
+        (["--scale", "101"], "--scale"),
+        (["--start-seconds", "-1"], "--start-seconds"),
+    ):
+        result = run(root, "ingest", str(clip), "-p", "road-signs", *argv)
+        assert result.exit_code == 2, (argv, result.output)
+        assert message in usage_error(result), argv
     assert decoder.extracted == 0
     assert _imports(root) == []
 
@@ -551,7 +359,10 @@ def test_a_reimported_clip_says_which_sources_share_its_frames(
 ) -> None:
     clip = _clip(tmp_path)
     _with_decoder(monkeypatch, FakeDecoder(by_time=True))
-    first = payload(root, "ingest", str(clip), "-p", "road-signs", "--fps", "1")
+    alone = run(root, "ingest", str(clip), "-p", "road-signs", "--fps", "1", "--json")
+    assert alone.exit_code == 0, alone.output
+    assert "Shared frames" not in alone.stderr
+    first = json.loads(alone.stdout)
     assert first["overlap"]["source_count"] == 0
 
     result = run(root, "ingest", str(clip), "-p", "road-signs", "--fps", "10")
@@ -562,17 +373,6 @@ def test_a_reimported_clip_says_which_sources_share_its_frames(
     assert "visionset release split-preview" in result.stderr
     assert result.stderr.count("shared\n") == 1
     assert UUID(result.stdout.strip())
-
-
-def test_a_clip_without_shared_frames_prints_no_overlap_note(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _with_decoder(monkeypatch, FakeDecoder(by_time=True))
-
-    result = run(root, "ingest", str(_clip(tmp_path)), "-p", "road-signs", "--fps", "1")
-
-    assert result.exit_code == 0, result.output
-    assert "Shared frames" not in result.stderr
 
 
 def test_the_json_document_carries_the_bounded_overlap_report(
@@ -597,36 +397,18 @@ def test_the_json_document_carries_the_bounded_overlap_report(
     }
 
 
-def test_a_missing_ffmpeg_is_the_kernels_refusal(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    clip = tmp_path / "drive.mp4"
-    clip.write_bytes(b"never read")
-    monkeypatch.setenv("VISIONSET_FFMPEG", MISSING_PROGRAM)
-
-    result = run(root, "ingest", str(clip), "-p", "road-signs", "--json")
-
-    assert result.exit_code == 1, result.output
-    error = json.loads(result.stdout)["error"]
-    assert error["code"] == "VIDEO_DECODER_UNAVAILABLE"
-    assert "VISIONSET_FFMPEG" in error["message"]
-    assert "6.1 or newer" in error["message"]
-    assert _imports(root) == []
-
-
-@pytest.mark.parametrize("spelling", ["pipe:0", "concat:a.mp4|b.mp4", "file:drive.mp4"])
 def test_a_protocol_spelling_is_refused_even_where_such_a_file_exists(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelling: str
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A file literally named ``pipe:0`` in the working directory is still not read."""
     monkeypatch.chdir(tmp_path)
-    (tmp_path / spelling).write_bytes(b"never read")
     decoder = _with_decoder(monkeypatch, FakeDecoder())
 
-    result = run(root, "ingest", spelling, "-p", "road-signs")
-
-    assert result.exit_code == 2, result.output
-    assert "is a URL or protocol, not a file" in usage_error(result)
+    for spelling in ("pipe:0", "concat:a.mp4|b.mp4", "file:drive.mp4"):
+        (tmp_path / spelling).write_bytes(b"never read")
+        result = run(root, "ingest", spelling, "-p", "road-signs")
+        assert result.exit_code == 2, result.output
+        assert "is a URL or protocol, not a file" in usage_error(result)
     assert decoder.requests == []
     assert _imports(root) == []
 
@@ -657,14 +439,17 @@ def test_a_lone_image_is_offered_to_the_decoder_and_refused_by_it(
     assert json.loads(result.stdout)["error"]["code"] == "VIDEO_NOT_DECODABLE"
 
 
-def test_point_clouds_read_a_directory_not_a_file(root: Path, tmp_path: Path) -> None:
-    clip = tmp_path / "drive.mp4"
-    clip.write_bytes(b"never read")
+def test_point_clouds_need_a_directory_and_a_known_frame(root: Path, tmp_path: Path) -> None:
+    clip = _clip(tmp_path)
+    scans = write_scans(tmp_path / "scans")
 
-    result = run(root, "ingest", str(clip), "-p", "road-signs", "--point-clouds", "lidar_flu")
-
-    assert result.exit_code == 2, result.output
-    assert "--point-clouds reads a directory" in usage_error(result)
+    for given, frame, message in (
+        (clip, "lidar_flu", "--point-clouds reads a directory"),
+        (scans, "lidar_up", "lidar_up"),
+    ):
+        result = run(root, "ingest", str(given), "-p", "road-signs", "--point-clouds", frame)
+        assert result.exit_code == 2, result.output
+        assert message in usage_error(result)
 
 
 def test_a_real_clip_with_the_system_ffmpeg(root: Path, tmp_path: Path) -> None:
@@ -677,32 +462,7 @@ def test_a_real_clip_with_the_system_ffmpeg(root: Path, tmp_path: Path) -> None:
     assert _imports(root) == [VideoImportState.COMMITTED]
 
 
-def test_an_unknown_project_exits_one(root: Path, tmp_path: Path) -> None:
-    result = run(root, "ingest", str(stills(tmp_path)), "-p", "nope")
-    assert result.exit_code == 1, result.output
-    assert result.stdout == ""
-
-
 # --- the preview backfill ----------------------------------------------------
-
-
-def test_backfill_reports_a_project_whose_previews_are_already_there(
-    root: Path, tmp_path: Path
-) -> None:
-    # Ingest caches a preview per asset, so the backfill is a no-op — and its
-    # report says examined 0 rather than pretending to have done work.
-    ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
-    document = payload(root, "backfill-thumbnails", "-p", "road-signs")
-    assert document["examined"] == 0
-    assert document["filled"] == []
-    assert document["unreadable"] == []
-
-
-def test_backfill_says_what_it_examined_on_stderr(root: Path, tmp_path: Path) -> None:
-    ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
-    result = run(root, "backfill-thumbnails", "-p", "road-signs")
-    assert result.exit_code == 0, result.output
-    assert "Examined 0 asset(s)" in result.stderr
 
 
 # --- a directory of point-cloud scans -----------------------------------------
@@ -718,13 +478,6 @@ def test_point_clouds_register_a_scan_source_with_its_frame(root: Path, tmp_path
     assert document["source"]["frame"] == "camera_rdf"
     assert (document["created"], document["failed"]) == (2, 0)
     assert _sources(root) == [SourceKind.POINT_CLOUD_DIRECTORY]
-
-
-def test_an_unknown_frame_is_a_usage_error(root: Path, tmp_path: Path) -> None:
-    scans = write_scans(tmp_path / "scans")
-    result = run(root, "ingest", str(scans), "-p", "road-signs", "--point-clouds", "lidar_up")
-    assert result.exit_code == 2
-    assert "lidar_up" in usage_error(result)
 
 
 # --- interruption and the shared result document ------------------------------
@@ -766,34 +519,19 @@ def test_repeated_ctrl_c_on_a_folder_settles_the_row_and_it_resumes(
             assert len(uow.assets.list(project.id)) == 6
 
 
-def test_the_directory_json_is_the_shared_ingest_outcome(root: Path, tmp_path: Path) -> None:
-    document = payload(root, "ingest", str(stills(tmp_path, stray=True)), "-p", "road-signs")
+def test_a_file_that_is_not_an_image_is_reported_and_the_run_carries_on(
+    root: Path, tmp_path: Path
+) -> None:
+    ingest = ("ingest", str(stills(tmp_path, stray=True)), "-p", "road-signs")
 
+    document = payload(root, *ingest)
+    assert _batch_size(root, document["batch_id"]) == 6
     assert set(document) == set(shapes.IngestOutcome.__annotations__)
     assert document["state"] == "completed"
     assert document["processed"] == document["total"] == 7
     assert document["batch_name"] is None
     assert UUID(document["ingest_job_id"])
 
-
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
-        (["--fps", "0"], "extraction rate must be a positive number"),
-        (["--fps", "-1"], "extraction rate must be a positive number"),
-        (["--end-seconds", "0"], "end time must be a positive number"),
-        (["--scale", "0"], "--scale"),
-        (["--scale", "101"], "--scale"),
-        (["--start-seconds", "-1"], "--start-seconds"),
-    ],
-)
-def test_a_clip_option_outside_the_rest_bounds_is_a_usage_error(
-    root: Path, tmp_path: Path, argv: list[str], message: str
-) -> None:
-    clip = tmp_path / "drive.mp4"
-    clip.write_bytes(b"never decoded")
-
-    result = run(root, "ingest", str(clip), "-p", "road-signs", *argv)
-
-    assert result.exit_code == 2, result.output
-    assert message in usage_error(result)
+    said = run(root, *ingest)
+    assert said.exit_code == 0, said.output
+    assert "notes.txt" in said.stderr

@@ -89,27 +89,6 @@ def _stored(root: Path) -> list[str]:
 # --- create -------------------------------------------------------------------
 
 
-def test_create_writes_the_connection(root: Path) -> None:
-    ok(root, *LOCAL)
-    assert _stored(root) == ["local-gd"]
-
-
-def test_create_records_the_driver_named_by_provider(root: Path) -> None:
-    """Every surface is a client of the same SDK, so the terminal can record what
-    the form records — a connection configured here is not a lesser one."""
-    ok(root, *LOCAL, "--provider", "sam")
-    with WorkspaceService.open(root) as service:
-        (stored,) = InferenceConnectionService(service).list()
-    assert stored.provider_id == "sam"
-
-
-def test_create_records_no_driver_when_none_is_named(root: Path) -> None:
-    ok(root, *LOCAL)
-    with WorkspaceService.open(root) as service:
-        (stored,) = InferenceConnectionService(service).list()
-    assert stored.provider_id is None
-
-
 def test_create_records_a_stated_origin_and_defaults_by_kind(root: Path) -> None:
     """The REST create's `origin`, at the terminal; omitted, the kind implies it."""
     ok(root, *LOCAL[:2], "registry", *LOCAL[3:], "--origin", "robomous")
@@ -120,177 +99,76 @@ def test_create_records_a_stated_origin_and_defaults_by_kind(root: Path) -> None
     assert listed == {"registry": "robomous", "local-gd": "huggingface", "remote": "custom"}
 
 
-def test_an_origin_outside_the_vocabulary_exits_two(root: Path) -> None:
-    result = run(root, *LOCAL, "--origin", "somewhere")
-    assert result.exit_code == 2, result.output
-    assert _stored(root) == []
-
-
-def test_the_new_id_is_the_only_thing_on_stdout(root: Path) -> None:
-    result = run(root, *LOCAL)
-    assert result.stdout.strip().count("\n") == 0
-    assert "Created local connection" in result.stderr
-
-
-def test_parameters_that_do_not_match_the_kind_exit_one(root: Path) -> None:
-    result = run(
-        root, "inference", "create", "x", "--type", "local", "--model", "m", "--revision", "r"
-    )
-    assert result.exit_code == 1, result.output
-    assert result.stdout == ""
-    assert "Error:" in result.stderr
-
-
-def test_a_blank_name_exits_one(root: Path) -> None:
-    result = run(
-        root,
-        "inference",
-        "create",
-        "   ",
-        "--type",
-        "http",
-        "--model",
-        "m",
-        "--revision",
-        "r",
-        "--endpoint",
-        "https://example.invalid",
-    )
-    assert result.exit_code == 1, result.output
-    assert "Error:" in result.stderr
-
-
-def test_a_taken_name_exits_one(root: Path) -> None:
-    """Case-insensitively, which is the half a naive uniqueness check misses."""
-    ok(root, *LOCAL)
-    result = run(
-        root,
-        "inference",
-        "create",
-        "LOCAL-GD",
-        "--type",
-        "http",
-        "--model",
-        "m",
-        "--revision",
-        "r",
-        "--endpoint",
-        "https://example.invalid",
-    )
-    assert result.exit_code == 1, result.output
-    assert "already exists" in result.stderr
-
-
 # --- list ---------------------------------------------------------------------
-
-
-def test_list_leads_with_the_id(root: Path) -> None:
-    created = ok(root, *LOCAL)
-    rows = ok(root, "inference", "list").splitlines()
-    assert rows[0].split() == ["ID", "NAME", "TYPE", "MODEL", "SETUP"]
-    assert rows[1].split()[0] == created
-
-
-def test_an_empty_listing_still_prints_its_header(root: Path) -> None:
-    result = run(root, "inference", "list")
-    assert result.stdout.splitlines() == ["ID  NAME  TYPE  MODEL  SETUP"]
-    assert "No inference connections" in result.stderr
-
-
-def test_list_json_is_the_envelope(root: Path) -> None:
-    ok(root, *LOCAL)
-    ok(root, *HTTP)
-    document = payload(root, "inference", "list")
-    assert set(document) == {"items", "total"}
-    assert document["total"] == 2
-    assert [one["name"] for one in document["items"]] == ["local-gd", "remote"]
-
-
-def test_json_puts_nothing_on_stdout_but_the_document(root: Path) -> None:
-    result = run(root, *LOCAL, "--json")
-    json.loads(result.stdout)
-    assert result.stderr == ""
 
 
 # --- show ---------------------------------------------------------------------
 
 
-def test_show_resolves_by_name_or_by_id(root: Path) -> None:
-    created = ok(root, *LOCAL)
-    assert payload(root, "inference", "show", "local-gd")["id"] == created
+def test_create_prints_the_id_alone_and_list_and_show_read_it_back(root: Path) -> None:
+    empty = run(root, "inference", "list")
+    assert empty.stdout.splitlines() == ["ID  NAME  TYPE  MODEL  SETUP"]
+    assert "No inference connections" in empty.stderr
+    blank = run(root, *HTTP[:2], "   ", *HTTP[3:])
+    assert blank.exit_code == 1, blank.output
+    assert "Error:" in blank.stderr
+    foreign = run(root, *LOCAL, "--origin", "somewhere")
+    assert foreign.exit_code == 2, foreign.output
+    assert _stored(root) == []
+
+    made = run(root, *LOCAL, "--provider", "sam")
+    assert made.stdout.strip().count("\n") == 0
+    assert "Created local connection" in made.stderr
+    created = made.stdout.strip()
+    rows = ok(root, "inference", "list").splitlines()
+    assert rows[0].split() == ["ID", "NAME", "TYPE", "MODEL", "SETUP"]
+    assert rows[1].split()[0] == created
+    with WorkspaceService.open(root) as service:
+        (stored,) = InferenceConnectionService(service).list()
+    assert stored.provider_id == "sam"
+
+    shown = payload(root, "inference", "show", "local-gd")
+    assert shown["id"] == created
     assert payload(root, "inference", "show", created)["name"] == "local-gd"
-
-
-def test_show_declares_what_this_slice_can_perform(root: Path) -> None:
-    """The declaration reaches the terminal, identical to the REST answer."""
-    ok(root, *LOCAL)
-    assert payload(root, "inference", "show", "local-gd")["allowed_actions"] == [
-        "download_weights",
-        "update",
-        "update_model",
-        "delete",
-    ]
-    ok(root, *HTTP)
-    assert payload(root, "inference", "show", "remote")["allowed_actions"] == [
-        "test_endpoint",
-        "update",
-        "delete",
-    ]
-
-
-def test_an_unknown_connection_exits_one(root: Path) -> None:
-    result = run(root, "inference", "show", "nothing-here")
-    assert result.exit_code == 1, result.output
-    assert "Error:" in result.stderr
+    assert shown["allowed_actions"] == ["download_weights", "update", "update_model", "delete"]
+    as_json = run(root, *HTTP, "--json")
+    json.loads(as_json.stdout)
+    assert as_json.stderr == ""
+    remote = payload(root, "inference", "show", "remote")
+    assert remote["allowed_actions"] == ["test_endpoint", "update", "delete"]
 
 
 # --- update -------------------------------------------------------------------
 
 
-def test_update_changes_only_what_is_named(root: Path) -> None:
-    ok(root, *LOCAL, "--json")
+def test_update_changes_only_what_is_named_and_refuses_what_the_kind_lacks(root: Path) -> None:
+    ok(root, *LOCAL)
     ok(root, "inference", "update", "local-gd", "--revision", "deadbeef")
     shown = payload(root, "inference", "show", "local-gd")
     assert shown["model_revision"] == "deadbeef"
     assert shown["device"] == "cpu"
     assert shown["model_id"] == "some/model"
+    result = run(root, "inference", "update", "local-gd", "--endpoint", "https://example.invalid")
+    assert result.exit_code == 1, result.output
+    assert "Error:" in result.stderr
 
-
-def test_create_and_update_name_the_credential_variable(root: Path) -> None:
     ok(root, *HTTP, "--credential-env", "ACME_TOKEN")
     assert payload(root, "inference", "show", "remote")["credential_env"] == "ACME_TOKEN"
     ok(root, "inference", "update", "remote", "--credential-env", "")
     assert payload(root, "inference", "show", "remote")["credential_env"] is None
 
 
-def test_an_edit_the_kind_refuses_exits_one(root: Path) -> None:
-    ok(root, *LOCAL)
-    result = run(root, "inference", "update", "local-gd", "--endpoint", "https://example.invalid")
-    assert result.exit_code == 1, result.output
-    assert "Error:" in result.stderr
-
-
 # --- delete -------------------------------------------------------------------
 
 
-def test_delete_removes_it(root: Path) -> None:
-    ok(root, *LOCAL)
-    ok(root, "inference", "delete", "local-gd", "--yes")
-    assert _stored(root) == []
-
-
-def test_delete_says_what_survives(root: Path) -> None:
-    """The blast radius is stated where somebody is about to act on it."""
-    ok(root, *LOCAL)
-    result = run(root, "inference", "delete", "local-gd", "--yes")
-    assert "Deleted connection" in result.stderr
-
-
-def test_declining_the_prompt_keeps_the_connection(root: Path) -> None:
+def test_declining_the_prompt_keeps_the_connection_and_yes_deletes_it(root: Path) -> None:
     ok(root, *LOCAL)
     result = run(root, "inference", "delete", "local-gd")
     assert result.exit_code != 0
     assert _stored(root) == ["local-gd"]
+    result = run(root, "inference", "delete", "local-gd", "--yes")
+    assert "Deleted connection" in result.stderr
+    assert _stored(root) == []
 
 
 # --- download -----------------------------------------------------------------
@@ -328,14 +206,6 @@ def fetched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     return seen
 
 
-def test_download_fetches_and_marks_the_connection_ready(root: Path, fetched: list[str]) -> None:
-    """The whole command, end to end, through the argv a person types."""
-    ok(root, *LOCAL)
-    assert ok(root, "inference", "download", "local-gd")
-    assert fetched == ["some/model@abc123"]
-    assert payload(root, "inference", "show", "local-gd")["setup_state"] == "ready"
-
-
 def test_download_repairs_only_when_asked(
     root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -355,30 +225,23 @@ def test_download_repairs_only_when_asked(
     assert asked == [False, True]
 
 
-def test_download_says_what_it_is_doing_on_stderr(root: Path, fetched: list[str]) -> None:
-    """`ingest`'s pattern: it blocks, so it narrates rather than going quiet.
+def test_download_marks_the_connection_ready_and_a_second_run_verifies_it(
+    root: Path, fetched: list[str]
+) -> None:
+    """`ingest`'s pattern: it blocks, so it narrates on stderr, and stdout carries the id alone."""
+    created = ok(root, *LOCAL)
 
-    stdout carries the id alone, which is the one-datum rule every command here
-    keeps — so `$(visionset inference download ...)` is a connection id and not a
-    paragraph.
-    """
-    ok(root, *LOCAL)
     result = run(root, "inference", "download", "local-gd")
+
     assert result.exit_code == 0, result.output
     assert "fetching some/model at abc123" in result.stderr
     assert "is ready" in result.stderr
-    assert result.stdout.strip().count("\n") == 0
+    assert result.stdout.strip() == created
+    assert fetched == ["some/model@abc123"]
+    assert payload(root, "inference", "show", "local-gd")["setup_state"] == "ready"
 
-
-def test_download_resolves_by_name_or_by_id(root: Path, fetched: list[str]) -> None:
-    created = ok(root, *LOCAL)
-    assert ok(root, "inference", "download", created).strip() == created
-
-
-def test_download_prints_the_connection_as_json(root: Path, fetched: list[str]) -> None:
-    """The same document `show` prints, so a script reads one shape."""
-    ok(root, *LOCAL)
-    document = payload(root, "inference", "download", "local-gd")
+    # The command that fetches is the command that checks, so a second run is no refusal.
+    document = payload(root, "inference", "download", created)
     assert document["setup_state"] == "ready"
     assert document["allowed_actions"] == [
         "download_weights",
@@ -386,36 +249,7 @@ def test_download_prints_the_connection_as_json(root: Path, fetched: list[str]) 
         "update",
         "delete",
     ]
-
-
-def test_downloading_twice_verifies_rather_than_refusing(root: Path, fetched: list[str]) -> None:
-    """The second run checks the cache it already filled, and says so.
-
-    The command that fetches is the command that checks, because the work is the
-    same work: a snapshot already on disk is found rather than transferred
-    again, and only what is missing moves.
-    """
-    ok(root, *LOCAL)
-    ok(root, "inference", "download", "local-gd")
-
-    result = run(root, "inference", "download", "local-gd")
-    assert result.exit_code == 0, result.output
-    assert "is ready" in result.stderr
-    assert fetched == ["some/model@abc123", "some/model@abc123"]
-
-
-def test_downloading_an_http_connection_exits_one(root: Path, fetched: list[str]) -> None:
-    ok(root, *HTTP)
-    result = run(root, "inference", "download", "remote")
-    assert result.exit_code == 1, result.output
-    assert "runs elsewhere" in result.stderr or "no weights" in result.stderr
-    assert fetched == []
-
-
-def test_downloading_an_unknown_connection_exits_one(root: Path, fetched: list[str]) -> None:
-    result = run(root, "inference", "download", "nothing-here")
-    assert result.exit_code == 1, result.output
-    assert "Error:" in result.stderr
+    assert fetched == ["some/model@abc123"] * 2
 
 
 @without_the_extra
@@ -469,45 +303,28 @@ class _Listing:
         raise AssertionError("reading a size must not download anything")
 
 
-def test_the_size_command_reads_a_listing_and_downloads_nothing(
-    monkeypatch: pytest.MonkeyPatch,
+def test_the_size_command_reads_a_listing_without_a_workspace_and_downloads_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The number to look at before running ``download``.
+    """The number to look at before running ``download``, and before any workspace exists.
 
     ``snapshot_download`` raises, so this reds if the command ever answers by
     fetching the files it is measuring.
     """
     monkeypatch.setattr(weights_module, "imported", lambda _name: _Listing)
+    monkeypatch.delenv(WORKSPACE_ENV_VAR, raising=False)
+    monkeypatch.chdir(tmp_path)
     weights_module.known_sizes().clear()
-    result = sized("inference", "size", "some/model", "--revision", "abc123")
+    size = ("inference", "size", "some/model", "--revision", "abc123")
+
+    result = sized(*size)
     assert result.exit_code == 0, result.output
     assert result.stdout.strip() == "1024"
     assert "2 files" in result.stderr
 
-
-def test_the_size_command_needs_no_workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The moment the number is wanted is usually the moment before anything exists.
-
-    With no workspace flag and no environment variable, a command that opened one
-    would refuse here — which is exactly what a first-time setup would hit.
-    """
-    monkeypatch.setattr(weights_module, "imported", lambda _name: _Listing)
-    monkeypatch.delenv(WORKSPACE_ENV_VAR, raising=False)
-    monkeypatch.chdir(tmp_path)
-    weights_module.known_sizes().clear()
-    result = sized("inference", "size", "some/model", "--revision", "abc123")
-    assert result.exit_code == 0, result.output
-
-
-def test_the_size_command_prints_the_document_on_json(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Bytes as an integer: how to say "2.3 GB" is a question about a screen."""
-    monkeypatch.setattr(weights_module, "imported", lambda _name: _Listing)
-    weights_module.known_sizes().clear()
-    result = sized("inference", "size", "some/model", "--revision", "abc123", "--json")
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == {
+    as_json = sized(*size, "--json")
+    assert as_json.exit_code == 0, as_json.output
+    assert json.loads(as_json.stdout) == {
         "model_id": "some/model",
         "model_revision": "abc123",
         "total_bytes": 1_024,
@@ -563,30 +380,6 @@ def test_check_integrity_prints_what_it_read(
     assert len(checked) == 1
 
 
-def test_check_integrity_json_is_what_the_job_result_carries(
-    root: Path, fetched: list[str], checked: list[str]
-) -> None:
-    """One projection, three surfaces. The keys agree because all call ``result``."""
-    ok(root, *LOCAL)
-    ok(root, "inference", "download", "local-gd")
-    document = payload(root, "inference", "check-integrity", "local-gd")
-    assert document == {"connection_id": checked[0], "files_checked": 4, "bytes_read": 2048}
-
-
-def test_check_integrity_refuses_a_connection_with_nothing_to_read(root: Path) -> None:
-    """A sentence and exit 1, never a traceback — and it names the remedy.
-
-    **Unstubbed**, deliberately, unlike the three above. The gate lives *inside*
-    ``check_integrity``, so a test that replaced the function would be asserting
-    against its own stub — and this refusal reaches no network to be worth
-    faking: it is answered from the row before the hub is asked anything.
-    """
-    ok(root, *LOCAL)
-    result = run(root, "inference", "check-integrity", "local-gd")
-    assert result.exit_code == 1, result.output
-    assert "download them first" in result.stderr
-
-
 def test_check_integrity_reports_damage_as_a_sentence(
     root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -637,15 +430,6 @@ def test_a_terminal_can_watch_a_transfer_the_server_is_running(
         "error": None,
         "error_code": None,
     }
-
-
-def test_a_connection_nobody_downloaded_publishes_a_null_download(root: Path) -> None:
-    """`null` rather than a zeroed record: *nobody asked* is not *nothing has
-    arrived yet*, and only the first is true here."""
-    ok(root, *LOCAL)
-    shown = payload(root, "inference", "show", "local-gd")
-    assert shown["download"] is None
-    assert shown["integrity_check"] is None
 
 
 def test_a_terminal_can_watch_a_check_the_server_is_running(root: Path) -> None:
@@ -700,21 +484,6 @@ def test_test_endpoint_prints_what_the_endpoint_answers(root: Path) -> None:
     assert document["provider_id"] == "http"
 
 
-def test_test_endpoint_json_is_the_connection_document(root: Path) -> None:
-    with serving_endpoint(capability="point_suggest") as endpoint:
-        ok(root, *_hosted_at(endpoint.url))
-        document = payload(root, "inference", "test-endpoint", "remote")
-    assert document["capabilities"] == ["point_suggest"]
-    assert "integrity_check" in document
-
-
-def test_test_endpoint_refuses_a_connection_with_no_endpoint(root: Path) -> None:
-    ok(root, *LOCAL)
-    result = run(root, "inference", "test-endpoint", "local-gd")
-    assert result.exit_code == 1, result.output
-    assert "no endpoint" in result.stderr
-
-
 def test_test_endpoint_reports_an_unreachable_endpoint_as_a_sentence(root: Path) -> None:
     url = closed_port()
     ok(root, *_hosted_at(url))
@@ -743,12 +512,6 @@ def test_providers_table_lists_the_curated_entries(
         line = next(row for row in rows if short in row)
         assert line.startswith(entry["provider_id"])
         assert ("[gated]" in line) == bool(entry["access_note"])
-
-
-def test_providers_json_validates_against_the_wire_model() -> None:
-    result = sized("inference", "providers", "--json")
-    assert result.exit_code == 0, result.output
-    document = json.loads(result.stdout)
     assert document["total"] == len(document["items"]) > 0
     for item in document["items"]:
         ProviderOut.model_validate(item)

@@ -24,7 +24,7 @@ import csv
 import json
 import xml.etree.ElementTree as ElementTree
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -367,11 +367,18 @@ def _count(counter: Callable[[Path], Counter[str]], dest: Path) -> Counter[str]:
     return counter(dest) if dest.exists() else Counter()
 
 
-@pytest.fixture
-def labelled(tmp_path: Path) -> Fixture:
-    fixture = Fixture(tmp_path)
+@pytest.fixture(scope="module")
+def labelled(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Fixture]:
+    fixture = Fixture(tmp_path_factory.mktemp("labelled"))
     fixture.label(DRAWING)
-    return fixture
+    yield fixture
+    fixture.close()
+
+
+@pytest.fixture(scope="module")
+def drawn(labelled: Fixture) -> tuple[Fixture, UUID]:
+    """``DRAWING`` published once; an export only reads it."""
+    return labelled, labelled.publish()
 
 
 # --- the guard ----------------------------------------------------------------
@@ -390,37 +397,40 @@ def test_every_installed_exporter_is_accounted_for() -> None:
     )
 
 
-def test_a_non_writing_exporter_really_writes_nothing(tmp_path: Path, labelled: Fixture) -> None:
+def test_a_non_writing_exporter_really_writes_nothing(
+    tmp_path: Path, drawn: tuple[Fixture, UUID]
+) -> None:
     """The exemption above, checked rather than trusted."""
-    release_id = labelled.publish()
+    fixture, release_id = drawn
     for name in NON_WRITING:
         dest = tmp_path / f"out-{name}"
-        _export(labelled, release_id, _installed()[name], dest)
+        _export(fixture, release_id, _installed()[name], dest)
         # The kernel's own report is the one file in there, and it is written
         # after the plugin runs.
         assert [path.name for path in dest.iterdir()] == ["visionset-export-report.json"]
-    labelled.close()
 
 
 @pytest.mark.parametrize("format_name", STATIC)
 def test_the_report_agrees_with_what_the_format_wrote(
-    tmp_path: Path, labelled: Fixture, format_name: str
+    tmp_path: Path, drawn: tuple[Fixture, UUID], format_name: str
 ) -> None:
     """Report versus artifact, per class, for every writing format.
 
-    Three claims, each read off the bytes:
+    Each claim is read off the bytes:
 
     - a **dropped** class contributes nothing to the output;
     - a **degraded** class contributes every one of its annotations, because it
       is converted rather than removed — this is exactly the row YOLO and VOC
       used to write while the report called it excluded;
-    - a **supported** class contributes every one of its annotations too.
+    - a **supported** class contributes every one of its annotations too;
+    - the number a caller consents to losing is everything the release held,
+      minus everything on disk;
+    - a written class's reason does not deny being written.
     """
-    release_id = labelled.publish()
+    fixture, release_id = drawn
     dest = tmp_path / f"out-{format_name}"
-    report = _export(labelled, release_id, _installed()[format_name], dest)
+    report = _export(fixture, release_id, _installed()[format_name], dest)
     written = _count(COUNTERS[format_name], dest)
-    labelled.close()
 
     for declared in report.classes:
         expected = 0 if declared.status is ClassExportStatus.DROPPED else declared.annotations
@@ -429,123 +439,43 @@ def test_the_report_agrees_with_what_the_format_wrote(
             f"with {declared.annotations} annotation(s), and wrote "
             f"{written[declared.label_class]}"
         )
-    # Nothing appeared under a name the report never mentioned.
-    assert set(written) <= {one.label_class for one in report.classes}
-
-
-@pytest.mark.parametrize("format_name", STATIC)
-def test_excluded_annotations_is_exactly_what_is_missing_from_the_output(
-    tmp_path: Path, labelled: Fixture, format_name: str
-) -> None:
-    """The count, checked rather than restated.
-
-    The number a caller consents to losing is checked against the arithmetic of
-    the artifact: everything the release held, minus everything on disk. A
-    two-valued model answers 3 here where the subtraction gives 1.
-    """
-    release_id = labelled.publish()
-    dest = tmp_path / f"out-{format_name}"
-    report = _export(labelled, release_id, _installed()[format_name], dest)
-    written = _count(COUNTERS[format_name], dest)
-    held = sum(one.annotations for one in report.classes)
-    labelled.close()
-
-    assert report.excluded_annotations == held - sum(written.values())
-
-
-@pytest.mark.parametrize("format_name", STATIC)
-def test_a_reason_says_what_actually_happens_to_that_class(
-    tmp_path: Path, labelled: Fixture, format_name: str
-) -> None:
-    """A written class's reason must not deny being written."""
-    release_id = labelled.publish()
-    report = _export(labelled, release_id, _installed()[format_name], tmp_path / "out")
-    labelled.close()
-
-    for declared in report.classes:
         if declared.status is ClassExportStatus.SUPPORTED:
             assert declared.reason is None
             continue
         assert declared.reason is not None
         if declared.status is ClassExportStatus.DEGRADED:
-            # It is written, so nothing here may say it cannot be.
             assert "cannot" not in declared.reason
             assert "lost" in declared.reason
         else:
             assert "drops it" in declared.reason
+    # Nothing appeared under a name the report never mentioned.
+    assert set(written) <= {one.label_class for one in report.classes}
+    held = sum(one.annotations for one in report.classes)
+    assert report.excluded_annotations == held - sum(written.values())
 
 
-# --- the two formats the defect was found in ----------------------------------
-
-
-def test_yolov5_yaml_reports_the_polygon_it_writes_as_degraded_not_excluded(
-    tmp_path: Path, labelled: Fixture
+def test_a_flattened_polygon_is_degraded_and_only_what_is_not_written_is_excluded(
+    tmp_path: Path, drawn: tuple[Fixture, UUID]
 ) -> None:
-    """The reproduction, in the numbers a two-valued model disagrees about."""
-    release_id = labelled.publish()
-    dest = tmp_path / "out"
-    report = _export(labelled, release_id, _installed()["yolov5-yaml"], dest)
-    written = _yolo_counts(dest)
-    labelled.close()
-
-    # Three boxes and two polygons reach the label files; only the tag does not.
-    assert written == Counter({"sign": 3, "lane": 2})
-    assert (report.excluded_annotations, report.degraded_annotations) == (1, 2)
-    assert [one.label_class for one in report.excluded] == ["weather"]
-    assert [one.label_class for one in report.degraded] == ["lane"]
-    # Still not compatible, and still asking for consent: a polygon flattened to
-    # a box has lost its shape. Only the accounting moved.
-    assert not report.compatible
-
-
-def test_voc_reports_the_polygon_it_writes_as_degraded_not_excluded(
-    tmp_path: Path, labelled: Fixture
-) -> None:
-    release_id = labelled.publish()
-    dest = tmp_path / "out"
-    report = _export(labelled, release_id, _installed()["voc"], dest)
-    written = _voc_counts(dest)
-    labelled.close()
-
-    assert written == Counter({"sign": 3, "lane": 2})
-    assert (report.excluded_annotations, report.degraded_annotations) == (1, 2)
-    assert not report.compatible
-
-
-def test_coco_is_unchanged_because_it_reduces_nothing(tmp_path: Path, labelled: Fixture) -> None:
-    """COCO writes a polygon as a polygon, so it degrades nothing."""
-    release_id = labelled.publish()
-    dest = tmp_path / "out"
-    report = _export(labelled, release_id, _installed()["coco"], dest)
-    written = _coco_counts(dest)
-    labelled.close()
-
-    assert written == Counter({"sign": 3, "lane": 2})
-    assert (report.excluded_annotations, report.degraded_annotations) == (1, 0)
-    assert report.degraded == ()
-    assert [one.label_class for one in report.excluded] == ["weather"]
-
-
-def test_classification_writes_the_tag_and_reports_everything_else_dropped(
-    tmp_path: Path, labelled: Fixture
-) -> None:
-    """The mirror image of the three formats above.
-
-    ``DRAWING`` holds three boxes, two polygons and one tag. Every other
-    installed format writes the boxes and drops the tag; this one writes the tag
-    and drops the rest, which is what makes the pair of assertions worth having
-    in the same file.
-    """
-    release_id = labelled.publish()
-    dest = tmp_path / "out"
-    report = _export(labelled, release_id, _installed()["classification"], dest)
-    written = _classification_counts(dest)
-    labelled.close()
-
-    assert written == Counter({"weather": 1})
-    assert (report.excluded_annotations, report.degraded_annotations) == (5, 0)
-    assert sorted(one.label_class for one in report.excluded) == ["lane", "sign"]
-    assert not report.compatible
+    """The verdicts pinned: YOLO and VOC reduce the polygons, COCO keeps them, and
+    ``classification`` is the mirror image, writing the tag and dropping the rest."""
+    fixture, release_id = drawn
+    located = Counter({"sign": 3, "lane": 2})
+    expected = {
+        "yolov5-yaml": (located, ["weather"], ["lane"], 1, 2),
+        "voc": (located, ["weather"], ["lane"], 1, 2),
+        "coco": (located, ["weather"], [], 1, 0),
+        "classification": (Counter({"weather": 1}), ["lane", "sign"], [], 5, 0),
+    }
+    for name, (rows, excluded, degraded, excluded_count, degraded_count) in expected.items():
+        dest = tmp_path / name
+        report = _export(fixture, release_id, _installed()[name], dest)
+        assert COUNTERS[name](dest) == rows, name
+        assert sorted(one.label_class for one in report.excluded) == excluded, name
+        assert [one.label_class for one in report.degraded] == degraded, name
+        assert report.excluded_annotations == excluded_count, name
+        assert report.degraded_annotations == degraded_count, name
+        assert not report.compatible, name
 
 
 # --- the lane family ----------------------------------------------------------
@@ -638,28 +568,31 @@ LANE_COUNTERS: dict[str, Callable[[Path], int]] = {
 }
 
 
-@pytest.fixture
-def laned(tmp_path: Path) -> Fixture:
-    fixture = Fixture(tmp_path, classes=LANE_CLASSES)
+@pytest.fixture(scope="module")
+def laned(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    fixture = Fixture(tmp_path_factory.mktemp("laned"), classes=LANE_CLASSES)
     fixture.label(LANE_DRAWING)
-    return fixture
+    yield fixture, fixture.publish()
+    fixture.close()
 
 
 @pytest.mark.parametrize("format_name", sorted(LANE_COUNTERS))
 def test_a_lane_format_writes_exactly_the_lanes_it_did_not_call_dropped(
-    tmp_path: Path, laned: Fixture, format_name: str
+    tmp_path: Path, laned: tuple[Fixture, UUID], format_name: str
 ) -> None:
     """Report versus artifact for the class-blind formats.
 
     The three lanes in ``LANE_DRAWING`` are the only thing any of these can hold,
     so this is also the assertion that a lane format does **not** quietly write a
     box or a tag it declared dropped.
+
+    TuSimple writes X-at-each-row and not the vertices it was given, so its lanes
+    are ``DEGRADED``; the other four write the vertices. Every one is ``lossy``.
     """
-    release_id = laned.publish()
+    fixture, release_id = laned
     dest = tmp_path / f"out-{format_name}"
-    report = _export(laned, release_id, _installed()[format_name], dest)
+    report = _export(fixture, release_id, _installed()[format_name], dest)
     written = LANE_COUNTERS[format_name](dest)
-    laned.close()
 
     kept = sum(
         one.annotations for one in report.classes if one.status is not ClassExportStatus.DROPPED
@@ -667,65 +600,36 @@ def test_a_lane_format_writes_exactly_the_lanes_it_did_not_call_dropped(
     assert written == kept == 3
     assert report.excluded_annotations == 3  # two boxes and a tag
     assert sorted(one.label_class for one in report.excluded) == ["sign", "weather"]
-
-
-def test_tusimple_calls_the_lane_it_resamples_degraded_and_the_others_do_not(
-    tmp_path: Path, laned: Fixture
-) -> None:
-    """The one geometry declaration that differs across the five, asserted as such.
-
-    TuSimple writes X-at-each-row and not the vertices it was given, so its lanes
-    are ``DEGRADED``; the other four write the vertices, so theirs are
-    ``SUPPORTED``. Every one of the five is still ``lossy`` — which is a different
-    question, and the reason both fields exist.
-    """
-    release_id = laned.publish()
-    reports = {
-        name: _export(laned, release_id, _installed()[name], tmp_path / f"out-{name}")
-        for name in sorted(LANE_COUNTERS)
-    }
-    laned.close()
-
-    for name, report in reports.items():
-        (lane,) = [one for one in report.classes if one.label_class == "centerline"]
-        expected = ClassExportStatus.DEGRADED if name == "tusimple" else ClassExportStatus.SUPPORTED
-        assert lane.status is expected, f"{name} declares centerline {lane.status.value}"
-        assert not report.compatible  # a box and a tag are still dropped
-        assert _installed()[name].lossy
-
-
-@pytest.mark.parametrize("format_name", ["ultralytics", "yolov5-yaml", "darknet", "coco", "voc"])
-def test_the_general_formats_declare_polyline_truthfully(
-    tmp_path: Path, laned: Fixture, format_name: str
-) -> None:
-    """What the YOLO dialects, COCO and VOC can genuinely do with an open path.
-
-    The answer, verified against the bytes rather than assumed: **nothing**, and
-    all three already said so. YOLO and VOC are box formats and reduce a *polygon*
-    to its bounds, which is defensible because a polygon encloses an area a box
-    can approximate; an open path encloses nothing, so a box drawn round it is an
-    invention rather than a reduction. COCO's ``segmentation`` is a closed ring
-    and it has no open-path primitive at all.
-
-    So ``polyline`` is in neither ``supported_geometries`` nor
-    ``degraded_geometries`` for the three, the report calls the class dropped, and
-    the label files contain no trace of it. Nothing changed in those exporters —
-    this test is the verification the issue asked for.
-    """
-    release_id = laned.publish()
-    dest = tmp_path / f"out-{format_name}"
-    report = _export(laned, release_id, _installed()[format_name], dest)
-    written = _count(COUNTERS[format_name], dest)
-    laned.close()
-
-    plugin = _installed()[format_name]
-    assert GeometryType.POLYLINE not in plugin.supported_geometries
-    assert GeometryType.POLYLINE not in plugin.degraded_geometries
-
     (lane,) = [one for one in report.classes if one.label_class == "centerline"]
-    assert lane.status is ClassExportStatus.DROPPED
-    assert lane.annotations == 3
-    assert written["centerline"] == 0
+    assert lane.status is (
+        ClassExportStatus.DEGRADED if format_name == "tusimple" else ClassExportStatus.SUPPORTED
+    )
+    assert not report.compatible
+    assert _installed()[format_name].lossy
+
+
+def test_the_general_formats_declare_polyline_truthfully(
+    tmp_path: Path, laned: tuple[Fixture, UUID]
+) -> None:
+    """What the YOLO dialects, COCO and VOC can do with an open path: nothing.
+
+    A box round an open path is an invention rather than a reduction, and COCO's
+    ``segmentation`` is a closed ring. So the report calls the class dropped and
+    the label files contain no trace of it.
+    """
+    fixture, release_id = laned
+    for format_name in ("ultralytics", "yolov5-yaml", "darknet", "coco", "voc"):
+        plugin = _installed()[format_name]
+        dest = tmp_path / f"out-{format_name}"
+        report = _export(fixture, release_id, plugin, dest)
+        written = _count(COUNTERS[format_name], dest)
+
+        assert GeometryType.POLYLINE not in plugin.supported_geometries, format_name
+        assert GeometryType.POLYLINE not in plugin.degraded_geometries, format_name
+        (lane,) = [one for one in report.classes if one.label_class == "centerline"]
+        assert lane.status is ClassExportStatus.DROPPED, format_name
+        assert lane.annotations == 3, format_name
+        assert written["centerline"] == 0, format_name
 
 
 # --- one class, two shapes ----------------------------------------------------
@@ -741,21 +645,22 @@ MIXED_DRAWING: dict[int, list[Annotation]] = {
 }
 
 
-@pytest.fixture
-def mixed(tmp_path: Path) -> Fixture:
-    fixture = Fixture(tmp_path, classes=MIXED_CLASSES)
+@pytest.fixture(scope="module")
+def mixed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    fixture = Fixture(tmp_path_factory.mktemp("mixed"), classes=MIXED_CLASSES)
     fixture.label(
         {
             position: [one.model_copy(update={"label_class": "sign"}) for one in drawn]
             for position, drawn in MIXED_DRAWING.items()
         }
     )
-    return fixture
+    yield fixture, fixture.publish()
+    fixture.close()
 
 
 @pytest.mark.parametrize("format_name", STATIC)
 def test_a_class_labelled_two_ways_gets_a_report_row_for_each(
-    tmp_path: Path, mixed: Fixture, format_name: str
+    tmp_path: Path, mixed: tuple[Fixture, UUID], format_name: str
 ) -> None:
     """The defect a per-class report cannot express, and the reason it is per shape.
 
@@ -764,15 +669,13 @@ def test_a_class_labelled_two_ways_gets_a_report_row_for_each(
     shape. A report with one row per class could carry only one of those verdicts,
     and would describe half its own output wrongly whichever it picked.
 
-    The counts are read off the artifact, like every other test in this file: the
-    rows a format wrote under the class name must equal the sum of the rows it did
-    not report as dropped.
+    The rows a format wrote under the class name, read off the artifact, must
+    equal the sum of the rows it did not report as dropped.
     """
-    release_id = mixed.publish()
+    fixture, release_id = mixed
     dest = tmp_path / f"out-{format_name}"
-    report = _export(mixed, release_id, _installed()[format_name], dest)
+    report = _export(fixture, release_id, _installed()[format_name], dest)
     written = _count(COUNTERS[format_name], dest)
-    mixed.close()
 
     rows = [one for one in report.classes if one.label_class == "sign"]
     assert {one.geometry for one in rows} == {GeometryType.BBOX, GeometryType.POLYGON}
@@ -783,32 +686,15 @@ def test_a_class_labelled_two_ways_gets_a_report_row_for_each(
         f"{format_name} reports {[(one.geometry.value, one.status.value) for one in rows]} "
         f"and wrote {written['sign']} row(s)"
     )
-
-
-def test_yolov5_yaml_splits_one_mixed_class_into_a_whole_half_and_a_degraded_half(
-    tmp_path: Path, mixed: Fixture
-) -> None:
-    """The verdicts themselves, named — the parametrized test above only compares counts.
-
-    Written against ``yolov5-yaml`` specifically because it is the format whose
-    two answers differ: ``supported_geometries`` is ``{bbox}`` and
-    ``degraded_geometries`` is ``{polygon}``, so one class produces one of each.
-    COCO carries both and would make the assertion vacuous.
-    """
-    release_id = mixed.publish()
-    report = _export(mixed, release_id, _installed()["yolov5-yaml"], tmp_path / "out")
-    mixed.close()
-
-    verdicts = {one.geometry: one.status for one in report.classes if one.label_class == "sign"}
-    assert verdicts == {
-        GeometryType.BBOX: ClassExportStatus.SUPPORTED,
-        GeometryType.POLYGON: ClassExportStatus.DEGRADED,
-    }
-    # Nothing is lost, so consent is still asked for — a degraded export is not a
-    # compatible one, which is the call `_compatibility` already made.
-    assert report.excluded_annotations == 0
-    assert report.degraded_annotations == 1
-    assert report.compatible is False
+    if format_name == "yolov5-yaml":
+        assert {one.geometry: one.status for one in rows} == {
+            GeometryType.BBOX: ClassExportStatus.SUPPORTED,
+            GeometryType.POLYGON: ClassExportStatus.DEGRADED,
+        }
+        # Nothing is lost, and a degraded export is still not a compatible one.
+        assert report.excluded_annotations == 0
+        assert report.degraded_annotations == 1
+        assert report.compatible is False
 
 
 # --- the task-switching dialect ----------------------------------------------
@@ -898,14 +784,14 @@ def test_ultralytics_classify_export_agrees_with_its_report(tmp_path: Path) -> N
 
 
 def test_ultralytics_reports_a_tag_beside_a_box_as_dropped(
-    tmp_path: Path, labelled: Fixture
+    tmp_path: Path, drawn: tuple[Fixture, UUID]
 ) -> None:
-    """A tag beside located labels has no layout to land in, and the report says so."""
-    release_id = labelled.publish()
+    """A tag beside located labels has no layout to land in, and the report says so,
+    a target keeping tags included."""
+    fixture, release_id = drawn
     dest = tmp_path / "out"
-    report = _export(labelled, release_id, _installed()["ultralytics"], dest)
+    report = _export(fixture, release_id, _installed()["ultralytics"], dest)
     written = _yolo_counts(dest)
-    labelled.close()
 
     assert written == Counter({"sign": 3, "lane": 2})
     (tag,) = [one for one in report.classes if one.label_class == "weather"]
@@ -914,15 +800,9 @@ def test_ultralytics_reports_a_tag_beside_a_box_as_dropped(
     assert not report.compatible
     _assert_agrees(report, written)
 
-
-def test_a_target_keeping_tags_reports_the_same_drop(tmp_path: Path, labelled: Fixture) -> None:
-    installed = _installed()
-    plugin, target = resolve_target(installed, "yolo11")
-    release_id = labelled.publish()
-    report = labelled.releases.check_export(release_id, plugin, target=target)
-    labelled.close()
-
-    (tag,) = [one for one in report.classes if one.label_class == "weather"]
+    plugin, target = resolve_target(_installed(), "yolo11")
+    by_target = fixture.releases.check_export(release_id, plugin, target=target)
+    (tag,) = [one for one in by_target.classes if one.label_class == "weather"]
     assert tag.status is ClassExportStatus.DROPPED
 
 
@@ -984,7 +864,7 @@ def test_written_files_are_source_plus_augmented_per_fold(
     )
     from visionset.preprocessing.registry import drivers
 
-    release_id = labelled.publish(split=SplitRecipe(train=0.6, val=0.2, test=0.2, seed=3))
+    release_id = labelled.publish("split", split=SplitRecipe(train=0.6, val=0.2, test=0.2, seed=3))
     folds = labelled.releases.assignment(release_id)
     recipe = RecipeSpec(
         target="yolo11",
@@ -1005,7 +885,6 @@ def test_written_files_are_source_plus_augmented_per_fold(
         recipe_name="flip",
         drivers=drivers(),
     )
-    labelled.close()
 
     per_fold = {"train": len(folds.train), "val": len(folds.val), "test": len(folds.test)}
     assert result.source_file_count == sum(per_fold.values()) == 3

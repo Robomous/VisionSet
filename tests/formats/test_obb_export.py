@@ -9,8 +9,9 @@ calling it dropped writes none of them.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tests.fixtures.exporting import export_or_refused
@@ -68,17 +69,19 @@ WRITING_NO_LABEL = frozenset(
 )
 
 
-@pytest.fixture
-def labelled(tmp_path: Path) -> Fixture:
-    fixture = Fixture(tmp_path, classes=(*CLASSES, SHIP))
+@pytest.fixture(scope="module")
+def released(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    fixture = Fixture(tmp_path_factory.mktemp("released"), classes=(*CLASSES, SHIP))
     fixture.label({0: [_box(x=8, y=6, width=20, height=22), _ship()], 1: [_ship()]})
-    return fixture
+    yield fixture, fixture.publish()
+    fixture.close()
 
 
-def test_the_release_holding_a_rotated_box_is_a_version_8_manifest(labelled: Fixture) -> None:
-    release_id = labelled.publish()
-    manifest = labelled.releases.manifest(release_id)
-    labelled.close()
+def test_the_release_holding_a_rotated_box_is_a_version_8_manifest(
+    released: tuple[Fixture, UUID],
+) -> None:
+    fixture, release_id = released
+    manifest = fixture.releases.manifest(release_id)
 
     assert manifest.manifest_version == OBB_MANIFEST_VERSION
     held = [one.geometry for asset in manifest.assets for one in asset.annotations]
@@ -104,14 +107,13 @@ def test_every_writing_exporter_is_covered() -> None:
 
 @pytest.mark.parametrize("format_name", sorted(COUNTERS))
 def test_the_report_agrees_with_what_was_written(
-    tmp_path: Path, labelled: Fixture, format_name: str
+    tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
 ) -> None:
-    release_id = labelled.publish()
+    fixture, release_id = released
     dest = tmp_path / f"out-{format_name}"
-    report = export_or_refused(labelled.releases, release_id, exporters()[format_name], dest)
+    report = export_or_refused(fixture.releases, release_id, exporters()[format_name], dest)
     written = COUNTERS[format_name](dest) if dest.exists() else Counter()
     assert dest.exists() is (format_name not in WRITING_NO_LABEL)
-    labelled.close()
 
     (ship,) = [one for one in report.classes if one.label_class == "ship"]
     assert ship.annotations == 2
@@ -136,11 +138,10 @@ def test_the_report_agrees_with_what_was_written(
     assert report.excluded_annotations + report.degraded_annotations >= 2
 
 
-def test_darknet_writes_the_enclosing_box(tmp_path: Path, labelled: Fixture) -> None:
-    release_id = labelled.publish()
+def test_darknet_writes_the_enclosing_box(tmp_path: Path, released: tuple[Fixture, UUID]) -> None:
+    fixture, release_id = released
     dest = tmp_path / "out"
-    labelled.releases.export(release_id, exporters()["darknet"], dest, allow_lossy=True)
-    labelled.close()
+    fixture.releases.export(release_id, exporters()["darknet"], dest, allow_lossy=True)
 
     names = (dest / "obj.names").read_text(encoding="utf-8").splitlines()
     ship_index = names.index("ship")

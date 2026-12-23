@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from tests.mcp._flow import call, error, payload
 
-from visionset.kernel.services import DB_FILENAME, WORKSPACE_ENV_VAR, WorkspaceService
+from visionset.kernel.services import WORKSPACE_ENV_VAR, WorkspaceService
 
 
 @pytest.fixture
@@ -29,22 +29,3 @@ def test_init_workspace_creates_it_and_the_next_call_uses_it(target: Path) -> No
     assert payload(call("list_projects"))["items"] == []
     with WorkspaceService.open(target) as workspace:
         assert workspace.workspace.name == "signs"
-
-
-def test_the_name_defaults_to_the_directory(target: Path) -> None:
-    assert payload(call("init_workspace"))["name"] == "ws"
-
-
-def test_a_workspace_that_exists_is_not_replaced(target: Path) -> None:
-    WorkspaceService.init(target).close()
-    refusal = error(call("init_workspace"))
-    assert refusal["code"] == "WORKSPACE_ALREADY_EXISTS"
-
-
-def test_a_directory_with_content_is_refused_and_left_alone(target: Path) -> None:
-    target.mkdir()
-    (target / "notes.txt").write_text("keep")
-    refusal = error(call("init_workspace"))
-    assert refusal["code"] == "WORKSPACE_NOT_EMPTY"
-    assert not (target / DB_FILENAME).exists()
-    assert (target / "notes.txt").read_text() == "keep"

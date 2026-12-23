@@ -86,8 +86,13 @@ def mixed_release(client: TestClient, runner: InlineDispatcher, tmp_path: Path) 
 # --- publishing ---------------------------------------------------------------
 
 
-def test_publishing_freezes_the_trunk_and_answers_201(client: TestClient, dataset: str) -> None:
-    response = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"})
+def test_publishing_freezes_the_trunk_and_lists_oldest_first(
+    client: TestClient, dataset: str
+) -> None:
+    target = f"/datasets/{dataset}/releases"
+    assert client.get(target).json() == {"items": [], "total": 0}
+
+    response = client.post(target, json={"tag": "v1"})
 
     assert response.status_code == 201
     body = response.json()
@@ -100,27 +105,40 @@ def test_publishing_freezes_the_trunk_and_answers_201(client: TestClient, datase
     assert len(body["manifest_hash"]) == 64
     assert body["created_at"]
     assert body["visionset_version"]
+    assert client.get(f"/releases/{body['id']}").json()["id"] == body["id"]
+
+    # A tag is an identifier: taken once, and case-sensitive.
+    taken = client.post(target, json={"tag": "v1"})
+    assert taken.status_code == 409
+    assert taken.json()["code"] == "RELEASE_TAG_TAKEN"
+    assert client.post(target, json={"tag": "V1"}).status_code == 201
+    listed = client.get(target).json()
+    assert listed["total"] == 2
+    assert [release["tag"] for release in listed["items"]] == ["v1", "V1"]
 
 
-def test_a_split_recipe_comes_back_on_the_release(client: TestClient, dataset: str) -> None:
-    body = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE}).json()
-
-    assert body["split"] == {**RECIPE, "group_by": None, "block_size": None}
-
-
-def test_a_sequence_recipe_needs_a_block_size_and_stills_are_refused(
+def test_a_release_request_that_cannot_be_published_is_refused_and_stores_nothing(
     client: TestClient, dataset: str
 ) -> None:
+    """The trap: a pydantic error from a route body reaches the catch-all as a 500."""
+    target = f"/datasets/{dataset}/releases"
     sequenced = {**RECIPE, "group_by": "sequence"}
-    missing = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1", "split": sequenced})
-    assert missing.status_code == 422
+    for body, code in (
+        ({"tag": "v1", "split": {"train": 0.5, "val": 0.2, "test": 0.2}}, "VALIDATION_ERROR"),
+        ({"tag": "v1", "split": {"train": 1.5, "val": -0.5, "test": 0.0}}, "VALIDATION_ERROR"),
+        ({"tag": "v1", "split": {**RECIPE, "group_by": "scene"}}, "VALIDATION_ERROR"),
+        ({"tag": "v1", "split": sequenced}, "VALIDATION_ERROR"),
+        ({"tag": "v1", "notes": "hi"}, "VALIDATION_ERROR"),
+        ({"tag": "   "}, "INVALID_NAME"),
+    ):
+        response = client.post(target, json=body)
+        assert response.status_code == 422, body
+        assert response.json()["code"] == code
 
-    refused = client.post(
-        f"/datasets/{dataset}/releases",
-        json={"tag": "v1", "split": {**sequenced, "block_size": 5}},
-    )
-    assert refused.status_code == 409
-    assert refused.json()["code"] == "SEQUENCE_SPLIT_REFUSED"
+    stills = client.post(target, json={"tag": "v1", "split": {**sequenced, "block_size": 5}})
+    assert stills.status_code == 409
+    assert stills.json()["code"] == "SEQUENCE_SPLIT_REFUSED"
+    assert client.get(target).json() == {"items": [], "total": 0}
 
 
 def test_a_grouped_recipe_comes_back_and_cuts_unlabelled_assets_per_asset(
@@ -139,74 +157,14 @@ def test_a_grouped_recipe_comes_back_and_cuts_unlabelled_assets_per_asset(
     assert folds[0] == folds[1]
 
 
-def test_an_unknown_grouping_is_422(client: TestClient, dataset: str) -> None:
-    response = client.post(
-        f"/datasets/{dataset}/releases",
-        json={"tag": "v1", "split": {**RECIPE, "group_by": "scene"}},
-    )
-
-    assert response.status_code == 422
-
-
-def test_fractions_that_do_not_add_up_are_422_and_not_500(client: TestClient, dataset: str) -> None:
-    """The trap: a pydantic error from a route body reaches the catch-all as a 500."""
-    response = client.post(
-        f"/datasets/{dataset}/releases",
-        json={"tag": "v1", "split": {"train": 0.5, "val": 0.2, "test": 0.2}},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_a_fraction_outside_zero_to_one_is_422(client: TestClient, dataset: str) -> None:
-    response = client.post(
-        f"/datasets/{dataset}/releases",
-        json={"tag": "v1", "split": {"train": 1.5, "val": -0.5, "test": 0.0}},
-    )
-
-    assert response.status_code == 422
-
-
-def test_a_blank_tag_is_the_kernels_own_refusal(client: TestClient, dataset: str) -> None:
-    response = client.post(f"/datasets/{dataset}/releases", json={"tag": "   "})
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "INVALID_NAME"
-
-
-def test_an_unknown_field_in_the_body_is_refused(client: TestClient, dataset: str) -> None:
-    response = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1", "notes": "hi"})
-
-    assert response.status_code == 422
-
-
-def test_reusing_a_tag_within_one_dataset_is_409(client: TestClient, dataset: str) -> None:
-    client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"})
-
-    response = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"})
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "RELEASE_TAG_TAKEN"
-
-
-def test_tags_are_case_sensitive_because_a_tag_is_an_identifier(
-    client: TestClient, dataset: str
-) -> None:
-    client.post(f"/datasets/{dataset}/releases", json={"tag": "v1.0"})
-
-    assert client.post(f"/datasets/{dataset}/releases", json={"tag": "V1.0"}).status_code == 201
-
-
-def test_publishing_an_empty_trunk_is_409(client: TestClient, tmp_path: Path) -> None:
-    from tests.server._flow import project_with_schema
-
+def test_publishing_an_empty_trunk_is_409_and_an_unknown_one_404(client: TestClient) -> None:
     dataset_id = dataset_of(client, project_with_schema(client, name="empty"))
 
-    response = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "v1"})
+    empty = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "v1"})
+    unknown = client.post(f"/datasets/{uuid4()}/releases", json={"tag": "v1"})
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "EMPTY_RELEASE"
+    assert (empty.status_code, empty.json()["code"]) == (409, "EMPTY_RELEASE")
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "DATASET_NOT_FOUND")
 
 
 def test_release_publication_reports_active_schema_content_blockers(
@@ -250,41 +208,7 @@ def test_release_publication_reports_active_schema_content_blockers(
     assert client.get(f"/datasets/{dataset_id}/releases").json() == {"items": [], "total": 0}
 
 
-def test_publishing_from_an_unknown_dataset_is_404(client: TestClient) -> None:
-    response = client.post(f"/datasets/{uuid4()}/releases", json={"tag": "v1"})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "DATASET_NOT_FOUND"
-
-
 # --- reading ------------------------------------------------------------------
-
-
-def test_releases_list_in_the_envelope_oldest_first(client: TestClient, dataset: str) -> None:
-    client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"})
-    client.post(f"/datasets/{dataset}/releases", json={"tag": "v2"})
-
-    body = client.get(f"/datasets/{dataset}/releases").json()
-
-    assert body["total"] == 2
-    assert [release["tag"] for release in body["items"]] == ["v1", "v2"]
-
-
-def test_a_dataset_with_no_releases_answers_with_an_empty_envelope(
-    client: TestClient, dataset: str
-) -> None:
-    assert client.get(f"/datasets/{dataset}/releases").json() == {"items": [], "total": 0}
-
-
-def test_a_release_is_addressable_on_its_own(client: TestClient, release: str) -> None:
-    assert client.get(f"/releases/{release}").json()["id"] == release
-
-
-def test_an_unknown_release_is_404_with_its_own_code(client: TestClient) -> None:
-    response = client.get(f"/releases/{uuid4()}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "RELEASE_NOT_FOUND"
 
 
 # --- the manifest, byte for byte ----------------------------------------------
@@ -300,35 +224,15 @@ def test_the_manifest_download_hashes_to_the_hash_the_release_names(
 
     assert response.status_code == 200
     assert hashlib.sha256(response.content).hexdigest() == manifest_hash
-
-
-def test_the_manifest_is_served_as_json_and_parses(client: TestClient, release: str) -> None:
-    response = client.get(f"/releases/{release}/manifest")
-
+    assert response.headers["etag"] == f'"{manifest_hash}"'
+    assert "immutable" in response.headers["cache-control"]
     assert response.headers["content-type"].startswith("application/json")
     document = response.json()
     assert document["schema_version"] == 1
     assert len(document["assets"]) == 3
-
-
-def test_a_release_published_now_writes_manifest_version_three(
-    client: TestClient, release: str
-) -> None:
-    """The literal, not the constant: reverting the #352 bump must fail here, and so
-    must writing a 2D release at version 4, which only calibrated content needs."""
-    document = client.get(f"/releases/{release}/manifest").json()
+    # The literal, not the constant: reverting the #352 bump must fail here, and so
+    # must writing a 2D release at version 4, which only calibrated content needs.
     assert document["manifest_version"] == 3
-
-
-def test_the_manifest_is_cached_immutably_and_tagged_with_its_own_digest(
-    client: TestClient, release: str
-) -> None:
-    manifest_hash = client.get(f"/releases/{release}").json()["manifest_hash"]
-
-    headers = client.get(f"/releases/{release}/manifest").headers
-
-    assert headers["etag"] == f'"{manifest_hash}"'
-    assert "immutable" in headers["cache-control"]
 
 
 def test_publishing_twice_from_an_unchanged_trunk_downloads_identical_bytes(
@@ -357,96 +261,77 @@ def test_curating_the_trunk_does_not_reach_backwards_into_a_published_release(
     assert client.get(f"/releases/{published['id']}").json()["asset_count"] == 3
 
 
-@pytest.mark.parametrize("suffix", ["manifest", "verify", "assignment", "split-report"])
-def test_an_unknown_release_is_404_on_every_derived_read(client: TestClient, suffix: str) -> None:
-    """The three reads derived from a release all refuse one that is not there."""
-    assert client.get(f"/releases/{uuid4()}/{suffix}").status_code == 404
+def test_an_unknown_release_is_404_on_every_route(client: TestClient) -> None:
+    with_exporters(client.app, WritingExporter())
+    unknown = f"/releases/{uuid4()}"
+    answers = [
+        client.get(unknown),
+        *(
+            client.get(f"{unknown}/{suffix}")
+            for suffix in ("manifest", "verify", "assignment", "split-report")
+        ),
+        client.post(f"{unknown}/export", params={"format": "writing"}),
+    ]
+    for response in answers:
+        assert response.status_code == 404
+        assert response.json()["code"] == "RELEASE_NOT_FOUND"
 
 
 # --- verification -------------------------------------------------------------
 
 
-def test_a_fresh_release_verifies_clean(client: TestClient, release: str) -> None:
-    body = client.get(f"/releases/{release}/verify").json()
-
-    assert body["ok"] is True
-    assert body["manifest_intact"] is True
-    assert body["checked"] == 3
-    assert body["missing"] == []
-    assert body["corrupt"] == []
-    assert body["cache_mismatches"] == []
-
-
-def test_a_deleted_content_blob_is_reported_as_missing(
-    client: TestClient, tmp_path: Path, release: str
-) -> None:
-    document = client.get(f"/releases/{release}/manifest").json()
-    gone = document["assets"][0]["content_hash"]
-    (tmp_path / "ws" / "blobs" / gone[:2] / gone[2:4] / gone).unlink()
-
-    body = client.get(f"/releases/{release}/verify").json()
-
-    assert body["ok"] is False
-    assert body["missing"] == [gone]
-    assert body["corrupt"] == []
-
-
-def test_an_altered_blob_is_reported_as_corrupt_rather_than_missing(
+def test_a_release_verifies_clean_until_its_blobs_are_gone_or_altered(
     client: TestClient, tmp_path: Path, release: str
 ) -> None:
     """Different faults, different remedies, so the two lists are never merged."""
-    document = client.get(f"/releases/{release}/manifest").json()
-    tampered = document["assets"][0]["content_hash"]
-    path = tmp_path / "ws" / "blobs" / tampered[:2] / tampered[2:4] / tampered
-    path.write_bytes(b"not what the hash says")
 
-    body = client.get(f"/releases/{release}/verify").json()
+    def verified() -> dict[str, Any]:
+        body: dict[str, Any] = client.get(f"/releases/{release}/verify").json()
+        return body
 
-    assert body["corrupt"] == [tampered]
-    assert body["missing"] == []
+    def blob(digest: str) -> Path:
+        return tmp_path / "ws" / "blobs" / digest[:2] / digest[2:4] / digest
+
+    fresh = verified()
+    assert fresh["ok"] is True
+    assert fresh["manifest_intact"] is True
+    assert fresh["checked"] == 3
+    assert (fresh["missing"], fresh["corrupt"], fresh["cache_mismatches"]) == ([], [], [])
+
+    assets = client.get(f"/releases/{release}/manifest").json()["assets"]
+    gone, tampered = assets[0]["content_hash"], assets[1]["content_hash"]
+    blob(gone).unlink()
+    missing = verified()
+    assert missing["ok"] is False
+    assert (missing["missing"], missing["corrupt"]) == ([gone], [])
+
+    blob(tampered).write_bytes(b"not what the hash says")
+    both = verified()
+    assert both["ok"] is False
+    assert (both["missing"], both["corrupt"]) == ([gone], [tampered])
 
 
 # --- the split ----------------------------------------------------------------
 
 
-def test_the_assignment_cuts_the_frozen_asset_set_into_folds(
-    client: TestClient, dataset: str
-) -> None:
-    published = client.post(
-        f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE}
-    ).json()
-
-    body = client.get(f"/releases/{published['id']}/assignment").json()
-
-    assert len(body["train"]) + len(body["val"]) + len(body["test"]) == 3
-
-
-def test_the_assignment_is_the_same_answer_every_time(client: TestClient, dataset: str) -> None:
-    published = client.post(
-        f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE}
-    ).json()
-
-    first = client.get(f"/releases/{published['id']}/assignment").json()
-    second = client.get(f"/releases/{published['id']}/assignment").json()
-
-    assert first == second
-
-
-def test_a_release_published_without_a_recipe_has_no_assignment(
+def test_a_release_published_without_a_recipe_has_no_assignment_and_no_split_report(
     client: TestClient, release: str
 ) -> None:
     """Not a defect: no recipe means one undivided set, and inventing folds would lie."""
-    response = client.get(f"/releases/{release}/assignment")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "NO_SPLIT_RECIPE"
+    for suffix in ("assignment", "split-report"):
+        response = client.get(f"/releases/{release}/{suffix}")
+        assert response.status_code == 404
+        assert response.json()["code"] == "NO_SPLIT_RECIPE"
 
 
 def test_the_split_report_counts_every_fold_and_class(client: TestClient, dataset: str) -> None:
     published = client.post(
         f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE}
     ).json()
+    assert published["split"] == {**RECIPE, "group_by": None, "block_size": None}
     folds = client.get(f"/releases/{published['id']}/assignment").json()
+    assert len(folds["train"]) + len(folds["val"]) + len(folds["test"]) == 3
+    assert client.get(f"/releases/{published['id']}/assignment").json() == folds
 
     response = client.get(f"/releases/{published['id']}/split-report")
 
@@ -478,15 +363,6 @@ def test_a_split_report_carries_its_warnings_as_code_and_message(
     assert codes == ["empty_fold", "empty_fold", "no_group_labels"]
     assert all(warning["message"] for warning in body["warnings"])
     assert body["unlabelled_assets"] == 3
-
-
-def test_a_release_published_without_a_recipe_has_no_split_report(
-    client: TestClient, release: str
-) -> None:
-    response = client.get(f"/releases/{release}/split-report")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "NO_SPLIT_RECIPE"
 
 
 # --- export -------------------------------------------------------------------
@@ -521,36 +397,31 @@ def _names_in(payload: bytes) -> set[str]:
 
 
 def test_exporting_streams_back_an_archive_of_what_the_plugin_wrote(
-    client: TestClient, release: str
+    client: TestClient, tmp_path: Path, release: str
 ) -> None:
+    """The output lands under the workspace's own `exports/`, which the handler clears, so
+    a stale file cannot ride along, and the release is only read. The self-target of a
+    format is the format, and consenting to loss changes nothing for a lossless one."""
     with_exporters(client.app, WritingExporter())
+    before = client.get(f"/releases/{release}").json()
+    # …plus the compatibility report, which is attached to every export
+    # output so the answer to "what would this format have dropped" travels
+    # with the bytes and not only with the refusal.
+    written = {"manifest.json", "images/listing.txt", EXPORT_REPORT_FILENAME}
 
     response = exported(client, release, format="writing")
 
     assert response.headers["content-type"] == "application/zip"
-    # …plus the compatibility report, which is attached to every export
-    # output so the answer to "what would this format have dropped" travels
-    # with the bytes and not only with the refusal.
-    assert _names_in(response.content) == {
-        "manifest.json",
-        "images/listing.txt",
-        EXPORT_REPORT_FILENAME,
-    }
+    assert _names_in(response.content) == written
+    landed = tmp_path / "ws" / "exports" / release / "writing"
+    assert (landed / "manifest.json").is_file()
 
-
-def test_an_export_can_be_addressed_to_a_target_instead_of_a_format(
-    client: TestClient, release: str
-) -> None:
-    """The self-target of a format is the format, so this is the same export by another name."""
-    with_exporters(client.app, WritingExporter())
-
-    response = exported(client, release, target="writing")
-
-    assert _names_in(response.content) == {
-        "manifest.json",
-        "images/listing.txt",
-        EXPORT_REPORT_FILENAME,
-    }
+    stale = landed / "left-over.txt"
+    stale.write_text("from an earlier plugin")
+    again = exported(client, release, target="writing", allow_lossy="true")
+    assert _names_in(again.content) == written
+    assert not stale.exists()
+    assert client.get(f"/releases/{release}").json() == before
 
 
 class _UltralyticsNamed(WritingExporter):
@@ -602,16 +473,20 @@ def test_both_target_and_format_is_422_and_so_is_neither(client: TestClient, rel
     assert neither.json()["detail"]["errors"][0]["input"] == {"target": None, "format": None}
 
 
-def test_an_unknown_target_is_404_and_names_what_is_installed(
+def test_an_unknown_target_or_format_is_404_and_names_what_is_installed(
     client: TestClient, release: str
 ) -> None:
     with_exporters(client.app, WritingExporter())
+    export, preview = f"/releases/{release}/export", f"/releases/{release}/export-compatibility"
 
-    response = client.post(f"/releases/{release}/export", params={"target": "yolo99"})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "EXPORT_TARGET_NOT_FOUND"
-    assert "writing" in response.json()["message"]
+    for response, code in (
+        (client.post(export, params={"target": "yolo99"}), "EXPORT_TARGET_NOT_FOUND"),
+        (client.post(export, params={"format": "coco"}), "EXPORT_FORMAT_NOT_FOUND"),
+        (client.get(preview, params={"format": "coco"}), "EXPORT_FORMAT_NOT_FOUND"),
+    ):
+        assert response.status_code == 404
+        assert response.json()["code"] == code
+        assert "writing" in response.json()["message"]
 
 
 def test_a_target_narrows_its_format_and_the_plugin_is_handed_only_what_it_carries(
@@ -634,146 +509,40 @@ def test_a_target_narrows_its_format_and_the_plugin_is_handed_only_what_it_carri
     assert whole.json()["compatible"] is True
     assert whole.json()["target"] is None
 
-    consented = exported(client, release, target="polygon-trainer", allow_lossy="true")
-    with zipfile.ZipFile(io.BytesIO(consented.content)) as archive:
+    consented = client.post(
+        f"/releases/{release}/export",
+        params={"target": "polygon-trainer", "allow_lossy": "true"},
+    )
+    settled = client.get(f"/background-jobs/{consented.json()['id']}").json()
+    assert (settled["result"]["format"], settled["result"]["target"]) == (
+        "targeted",
+        "polygon-trainer",
+    )
+    artifact = client.get(f"/background-jobs/{settled['id']}/artifact")
+    with zipfile.ZipFile(io.BytesIO(artifact.content)) as archive:
         assert archive.read("annotations.txt") == b"1"
         written = json.loads(archive.read(EXPORT_REPORT_FILENAME))
     assert written["target"] == "polygon-trainer"
 
 
-def test_the_job_carries_the_target_and_the_resolved_format(
-    client: TestClient, mixed_release: str
-) -> None:
-    with_exporters(client.app, TargetedExporter())
-
-    launched = client.post(
-        f"/releases/{mixed_release}/export",
-        params={"target": "polygon-trainer", "allow_lossy": "true"},
-    )
-    settled = client.get(f"/background-jobs/{launched.json()['id']}").json()
-
-    assert settled["result"]["format"] == "targeted"
-    assert settled["result"]["target"] == "polygon-trainer"
-
-
-def test_an_unknown_format_is_404_and_names_what_is_installed(
-    client: TestClient, release: str
-) -> None:
-    with_exporters(client.app, WritingExporter())
-
-    response = client.post(f"/releases/{release}/export", params={"format": "coco"})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "EXPORT_FORMAT_NOT_FOUND"
-    assert "writing" in response.json()["message"]
-
-
 def test_a_lossy_format_is_refused_until_the_caller_consents(
-    client: TestClient, release: str
-) -> None:
-    with_exporters(client.app, LossyExporter())
-
-    response = client.post(f"/releases/{release}/export", params={"format": "lossy"})
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "LOSSY_EXPORT_NOT_CONSENTED"
-
-
-def test_the_pre_flight_says_consent_is_required_for_a_declared_lossy_format(
-    client: TestClient, release: str
-) -> None:
-    with_exporters(client.app, LossyExporter())
-
-    body = client.get(
-        f"/releases/{release}/export-compatibility", params={"format": "lossy"}
-    ).json()
-
-    assert body["format_is_lossy"] is True
-    assert body["consent_required"] is True
-    refused = client.post(f"/releases/{release}/export", params={"format": "lossy"})
-    assert refused.json()["code"] == "LOSSY_EXPORT_NOT_CONSENTED"
-
-
-def test_the_lossy_retry_is_the_identical_request_plus_one_parameter(
-    client: TestClient, release: str
+    client: TestClient, tmp_path: Path, release: str
 ) -> None:
     """The gate convention: a 409 retry adds a query parameter and changes nothing else."""
     with_exporters(client.app, LossyExporter())
-    client.post(f"/releases/{release}/export", params={"format": "lossy"})
+    preview = client.get(
+        f"/releases/{release}/export-compatibility", params={"format": "lossy"}
+    ).json()
+    assert preview["format_is_lossy"] is True
+    assert preview["consent_required"] is True
 
-    response = exported(client, release, format="lossy", allow_lossy="true")
-
-    assert _names_in(response.content) == {"boxes-only.txt", EXPORT_REPORT_FILENAME}
-
-
-def test_a_refused_lossy_export_writes_nothing_at_all(
-    client: TestClient, tmp_path: Path, release: str
-) -> None:
-    with_exporters(client.app, LossyExporter())
-
-    client.post(f"/releases/{release}/export", params={"format": "lossy"})
-
+    refused = client.post(f"/releases/{release}/export", params={"format": "lossy"})
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "LOSSY_EXPORT_NOT_CONSENTED"
     assert not (tmp_path / "ws" / "exports").exists()
 
-
-def test_consenting_to_loss_changes_nothing_for_a_lossless_format(
-    client: TestClient, release: str
-) -> None:
-    with_exporters(client.app, WritingExporter())
-
-    permitted = exported(client, release, format="writing", allow_lossy="true")
-    plain = exported(client, release, format="writing")
-
-    assert _names_in(permitted.content) == _names_in(plain.content)
-
-
-def test_the_export_lands_under_the_workspaces_own_exports_directory(
-    client: TestClient, tmp_path: Path, release: str
-) -> None:
-    """A sibling of `uploads/`, and server-owned in the same way."""
-    with_exporters(client.app, WritingExporter())
-
-    exported(client, release, format="writing")
-
-    assert (tmp_path / "ws" / "exports" / release / "writing" / "manifest.json").is_file()
-
-
-def test_re_exporting_describes_the_new_run_and_not_the_old_one(
-    client: TestClient, tmp_path: Path, release: str
-) -> None:
-    """The handler clears the directory it owns, so a stale file cannot ride along."""
-    with_exporters(client.app, WritingExporter())
-    exported(client, release, format="writing")
-    stale = tmp_path / "ws" / "exports" / release / "writing" / "left-over.txt"
-    stale.write_text("from an earlier plugin")
-
-    response = exported(client, release, format="writing")
-
-    assert "left-over.txt" not in _names_in(response.content)
-    assert not stale.exists()
-
-
-def test_exporting_an_unknown_release_is_404(client: TestClient) -> None:
-    with_exporters(client.app, WritingExporter())
-
-    response = client.post(f"/releases/{uuid4()}/export", params={"format": "writing"})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "RELEASE_NOT_FOUND"
-
-
-def test_the_format_parameter_is_required(client: TestClient, release: str) -> None:
-    assert client.post(f"/releases/{release}/export").status_code == 422
-
-
-def test_exporting_leaves_the_release_exactly_as_it_was(client: TestClient, release: str) -> None:
-    """No row, no event, no log entry: an export reads a frozen artifact."""
-    with_exporters(client.app, WritingExporter())
-    before = client.get(f"/releases/{release}").json()
-
-    client.post(f"/releases/{release}/export", params={"format": "writing"})
-
-    assert client.get(f"/releases/{release}").json() == before
+    response = exported(client, release, format="lossy", allow_lossy="true")
+    assert _names_in(response.content) == {"boxes-only.txt", EXPORT_REPORT_FILENAME}
 
 
 # --- what a format would drop -------------------------------------------------
@@ -814,49 +583,14 @@ def test_the_pre_flight_counts_the_assets_a_single_tag_format_leaves_out(
     assert body["compatible"] is False
 
 
-def test_the_pre_flight_names_what_would_be_dropped(client: TestClient, release: str) -> None:
-    with_exporters(client.app, PolygonsOnlyExporter())
-
-    body = client.get(
-        f"/releases/{release}/export-compatibility", params={"format": "polygons-only"}
-    ).json()
-
-    assert body["compatible"] is False
-    assert body["excluded_annotations"] > 0
-    (sign,) = [one for one in body["classes"] if one["status"] != "supported"]
-    assert sign["status"] == "dropped"
-    assert sign["reason"] == "polygons-only cannot place a bbox and drops it"
-
-
-def test_the_pre_flight_writes_nothing_a_later_read_can_see(
-    client: TestClient, release: str
-) -> None:
-    """A GET, and the release is immutable, so asking twice answers the same thing."""
-    with_exporters(client.app, PolygonsOnlyExporter())
-    url = f"/releases/{release}/export-compatibility"
-
-    first = client.get(url, params={"format": "polygons-only"})
-    second = client.get(url, params={"format": "polygons-only"})
-
-    assert first.json() == second.json()
-
-
-def test_an_unknown_format_is_404_from_the_pre_flight_too(client: TestClient, release: str) -> None:
-    with_exporters(client.app, BoxesOnlyExporter())
-
-    response = client.get(f"/releases/{release}/export-compatibility", params={"format": "nope"})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "EXPORT_FORMAT_NOT_FOUND"
-
-
 def test_a_lossless_format_that_would_drop_a_class_is_refused_with_the_report(
     client: TestClient, mixed_release: str
 ) -> None:
     """The reason the report is in `detail`.
 
     A client that gets this 409 can render a consent dialog from it without a
-    second round trip, and it is the same document the pre-flight returns.
+    second round trip, and it is the same document the pre-flight returns — which a
+    consented export carries inside its archive as well.
     """
     with_exporters(client.app, PolygonsOnlyExporter())
     release = mixed_release
@@ -872,16 +606,8 @@ def test_a_lossless_format_that_would_drop_a_class_is_refused_with_the_report(
         f"/releases/{release}/export-compatibility", params={"format": "polygons-only"}
     )
     assert carried == preview.json()
-
-
-def test_the_report_travels_inside_the_archive_as_well(
-    client: TestClient, mixed_release: str
-) -> None:
-    with_exporters(client.app, PolygonsOnlyExporter())
-
-    response = exported(client, mixed_release, format="polygons-only", allow_lossy="true")
-
-    assert EXPORT_REPORT_FILENAME in _names_in(response.content)
+    archive = exported(client, release, format="polygons-only", allow_lossy="true")
+    assert EXPORT_REPORT_FILENAME in _names_in(archive.content)
 
 
 def test_an_export_writing_none_of_the_labels_is_refused_whatever_the_consent(
@@ -899,12 +625,16 @@ def test_an_export_writing_none_of_the_labels_is_refused_whatever_the_consent(
         assert response.json()["code"] == "EXPORT_SOURCE_UNREADABLE"
         assert "would write none of the 3 label(s)" in response.json()["message"]
         assert "carries bbox" in response.json()["message"]
-    preview = client.get(
-        f"/releases/{release}/export-compatibility", params={"format": "polygons-only"}
-    )
-    assert preview.json()["excluded_annotations"] == 3
-    assert preview.json()["refusal"] == response.json()["message"]
-    assert preview.json()["consent_required"] is False
+    url = f"/releases/{release}/export-compatibility"
+    preview = client.get(url, params={"format": "polygons-only"}).json()
+    assert client.get(url, params={"format": "polygons-only"}).json() == preview
+    assert preview["compatible"] is False
+    assert preview["excluded_annotations"] == 3
+    assert preview["refusal"] == response.json()["message"]
+    assert preview["consent_required"] is False
+    (sign,) = [one for one in preview["classes"] if one["status"] != "supported"]
+    assert sign["status"] == "dropped"
+    assert sign["reason"] == "polygons-only cannot place a bbox and drops it"
 
 
 # --- a recipe on the request -----------------------------------------------------

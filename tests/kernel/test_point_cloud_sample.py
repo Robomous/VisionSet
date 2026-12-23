@@ -386,14 +386,11 @@ RICH = [*XYZ, ("intensity", "F", 4), ("rgb", "U", 4)]
     ],
     ids=["pcd-binary", "pcd-compressed", "pcd-ascii", "ply-binary"],
 )
-@pytest.mark.parametrize("budget", [1, 2, 3, 7, 1_000, 1_199, 2_999, 3_001, 10_000_000])
-def test_thinning_the_whole_scan_answers_what_sampling_at_the_budget_does(
-    scan: bytes, budget: int
-) -> None:
+def test_thinning_the_whole_scan_answers_what_sampling_at_the_budget_does(scan: bytes) -> None:
     whole = sample(scan, budget=10_000_000)
-
     assert whole.stride == 1
-    assert thinned(whole, budget).encode() == sample(scan, budget=budget).encode()
+    for budget in (1, 2, 3, 7, 1_000, 1_199, 2_999, 3_001, 10_000_000):
+        assert thinned(whole, budget).encode() == sample(scan, budget=budget).encode(), budget
 
 
 def test_only_a_stride_one_sample_is_thinned() -> None:

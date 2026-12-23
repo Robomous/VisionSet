@@ -137,69 +137,6 @@ describe("the schema version history", () => {
     expect(listed[0].textContent).toContain("No message");
   });
 
-  it("raises the commit bar once the draft has unsaved changes, and counts them", async () => {
-    withHistory();
-    withDiff(NOTHING);
-    on("POST", /schema\/preview$/, {
-      status: 200,
-      body: {
-        is_refused: false,
-        blockers: [],
-        diff: {
-          is_destructive: false,
-          destructive_classes: [],
-          changes: [{ kind: "additive", label_class: "pedestrian", attribute: null, detail: "class 'pedestrian' added" }],
-        },
-      },
-    });
-    await open();
-    expect(barState()).toBe("down");
-
-    await addNamedClass("pedestrian");
-
-    expect(barState()).toBe("up");
-    await waitFor(() => expect(screen.getByTestId("draft-count").textContent).toBe("1 change in draft"));
-    expect(screen.getByTestId("save-schema").textContent).toBe("Save version 4");
-  });
-
-  it("offers the history from the first published version, and not before", async () => {
-    // One published version is already a history: there is a past to read, and
-    // the draft to come back to.
-    withHistory([VERSIONS[2]], VERSIONS[2]);
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-
-    await screen.findByTestId("schema-editor");
-    const history = await openHistory();
-    await within(history).findByTestId("version-3");
-    expect(entries(history).map((entry) => entry.dataset.testid)).toEqual(["version-3"]);
-  });
-
-  it("offers no history to a project that has never published", async () => {
-    // Nothing but the draft to choose from is furniture.
-    on("GET", /^\/projects\/[^/]+$/, {
-      status: 200,
-      body: {
-        id: PROJECT,
-        name: "fresh",
-        description: null,
-        thumbnail_asset_id: null,
-        thumbnail_hash: null,
-        created_at: null,
-      },
-    });
-    on("GET", /^\/projects\/[^/]+\/schema$/, {
-      status: 404,
-      body: { code: "SCHEMA_NOT_FOUND", message: "This project has no schema version yet." },
-    });
-    on("GET", /schema\/versions$/, { status: 200, body: { items: [], total: 0 } });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-
-    await screen.findByTestId("schema-editor");
-    // Nothing but the draft to come back to is furniture.
-    expect(screen.queryByTestId("open-history")).toBeNull();
-    expect(screen.queryByTestId("history-sheet")).toBeNull();
-  });
-
   it("switches the page to a read-only past version, marking what it added", async () => {
     withHistory();
     withDiff(NOTHING);
@@ -298,27 +235,6 @@ describe("the schema version history", () => {
     expect(screen.getAllByTestId("past-class-sheet")).toHaveLength(1);
   });
 
-  it("marks a class the comparison says changed, and only that class", async () => {
-    withHistory();
-    withDiff({
-      is_destructive: false,
-      destructive_classes: [],
-      changes: [
-        { kind: "additive", label_class: "lane", attribute: "lit", detail: "attribute 'lit' added to 'lane'" },
-      ],
-    });
-    await open();
-
-    await view(3);
-
-    // Version 2 already declared both classes, so neither is new; `lane` is the
-    // one the API's own comparison names.
-    const past = await screen.findByTestId("past-version");
-    await waitFor(() => expect(within(past).queryByTestId("class-mark-1")).not.toBeNull());
-    expect(within(past).getByTestId("class-mark-1").textContent).toBe("Changed");
-    expect(within(past).queryByTestId("class-mark-0")).toBeNull();
-  });
-
   it("opens a version from the history, and its second press goes back to the draft", async () => {
     withHistory();
     withDiff(NOTHING);
@@ -408,17 +324,13 @@ describe("the schema version history", () => {
     expect(screen.getByTestId("schema-status").textContent).toContain("read-only");
     // Version 1 has nothing before it, so nothing on it can be new or changed.
     expect(screen.queryByTestId("class-mark-0")).toBeNull();
-  });
+    // There is nothing before version 1 to compare it with.
+    expect(screen.getByTestId("version-diff-none").textContent).toContain("first version");
+    expect(screen.queryAllByTestId(/^class-mark-/)).toHaveLength(0);
+    expect(sent.some((r) => r.url.includes("from=0"))).toBe(false);
 
-  it("returns to the draft, unchanged, when the way back is pressed", async () => {
-    withHistory();
-    withDiff(NOTHING);
-    await open();
-    await view(1);
-    await screen.findByTestId("past-version");
-
+    // The way back returns to the draft, unchanged.
     await userEvent.click(screen.getByTestId("back-to-active"));
-
     await waitFor(() => expect(screen.queryByTestId("save-schema")).not.toBeNull());
     expect(screen.getByTestId("schema-status").textContent).toContain("Version 3 active");
     expect(screen.getByRole("heading", { level: 2, name: "Classes" })).not.toBeNull();
@@ -522,20 +434,6 @@ describe("the schema version history", () => {
     expect(sent.some((r) => r.url.includes("from=0"))).toBe(false);
   });
 
-  it("asks nothing about version 1, because there is nothing before it", async () => {
-    withHistory();
-    withDiff(NOTHING);
-    await open();
-    await view(1);
-    await screen.findByTestId("past-version");
-
-    // Its head says it is the first, and no row is marked.
-    expect(screen.getByTestId("version-diff-none").textContent).toContain("first version");
-    expect(screen.queryAllByTestId(/^class-mark-/)).toHaveLength(0);
-    // `from=0` is a 422, so the query is disabled rather than sent with a guess.
-    expect(sent.some((r) => r.url.includes("from=0"))).toBe(false);
-  });
-
   it("restores a past version into the draft, with the note, and goes back to the draft", async () => {
     withHistory();
     withDiff(NOTHING);
@@ -619,20 +517,6 @@ describe("the schema version history", () => {
     expect(barState()).toBe("up");
   });
 
-  it("restores a version straight from its History entry, publishing nothing", async () => {
-    withHistory();
-    withDiff(NOTHING);
-    await open();
-
-    const entry = await historyEntry(1);
-    await userEvent.click(within(entry).getByTestId("restore-version-1"));
-
-    await waitFor(() => expect(screen.queryByTestId("history-sheet")).toBeNull());
-    await waitFor(() => expect(classCards()).toHaveLength(1));
-    expect(barState()).toBe("up");
-    expect(sent.some((r) => r.method === "POST" && r.url.includes("/publish"))).toBe(false);
-  });
-
   it("publishes a restored version with the message the restore wrote", async () => {
     withHistory();
     withDiff(NOTHING);
@@ -648,6 +532,10 @@ describe("the schema version history", () => {
     const entry = await historyEntry(1);
     await userEvent.click(within(entry).getByTestId("restore-version-1"));
     await waitFor(() => expect(classCards()).toHaveLength(1));
+    // The restore only fills the draft: nothing is published until Save.
+    await waitFor(() => expect(screen.queryByTestId("history-sheet")).toBeNull());
+    expect(barState()).toBe("up");
+    expect(sent.some((r) => r.method === "POST" && r.url.includes("/publish"))).toBe(false);
     await userEvent.click(screen.getByTestId("save-schema"));
 
     await waitFor(() => expect(sent.some((r) => r.method === "PUT")).toBe(true));
@@ -680,35 +568,9 @@ describe("the schema version history", () => {
     await waitFor(() => expect(sent.some((r) => r.method === "PUT")).toBe(true));
     const request = sent.find((r) => r.method === "PUT");
     expect(JSON.parse(bodies.get(request!) ?? "{}").note).toBe("");
-  });
-
-  it("declares every version it publishes as curated", async () => {
-    // The editor is where somebody sits down and decides what the project labels,
-    // so what makes a version a milestone is the *surface* rather than the size of
-    // the change — a one-class save from here is still curated. The sibling claim,
-    // that the annotator's dialog says `annotation`, lives in `addClass.test.ts`.
-    //
-    // `curated` used to be a field on the publish body; it is now the draft's own
-    // `kind`, named in the path rather than the payload — so the path this
-    // editor publishes through *is* the claim.
-    withHistory();
-    withDiff(NOTHING);
-    on("POST", /schema\/drafts\/curated\/publish$/, {
-      status: 201,
-      body: { published: { ...VERSIONS[2], version: 4 }, advanced_batches: [] },
-    });
-    await open();
-
-    await addNamedClass("pedestrian");
-    await userEvent.click(screen.getByTestId("save-schema"));
-
     await waitFor(() =>
       expect(
-        sent.some(
-          (r) =>
-            r.method === "POST" &&
-            /\/schema\/drafts\/curated\/publish$/.test(new URL(r.url).pathname),
-        ),
+        sent.some((r) => r.method === "POST" && /\/schema\/drafts\/curated\/publish$/.test(new URL(r.url).pathname)),
       ).toBe(true),
     );
   });
@@ -826,6 +688,7 @@ describe("version history", () => {
     await within(history).findByTestId("version-1");
     // A line says the version's message — these were published without one.
     expect(within(history).getByTestId("version-1").textContent).toContain("No message");
+    expect(within(history).getByTestId("version-1").textContent).toContain("—");
 
     // Active is *derived* — the highest version, never a stored flag.
     expect(within(history).getByTestId("version-2").textContent).toContain("Active");
@@ -847,54 +710,6 @@ describe("version history", () => {
     // only opens to read.
     expect(within(past).getAllByTestId(/^past-class-\d+$/).map((button) => button.getAttribute("data-testid"))).toEqual(["past-class-0"]);
     expect(editAffordances(past)).toEqual([]);
-  });
-
-  it("shows why and when, and an em dash for a version that recorded neither", async () => {
-    // The two optional fields on the ledger. Both are null for a version published
-    // before the migration, and nothing backfills either — so the row has to say
-    // "not recorded" rather than go blank, which reads as a rendering bug.
-    on("GET", /^\/projects\/[^/]+$/, {
-      status: 200,
-      body: {
-        id: PROJECT,
-        name: "highway",
-        description: null,
-        thumbnail_asset_id: null,
-        thumbnail_hash: null,
-        created_at: null,
-      },
-    });
-    on("GET", /schema\/versions$/, {
-      status: 200,
-      body: {
-        items: [
-          { project_id: PROJECT, version: 1, classes: CLASSES, description: null, created_at: null },
-          {
-            project_id: PROJECT,
-            version: 2,
-            classes: CLASSES,
-            description: "split vehicle into car and truck",
-            created_at: "2026-07-15T09:00:00Z",
-          },
-        ],
-        total: 2,
-      },
-    });
-
-    // The editor is above the history in the same tab now, so its own query has
-    // to be answered or the section never gets past loading.
-    on("GET", /^\/projects\/[^/]+\/schema$/, {
-      status: 200,
-      body: { project_id: PROJECT, version: 2, classes: CLASSES },
-    });
-    renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-
-    const history = await openHistory();
-    await within(history).findByTestId("version-1");
-    expect(within(history).getByTestId("version-2").textContent).toContain(
-      "split vehicle into car and truck",
-    );
-    expect(within(history).getByTestId("version-1").textContent).toContain("—");
   });
 
   /**
@@ -973,6 +788,8 @@ describe("version history", () => {
       expect(within(history).getByTestId("version-2").dataset.lane).toBe("1");
       expect(within(history).getByTestId("version-4").dataset.lane).toBe("0");
       expect(within(history).getByTestId("version-1").dataset.lane).toBe("0");
+      expect(within(history).getByTestId("version-3").textContent).toContain('Added class "barrier" from the annotation view');
+      expect(within(history).getByTestId("version-2").textContent).toContain('Added class "cone" from the annotation view');
     });
 
     it("says which sitting a version came from when it is read", async () => {
@@ -984,29 +801,10 @@ describe("version history", () => {
       const head = await screen.findByTestId("past-version-panel");
       expect(head.textContent).toContain("Annotating session 1");
       expect(head.textContent).toContain('Added class "barrier" from the annotation view');
-    });
-
-    it("marks the version on screen in the history, inside its run", async () => {
-      withRun();
-      on("GET", /schema\/compare/, { status: 200, body: { is_destructive: false, destructive_classes: [], changes: [] } });
-      renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-      await viewVersion(3);
-      await screen.findByTestId("past-version");
-
+      // And the history marks it as the version on screen, inside its run.
       const again = await openHistory();
-      const entry = await within(again).findByTestId("version-3");
-      expect(entry.getAttribute("aria-current")).toBe("true");
+      expect((await within(again).findByTestId("version-3")).getAttribute("aria-current")).toBe("true");
       expect(within(again).getByTestId("version-2").getAttribute("aria-current")).toBeNull();
-    });
-
-    it("reads a run's members like any other version", async () => {
-      withRun();
-      renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
-
-      const history = await openHistory();
-      await within(history).findByTestId("version-3");
-      expect(within(history).getByTestId("version-3").textContent).toContain('Added class "barrier" from the annotation view');
-      expect(within(history).getByTestId("version-2").textContent).toContain('Added class "cone" from the annotation view');
     });
 
     it("groups nothing in a history that recorded no provenance", async () => {

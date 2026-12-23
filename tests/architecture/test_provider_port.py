@@ -71,11 +71,11 @@ def test_the_port_imports_only_the_domain_the_runner_ports_and_the_standard_libr
     assert outside == set()
 
 
-@pytest.mark.parametrize("library", ["torch", "transformers", "numpy", "accelerate", "PIL"])
-def test_the_port_names_no_array_or_model_library(library: str) -> None:
+def test_the_port_names_no_array_or_model_library() -> None:
     """Discovery reads the declarations before anything loads, so an array type in
     one would make listing providers need the optional runtime."""
-    assert not any(name.split(".")[0] == library for name in imported_modules(PORT))
+    banned = {"torch", "transformers", "numpy", "accelerate", "PIL"}
+    assert {name.split(".")[0] for name in imported_modules(PORT)} & banned == set()
 
 
 def test_this_port_is_not_swept_as_a_model_port() -> None:

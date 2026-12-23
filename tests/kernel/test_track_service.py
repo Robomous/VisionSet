@@ -231,17 +231,15 @@ def _positions(detail: TrackDetail) -> list[int]:
 # --- creating ----------------------------------------------------------------
 
 
-def test_a_track_starts_empty_on_a_video_source(world: World) -> None:
+def test_a_track_starts_empty_on_a_video_source(world: World, tmp_path: Path) -> None:
     clip = world.clip()
     created = world.tracks.create(clip.source_id, "car", external_id="instance-7")
     assert created.observations == ()
     assert created.track.external_id == "instance-7"
     assert [d.track.id for d in world.tracks.list(clip.source_id)] == [created.track.id]
+    with pytest.raises(TrackNotFound):
+        world.tracks.get(uuid4())
 
-
-def test_a_track_is_refused_on_a_source_that_is_not_a_sequence(
-    world: World, tmp_path: Path
-) -> None:
     (tmp_path / "stills").mkdir()
     stills = SourceService(world.workspace).register_images(world.project.id, tmp_path / "stills")
     with pytest.raises(SourceNotSequence):
@@ -265,11 +263,6 @@ def test_the_store_itself_refuses_a_colliding_external_id(world: World) -> None:
         uow.tracks.add(Track(source_id=clip.source_id, label_class="car", external_id="x"))
     with pytest.raises(ConstraintViolated), world.workspace.unit_of_work() as uow:
         uow.tracks.add(Track(source_id=clip.source_id, label_class="car", external_id="x"))
-
-
-def test_an_unknown_track_is_not_found(world: World) -> None:
-    with pytest.raises(TrackNotFound):
-        world.tracks.get(uuid4())
 
 
 # --- observing ---------------------------------------------------------------
@@ -386,28 +379,18 @@ def test_missing_frames_are_gaps_and_a_track_reappears_after_one(world: World) -
         world.tracks.observe(job.id, detail.track.id, uuid4(), box.id)
 
 
-def test_an_annotation_must_sit_on_the_occurrences_asset(world: World) -> None:
+def test_an_observation_must_match_its_occurrence_and_its_tracks_class_and_be_2d(
+    world: World,
+) -> None:
     clip = world.clip()
     (job,) = world.working(clip.batch_id)
     track = world.tracks.create(clip.source_id, "car").track
     box = world.box(job, clip.at(1).asset_id)
     with pytest.raises(AnnotationNotAtOccurrence):
         world.tracks.observe(job.id, track.id, clip.at(0).id, box.id)
-
-
-def test_an_observed_annotation_carries_the_tracks_class(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    track = world.tracks.create(clip.source_id, "car").track
     van = world.box(job, clip.at(0).asset_id, "van")
     with pytest.raises(TrackClassMismatch):
         world.tracks.observe(job.id, track.id, clip.at(0).id, van.id)
-
-
-def test_a_3d_label_is_not_tracked(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    track = world.tracks.create(clip.source_id, "car").track
     cuboid = Annotation(
         asset_id=clip.at(0).asset_id,
         label_class="car",
@@ -419,6 +402,7 @@ def test_a_3d_label_is_not_tracked(world: World) -> None:
         uow.annotations.add(cuboid)
     with pytest.raises(InvalidAnnotation):
         world.tracks.observe(job.id, track.id, clip.at(0).id, cuboid.id)
+    assert world.tracks.get(track.id).observations == ()
 
 
 def _sign(world: World, job: AnnotationJob, asset_id: UUID, polygon: bool = False) -> Annotation:
@@ -567,22 +551,27 @@ def test_a_class_change_rewrites_every_observed_annotation(world: World) -> None
     ]
 
 
-@pytest.mark.parametrize(
-    ("label_class", "refusal"),
-    [("ghost", LabelClassNotInSchema), ("lane", DisallowedGeometry)],
-)
-def test_a_class_change_the_schema_refuses_changes_nothing(
-    world: World, label_class: str, refusal: type[Exception]
-) -> None:
+def test_a_class_change_refused_or_to_the_same_class_changes_nothing(world: World) -> None:
     clip = world.clip()
     (job,) = world.working(clip.batch_id)
     detail = world.observed(job, clip, [0, 1])
-    with pytest.raises(refusal):
-        world.tracks.change_class(job.id, detail.track.id, label_class)
-    assert world.tracks.get(detail.track.id) == detail
-    assert {world.annotations.get(f.annotation_id).label_class for f in detail.observations} == {
-        "car"
+    heard: list[AnnotationsWritten] = []
+    world.workspace.event_bus.subscribe(AnnotationsWritten, heard.append)
+    refusals: dict[str, type[Exception]] = {
+        "ghost": LabelClassNotInSchema,
+        "lane": DisallowedGeometry,
+        "": InvalidName,
+        "  ": InvalidName,
     }
+    for label_class, refusal in refusals.items():
+        with pytest.raises(refusal):
+            world.tracks.change_class(job.id, detail.track.id, label_class)
+        assert world.tracks.get(detail.track.id) == detail
+        assert {
+            world.annotations.get(f.annotation_id).label_class for f in detail.observations
+        } == {"car"}
+    assert world.tracks.change_class(job.id, detail.track.id, "car") == detail
+    assert heard == []
 
 
 @pytest.mark.parametrize(
@@ -672,6 +661,12 @@ def test_a_merge_moves_every_observation_and_keeps_an_imported_id(world: World) 
     with pytest.raises(TrackNotFound):
         world.tracks.get(absorbed_track.id)
 
+    # A survivor with an id of its own keeps it, and the absorbed one becomes free.
+    other = world.tracks.create(clip.source_id, "car", external_id="b").track
+    assert world.tracks.merge(job.id, kept.track.id, other.id).track.external_id == "token-9"
+    created = world.tracks.create(clip.source_id, "car", external_id="b")
+    assert created.track.external_id == "b"
+
 
 def test_a_merge_refuses_overlap_itself_and_another_class(world: World) -> None:
     clip = world.clip()
@@ -701,13 +696,8 @@ def test_a_split_moves_the_cut_and_everything_after_it(world: World) -> None:
     assert created.track.label_class == "car"
     assert created.track.source_id == clip.source_id
 
-
-def test_a_split_at_the_last_observation_moves_only_it(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    detail = world.observed(job, clip, [0, 1, 2])
-    kept, created = world.tracks.split(job.id, detail.track.id, clip.at(2).id)
-    assert (_positions(kept), _positions(created)) == ([0, 1], [2])
+    kept, created = world.tracks.split(job.id, detail.track.id, clip.at(1).id)
+    assert (_positions(kept), _positions(created)) == ([0], [1])
 
 
 def test_a_split_that_would_empty_a_track_is_refused(world: World) -> None:
@@ -1001,10 +991,14 @@ def test_status_counts_observations_a_batch_does_not_hold_as_outside(world: Worl
     clip = world.clip()
     (job,) = world.working(clip.batch_id)
     detail = world.observed(job, clip, [0, 1])
+    assert world.tracks.status(detail.track.id, clip.batch_id).settled
     elsewhere = world.batches.create(world.project.id, "subset", [clip.at(0).asset_id])
 
     status = world.tracks.status(detail.track.id, elsewhere.id)
     assert (sum(status.progress.values()), status.outside) == (0, 2)
+    assert not status.settled
+    empty = world.tracks.create(clip.source_id, "car")
+    assert not world.tracks.status(empty.track.id, clip.batch_id).settled
     with pytest.raises(BatchNotFound):
         world.tracks.status(detail.track.id, uuid4())
 
@@ -1012,22 +1006,19 @@ def test_status_counts_observations_a_batch_does_not_hold_as_outside(world: Worl
 # --- deletion and cascades -----------------------------------------------------------
 
 
-def test_deleting_an_annotation_deletes_its_observation_only(world: World) -> None:
+def test_deleting_an_annotation_deletes_its_observation_and_deleting_the_track_no_annotation(
+    world: World,
+) -> None:
     clip = world.clip()
     (job,) = world.working(clip.batch_id)
-    detail = world.observed(job, clip, [0, 1])
+    detail = world.observed(job, clip, [0, 1, 2])
     world.annotations.delete(job.id, [detail.observations[0].annotation_id])
-    assert _positions(world.tracks.get(detail.track.id)) == [1]
+    assert _positions(world.tracks.get(detail.track.id)) == [1, 2]
 
-
-def test_deleting_a_track_keeps_every_annotation(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    detail = world.observed(job, clip, [0, 1])
     world.tracks.delete(job.id, detail.track.id)
     with pytest.raises(TrackNotFound):
         world.tracks.get(detail.track.id)
-    for frame in detail.observations:
+    for frame in detail.observations[1:]:
         assert world.annotations.get(frame.annotation_id)
     with world.workspace.unit_of_work() as uow:
         assert uow.track_observations.list() == []
@@ -1075,26 +1066,6 @@ def test_the_store_holds_one_observation_per_annotation_and_per_occurrence(world
             uow.track_observations.add(observation)
 
 
-def test_a_track_follows_a_polygon_class_as_well_as_a_box(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    lane = world.annotations.add(
-        job.id,
-        [
-            Annotation(
-                asset_id=clip.at(0).asset_id,
-                label_class="lane",
-                schema_version=1,
-                geometry=PolygonGeometry(points=[(1.0, 1.0), (5.0, 1.0), (5.0, 5.0)]),
-                provenance="human",
-            )
-        ],
-    )[0]
-    track = world.tracks.create(clip.source_id, "lane").track
-    detail = world.tracks.observe(job.id, track.id, clip.at(0).id, lane.id)
-    assert [f.annotation_id for f in detail.observations] == [lane.id]
-
-
 def test_an_observed_annotation_keeps_its_tracks_class_under_an_edit(world: World) -> None:
     clip = world.clip()
     (job,) = world.working(clip.batch_id)
@@ -1119,46 +1090,12 @@ def test_a_track_class_must_be_declared(world: World) -> None:
     assert world.tracks.change_class(job.id, empty.track.id, "van").track.label_class == "van"
 
 
-@pytest.mark.parametrize(
-    ("label_class", "external_id"), [("", None), ("  ", None), ("car", ""), ("car", " ")]
-)
-def test_a_blank_class_or_external_id_is_an_invalid_name(
-    world: World, label_class: str, external_id: str | None
-) -> None:
+def test_a_blank_class_or_external_id_is_an_invalid_name(world: World) -> None:
     clip = world.clip()
-    with pytest.raises(InvalidName):
-        world.tracks.create(clip.source_id, label_class, external_id=external_id)
+    for label_class, external_id in (("", None), ("  ", None), ("car", ""), ("car", " ")):
+        with pytest.raises(InvalidName):
+            world.tracks.create(clip.source_id, label_class, external_id=external_id)
     assert world.tracks.list(clip.source_id) == []
-
-
-@pytest.mark.parametrize("label_class", ["", "  "])
-def test_a_class_change_to_a_blank_class_is_an_invalid_name(world: World, label_class: str) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    detail = world.observed(job, clip, [0])
-    with pytest.raises(InvalidName):
-        world.tracks.change_class(job.id, detail.track.id, label_class)
-    assert world.tracks.get(detail.track.id) == detail
-
-
-def test_the_same_class_again_changes_nothing(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    detail = world.observed(job, clip, [0])
-    heard: list[AnnotationsWritten] = []
-    world.workspace.event_bus.subscribe(AnnotationsWritten, heard.append)
-    assert world.tracks.change_class(job.id, detail.track.id, "car") == detail
-    assert heard == []
-
-
-def test_a_merge_keeps_the_survivors_own_external_id(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    kept = world.tracks.create(clip.source_id, "car", external_id="a").track
-    absorbed = world.tracks.create(clip.source_id, "car", external_id="b").track
-    assert world.tracks.merge(job.id, kept.id, absorbed.id).track.external_id == "a"
-    created = world.tracks.create(clip.source_id, "car", external_id="b")
-    assert created.track.external_id == "b"
 
 
 def test_a_finished_job_writes_no_track(world: World) -> None:
@@ -1190,17 +1127,6 @@ def test_an_observed_annotation_is_not_edited_into_3d(world: World) -> None:
     cuboid = Cuboid3DGeometry(center=(0.0, 0.0, 5.0), size=(1.0, 1.0, 1.0), yaw=0.0)
     with pytest.raises(InvalidAnnotation):
         world.annotations.update(job.id, [observed.model_copy(update={"geometry": cuboid})])
-
-
-def test_settled_needs_every_observation_inside_the_batch(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
-    detail = world.observed(job, clip, [0])
-    assert world.tracks.status(detail.track.id, clip.batch_id).settled
-    elsewhere = world.batches.create(world.project.id, "none")
-    assert not world.tracks.status(detail.track.id, elsewhere.id).settled
-    empty = world.tracks.create(clip.source_id, "car")
-    assert not world.tracks.status(empty.track.id, clip.batch_id).settled
 
 
 # --- starting ------------------------------------------------------------------

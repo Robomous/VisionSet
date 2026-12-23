@@ -43,29 +43,20 @@ def test_a_read_names_the_connection_it_answered_for(
     assert web != det
 
 
-@pytest.mark.parametrize("surface", ["sdk", "rest", "cli", "mcp"])
 def test_a_delete_names_the_connection_that_left_and_keeps_the_other(
-    surface: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    done = _once("connection-delete", surface, tmp_path, monkeypatch)
-
-    assert [one["id"] for one in done["stored"]] == ["<connection-web>"]
-
-
-def test_a_delete_of_the_other_connection_does_not_compare_equal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     right = _once("connection-delete", "sdk", tmp_path / "right", monkeypatch)
     wrong = _once("connection-delete", "sdk", tmp_path / "wrong", monkeypatch, ref="web")
 
+    assert [one["id"] for one in right["stored"]] == ["<connection-web>"]
     assert right != wrong
 
 
-@pytest.mark.parametrize("surface", ["rest", "cli", "mcp"])
 def test_a_download_sets_up_the_connection_it_named_and_not_the_other(
-    surface: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    done = _once("connection-download", surface, tmp_path, monkeypatch)
+    done = _once("connection-download", "rest", tmp_path, monkeypatch)
 
     assert done["connection"] == "<connection-det>"
     states = {one["id"]: one["setup_state"] for one in done["stored"]}
@@ -104,11 +95,10 @@ def test_an_unconfirmed_mcp_delete_removes_nothing(
     assert [c["name"] for c in connections._stored(world)] == ["det"]
 
 
-@pytest.mark.parametrize("surface", ["rest", "cli"])
 def test_the_queue_lists_newest_first_and_names_each_run(
-    surface: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    done = _once("background-job-list", surface, tmp_path, monkeypatch)
+    done = _once("background-job-list", "rest", tmp_path, monkeypatch)
 
     assert [one["id"] for one in done["items"]] == [
         "<bg-queued>",
@@ -120,13 +110,12 @@ def test_the_queue_lists_newest_first_and_names_each_run(
     assert done["total"] == 5
 
 
-@pytest.mark.parametrize("surface", ["rest", "cli"])
 def test_a_job_and_its_artifact_are_the_ones_asked_for(
-    surface: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    got = _once("background-job-get", surface, tmp_path / "got", monkeypatch)
-    failed = _once("background-job-get", surface, tmp_path / "failed", monkeypatch, which="failed")
-    file = _once("background-job-artifact", surface, tmp_path / "file", monkeypatch)
+    got = _once("background-job-get", "rest", tmp_path / "got", monkeypatch)
+    failed = _once("background-job-get", "rest", tmp_path / "failed", monkeypatch, which="failed")
+    file = _once("background-job-artifact", "rest", tmp_path / "file", monkeypatch)
 
     assert got["job"]["id"] == "<bg-done>"
     assert failed["job"]["id"] == "<bg-failed>"

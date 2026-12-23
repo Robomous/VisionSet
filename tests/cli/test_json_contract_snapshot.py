@@ -11,11 +11,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import jsonschema
-import pytest
 from tests.cli._flow import (
     ingested_batch,
     ok,
@@ -37,13 +37,26 @@ CONTRACT: dict[str, Any] = json.loads(
 UNPINNED_KINDS = {"transport", "unstructured", "undeclared"}
 
 
+@cache
+def _validator(command: str | None) -> Any:
+    """One schema's validator; `check_schema` over the shared definitions is the slow part."""
+    schema = CONTRACT["refusal"] if command is None else CONTRACT["commands"][command]["result"]
+    _check_definitions()
+    whole = {**schema, "$defs": CONTRACT["$defs"]}
+    kind = jsonschema.validators.validator_for(whole)
+    kind.check_schema(schema)
+    return kind(whole)
+
+
+@cache
+def _check_definitions() -> None:
+    definitions = {"$defs": CONTRACT["$defs"]}
+    jsonschema.validators.validator_for(definitions).check_schema(definitions)
+
+
 def conforms(command: str, document: dict[str, Any]) -> None:
     """Validate a printed document against its committed contract, a refusal against its own."""
-    if set(document) == {"error"}:
-        schema = CONTRACT["refusal"]
-    else:
-        schema = CONTRACT["commands"][command]["result"]
-    jsonschema.validate(document, {**schema, "$defs": CONTRACT["$defs"]})
+    _validator(None if set(document) == {"error"} else command).validate(document)
 
 
 def printed(root: Path, *argv: str, exit_code: int = 0) -> dict[str, Any]:
@@ -76,13 +89,26 @@ def test_every_json_command_is_accounted_for_and_every_exemption_says_why() -> N
             assert entry["reason"].strip(), name
 
 
-def test_empty_listings_conform(tmp_path: Path) -> None:
+def test_empty_listings_and_coded_refusals_conform(tmp_path: Path) -> None:
     root = workspace(tmp_path)
 
     assert check(root, "project list") == {"items": [], "total": 0}
     assert check(root, "token list") == {"items": [], "total": 0}
     assert check(root, "inference list") == {"items": [], "total": 0}
     assert check(root, "background-job list") == {"items": [], "total": 0}
+    for argv, code, exit_code in (
+        (("project", "show", "nowhere"), "PROJECT_NOT_FOUND", 1),
+        (("release", "manifest", "v9", "--project", "nowhere"), "PROJECT_NOT_FOUND", 1),
+        (("project", "create", "roads", "--no-such-option"), "USAGE_ERROR", 2),
+    ):
+        document = printed(root, *argv, exit_code=exit_code)
+        conforms(" ".join(argv[:2]), document)
+        assert document["error"]["code"] == code
+
+    ok(root, "project", "create", "unshaped")
+    document = check(root, "schema show", "--project", "unshaped", exit_code=1)
+    assert document["error"]["code"] == "SCHEMA_NOT_FOUND"
+
     name = schemad_project(root, tmp_path)
     for command, arguments in (
         ("batch list", ("--project", name)),
@@ -141,31 +167,3 @@ def test_completing_with_promotion_conforms(tmp_path: Path) -> None:
     both = check(root, "batch complete", batch, "--promote")
 
     assert set(both) == {"batch", "promoted"}
-
-
-@pytest.mark.parametrize(
-    ("argv", "code", "exit_code"),
-    [
-        (("project", "show", "nowhere"), "PROJECT_NOT_FOUND", 1),
-        (("release", "manifest", "v9", "--project", "nowhere"), "PROJECT_NOT_FOUND", 1),
-        (("project", "create", "roads", "--no-such-option"), "USAGE_ERROR", 2),
-    ],
-)
-def test_coded_refusals_conform(
-    tmp_path: Path, argv: tuple[str, ...], code: str, exit_code: int
-) -> None:
-    root = workspace(tmp_path)
-
-    document = printed(root, *argv, exit_code=exit_code)
-
-    conforms(" ".join(argv[:2]), document)
-    assert document["error"]["code"] == code
-
-
-def test_a_refusal_before_a_schema_exists_conforms(tmp_path: Path) -> None:
-    root = workspace(tmp_path)
-    ok(root, "project", "create", "roads")
-
-    document = check(root, "schema show", "--project", "roads", exit_code=1)
-
-    assert document["error"]["code"] == "SCHEMA_NOT_FOUND"

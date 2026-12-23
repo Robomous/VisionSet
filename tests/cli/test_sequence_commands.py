@@ -149,78 +149,61 @@ def _document(tmp_path: Path, run_document: dict[str, Any]) -> str:
     return str(target)
 
 
-def test_propose_records_a_run_that_show_reads_back_and_writes_nothing(
+def test_propose_records_a_run_that_show_reads_back_and_never_accepts_implicitly(
     root: Path, world: TrackWorld
 ) -> None:
-    proposed = payload(root, *_propose_argv(world))
+    frames = (3, 4, 5)
+    before = _labels(root, world, *frames)
 
+    result = run(root, *_propose_argv(world), "--json")
+
+    assert result.exit_code == 0, result.output
+    proposed = json.loads(result.stdout)
     assert (proposed["state"], proposed["outcome"]) == ("succeeded", "completed")
     assert (proposed["done"], proposed["total"], proposed["unanswered"]) == (3, 3, 0)
     assert [one["position"] for one in proposed["proposals"]["proposals"]] == [4, 5]
     assert proposed["proposals"]["origin"]["direction"] == "forward"
     assert payload(root, "sequence", "show", _job(world), proposed["id"]) == proposed
-    assert _labels(root, world, 4, 5) == []
-
-
-def test_the_run_document_is_the_rest_run_value_for_value(root: Path, world: TrackWorld) -> None:
-    proposed = payload(root, *_propose_argv(world))
-
     with WorkspaceService.open(root) as service:
         found = SequenceLabeling(service).run(UUID(_job(world)), UUID(proposed["id"]))
     assert proposed == SequenceRunOut.of(found).model_dump(mode="json")
+    assert _labels(root, world, *frames) == before
+
+    printed = run(root, *_propose_argv(world))
+    assert printed.exit_code == 0, printed.output
+    (new,) = {str(one.id) for one in _runs(root)} - {proposed["id"]}
+    assert f"Sequence run {new}." in printed.stderr
+    assert "Propagating 3/3 frame(s)." in printed.stderr
+    assert "Nothing written." in printed.stderr
+
+    assert run(root, "sequence", "accept", _job(world)).exit_code == 2
+    assert _labels(root, world, *frames) == before
 
 
-def test_propose_names_its_run_on_stderr_and_progress_counts_frames(
-    root: Path, world: TrackWorld
-) -> None:
-    result = run(root, *_propose_argv(world))
+def test_a_refused_or_malformed_request_records_no_run(root: Path, world: TrackWorld) -> None:
+    for change, code in (
+        ({"--start": "5", "--end": "3"}, "INVALID_SEQUENCE_RANGE"),
+        ({"--connection": "no-such-model"}, "INFERENCE_CONNECTION_NOT_FOUND"),
+        ({"--runtime": "another-driver"}, "PROPOSAL_STALE"),
+    ):
+        argv = _propose_argv(world)
+        for flag, value in change.items():
+            if flag in argv:
+                argv[argv.index(flag) + 1] = value
+            else:
+                argv += [flag, value]
+        assert _refusal(root, *argv)["code"] == code
 
-    assert result.exit_code == 0, result.output
-    run_id = str(_runs(root)[0].id)
-    assert f"Sequence run {run_id}." in result.stderr
-    assert "Propagating 3/3 frame(s)." in result.stderr
-    assert run_id in result.stderr and "Nothing written." in result.stderr
-
-
-def test_direction_is_required(root: Path, world: TrackWorld) -> None:
-    result = run(root, *_propose_argv(world, direction=""))
-
-    assert result.exit_code == 2
-    assert "--direction" in usage_error(result)
-    assert _runs(root) == []
-
-
-def test_a_seed_that_is_not_two_ids_is_a_usage_error(root: Path, world: TrackWorld) -> None:
-    result = run(
+    undirected = run(root, *_propose_argv(world, direction=""))
+    assert undirected.exit_code == 2
+    assert "--direction" in usage_error(undirected)
+    bad_seed = run(
         root,
         *("sequence", "propose", _job(world), "--connection", "video", "--source", world.source),
         *("--start", "3", "--end", "5", "--seed", "frame-3", "--direction", "forward"),
     )
-
-    assert result.exit_code == 2
-    assert "OCCURRENCE_ID:ANNOTATION_ID" in usage_error(result)
-
-
-@pytest.mark.parametrize(
-    ("change", "code"),
-    [
-        (("--start", "5", "--end", "3"), "INVALID_SEQUENCE_RANGE"),
-        (("--connection", "no-such-model"), "INFERENCE_CONNECTION_NOT_FOUND"),
-        (("--runtime", "another-driver"), "PROPOSAL_STALE"),
-    ],
-    ids=["reversed-range", "unknown-connection", "another-runtime"],
-)
-def test_a_refused_request_exits_1_with_its_code_and_records_no_run(
-    root: Path, world: TrackWorld, change: tuple[str, ...], code: str
-) -> None:
-    argv = _propose_argv(world)
-    for flag, value in zip(change[::2], change[1::2], strict=True):
-        if flag in argv:
-            argv[argv.index(flag) + 1] = value
-        else:
-            argv += [flag, value]
-
-    assert _refusal(root, *argv)["code"] == code
+    assert bad_seed.exit_code == 2
+    assert "OCCURRENCE_ID:ANNOTATION_ID" in usage_error(bad_seed)
     assert _runs(root) == []
 
 
@@ -254,15 +237,6 @@ def test_a_cancel_from_elsewhere_keeps_the_answered_frames_and_exits_1(
     assert _labels(root, world, 4, 5) == []
 
 
-def test_cancel_settles_a_queued_run_outright(root: Path, world: TrackWorld) -> None:
-    queued = _queued(root, world)
-
-    cancelled = payload(root, "sequence", "cancel", _job(world), queued)
-
-    assert cancelled["id"] == queued
-    assert (cancelled["state"], cancelled["proposals"]) == ("cancelled", None)
-
-
 def test_cancel_tells_a_running_run_to_stop(root: Path, world: TrackWorld) -> None:
     queued = _queued(root, world)
     with WorkspaceService.open(root) as service:
@@ -275,16 +249,6 @@ def test_cancel_tells_a_running_run_to_stop(root: Path, world: TrackWorld) -> No
         row = service.job_queue.get(UUID(queued))
     assert row is not None and row.cancel_requested
     assert row.state is BackgroundJobState.RUNNING
-
-
-@pytest.mark.parametrize("command", ["show", "cancel"])
-def test_a_run_of_another_job_is_not_found(root: Path, world: TrackWorld, command: str) -> None:
-    queued = _queued(root, world)
-
-    for job, run_id in ((world.jobs[0], queued), (_job(world), str(uuid4()))):
-        assert _refusal(root, "sequence", command, job, run_id)["code"] == (
-            "BACKGROUND_JOB_NOT_FOUND"
-        )
 
 
 def test_review_reads_statuses_and_writes_nothing(
@@ -329,53 +293,26 @@ def _rest_written(stored: Any) -> dict[str, Any]:
     return written
 
 
-def test_an_edited_proposal_is_refused_and_nothing_is_stored(
+def test_accept_refuses_another_job_selection_or_an_edited_document_and_stores_nothing(
     root: Path, world: TrackWorld, tmp_path: Path
 ) -> None:
     proposed = payload(root, *_propose_argv(world))
-    proposed["proposals"]["proposals"][0]["confidence"] = 0.99
     document = _document(tmp_path, proposed)
-
-    assert _refusal(root, "sequence", "accept", _job(world), document)["code"] == (
-        "PROPOSAL_MISMATCH"
-    )
-    assert _labels(root, world, 4, 5) == []
-
-
-def test_accept_refuses_a_document_of_another_job_or_selection(
-    root: Path, world: TrackWorld, tmp_path: Path
-) -> None:
-    document = _document(tmp_path, payload(root, *_propose_argv(world)))
 
     other_job = _refusal(root, "sequence", "accept", world.jobs[0], document)
     not_there = run(root, "sequence", "accept", _job(world), document, "--only", str(uuid4()))
-
     assert other_job["code"] == "PROPOSAL_MISMATCH"
     assert not_there.exit_code == 2 and "not in the document" in usage_error(not_there)
+
+    edited = json.loads(json.dumps(proposed))
+    edited["proposals"]["proposals"][0]["confidence"] = 0.99
+    # An origin that no longer parses is a mismatch too, not a usage error.
+    unparseable = json.loads(json.dumps(proposed))
+    unparseable["proposals"]["origin"]["start"] = -1
+    for changed in (edited, unparseable):
+        refused = _refusal(root, "sequence", "accept", _job(world), _document(tmp_path, changed))
+        assert refused["code"] == "PROPOSAL_MISMATCH"
     assert _labels(root, world, 4, 5) == []
-
-
-def test_an_unparseable_origin_is_a_mismatch_not_a_usage_error(
-    root: Path, world: TrackWorld, tmp_path: Path
-) -> None:
-    proposed = payload(root, *_propose_argv(world))
-    proposed["proposals"]["origin"]["start"] = -1
-    document = _document(tmp_path, proposed)
-
-    assert _refusal(root, "sequence", "accept", _job(world), document)["code"] == (
-        "PROPOSAL_MISMATCH"
-    )
-
-
-def test_accept_never_runs_implicitly(root: Path, world: TrackWorld) -> None:
-    frames = (3, 4, 5)
-    before = _labels(root, world, *frames)
-
-    payload(root, *_propose_argv(world))
-
-    assert _labels(root, world, *frames) == before
-    assert run(root, "sequence", "accept", _job(world)).exit_code == 2
-    assert _labels(root, world, *frames) == before
 
 
 def _add_keyframe(root: Path, world: TrackWorld, position: int) -> str:

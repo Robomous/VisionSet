@@ -108,37 +108,36 @@ def test_without_the_library_there_is_no_cache_to_name(monkeypatch: pytest.Monke
         hub_cache_dir()
 
 
-@pytest.mark.parametrize(
-    ("environment", "expected"),
-    [
-        ({"HF_HUB_CACHE": "{root}/custom-hub"}, "{root}/custom-hub"),
-        ({"HF_HOME": "{root}/home"}, "{root}/home/hub"),
-        ({"XDG_CACHE_HOME": "{root}/xdg"}, "{root}/xdg/huggingface/hub"),
-    ],
-)
-def test_a_fresh_process_honours_the_native_cache_environment(
-    tmp_path: Path, environment: dict[str, str], expected: str
-) -> None:
+def test_a_fresh_process_honours_the_native_cache_environment(tmp_path: Path) -> None:
     """What a restart sees: the library reads its environment at import."""
-    require_local_inference()
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key not in {"HF_HUB_CACHE", "HF_HOME", "XDG_CACHE_HOME", "HUGGINGFACE_HUB_CACHE"}
-    }
-    env.update({key: value.format(root=tmp_path) for key, value in environment.items()})
-    printed = subprocess.run(
+    for case0, (environment, expected) in enumerate(
         [
-            sys.executable,
-            "-c",
-            "from visionset.inference import hub_cache_dir; print(hub_cache_dir())",
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert printed == expected.format(root=tmp_path)
+            ({"HF_HUB_CACHE": "{root}/custom-hub"}, "{root}/custom-hub"),
+            ({"HF_HOME": "{root}/home"}, "{root}/home/hub"),
+            ({"XDG_CACHE_HOME": "{root}/xdg"}, "{root}/xdg/huggingface/hub"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        require_local_inference()
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"HF_HUB_CACHE", "HF_HOME", "XDG_CACHE_HOME", "HUGGINGFACE_HUB_CACHE"}
+        }
+        env.update({key: value.format(root=case_dir) for key, value in environment.items()})
+        printed = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from visionset.inference import hub_cache_dir; print(hub_cache_dir())",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert printed == expected.format(root=case_dir)
 
 
 def test_two_workspaces_at_one_revision_resolve_one_cached_snapshot_with_no_transfer(

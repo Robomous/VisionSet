@@ -89,52 +89,56 @@ YAWS = [-math.pi, -2.5, -math.pi / 2, -0.3, 0.0, 0.7, math.pi / 2, 2.9, math.pi]
 CENTERS: list[Vector] = [(8.7, -1.9, -0.6), (35.0, 4.2, -1.1), (12.0, 0.0, 0.4)]
 
 
-@pytest.mark.parametrize("yaw", YAWS)
-@pytest.mark.parametrize("center", CENTERS)
-def test_a_box_survives_the_round_trip_through_nominal_axes_exactly(
-    center: Vector, yaw: float
-) -> None:
-    size = (4.2, 1.8, 1.5)
-    location, dims, rotation_y = _to_label(center, size, yaw, IDENTITY, NOMINAL)
+def test_a_box_survives_the_round_trip_through_nominal_axes_exactly() -> None:
+    for yaw in YAWS:
+        for center in CENTERS:
+            size = (4.2, 1.8, 1.5)
+            location, dims, rotation_y = _to_label(center, size, yaw, IDENTITY, NOMINAL)
 
-    box = camera_box_to_lidar(
-        location, dims, rotation_y, CameraToLidar.of(IDENTITY, NOMINAL, OFFSET)
-    )
+            box = camera_box_to_lidar(
+                location, dims, rotation_y, CameraToLidar.of(IDENTITY, NOMINAL, OFFSET)
+            )
 
-    assert box.center == pytest.approx(center, abs=1e-6)
-    assert box.size == pytest.approx(size, abs=1e-6)
-    assert _angle_between(box.yaw, yaw) < 1e-8
-    assert -math.pi <= box.yaw <= math.pi
+            assert box.center == pytest.approx(center, abs=1e-6)
+            assert box.size == pytest.approx(size, abs=1e-6)
+            assert _angle_between(box.yaw, yaw) < 1e-8
+            assert -math.pi <= box.yaw <= math.pi
 
 
-@pytest.mark.parametrize("rotation_y", [-math.pi, -1.57, -0.2, 0.0, 0.01, 1.85, math.pi])
-def test_on_nominal_axes_the_yaw_is_minus_rotation_y_minus_a_quarter_turn(
-    rotation_y: float,
-) -> None:
-    box = camera_box_to_lidar(
-        (1.84, 1.47, 8.41),
-        (1.89, 0.48, 1.2),
-        rotation_y,
-        CameraToLidar.of(IDENTITY, NOMINAL, OFFSET),
-    )
+def test_on_nominal_axes_the_yaw_is_minus_rotation_y_minus_a_quarter_turn() -> None:
+    for rotation_y in [
+        -math.pi,
+        -1.57,
+        -0.2,
+        0.0,
+        0.01,
+        1.85,
+        math.pi,
+    ]:
+        box = camera_box_to_lidar(
+            (1.84, 1.47, 8.41),
+            (1.89, 0.48, 1.2),
+            rotation_y,
+            CameraToLidar.of(IDENTITY, NOMINAL, OFFSET),
+        )
 
-    assert _angle_between(box.yaw, -rotation_y - math.pi / 2) < 1e-8
+        assert _angle_between(box.yaw, -rotation_y - math.pi / 2) < 1e-8
 
 
-@pytest.mark.parametrize("yaw", YAWS)
-@pytest.mark.parametrize("center", CENTERS)
-def test_a_box_survives_the_round_trip_through_a_tilted_calibration(
-    center: Vector, yaw: float
-) -> None:
-    size = (3.7, 1.9, 1.7)
-    location, dims, rotation_y = _to_label(center, size, yaw, RECT, TILTED)
+def test_a_box_survives_the_round_trip_through_a_tilted_calibration() -> None:
+    for yaw in YAWS:
+        for center in CENTERS:
+            size = (3.7, 1.9, 1.7)
+            location, dims, rotation_y = _to_label(center, size, yaw, RECT, TILTED)
 
-    box = camera_box_to_lidar(location, dims, rotation_y, CameraToLidar.of(RECT, TILTED, OFFSET))
+            box = camera_box_to_lidar(
+                location, dims, rotation_y, CameraToLidar.of(RECT, TILTED, OFFSET)
+            )
 
-    assert box.center == pytest.approx(center, abs=1e-6)
-    assert box.size == pytest.approx(size, abs=1e-6)
-    # The tilt between camera y and lidar z is a pitch the cuboid has no slot for.
-    assert _angle_between(box.yaw, yaw) < 1e-3
+            assert box.center == pytest.approx(center, abs=1e-6)
+            assert box.size == pytest.approx(size, abs=1e-6)
+            # The tilt between camera y and lidar z is a pitch the cuboid has no slot for.
+            assert _angle_between(box.yaw, yaw) < 1e-3
 
 
 def _devkit_corners(location: Vector, dims: Vector, rotation_y: float) -> list[Vector]:
@@ -163,18 +167,27 @@ def _cuboid_corners(center: Vector, size: Vector, yaw: float) -> list[Vector]:
     ]
 
 
-@pytest.mark.parametrize("rotation_y", [-2.7, -1.57, 0.0, 0.4, 1.85, 3.1])
-def test_the_lidar_cuboid_has_the_corners_the_devkit_draws(rotation_y: float) -> None:
-    location, dims = (3.18, 2.27, 34.38), (1.41, 1.58, 4.36)
-    transform = CameraToLidar.of(IDENTITY, NOMINAL, OFFSET)
+def test_the_lidar_cuboid_has_the_corners_the_devkit_draws() -> None:
+    for rotation_y in [
+        -2.7,
+        -1.57,
+        0.0,
+        0.4,
+        1.85,
+        3.1,
+    ]:
+        location, dims = (3.18, 2.27, 34.38), (1.41, 1.58, 4.36)
+        transform = CameraToLidar.of(IDENTITY, NOMINAL, OFFSET)
 
-    box = camera_box_to_lidar(location, dims, rotation_y, transform)
-    expected = [transform.point(corner) for corner in _devkit_corners(location, dims, rotation_y)]
-    actual = _cuboid_corners(box.center, box.size, box.yaw)
+        box = camera_box_to_lidar(location, dims, rotation_y, transform)
+        expected = [
+            transform.point(corner) for corner in _devkit_corners(location, dims, rotation_y)
+        ]
+        actual = _cuboid_corners(box.center, box.size, box.yaw)
 
-    for corner in expected:
-        assert any(math.dist(corner, other) < 1e-5 for other in actual), corner
-    assert len(actual) == len(expected) == 8
+        for corner in expected:
+            assert any(math.dist(corner, other) < 1e-5 for other in actual), corner
+        assert len(actual) == len(expected) == 8
 
 
 def test_a_singular_calibration_is_refused() -> None:

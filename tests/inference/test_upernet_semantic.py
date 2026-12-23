@@ -162,10 +162,15 @@ def test_the_weights_licence_is_the_card_at_the_pinned_commit_and_the_data_is_a_
     assert evidence.TORCHVISION in found.runtime_dependencies
 
 
-@pytest.mark.parametrize("size", ["small", "large", "xlarge", "Tiny"])
-def test_the_evidence_builder_refuses_a_size_outside_the_two(size: str) -> None:
-    with pytest.raises(ValueError, match="not a curated UperNet ConvNeXt size"):
-        evidence.upernet_convnext("openmmlab/upernet-convnext-x", "0" * 40, size)
+def test_the_evidence_builder_refuses_a_size_outside_the_two() -> None:
+    for size in [
+        "small",
+        "large",
+        "xlarge",
+        "Tiny",
+    ]:
+        with pytest.raises(ValueError, match="not a curated UperNet ConvNeXt size"):
+            evidence.upernet_convnext("openmmlab/upernet-convnext-x", "0" * 40, size)
 
 
 # --- which family a config is ----------------------------------------------------
@@ -204,9 +209,8 @@ def test_the_family_builds_its_runner() -> None:
     assert type(runner) is UperNetSegmenter
 
 
-@pytest.mark.parametrize(
-    ("selection", "refused"),
-    [
+def test_a_question_the_family_does_not_answer_is_refused_before_anything_is_built() -> None:
+    for selection, refused in [
         (OutputSelection(task=Task.SEGMENT), UnsupportedTask),
         (OutputSelection(task=Task.DETECT), UnsupportedTask),
         (OutputSelection(task=Task.CLASSIFY), UnsupportedTask),
@@ -214,13 +218,9 @@ def test_the_family_builds_its_runner() -> None:
         (OutputSelection(geometries=frozenset({GeometryType.BBOX})), GeometryNotProduced),
         (OutputSelection(prompt=ModelCapability.TEXT_DETECT), UnsupportedPrompt),
         (OutputSelection(prompt=ModelCapability.UNPROMPTED), UnsupportedPrompt),
-    ],
-)
-def test_a_question_the_family_does_not_answer_is_refused_before_anything_is_built(
-    selection: OutputSelection, refused: type[Exception]
-) -> None:
-    with pytest.raises(refused):
-        resolve_offers(FAMILY, selection, connection_name="semantic")
+    ]:
+        with pytest.raises(refused):
+            resolve_offers(FAMILY, selection, connection_name="semantic")
 
 
 def test_an_unnarrowed_run_asks_for_semantic_masks_by_class_list() -> None:
@@ -256,30 +256,28 @@ def a_request(prompt: Prompt, content: bytes | None = None, **extra: Any) -> Pre
     )
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [TextPrompt(phrases=("wall",)), PointPrompt(positive=((1.0, 1.0),)), NoPrompt()],
-    ids=["text", "points", "none"],
-)
-def test_the_runner_refuses_every_other_prompt_before_loading(prompt: Prompt) -> None:
-    with pytest.raises(UnsupportedPrompt, match="a class list"):
-        list(_Unloadable("m", "a" * 40, device="cpu", precision=None).predict(a_request(prompt)))
+def test_the_runner_refuses_every_other_prompt_before_loading() -> None:
+    for prompt in [
+        TextPrompt(phrases=("wall",)),
+        PointPrompt(positive=((1.0, 1.0),)),
+        NoPrompt(),
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="a class list"):
+            list(
+                _Unloadable("m", "a" * 40, device="cpu", precision=None).predict(a_request(prompt))
+            )
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
+def test_the_runner_refuses_another_task_or_shape_before_loading() -> None:
+    for extra in [
         {"task": Task.SEGMENT},
         {"task": Task.DETECT},
         {"geometries": frozenset({GeometryType.POLYGON})},
         {"geometries": frozenset({GeometryType.BBOX})},
-    ],
-    ids=["segment", "detect", "polygon", "bbox"],
-)
-def test_the_runner_refuses_another_task_or_shape_before_loading(extra: dict[str, Any]) -> None:
-    runner = _Unloadable("m", "a" * 40, device="cpu", precision=None)
-    with pytest.raises((UnsupportedTask, GeometryNotProduced)):
-        list(runner.predict(a_request(ClassListPrompt(classes=("wall",)), **extra)))
+    ]:
+        runner = _Unloadable("m", "a" * 40, device="cpu", precision=None)
+        with pytest.raises((UnsupportedTask, GeometryNotProduced)):
+            list(runner.predict(a_request(ClassListPrompt(classes=("wall",)), **extra)))
 
 
 # --- the class mapping ------------------------------------------------------------
@@ -342,26 +340,31 @@ def owner_of(regions: Any, mapping: ClassMapping, height: int, width: int) -> li
     return owner
 
 
-@pytest.mark.parametrize(("height", "width"), [(37, 53), (5, 9), (24, 32), (64, 12)])
-def test_the_logits_are_upsampled_to_the_native_size_before_the_argmax(
-    height: int, width: int
-) -> None:
-    require_local_inference()
-    import torch
+def test_the_logits_are_upsampled_to_the_native_size_before_the_argmax() -> None:
+    for height, width in [
+        (37, 53),
+        (5, 9),
+        (24, 32),
+        (64, 12),
+    ]:
+        require_local_inference()
+        import torch
 
-    torch.manual_seed(height * width)
-    logits = torch.randn(6, 16, 16) * 3
-    mapping = class_mapping(("wall", "sky", "person"), ADE, model_ref="m@r")
+        torch.manual_seed(height * width)
+        logits = torch.randn(6, 16, 16) * 3
+        mapping = class_mapping(("wall", "sky", "person"), ADE, model_ref="m@r")
 
-    regions = semantic_regions(
-        logits, mapping=mapping, width=width, height=height, minimum_confidence=0.0, torch=torch
-    )
+        regions = semantic_regions(
+            logits, mapping=mapping, width=width, height=height, minimum_confidence=0.0, torch=torch
+        )
 
-    expected = reference_owner(logits, mapping, height, width).tolist()
-    assert owner_of(regions, mapping, height, width) == expected
-    assert [region.label for region in regions] == [
-        label for slot, label in enumerate(mapping.labels, 1) if any(slot in r for r in expected)
-    ]
+        expected = reference_owner(logits, mapping, height, width).tolist()
+        assert owner_of(regions, mapping, height, width) == expected
+        assert [region.label for region in regions] == [
+            label
+            for slot, label in enumerate(mapping.labels, 1)
+            if any(slot in r for r in expected)
+        ]
 
 
 def test_banding_a_large_picture_does_not_change_one_pixel(monkeypatch: pytest.MonkeyPatch) -> None:

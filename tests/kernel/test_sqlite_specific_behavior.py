@@ -331,28 +331,26 @@ CARRIES_K = {
 }
 
 
-@pytest.mark.parametrize(
-    ("guard", "expected"),
-    [
-        (OrphanGuard(label_class="x", attribute="k"), CARRIES_K),
-        (OrphanGuard(label_class="x", attribute="k", option="red"), {"present-string"}),
-        (OrphanGuard(label_class="x", attribute="k", option="1"), set()),
-        (OrphanGuard(label_class="x", attribute="k", option="true"), set()),
-        (OrphanGuard(label_class="x", attribute='k"'), {"quote-in-key"}),
-        (OrphanGuard(label_class="x", attribute="a.b"), {"dotted-key"}),
-        (OrphanGuard(label_class="x", attribute="absent"), set()),
-        (
-            OrphanGuard(label_class="x", attribute="k", unset=True),
-            set(ATTRIBUTE_CASES) - CARRIES_K,
-        ),
-    ],
+ORPHAN_CASES: tuple[tuple[OrphanGuard, set[str]], ...] = (
+    (OrphanGuard(label_class="x", attribute="k"), CARRIES_K),
+    (OrphanGuard(label_class="x", attribute="k", option="red"), {"present-string"}),
+    (OrphanGuard(label_class="x", attribute="k", option="1"), set()),
+    (OrphanGuard(label_class="x", attribute="k", option="true"), set()),
+    (OrphanGuard(label_class="x", attribute='k"'), {"quote-in-key"}),
+    (OrphanGuard(label_class="x", attribute="a.b"), {"dotted-key"}),
+    (OrphanGuard(label_class="x", attribute="absent"), set()),
+    (
+        OrphanGuard(label_class="x", attribute="k", unset=True),
+        set(ATTRIBUTE_CASES) - CARRIES_K,
+    ),
 )
-def test_the_orphan_predicate_answers_attributes_for_every_value_shape(
-    engine: Engine, guard: OrphanGuard, expected: set[str]
-) -> None:
+
+
+def test_the_orphan_predicate_answers_attributes_for_every_value_shape(engine: Engine) -> None:
     for case, attributes in ATTRIBUTE_CASES.items():
         _labelled(engine, case, attributes)
-    assert _matching(engine, guard) == expected
+    for guard, expected in ORPHAN_CASES:
+        assert _matching(engine, guard) == expected, guard
 
 
 def test_an_attribute_and_a_geometry_narrow_together(engine: Engine) -> None:
@@ -598,10 +596,7 @@ PARITY_GUARDS = [
 ]
 
 
-@pytest.mark.parametrize("guard", PARITY_GUARDS, ids=repr)
-def test_the_sql_predicate_selects_what_the_python_guard_matches(
-    engine: Engine, guard: OrphanGuard
-) -> None:
+def test_the_sql_predicate_selects_what_the_python_guard_matches(engine: Engine) -> None:
     for position, annotation in enumerate(PARITY_ANNOTATIONS):
         _annotation(
             engine,
@@ -611,8 +606,9 @@ def test_the_sql_predicate_selects_what_the_python_guard_matches(
             attributes=annotation.attributes,
             model_ref=str(position),
         )
-    expected = {str(n) for n, a in enumerate(PARITY_ANNOTATIONS) if guard.matches(a)}
-    assert _matching(engine, guard) == expected
+    for guard in PARITY_GUARDS:
+        expected = {str(n) for n, a in enumerate(PARITY_ANNOTATIONS) if guard.matches(a)}
+        assert _matching(engine, guard) == expected, guard
 
 
 def test_a_guard_for_an_unset_attribute_cannot_name_an_option() -> None:

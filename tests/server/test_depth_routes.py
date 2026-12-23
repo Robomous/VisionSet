@@ -130,47 +130,29 @@ def test_a_ray_map_comes_back_as_z_with_the_conversion_listed(rig: Rig) -> None:
     assert stored[0] == pytest.approx(10.0 / sqrt(1 + a * a + b * b), rel=1e-6)
 
 
-@pytest.mark.parametrize(
-    ("form", "values", "status", "code"),
-    [
-        ({}, [0.0] * (WIDTH * HEIGHT), 422, "DEPTH_MAP_INVALID"),
-        ({"scale": 0.001}, [1.0] * (WIDTH * HEIGHT), 422, "DEPTH_MAP_INVALID"),
-        ({"convention": "ray"}, [1.0] * (WIDTH * HEIGHT), 409, "CALIBRATION_MISSING"),
-        ({"convention": "sideways"}, [1.0] * (WIDTH * HEIGHT), 422, "VALIDATION_ERROR"),
-    ],
-    ids=["zero", "scale-for-metres", "ray-uncalibrated", "unknown-convention"],
-)
-def test_a_refused_attach_stores_nothing(
-    rig: Rig, form: dict[str, Any], values: list[float], status: int, code: str
-) -> None:
-    refused = rig.put(_encoded(values), **form)
+def test_a_refused_attach_stores_nothing(rig: Rig) -> None:
+    """Malformed bytes included, which are a 422 and never a server error."""
+    flat = _encoded([1.0] * (WIDTH * HEIGHT))
+    huge = struct.pack("<8sII", DEPTH_MAGIC, 0xFFFFFFFF, 0xFFFFFFFF) + bytes(8)
+    refusals: list[tuple[bytes, dict[str, Any], int, str]] = [
+        (_encoded([0.0] * (WIDTH * HEIGHT)), {}, 422, "DEPTH_MAP_INVALID"),
+        (flat, {"scale": 0.001}, 422, "DEPTH_MAP_INVALID"),
+        (flat, {"convention": "ray"}, 409, "CALIBRATION_MISSING"),
+        (flat, {"convention": "sideways"}, 422, "VALIDATION_ERROR"),
+        (_encoded([1.0] * 12, width=4, height=3), {}, 422, "DEPTH_RESOLUTION_MISMATCH"),
+        (flat[:-2], {}, 422, "DEPTH_MAP_INVALID"),
+        (huge, {}, 422, "DEPTH_RESOLUTION_MISMATCH"),
+    ]
+    for data, form, status, code in refusals:
+        refused = rig.put(data, **form)
+        assert (refused.status_code, refused.json()["code"]) == (status, code)
+        assert rig.client.get(rig.path).status_code == 404
+    without = rig.client.put(rig.path, data={"convention": "z"})
+    assert (without.status_code, without.json()["code"]) == (422, "VALIDATION_ERROR")
 
-    assert (refused.status_code, refused.json()["code"]) == (status, code)
-    assert rig.client.get(rig.path).status_code == 404
-
-
-def test_a_map_of_another_size_is_422(rig: Rig) -> None:
-    refused = rig.put(_encoded([1.0] * 12, width=4, height=3))
-
-    assert (refused.status_code, refused.json()["code"]) == (422, "DEPTH_RESOLUTION_MISMATCH")
-
-
-@pytest.mark.parametrize(
-    ("data", "code"),
-    [
-        (_encoded([1.0] * (WIDTH * HEIGHT))[:-2], "DEPTH_MAP_INVALID"),
-        (
-            struct.pack("<8sII", DEPTH_MAGIC, 0xFFFFFFFF, 0xFFFFFFFF) + bytes(8),
-            "DEPTH_RESOLUTION_MISMATCH",
-        ),
-    ],
-    ids=["cut-mid-sample", "huge-header"],
-)
-def test_a_malformed_map_is_422_not_a_server_error(rig: Rig, data: bytes, code: str) -> None:
-    refused = rig.put(data)
-
-    assert (refused.status_code, refused.json()["code"]) == (422, code)
-    assert rig.client.get(rig.path).status_code == 404
+    path = f"/projects/{rig.project}/assets/{uuid4()}/depth"
+    assert rig.client.get(path).json()["code"] == "ASSET_NOT_FOUND"
+    assert rig.client.delete(path).json()["code"] == "ASSET_NOT_FOUND"
 
 
 def test_a_ray_map_under_a_lens_that_cannot_be_undone_is_422(rig: Rig) -> None:
@@ -188,19 +170,6 @@ def test_a_ray_map_under_a_lens_that_cannot_be_undone_is_422(rig: Rig) -> None:
 
     assert (refused.status_code, refused.json()["code"]) == (422, "DEPTH_MAP_INVALID")
     assert rig.client.get(rig.path).status_code == 404
-
-
-def test_an_unknown_asset_is_404(rig: Rig) -> None:
-    path = f"/projects/{rig.project}/assets/{uuid4()}/depth"
-
-    assert rig.client.get(path).json()["code"] == "ASSET_NOT_FOUND"
-    assert rig.client.delete(path).json()["code"] == "ASSET_NOT_FOUND"
-
-
-def test_an_attach_without_a_file_is_422(rig: Rig) -> None:
-    refused = rig.client.put(rig.path, data={"convention": "z"})
-
-    assert (refused.status_code, refused.json()["code"]) == (422, "VALIDATION_ERROR")
 
 
 def test_every_asset_listing_says_which_images_carry_a_depth_map(tmp_path: Path) -> None:

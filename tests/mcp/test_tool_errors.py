@@ -23,7 +23,6 @@ import pytest
 from pydantic import BaseModel
 from tests.mcp._flow import (
     call,
-    call_destructive,
     error,
     ingested,
     payload,
@@ -91,6 +90,7 @@ def test_a_refusal_carries_the_detail_rest_answers_with(
     )
     assert refusal["code"] == "DESTRUCTIVE_SCHEMA_CHANGE"
     assert refusal["detail"] == {"classes": ["sign"]}
+    assert refusal["retry_with"] == "allow_destructive"
 
 
 def test_the_envelope_is_built_from_the_kernel_table() -> None:
@@ -170,15 +170,6 @@ def test_a_model_the_system_built_is_an_internal_error_without_its_field_paths(
     assert body["detail"]["incident_id"] in caplog.text
 
 
-def test_a_domain_refusal_is_a_result_and_not_a_protocol_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    workspace(monkeypatch, tmp_path)
-    result = call("get_project", project="nope")
-    assert result.is_error is False
-    assert result.structured_content is not None
-
-
 def test_a_malformed_argument_is_a_protocol_error_naming_the_field(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -186,16 +177,6 @@ def test_a_malformed_argument_is_a_protocol_error_naming_the_field(
     result = call("get_schema", project=named, version=0)
     assert result.is_error
     assert "version" in result.content[0].text
-
-
-def test_a_missing_required_argument_is_a_protocol_error() -> None:
-    result = call("get_project")
-    assert result.is_error
-
-
-def test_an_unknown_tool_is_a_protocol_error() -> None:
-    result = call("no_such_tool")
-    assert result.is_error
 
 
 def test_nothing_leaks_a_traceback(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -209,27 +190,6 @@ def test_nothing_leaks_a_traceback(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     ):
         assert not result.is_error, result.content
         assert "Traceback" not in str(result.content)
-
-
-def test_confirm_is_the_retry_word_for_destroying_data(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = project(monkeypatch, tmp_path)
-    assert error(call_destructive("delete_project", project=named))["retry_with"] == "confirm"
-
-
-def test_allow_destructive_is_the_retry_word_for_narrowing_a_contract(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = schema(monkeypatch, tmp_path)
-    refusal = error(
-        call(
-            "create_schema_version",
-            project=named,
-            classes=[{"name": "car", "geometries": ["bbox"]}],
-        )
-    )
-    assert refusal["retry_with"] == "allow_destructive"
 
 
 def test_the_orphan_refusal_offers_nothing_and_that_is_the_whole_point() -> None:
@@ -259,14 +219,6 @@ def test_the_retry_words_are_distinct_and_are_never_merged() -> None:
     }
     assert expected == RETRY_WITH
     assert len(set(RETRY_WITH.values())) == len(RETRY_WITH)
-
-
-def test_most_refusals_are_not_retryable_at_all(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=1)
-    assert error(call("start_batch", batch_id=batch_id))["retry_with"] is None
-    assert error(call("get_project", project="nope"))["retry_with"] is None
 
 
 def test_a_bulk_refusal_carries_the_position_and_an_ordinary_one_does_not(

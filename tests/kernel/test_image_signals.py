@@ -165,9 +165,8 @@ def test_thresholds_are_configurable(trunk: Trunk, tmp_path: Path) -> None:
     assert lenient.thresholds.min_contrast == ImageSignalThresholds().min_contrast
 
 
-@pytest.mark.parametrize(
-    "given",
-    [
+def test_invalid_thresholds_are_refused_with_a_coded_error() -> None:
+    for given in (
         {"min_short_edge": 0},
         {"max_aspect_ratio": 0.5},
         {"min_sharpness": -1},
@@ -176,12 +175,11 @@ def test_thresholds_are_configurable(trunk: Trunk, tmp_path: Path) -> None:
         {"min_contrast": math.nan},
         {"max_aspect_ratio": math.inf},
         {"min_brightness": 200, "max_brightness": 100},
-    ],
-)
-def test_invalid_thresholds_are_refused_with_a_coded_error(given: dict[str, float]) -> None:
-    with pytest.raises(InvalidImageSignalThresholds) as caught:
-        ImageSignalThresholds.overriding(**given)
-    assert ERROR_CODES[type(caught.value)] == "INVALID_IMAGE_SIGNAL_THRESHOLDS"
+    ):
+        with pytest.raises(InvalidImageSignalThresholds) as caught:
+            ImageSignalThresholds.overriding(**given)
+            pytest.fail(f"{given!r} was accepted")
+        assert ERROR_CODES[type(caught.value)] == "INVALID_IMAGE_SIGNAL_THRESHOLDS", given
 
 
 def test_missing_and_corrupt_media_are_unmeasurable_and_other_modalities_are_skipped(

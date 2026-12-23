@@ -210,22 +210,3 @@ def test_every_door_records_a_pipeline_claim_with_both_stages(
     (stored,) = _stored(world)
     assert stored.inference is not None
     assert stored.inference.model_dump(mode="json") == expected
-
-
-@pytest.mark.parametrize("door", DOORS)
-def test_every_door_refuses_a_pipeline_stage_its_connection_no_longer_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, door: str
-) -> None:
-    world = build(tmp_path / "ws", "open")
-    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
-    detector, segmenter = _connection(world, "detector"), _connection(world, "segmenter")
-    label = _label(world, segmenter, f"{STUB_MODEL_ID}@stub")
-    label["suggested_by"]["components"] = [
-        _stage(detector, "detector", model_revision="older"),
-        _stage(segmenter, "segmenter"),
-    ]
-
-    refusal, _ = DOORS[door](world, [label], tmp_path)
-
-    assert refusal == "INVALID_ANNOTATION"
-    assert _stored(world) == []

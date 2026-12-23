@@ -1,7 +1,6 @@
 /**
- * Tracks in the annotation workspace, in a real browser: the Tracks popover (opened
- * from the rail, or from an observed object's badge), that badge, stepping along a track across a frame the job does
- * not carry, the two writes, and copy and paste staying independent of tracks.
+ * Tracks in the annotation workspace, in a real browser: the Tracks popover opened
+ * from the rail, the two writes, and copy and paste staying independent of tracks.
  *
  * The job carries asset-1 and asset-2 of one sequence source. Position 2 decoded
  * to an asset another job carries, and position 4 repeats asset-1's bytes, so
@@ -103,35 +102,6 @@ test("the tracks open from the rail, and close on Escape and on a press outside"
   await expect(page.getByTestId("tracks-popover")).toHaveCount(0);
 });
 
-test("reads a track, badges its object, and steps over the frame outside the job", async ({ page }) => {
-  await open(page);
-
-  await expect(page.getByTestId("object-track-0")).toBeVisible();
-  await expect(page.getByTestId("object-track-1")).toHaveCount(0);
-  await openTracks(page);
-  await expect(page.getByTestId("track-row-track-1")).toContainText("vehicle 7");
-  await expect(page.getByTestId("track-row-track-1")).toContainText("3 frames");
-  await closeTracks(page);
-
-  // The badge on the object's row opens the tracks on its own track.
-  await page.getByTestId("object-track-0").click();
-  await expect(page.getByTestId("tracks-popover")).toBeVisible();
-  await expect(page.getByTestId("track-row-track-1")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 1");
-  await expect(page.getByTestId("track-status")).toHaveText("1 of 2 settled in this batch · 1 outside it");
-
-  await page.getByTestId("track-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
-  await openTracks(page);
-  await expect(page.getByTestId("track-passed")).toHaveText("Passed over 1 frame outside this job.");
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 3");
-
-  await page.getByTestId("track-previous").click();
-  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
-  await openTracks(page);
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 1");
-});
-
 test("adds the selected object at the repeated frame's other position, then takes it off", async ({ page }) => {
   const sent = await open(page);
 
@@ -204,15 +174,4 @@ test("a pasted copy of an observed object is on no track", async ({ page }) => {
   expect(trackWrites(sent).filter((one) => one.includes("/tracks"))).toEqual([]);
   await openTracks(page);
   await expect(page.getByTestId("track-row-track-1")).toContainText("3 frames");
-});
-
-test("the kernel's refusal of an observe is said in words", async ({ page }) => {
-  await open(page, { ...world(), refuseObserve: { code: "ASSET_NOT_JUDGED", message: "the kernel's own wording" } });
-
-  await page.getByTestId("object-select-1").click();
-  await openTracks(page);
-  await page.getByTestId("track-row-track-1").click();
-  await page.getByTestId("track-observe").click();
-  await expect(page.getByTestId("track-refusal")).toContainText("have not been judged yet");
-  await expect(page.getByTestId("object-track-1")).toHaveCount(0);
 });

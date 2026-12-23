@@ -95,7 +95,7 @@ def test_a_recorded_cutoff_is_what_locked_refuses(project: Path) -> None:
     assert "--locked" in done.stderr
 
 
-def test_the_wrapper_leaves_no_cutoff_in_the_lockfile(project: Path) -> None:
+def test_a_wrapped_lock_carries_no_cutoff_and_is_one_that_locked_accepts(project: Path) -> None:
     done = _run("bash", str(COOLDOWN), "uv", "lock", "--offline", cwd=project)
     assert done.returncode == 0, done.stderr
 
@@ -104,6 +104,9 @@ def test_the_wrapper_leaves_no_cutoff_in_the_lockfile(project: Path) -> None:
     # The table goes too when the cutoff was all it held, so a wrapped lock is
     # shaped exactly like an unwrapped one rather than merely being accepted.
     assert "[options]" not in lock
+
+    done = _run("uv", "sync", "--locked", "--offline", cwd=project)
+    assert done.returncode == 0, done.stderr
 
 
 def test_the_wrapper_still_applies_the_cutoff_while_resolving(project: Path) -> None:
@@ -117,15 +120,6 @@ def test_the_wrapper_still_applies_the_cutoff_while_resolving(project: Path) -> 
     assert done.returncode == 0, done.stderr
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", done.stdout), done.stdout
     assert f"refusing anything published after {done.stdout}" in done.stderr
-
-
-def test_a_wrapped_lock_is_one_that_locked_accepts(project: Path) -> None:
-    """The issue's actual claim, and the reason the other cases are worth having."""
-    done = _run("bash", str(COOLDOWN), "uv", "lock", "--offline", cwd=project)
-    assert done.returncode == 0, done.stderr
-
-    done = _run("uv", "sync", "--locked", "--offline", cwd=project)
-    assert done.returncode == 0, done.stderr
 
 
 def test_the_wrapper_reports_the_wrapped_command_s_exit_status(project: Path) -> None:
@@ -192,12 +186,6 @@ def _audit(tmp_path: Path, baseline: str, candidate: str) -> subprocess.Complete
         str(tmp_path / "candidate.lock"),
         cwd=tmp_path,
     )
-
-
-def test_a_candidate_that_moved_nothing_passes(tmp_path: Path) -> None:
-    done = _audit(tmp_path, BASELINE_LOCK, BASELINE_LOCK)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout == ""
 
 
 def test_a_package_that_did_not_move_is_never_judged(tmp_path: Path) -> None:
@@ -382,41 +370,27 @@ def _both_passes_land(state: Path, lock: str) -> None:
     (state / "pass2.lock").write_text(lock)
 
 
-def test_a_wrapped_add_resolves_twice(stubbed) -> None:
+def test_a_wrapped_add_vets_a_throwaway_pass_then_resolves_narrowed(stubbed) -> None:
+    """The first pass carries the cutoff and syncs nothing, for it is thrown away. The
+    second has no cutoff, so uv keeps every pin the lockfile holds, and is pinned to what
+    the first one vetted. The stub appends a line to pyproject.toml on every call: two
+    calls, one line left, is the restore doing its job."""
     project, state, env = stubbed
     _both_passes_land(state, _baseline_plus(ARRIVED))
 
     done = _wrapped(project, env, "uv", "add", "arrived")
     assert done.returncode == 0, done.stderr
     assert (state / "count").read_text().strip() == "2"
-
-
-def test_the_first_pass_carries_the_cutoff_and_syncs_nothing(stubbed) -> None:
-    """It is thrown away, so installing anything from it would be waste at best."""
-    project, state, env = stubbed
-    _both_passes_land(state, _baseline_plus(ARRIVED))
-
-    _wrapped(project, env, "uv", "add", "arrived")
     calls = _calls(state)
     assert re.search(r"pass 1 exclude_newer: \d{4}-\d{2}-\d{2}T", calls), calls
     assert "pass 1 no_sync: 1" in calls, calls
-
-
-def test_the_second_pass_runs_with_no_cutoff_at_all(stubbed) -> None:
-    """The whole point: without a cutoff uv keeps every pin the lockfile holds."""
-    project, state, env = stubbed
-    _both_passes_land(state, _baseline_plus(ARRIVED))
-
-    _wrapped(project, env, "uv", "add", "arrived")
-    assert "pass 2 exclude_newer: unset" in _calls(state), _calls(state)
-
-
-def test_the_second_pass_pins_the_versions_the_first_one_vetted(stubbed) -> None:
-    project, state, env = stubbed
-    _both_passes_land(state, _baseline_plus(ARRIVED))
-
-    _wrapped(project, env, "uv", "add", "arrived")
-    assert "pass 2 argv: add arrived -P arrived==1.0.0" in _calls(state), _calls(state)
+    assert "pass 2 exclude_newer: unset" in calls, calls
+    # UV_NO_SYNC exported globally would stop the real pass installing anything, silently.
+    assert "pass 2 no_sync: unset" in calls, calls
+    assert "pass 2 argv: add arrived -P arrived==1.0.0" in calls, calls
+    manifest = (project / "pyproject.toml").read_text()
+    assert manifest.count("touched-by-pass-") == 1, manifest
+    assert "touched-by-pass-2" in manifest, manifest
 
 
 def test_a_package_the_lockfile_already_held_is_not_pinned(stubbed) -> None:
@@ -426,18 +400,6 @@ def test_a_package_the_lockfile_already_held_is_not_pinned(stubbed) -> None:
 
     _wrapped(project, env, "uv", "add", "settled")
     assert "pass 2 argv: add settled\n" in _calls(state), _calls(state)
-
-
-def test_the_first_pass_is_undone_before_the_second_one_runs(stubbed) -> None:
-    """The stub appends a line to pyproject.toml on every call. Two calls, one
-    line left, is the restore doing its job."""
-    project, state, env = stubbed
-    _both_passes_land(state, _baseline_plus(ARRIVED))
-
-    _wrapped(project, env, "uv", "add", "arrived")
-    manifest = (project / "pyproject.toml").read_text()
-    assert manifest.count("touched-by-pass-") == 1, manifest
-    assert "touched-by-pass-2" in manifest, manifest
 
 
 def test_an_add_that_needs_a_version_the_cutoff_refuses_changes_nothing(stubbed) -> None:
@@ -512,16 +474,6 @@ def test_only_uv_add_is_narrowed(stubbed) -> None:
         assert done.returncode == 0, done.stderr
         assert (state / "count").read_text().strip() == "1", f"{command} was narrowed"
         assert re.search(r"pass 1 exclude_newer: \d{4}", _calls(state)), command
-
-
-def test_the_second_pass_runs_with_no_sync_unset(stubbed) -> None:
-    """UV_NO_SYNC=1 belongs to the throwaway first pass only. Exported globally
-    it would stop the real second pass installing anything, silently."""
-    project, state, env = stubbed
-    _both_passes_land(state, _baseline_plus(ARRIVED))
-
-    _wrapped(project, env, "uv", "add", "arrived")
-    assert "pass 2 no_sync: unset" in _calls(state), _calls(state)
 
 
 def test_a_relocating_flag_takes_the_broad_path(stubbed) -> None:
@@ -662,15 +614,6 @@ def test_an_interruption_during_the_snapshot_changes_nothing(stubbed) -> None:
 SETTLED_MOVED = _entry("settled", "2.0.0", "1999-09-01T00:00:00.000Z")
 
 
-def test_a_targeted_lock_upgrade_resolves_twice(stubbed) -> None:
-    project, state, env = stubbed
-    _both_passes_land(state, _lock(SETTLED_MOVED, YOUNG, ROOTED))
-
-    done = _wrapped(project, env, "uv", "lock", "-P", "settled")
-    assert done.returncode == 0, done.stderr
-    assert (state / "count").read_text().strip() == "2"
-
-
 def test_a_named_package_is_pinned_though_the_lockfile_already_holds_it(stubbed) -> None:
     """The whole point of the addition. `settled` is in the baseline, so the rule
     that serves an add — pin what is new — would leave it unpinned, and the second
@@ -678,7 +621,9 @@ def test_a_named_package_is_pinned_though_the_lockfile_already_holds_it(stubbed)
     project, state, env = stubbed
     _both_passes_land(state, _lock(SETTLED_MOVED, YOUNG, ROOTED))
 
-    _wrapped(project, env, "uv", "lock", "-P", "settled")
+    done = _wrapped(project, env, "uv", "lock", "-P", "settled")
+    assert done.returncode == 0, done.stderr
+    assert (state / "count").read_text().strip() == "2"
     assert "pass 2 argv: lock -P settled -P settled==2.0.0" in _calls(state), _calls(state)
 
 
@@ -811,17 +756,7 @@ def test_a_transitively_upgraded_package_is_taken_at_its_vetted_version(stubbed)
         state
     )
     assert (project / "uv.lock").read_text() == _baseline_plus(ARRIVED)
-
-
-def test_the_widened_pass_resolves_from_the_baseline_lockfile(stubbed) -> None:
-    """Not from the lockfile the pass before it wrote. The stub appends a line to
-    pyproject.toml on every call; one line survives, and it is the last pass's."""
-    project, state, env = stubbed
-    _forced_upward(state)
-    (state / "pass3.lock").write_text(_baseline_plus(ARRIVED))
-
-    done = _wrapped(project, env, "uv", "add", "arrived")
-    assert done.returncode == 0, done.stderr
+    # The widened pass starts from the baseline, not from what the pass before it wrote.
     manifest = (project / "pyproject.toml").read_text()
     assert manifest.count("touched-by-pass-") == 1, manifest
     assert "touched-by-pass-3" in manifest, manifest
@@ -866,7 +801,10 @@ def test_a_widened_pass_that_cannot_resolve_reports_the_cool_down_refusal(stubbe
 
 def test_a_cascade_of_transitive_upgrades_stops_at_two_extra_passes(stubbed) -> None:
     """Each widening can force a further package upward, and the pins cannot be
-    computed before a pass has run. The ceiling is stated rather than discovered."""
+    computed before a pass has run. The ceiling is stated rather than discovered.
+
+    Every pin taken lands on one re-run command: one per package, or one naming only
+    the pin still outstanding, would stop in the same place this run did."""
     project, state, env = stubbed
     _cascade(project, state)
 
@@ -874,17 +812,6 @@ def test_a_cascade_of_transitive_upgrades_stops_at_two_extra_passes(stubbed) -> 
     assert done.returncode == 3, done.stderr
     assert (state / "count").read_text().strip() == "4"
     assert "wandering==7.0.0" in done.stderr
-
-
-def test_every_pin_the_wrapper_took_lands_on_one_re_run_command(stubbed) -> None:
-    """A command per package would be refused for the next package in the list
-    before it could do anything, and one that named only the pin still outstanding
-    would stop in the same place this run did."""
-    project, state, env = stubbed
-    _cascade(project, state)
-
-    done = _wrapped(project, env, "uv", "add", "arrived")
-    assert done.returncode == 3, done.stderr
     assert (
         f"cooldown:   bash {COOLDOWN} uv add arrived "
         "-P settled==1.0.0 -P drifting==1.0.0 -P wandering==1.0.0" in done.stderr

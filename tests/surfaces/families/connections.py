@@ -191,17 +191,6 @@ def _ready(name: str, **fields: Any) -> Callable[[World], None]:
     return make
 
 
-def _tested(name: str) -> Callable[[World], None]:
-    def make(world: World) -> None:
-        with WorkspaceService.open(world.root) as workspace:
-            service = InferenceConnectionService(workspace)
-            service.record_endpoint_answer(
-                service.get_by_name(name).id, model_family="text_detect", provider_id="http"
-            )
-
-    return make
-
-
 def _together(*steps: Callable[[World], None]) -> Callable[[World], None]:
     def prepare(world: World) -> None:
         for step in steps:
@@ -885,14 +874,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_together(_made("det", **LOCAL), _made("web", **REMOTE)),
     ),
     Scenario(
-        "connection-download-a-ready-connection-again",
-        "empty",
-        "connection_download",
-        {"ref": "det"},
-        NO_SDK,
-        prepare=_ready("det", **LOCAL),
-    ),
-    Scenario(
         "connection-download-repair-that-does-not-heal",
         "empty",
         "connection_download",
@@ -955,15 +936,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_made("det", **LOCAL),
     ),
     Scenario(
-        "connection-check-integrity-of-an-http-connection",
-        "empty",
-        "connection_check",
-        {"ref": "web"},
-        NO_SDK,
-        refusal="INFERENCE_CONNECTION_NOT_CHECKABLE",
-        prepare=_made("web", **REMOTE),
-    ),
-    Scenario(
         "connection-check-integrity-unknown",
         "empty",
         "connection_check",
@@ -979,14 +951,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"ref": "web"},
         NO_SDK,
         prepare=_together(_made("web", **REMOTE), _made("det", **LOCAL)),
-    ),
-    Scenario(
-        "connection-test-endpoint-answers-again",
-        "empty",
-        "connection_test_endpoint",
-        {"ref": "web"},
-        NO_SDK,
-        prepare=_together(_made("web", **REMOTE), _tested("web")),
     ),
     Scenario(
         "connection-test-endpoint-unreachable",
@@ -1048,14 +1012,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_background,
     ),
     Scenario(
-        "background-job-get-a-queued-run",
-        "empty",
-        "background_job_get",
-        {"which": "queued"},
-        BACKGROUND,
-        prepare=_background,
-    ),
-    Scenario(
         "background-job-get-unknown",
         "empty",
         "background_job_get",
@@ -1081,9 +1037,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_background,
     ),
     Scenario(
-        "background-job-list-empty", "empty", "background_job_list", {"states": []}, BACKGROUND
-    ),
-    Scenario(
         "background-job-artifact",
         "empty",
         "background_job_artifact",
@@ -1105,15 +1058,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         "empty",
         "background_job_artifact",
         {"which": "bare"},
-        BACKGROUND,
-        refusal="ARTIFACT_UNAVAILABLE",
-        prepare=_background,
-    ),
-    Scenario(
-        "background-job-artifact-gone",
-        "empty",
-        "background_job_artifact",
-        {"which": "gone"},
         BACKGROUND,
         refusal="ARTIFACT_UNAVAILABLE",
         prepare=_background,

@@ -320,29 +320,29 @@ def test_an_image_only_release_keeps_version_3(tmp_path: Path) -> None:
         fixture.close()
 
 
-@pytest.mark.parametrize(
-    "format_name",
-    sorted(
-        name for name, one in exporters().items() if "point_cloud" not in one.supported_modalities
-    ),
-)
-def test_every_installed_format_drops_the_scans_by_count(scans: Scans, format_name: str) -> None:
+def test_every_installed_format_drops_the_scans_by_count(scans: Scans) -> None:
     scans.read()
     scans.label_both({0: [_car()]})
     release_id = scans.publish()
-    exporter = exporters()[format_name]
+    formats = {
+        name: one
+        for name, one in exporters().items()
+        if "point_cloud" not in one.supported_modalities
+    }
+    assert formats
 
-    report = scans.releases.check_export(release_id, exporter)
+    for format_name, exporter in formats.items():
+        report = scans.releases.check_export(release_id, exporter)
 
-    (row,) = report.dropped_modalities
-    assert (row.modality, row.assets, row.annotations) == ("point_cloud", 2, 1)
-    assert format_name in row.reason
-    assert not report.compatible
-    assert report.excluded_assets >= 2 and report.excluded_annotations >= 1
-    assert all(one.label_class != "car_3d" or one.annotations == 0 for one in report.classes)
-    (car,) = [one for one in report.classes if one.label_class == "car_3d"]
-    assert car.reason is not None and "1 label(s)" in car.reason
-    assert "dropped_modalities" in car.reason
+        (row,) = report.dropped_modalities
+        assert (row.modality, row.assets, row.annotations) == ("point_cloud", 2, 1), format_name
+        assert format_name in row.reason
+        assert not report.compatible, format_name
+        assert report.excluded_assets >= 2 and report.excluded_annotations >= 1, format_name
+        (car,) = [one for one in report.classes if one.label_class == "car_3d"]
+        assert car.annotations == 0, format_name
+        assert car.reason is not None and "1 label(s)" in car.reason, format_name
+        assert "dropped_modalities" in car.reason, format_name
 
 
 def test_an_export_refuses_without_consent_and_writes_only_images_with_it(

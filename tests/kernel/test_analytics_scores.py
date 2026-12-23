@@ -93,42 +93,43 @@ def trunk(tmp_path: Path) -> Iterator[Trunk]:
 # --- image_quality_distribution -------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("group_by", "code"),
-    [
+def test_each_measurement_bins_every_image_where_the_signal_report_measured_it(
+    trunk: Trunk, tmp_path: Path
+) -> None:
+    _degraded(trunk, tmp_path)
+    service = AnalyticsService(trunk.workspace)
+    for group_by, code in (
         ("sharpness", C.IMAGE_BLURRY),
         ("brightness", C.IMAGE_UNDEREXPOSED),
         ("contrast", C.IMAGE_LOW_CONTRAST),
         ("clipped_fraction", C.IMAGE_CLIPPED),
         ("short_edge", C.IMAGE_TOO_SMALL),
-    ],
-)
-def test_each_measurement_bins_every_image_where_the_signal_report_measured_it(
-    trunk: Trunk, tmp_path: Path, group_by: str, code: str
-) -> None:
-    _degraded(trunk, tmp_path)
-    service = AnalyticsService(trunk.workspace)
-    (signal,) = [one for one in trunk.report().signals if one.code == code]
+    ):
+        (signal,) = [one for one in trunk.report().signals if one.code == code]
 
-    result = service.query(_images(trunk.dataset_id, group_by=group_by, bins=8))
+        result = service.query(_images(trunk.dataset_id, group_by=group_by, bins=8))
 
-    assert result.status is AnalyticsStatus.AVAILABLE and result.reason is None
-    assert result.group_by == group_by and result.unit == "images"
-    assert result.histogram is not None and len(result.histogram.counts) == 8
-    assert [b.key for b in result.buckets] == [str(index) for index in range(8)]
-    assert sum(result.histogram.counts) == 9
-    assert result.coverage is not None
-    assert (result.coverage.total, result.coverage.measured, result.coverage.missing) == (9, 9, 0)
-    assert result.denominator is not None and result.denominator.value == 9
-    assert result.provenance is not None
-    assert result.provenance.algorithm == "image_quality_distribution"
-    assert result.provenance.version == IMAGE_SIGNALS_VERSION
-    assert result.provenance.thresholds == ImageSignalThresholds().model_dump()
-    placed = _binned(service, result)
-    assert len(placed) == 9
-    for row in signal.evidence:
-        assert row.measured is not None
-        assert placed[UUID(row.asset_id)] == _bin_of(result, row.measured)
+        assert result.status is AnalyticsStatus.AVAILABLE and result.reason is None, group_by
+        assert result.group_by == group_by and result.unit == "images", (group_by, code)
+        assert result.histogram is not None and len(result.histogram.counts) == 8, (group_by, code)
+        assert [b.key for b in result.buckets] == [str(index) for index in range(8)], group_by
+        assert sum(result.histogram.counts) == 9, (group_by, code)
+        assert result.coverage is not None, (group_by, code)
+        assert (result.coverage.total, result.coverage.measured, result.coverage.missing) == (
+            9,
+            9,
+            0,
+        ), (group_by, code)
+        assert result.denominator is not None and result.denominator.value == 9, (group_by, code)
+        assert result.provenance is not None, (group_by, code)
+        assert result.provenance.algorithm == "image_quality_distribution", (group_by, code)
+        assert result.provenance.version == IMAGE_SIGNALS_VERSION, (group_by, code)
+        assert result.provenance.thresholds == ImageSignalThresholds().model_dump(), group_by
+        placed = _binned(service, result)
+        assert len(placed) == 9, (group_by, code)
+        for row in signal.evidence:
+            assert row.measured is not None
+            assert placed[UUID(row.asset_id)] == _bin_of(result, row.measured)
 
 
 def test_the_default_measurement_is_sharpness(trunk: Trunk, tmp_path: Path) -> None:

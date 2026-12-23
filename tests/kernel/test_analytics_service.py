@@ -289,34 +289,31 @@ def test_a_split_query_without_folds_is_unavailable_not_an_error(tmp_path: Path)
         assert result.reason and result.buckets == () and result.selection is None
 
 
-@pytest.mark.parametrize(
-    "metric",
-    [
+def test_unserved_metrics_are_unavailable_with_a_reason(tmp_path: Path) -> None:
+    fixture, _ = _seeded(tmp_path)
+    service = AnalyticsService(fixture.workspace)
+    for metric in (
         AnalyticsMetric.GEOMETRY_DISTRIBUTION,
         AnalyticsMetric.DISAGREEMENT,
         AnalyticsMetric.COMPARISON,
         AnalyticsMetric.CLASS_CONFUSION,
         AnalyticsMetric.PRECISION_RECALL,
-    ],
-)
-def test_unserved_metrics_are_unavailable_with_a_reason(
-    tmp_path: Path, metric: AnalyticsMetric
-) -> None:
-    fixture, _ = _seeded(tmp_path)
-    service = AnalyticsService(fixture.workspace)
-    query = AnalyticsQuery(
-        scope=AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=fixture.dataset_id),
-        metric=metric,
-        mode=AnalyticsMode.COMPUTE,
-    )
+    ):
+        query = AnalyticsQuery(
+            scope=AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=fixture.dataset_id),
+            metric=metric,
+            mode=AnalyticsMode.COMPUTE,
+        )
 
-    result = service.query(query)
-    assert result.status is AnalyticsStatus.UNAVAILABLE
-    assert result.reason
-    assert result.buckets == () and result.denominator is None and result.selection is None
-    catalogue = {info.name: info for info in service.list_metrics(query.scope)}
-    assert not catalogue[metric].available and catalogue[metric].reason
-    assert catalogue[CLASS_COUNTS].available
+        result = service.query(query)
+        assert result.status is AnalyticsStatus.UNAVAILABLE, metric
+        assert result.reason, metric
+        assert result.buckets == () and result.denominator is None and result.selection is None, (
+            metric
+        )
+        catalogue = {info.name: info for info in service.list_metrics(query.scope)}
+        assert not catalogue[metric].available and catalogue[metric].reason, metric
+        assert catalogue[CLASS_COUNTS].available, metric
 
 
 def test_the_view_scope_is_reserved(tmp_path: Path) -> None:
@@ -334,9 +331,8 @@ def test_the_view_scope_is_reserved(tmp_path: Path) -> None:
         service.resolve_selection(encode_token({**document, "kind": "view"}))
 
 
-@pytest.mark.parametrize(
-    "knobs",
-    [
+def test_query_bounds_are_validated() -> None:
+    for knobs in (
         {"bins": 1},
         {"bins": ANALYTICS_MAX_BINS + 1},
         {"limit": 0},
@@ -346,11 +342,10 @@ def test_the_view_scope_is_reserved(tmp_path: Path) -> None:
         {"filters": {"classes": [f"c{i}" for i in range(ANALYTICS_MAX_FILTER_CLASSES + 1)]}},
         {"filters": {"classes": [""]}},
         {"filters": {"classes": ["x" * (NAME_MAX_LENGTH + 1)]}},
-    ],
-)
-def test_query_bounds_are_validated(knobs: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        _query(AnalyticsScopeKind.DATASET, uuid4(), **knobs)
+    ):
+        with pytest.raises(ValidationError):
+            _query(AnalyticsScopeKind.DATASET, uuid4(), **knobs)
+            pytest.fail(f"{knobs!r} was accepted")
 
 
 def test_resolve_bounds_are_validated(tmp_path: Path) -> None:
@@ -544,25 +539,20 @@ def test_the_largest_selection_a_query_can_mint_fits_the_token_limit() -> None:
     assert len(selection_token(payload)) <= ANALYTICS_MAX_TOKEN_LENGTH
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"metric": "disagreement"},
-        {"group_by": None},
-        {"group_by": "split"},
-        {"filters": {"classes": [], "geometry_kinds": [], "splits": ["train"]}},
-    ],
-)
-def test_a_selection_naming_what_its_scope_cannot_answer_is_invalid(
-    tmp_path: Path, change: dict[str, object]
-) -> None:
+def test_a_selection_naming_what_its_scope_cannot_answer_is_invalid(tmp_path: Path) -> None:
     fixture, _ = _seeded(tmp_path)
     service = AnalyticsService(fixture.workspace)
     document = decode_token(service.query(_dataset(fixture)).buckets[0].selection.token)
     assert isinstance(document, dict)
-
-    with pytest.raises(AnalyticsTokenInvalid):
-        service.resolve_selection(encode_token({**document, **change}))
+    for change in (
+        {"metric": "disagreement"},
+        {"group_by": None},
+        {"group_by": "split"},
+        {"filters": {"classes": [], "geometry_kinds": [], "splits": ["train"]}},
+    ):
+        with pytest.raises(AnalyticsTokenInvalid):
+            service.resolve_selection(encode_token({**document, **change}))
+            pytest.fail(f"{change!r} was accepted")
 
 
 def test_the_default_grouping_is_the_one_hashed_and_reported(tmp_path: Path) -> None:

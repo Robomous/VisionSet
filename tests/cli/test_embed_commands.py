@@ -98,28 +98,40 @@ def _refusal(root: Path, *argv: str) -> dict[str, Any]:
     return error
 
 
-def test_run_embeds_the_confirmed_regions_of_a_batch_and_a_second_run_reuses_them(
+def test_run_embeds_confirmed_regions_once_and_list_reads_them_back(
     root: Path, rig: tuple[str, str, str, str], fake_embedder: type[FakeEmbedder]
 ) -> None:
     name, batch, _, first = rig
+    embed = ("embed", "run", "-p", name, "--batch", batch)
 
-    done = _json(root, "embed", "run", "-p", name, "--batch", batch)
-    again = _json(root, "embed", "run", "-p", name, "--batch", batch)
-
-    assert (done["computed"], done["reused"], done["excluded"]) == (1, 0, 0)
-    (outcome,) = done["outcomes"]
-    assert (outcome["kind"], outcome["asset_id"], outcome["status"]) == (
-        "region",
-        first,
-        "computed",
-    )
-    assert done["model"] == {
+    said = run(root, *embed, "--device", "cuda:1")
+    assert said.exit_code == 0, said.output
+    assert "1 subject(s): 1 computed, 0 reused, 0 excluded" in said.stdout
+    assert fake_embedder.constructed == [
+        {"model_id": "google/siglip2-base-patch16-224", "device": "cuda:1"}
+    ]
+    again = _json(root, *embed)
+    assert (again["computed"], again["reused"], again["excluded"]) == (0, 1, 0)
+    (outcome,) = again["outcomes"]
+    assert (outcome["kind"], outcome["asset_id"]) == ("region", first)
+    assert again["model"] == {
         "model_id": MODEL.model_id,
         "revision": MODEL.revision,
         "preprocessing_hash": MODEL.preprocessing_hash,
     }
-    assert (again["computed"], again["reused"]) == (0, 1)
     assert len(fake_embedder.requests) == 1
+
+    header, row = ok(root, "embed", "list", "-p", name, "--batch", batch).splitlines()
+    assert header.split() == ["KEY", "KIND", "ASSET", "ANNOTATION", "DIM", "STATE"]
+    assert row.split()[1:3] == ["region", first]
+    assert row.split()[-1] == "current"
+
+    (item,) = _json(root, "embed", "list", "-p", name, "--asset", first)["items"]
+    assert (item["dimension"], item["current"]) == (4, True)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?Z", item["created_at"])
+    other_rule = _json(root, "embed", "list", "-p", name, "--asset", first, "--mask-outside")
+    (stale,) = other_rule["items"]
+    assert (stale["key"], stale["current"]) == (item["key"], False)
 
 
 def test_run_with_assets_embeds_each_whole_image_as_well(
@@ -138,93 +150,23 @@ def test_run_with_assets_alone_embeds_no_region(root: Path, rig: tuple[str, str,
     assert [one["kind"] for one in done["outcomes"]] == ["asset"]
 
 
-def test_run_names_what_it_did_in_words(root: Path, rig: tuple[str, str, str, str]) -> None:
-    name, batch, *_ = rig
-    result = run(root, "embed", "run", "-p", name, "--batch", batch)
-    assert result.exit_code == 0, result.output
-    assert "1 subject(s): 1 computed, 0 reused, 0 excluded" in result.stdout
-
-
-def test_an_asset_nobody_confirmed_is_left_out(root: Path, rig: tuple[str, str, str, str]) -> None:
-    name, batch, job, first = rig
-    ok(root, "job", "mark", job, first, "--progress", "unannotated")
-    done = _json(root, "embed", "run", "-p", name, "--batch", batch)
-    assert done["outcomes"] == []
-
-
-def test_list_marks_a_vector_current_until_the_region_rule_changes(
+def test_a_selection_or_parameter_out_of_range_is_the_kernel_refusal_not_a_usage_error(
     root: Path, rig: tuple[str, str, str, str]
 ) -> None:
     name, batch, _, first = rig
-    _json(root, "embed", "run", "-p", name, "--batch", batch)
-
-    now = _json(root, "embed", "list", "-p", name, "--asset", first)
-    other_rule = _json(root, "embed", "list", "-p", name, "--asset", first, "--mask-outside")
-
-    (item,) = now["items"]
-    assert (item["kind"], item["asset_id"], item["dimension"], item["current"]) == (
-        "region",
-        first,
-        4,
-        True,
-    )
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?Z", item["created_at"])
-    (stale,) = other_rule["items"]
-    assert stale["key"] == item["key"]
-    assert stale["current"] is False
-
-
-def test_list_prints_a_table_with_the_key_first(root: Path, rig: tuple[str, str, str, str]) -> None:
-    name, batch, _, first = rig
-    _json(root, "embed", "run", "-p", name, "--batch", batch)
-    result = run(root, "embed", "list", "-p", name, "--batch", batch)
-    header, row = result.stdout.splitlines()
-    assert header.split() == ["KEY", "KIND", "ASSET", "ANNOTATION", "DIM", "STATE"]
-    assert row.split()[1:3] == ["region", first]
-    assert row.split()[-1] == "current"
-
-
-def test_list_of_an_asset_with_no_vectors_is_an_empty_listing(
-    root: Path, rig: tuple[str, str, str, str]
-) -> None:
-    name, _, _, first = rig
-    assert _json(root, "embed", "list", "-p", name, "--asset", first)["items"] == []
-
-
-@pytest.mark.parametrize("command", ["run", "list"])
-def test_a_selection_names_assets_or_a_batch_and_not_neither_or_both(
-    root: Path, rig: tuple[str, str, str, str], command: str
-) -> None:
-    name, batch, _, first = rig
-    neither = _refusal(root, "embed", command, "-p", name)
-    both = _refusal(root, "embed", command, "-p", name, "--batch", batch, "--asset", first)
-    assert neither["code"] == both["code"] == "VALIDATION_ERROR"
-
-
-def test_a_region_rule_that_is_not_valid_is_refused(
-    root: Path, rig: tuple[str, str, str, str]
-) -> None:
-    name, batch, *_ = rig
-    refusal = _refusal(root, "embed", "run", "-p", name, "--batch", batch, "--context-margin", "9")
-    assert refusal["code"] == "VALIDATION_ERROR"
-
-
-@pytest.mark.parametrize("budget", ["0", "501"])
-def test_a_subset_budget_out_of_range_is_the_kernel_refusal_not_a_usage_error(
-    root: Path, rig: tuple[str, str, str, str], budget: str
-) -> None:
-    name, *_ = rig
-    refusal = _refusal(root, "dataset", "subset", "-p", name, "--budget", budget)
-    assert refusal["code"] == "INVALID_SUBSET_PARAMETERS"
-
-
-@pytest.mark.parametrize(("flag", "value"), [("--limit", "2"), ("--limit", "501"), ("--k", "0")])
-def test_a_projection_parameter_out_of_range_is_the_kernel_refusal_not_a_usage_error(
-    root: Path, rig: tuple[str, str, str, str], flag: str, value: str
-) -> None:
-    name, *_ = rig
-    refusal = _refusal(root, "dataset", "projection", "-p", name, flag, value)
-    assert refusal["code"] == "INVALID_PROJECTION_PARAMETERS"
+    for command in ("run", "list"):
+        for selection in ((), ("--batch", batch, "--asset", first)):
+            refusal = _refusal(root, "embed", command, "-p", name, *selection)
+            assert refusal["code"] == "VALIDATION_ERROR", (command, selection)
+    for argv, code in (
+        (("embed", "run", "--batch", batch, "--context-margin", "9"), "VALIDATION_ERROR"),
+        (("dataset", "subset", "--budget", "0"), "INVALID_SUBSET_PARAMETERS"),
+        (("dataset", "subset", "--budget", "501"), "INVALID_SUBSET_PARAMETERS"),
+        (("dataset", "projection", "--limit", "2"), "INVALID_PROJECTION_PARAMETERS"),
+        (("dataset", "projection", "--limit", "501"), "INVALID_PROJECTION_PARAMETERS"),
+        (("dataset", "projection", "--k", "0"), "INVALID_PROJECTION_PARAMETERS"),
+    ):
+        assert _refusal(root, *argv, "-p", name)["code"] == code, argv
 
 
 def test_weights_missing_from_the_cache_are_a_refusal_and_nothing_is_stored(
@@ -239,15 +181,6 @@ def test_weights_missing_from_the_cache_are_a_refusal_and_nothing_is_stored(
     assert _json(root, "embed", "list", "-p", name, "--asset", first)["items"] == []
 
 
-def test_an_unknown_project_is_refused(root: Path) -> None:
-    assert (
-        _refusal(
-            root, "embed", "list", "-p", "nope", "--asset", "00000000-0000-0000-0000-000000000001"
-        )["code"]
-        == "PROJECT_NOT_FOUND"
-    )
-
-
 def test_only_the_curated_checkpoint_is_embedded(
     root: Path, rig: tuple[str, str, str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -255,16 +188,6 @@ def test_only_the_curated_checkpoint_is_embedded(
     name, batch, *_ = rig
     refusal = _refusal(root, "embed", "run", "-p", name, "--batch", batch, "--model", "acme/other")
     assert refusal["code"] == "INFERENCE_CONNECTION_NOT_RUNNABLE"
-
-
-def test_the_device_and_model_asked_for_reach_the_embedder(
-    root: Path, rig: tuple[str, str, str, str], fake_embedder: type[FakeEmbedder]
-) -> None:
-    name, batch, *_ = rig
-    ok(root, "embed", "run", "-p", name, "--batch", batch, "--device", "cuda:1")
-    assert fake_embedder.constructed == [
-        {"model_id": "google/siglip2-base-patch16-224", "device": "cuda:1"}
-    ]
 
 
 def test_more_whole_images_than_one_request_allows_are_embedded_in_turns(

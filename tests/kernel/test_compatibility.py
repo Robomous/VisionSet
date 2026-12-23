@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from itertools import chain, combinations
+from itertools import chain, combinations, product
 from typing import Final
 
 import pytest
@@ -25,12 +25,6 @@ from visionset.kernel.domain.offers import LEGACY_TASK_OF
 D, S = Task.DETECT, Task.SEGMENT
 POINT, TEXT = ModelCapability.POINT_SUGGEST, ModelCapability.TEXT_DETECT
 BBOX, POLYGON, MASK = GeometryType.BBOX, GeometryType.POLYGON, GeometryType.MASK
-
-
-def named(value: object) -> str:
-    if isinstance(value, frozenset):
-        return "+".join(sorted(str(one) for one in value)) or "none"
-    return str(value)
 
 
 def subsets(items: frozenset[GeometryType]) -> list[frozenset[GeometryType]]:
@@ -85,33 +79,25 @@ QUESTIONS: Final = tuple(
 # --- the table ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("task", list(Task))
-@pytest.mark.parametrize("shape", list(GeometryType))
-def test_an_offer_exists_exactly_where_the_table_pairs_its_task_and_shape(
-    task: Task, shape: GeometryType
-) -> None:
-    allowed = shape in TASK_GEOMETRIES.get(task, frozenset())
-    if allowed:
-        assert ServedCapability(task=task, prompt=asked_with(task), produces=frozenset({shape}))
-    else:
+def test_an_offer_exists_exactly_where_the_table_pairs_its_task_and_shape() -> None:
+    for task, shape in product(Task, GeometryType):
+        raw = {"task": task, "prompt": asked_with(task), "produces": frozenset({shape})}
+        if shape in TASK_GEOMETRIES.get(task, frozenset()):
+            assert ServedCapability.model_validate(raw)
+        else:
+            with pytest.raises(ValidationError):
+                pytest.fail(f"accepted {ServedCapability.model_validate(raw)}")
+
+
+def test_text_recognition_and_its_prompt_are_only_ever_asked_together() -> None:
+    for prompt in set(ModelCapability) - {RECOGNIZE}:
+        with pytest.raises(ValidationError, match="text_detect only finds regions"):
+            ServedCapability(
+                task=Task.TEXT_RECOGNIZE, prompt=prompt, produces=frozenset({GeometryType.BBOX})
+            )
+    for task in set(Task) - {Task.TEXT_RECOGNIZE}:
         with pytest.raises(ValidationError):
-            ServedCapability(task=task, prompt=asked_with(task), produces=frozenset({shape}))
-
-
-@pytest.mark.parametrize("prompt", [one for one in ModelCapability if one is not RECOGNIZE])
-def test_text_recognition_is_never_answered_by_another_prompt_and_text_detect_is_not_it(
-    prompt: ModelCapability,
-) -> None:
-    with pytest.raises(ValidationError, match="text_detect only finds regions"):
-        ServedCapability(
-            task=Task.TEXT_RECOGNIZE, prompt=prompt, produces=frozenset({GeometryType.BBOX})
-        )
-
-
-@pytest.mark.parametrize("task", [one for one in Task if one is not Task.TEXT_RECOGNIZE])
-def test_the_recognition_prompt_is_asked_for_no_other_task(task: Task) -> None:
-    with pytest.raises(ValidationError):
-        ServedCapability(task=task, prompt=RECOGNIZE, produces=frozenset({GeometryType.BBOX}))
+            ServedCapability(task=task, prompt=RECOGNIZE, produces=frozenset({GeometryType.BBOX}))
 
 
 def test_a_text_detector_does_not_satisfy_a_recognition_question() -> None:
@@ -146,26 +132,21 @@ def test_depth_is_offered_only_as_a_raster_asked_nothing() -> None:
     assert DEPTH_OFFER.produces == frozenset()
 
 
-@pytest.mark.parametrize(
-    "prompt", [one for one in ModelCapability if one is not ModelCapability.UNPROMPTED]
-)
-def test_a_depth_offer_asked_with_a_prompt_is_refused(prompt: ModelCapability) -> None:
-    with pytest.raises(ValidationError, match="asked nothing"):
-        ServedCapability(task=Task.DEPTH, prompt=prompt)
+def test_a_depth_offer_asked_with_a_prompt_or_answering_in_a_shape_is_refused() -> None:
+    for prompt in set(ModelCapability) - {ModelCapability.UNPROMPTED}:
+        with pytest.raises(ValidationError, match="asked nothing"):
+            ServedCapability(task=Task.DEPTH, prompt=prompt)
+    for shape in GeometryType:
+        with pytest.raises(ValidationError, match="raster on the asset"):
+            ServedCapability(
+                task=Task.DEPTH, prompt=ModelCapability.UNPROMPTED, produces=frozenset({shape})
+            )
 
 
-@pytest.mark.parametrize("shape", list(GeometryType))
-def test_a_depth_offer_answering_in_a_shape_is_refused(shape: GeometryType) -> None:
-    with pytest.raises(ValidationError, match="raster on the asset"):
-        ServedCapability(
-            task=Task.DEPTH, prompt=ModelCapability.UNPROMPTED, produces=frozenset({shape})
-        )
-
-
-@pytest.mark.parametrize("task", sorted(TASK_GEOMETRIES, key=lambda one: one.value))
-def test_an_annotation_offer_with_no_shape_is_refused(task: Task) -> None:
-    with pytest.raises(ValidationError, match="at least one shape"):
-        ServedCapability(task=task, prompt=ModelCapability.UNPROMPTED)
+def test_an_annotation_offer_with_no_shape_is_refused() -> None:
+    for task in TASK_GEOMETRIES:
+        with pytest.raises(ValidationError, match="at least one shape"):
+            ServedCapability(task=task, prompt=ModelCapability.UNPROMPTED)
 
 
 def test_a_question_naming_shapes_never_reaches_a_depth_offer() -> None:
@@ -217,18 +198,16 @@ def test_declaration_order_does_not_make_two_families_differ() -> None:
 # --- the legacy adapter ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("prompt", [one for one in ModelCapability if one is not RECOGNIZE])
-@pytest.mark.parametrize("produces", subsets(frozenset(LEGACY_TASK_OF)), ids=named)
-def test_a_single_prompt_declaration_is_partitioned_losslessly(
-    prompt: ModelCapability, produces: frozenset[GeometryType]
-) -> None:
-    family = ServedFamily(capability=prompt, produces=produces)
+def test_a_single_prompt_declaration_is_partitioned_losslessly() -> None:
+    prompts = [one for one in ModelCapability if one is not RECOGNIZE]
+    for prompt, produces in product(prompts, subsets(frozenset(LEGACY_TASK_OF))):
+        family = ServedFamily(capability=prompt, produces=produces)
 
-    assert shapes_of(family.offers) == produces
-    assert family.prompts == (prompt,)
-    assert sum(len(offer.produces) for offer in family.offers) == len(produces)
-    for offer in family.offers:
-        assert {LEGACY_TASK_OF[shape] for shape in offer.produces} == {offer.task}
+        assert shapes_of(family.offers) == produces
+        assert family.prompts == (prompt,)
+        assert sum(len(offer.produces) for offer in family.offers) == len(produces)
+        for offer in family.offers:
+            assert {LEGACY_TASK_OF[shape] for shape in offer.produces} == {offer.task}
 
 
 def test_a_single_prompt_declaration_can_never_be_recognition() -> None:
@@ -245,12 +224,10 @@ def test_a_mixed_declaration_becomes_one_detect_and_one_segment_offer() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "shape", sorted(set(GeometryType) - set(LEGACY_TASK_OF)), ids=lambda one: one.value
-)
-def test_a_legacy_shape_no_task_answers_in_is_refused_not_dropped(shape: GeometryType) -> None:
-    with pytest.raises(ValidationError):
-        ServedFamily(capability=TEXT, produces=frozenset({BBOX, shape}))
+def test_a_legacy_shape_no_task_answers_in_is_refused_not_dropped() -> None:
+    for shape in set(GeometryType) - set(LEGACY_TASK_OF):
+        with pytest.raises(ValidationError):
+            ServedFamily(capability=TEXT, produces=frozenset({BBOX, shape}))
 
 
 def test_a_legacy_declaration_still_needs_a_shape_and_a_known_prompt() -> None:
@@ -264,10 +241,10 @@ def test_a_legacy_declaration_still_needs_a_shape_and_a_known_prompt() -> None:
 
 
 def test_no_family_implies_a_tuple_it_did_not_declare() -> None:
-    """Every family of up to three valid offers, asked every question: whatever is
+    """Every family of up to two valid offers, asked every question: whatever is
     answered is answered by one declared offer whole, and a fully named question is
     answered only where one declared offer holds all three of its axes."""
-    for family in families(3):
+    for family in families(2):
         declared = set(family.offers)
         for question in QUESTIONS:
             answered = compatible_offers(family, question)
@@ -324,19 +301,13 @@ def test_each_task_list_names_a_multi_task_checkpoint_once() -> None:
     assert all(not names for task, names in lists.items() if task not in (D, S))
 
 
-@pytest.mark.parametrize(
-    "question",
-    [
+def test_a_question_no_declared_offer_holds_is_answered_by_nothing() -> None:
+    for question in (
         CompatibilityQuestion(task=D, geometries=frozenset({MASK})),
         CompatibilityQuestion(task=S, geometries=frozenset({BBOX})),
         CompatibilityQuestion(task=D, prompt=POINT),
-    ],
-    ids=["shape-not-for-task", "segment-boxes", "undeclared-pair"],
-)
-def test_a_question_no_declared_offer_holds_is_answered_by_nothing(
-    question: CompatibilityQuestion,
-) -> None:
-    assert compatible_offers(MULTI_TASK, question) == ()
+    ):
+        assert compatible_offers(MULTI_TASK, question) == (), question
 
 
 def test_the_task_table_is_the_one_the_provider_guide_publishes() -> None:

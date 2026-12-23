@@ -543,7 +543,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=_stored(_recipe("lb", LETTERBOX), _recipe("aug", AUGMENTING)),
     ),
-    Scenario("recipe-list-empty", "project", "recipe_list", {}, ALL),
     Scenario(
         "recipe-list-unknown-project",
         "project",

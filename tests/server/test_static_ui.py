@@ -50,19 +50,25 @@ def _bundle(root: Path) -> Path:
     return root
 
 
-def _served(monkeypatch: pytest.MonkeyPatch, root: Path) -> TestClient:
+def _served(root: Path) -> TestClient:
     """The real ``create_app()``, pointed at a bundle a test wrote.
 
     Patched *before* the application is built, because the mount is constructed
     once and holds the directory it was given.
     """
-    monkeypatch.setattr("visionset.server.main.static_root", lambda: root)
-    return TestClient(create_app(), raise_server_exceptions=False)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("visionset.server.main.static_root", lambda: root)
+        return TestClient(create_app(), raise_server_exceptions=False)
 
 
-@pytest.fixture()
-def bundled(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
-    return _served(monkeypatch, _bundle(tmp_path))
+@pytest.fixture(scope="module")
+def bundled(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    return _served(_bundle(tmp_path_factory.mktemp("bundle")))
+
+
+@pytest.fixture(scope="module")
+def unbundled(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    return _served(tmp_path_factory.mktemp("no-bundle"))
 
 
 # --- serving it ---------------------------------------------------------------
@@ -74,18 +80,16 @@ def test_the_root_lands_on_the_bundle(bundled: TestClient) -> None:
     assert response.headers["location"] == "/app/"
 
 
-def test_the_index_is_served_under_the_prefix(bundled: TestClient) -> None:
-    response = bundled.get("/app/")
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    assert MARKER in response.text
+def test_the_index_and_a_hashed_chunk_are_served_under_the_prefix(bundled: TestClient) -> None:
+    index = bundled.get("/app/")
+    assert index.status_code == 200
+    assert index.headers["content-type"].startswith("text/html")
+    assert MARKER in index.text
 
-
-def test_a_hashed_chunk_is_served_under_the_prefix(bundled: TestClient) -> None:
-    response = bundled.get("/app/assets/app.js")
-    assert response.status_code == 200
-    assert "javascript" in response.headers["content-type"]
-    assert response.headers["etag"]
+    chunk = bundled.get("/app/assets/app.js")
+    assert chunk.status_code == 200
+    assert "javascript" in chunk.headers["content-type"]
+    assert chunk.headers["etag"]
 
 
 def test_the_prefix_without_its_slash_redirects_to_it(bundled: TestClient) -> None:
@@ -115,23 +119,16 @@ def test_a_path_that_climbs_out_of_the_bundle_is_refused(bundled: TestClient) ->
     assert response.status_code == 404
 
 
-def test_a_wrong_method_on_the_root_is_a_405(bundled: TestClient) -> None:
-    response = bundled.post("/")
-    assert response.status_code == 405
-    assert response.json()["code"] == "METHOD_NOT_ALLOWED"
+def test_a_wrong_method_is_a_405_and_never_a_page_load(bundled: TestClient) -> None:
+    """The fallback narrows on the status too, or every wrong method would render."""
+    for headers in ({}, HTML):
+        response = bundled.post("/", headers=headers)
+        assert response.status_code == 405
+        assert response.json()["code"] == "METHOD_NOT_ALLOWED"
+    assert bundled.post("/app/projects/abc", headers=HTML).status_code != 200
 
 
 # --- the checkout with no bundle, which is what CI runs ------------------------
-
-
-def test_the_root_names_the_command_that_builds_the_bundle_when_there_is_none(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The remedy is the message, because ``/app/``'s own 404 names nothing."""
-    client = _served(monkeypatch, tmp_path)
-    response = client.get("/")
-    assert response.status_code == 404
-    assert BUNDLE_COMMAND in response.json()["message"]
 
 
 def test_an_application_builds_when_no_bundle_was_ever_copied_in() -> None:
@@ -187,13 +184,13 @@ def test_a_route_added_after_the_application_was_built_is_still_reachable() -> N
 def test_neither_the_root_nor_the_bundle_appears_in_the_contract() -> None:
     """``openapi.json`` is the REST contract; where a browser finds HTML is not.
 
-    A ``Mount`` is never an operation, and ``/`` is ``include_in_schema=False``.
-    Together that is what keeps the drift gate and ``pnpm generate:client`` still
-    across this whole change.
+    A ``Mount`` is never an operation, ``/`` is ``include_in_schema=False`` and the
+    fallback is an exception handler. Together that is what keeps the drift gate and
+    ``pnpm generate:client`` still across this whole change.
     """
     paths = create_app().openapi()["paths"]
     assert "/" not in paths
-    assert not [path for path in paths if path.startswith("/app")]
+    assert not [path for path in paths if path.startswith(UI_PREFIX)]
 
 
 def test_serving_the_bundle_opens_no_workspace(
@@ -221,20 +218,13 @@ def test_a_client_route_under_the_prefix_serves_the_index_so_a_reload_works(
 
     ``/app/projects/abc`` is a route the router resolves in the browser; a reload on
     it is a real request for a path no file backs. Without this, refreshing any page
-    but the index is a 404 — and so is every bookmark.
+    but the index is a 404 — and so is every bookmark. The status is a 200 because a
+    404 under a working document is a lie every crawler and error reporter believes.
     """
-    response = bundled.get("/app/projects/abc", headers=HTML)
-    assert response.status_code == 200
-    assert MARKER in response.text
-
-
-def test_the_fallback_answers_200_rather_than_404_with_a_body(bundled: TestClient) -> None:
-    """A page that renders correctly must not claim to be missing.
-
-    A 404 status under a working document is a lie every crawler and every error
-    reporter believes.
-    """
-    assert bundled.get("/app/anything/at/all", headers=HTML).status_code == 200
+    for path in ("/app/projects/abc", "/app/anything/at/all"):
+        response = bundled.get(path, headers=HTML)
+        assert response.status_code == 200
+        assert MARKER in response.text
 
 
 def test_a_client_that_does_not_claim_to_be_a_browser_still_gets_the_json_404(
@@ -261,82 +251,45 @@ def test_the_api_keeps_its_own_404_even_for_a_browser(bundled: TestClient) -> No
     assert response.json() == {"code": "NOT_FOUND", "message": "Not Found", "detail": None}
 
 
-def test_a_wrong_method_on_a_client_route_is_not_a_page_load(bundled: TestClient) -> None:
-    response = bundled.post("/app/projects/abc", headers=HTML)
-    assert response.status_code != 200
-
-
-def test_a_405_is_still_a_405_for_a_browser(bundled: TestClient) -> None:
-    """The fallback narrows on the status too, or every wrong method would render."""
-    response = bundled.post("/", headers=HTML)
-    assert response.status_code == 405
-    assert response.json()["code"] == "METHOD_NOT_ALLOWED"
-
-
-def test_a_checkout_with_no_bundle_does_not_pretend_to_have_one(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """``index.is_file()`` is checked per request, not at startup.
-
-    ``_static/`` always exists — that is what makes the mount unconditional — but in
-    a source checkout it holds only ``README.md``. Serving a file that is not there
-    would be a ``RuntimeError`` inside an exception handler, which is the worst place
-    in the application to raise one.
-    """
-    client = _served(monkeypatch, tmp_path)
-    assert client.get("/app/projects/abc", headers=HTML).status_code == 404
-
-
 # --- an install with no bundle says so (#1454) ---------------------------------
 
 
-@pytest.mark.parametrize("path", ["/", f"{UI_PREFIX}/", f"{UI_PREFIX}/projects/abc"])
-def test_a_browser_is_told_the_app_is_not_in_this_install(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
-) -> None:
-    client = _served(monkeypatch, tmp_path)
-    response = client.get(path, headers=HTML, follow_redirects=False)
-    assert response.status_code == 404
-    assert response.headers["content-type"].startswith("text/html")
-    assert "No browser app in this install" in response.text
-    assert BUNDLE_COMMAND in response.text
-    assert 'href="/docs"' in response.text
+def test_a_browser_is_told_the_app_is_not_in_this_install(unbundled: TestClient) -> None:
+    """``index.is_file()`` is checked per request, not at startup: ``_static/`` always
+    exists, but in a source checkout it holds only ``README.md``, and serving a file that
+    is not there would be a ``RuntimeError`` inside an exception handler."""
+    for path in ("/", f"{UI_PREFIX}/", f"{UI_PREFIX}/projects/abc"):
+        response = unbundled.get(path, headers=HTML, follow_redirects=False)
+        assert response.status_code == 404
+        assert response.headers["content-type"].startswith("text/html")
+        assert "No browser app in this install" in response.text
+        assert BUNDLE_COMMAND in response.text
+        assert 'href="/docs"' in response.text
+    assert unbundled.get("/docs").status_code == 200
 
 
-@pytest.mark.parametrize("path", ["/", f"{UI_PREFIX}/"])
 def test_an_api_client_gets_the_same_explanation_in_the_one_error_body(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+    unbundled: TestClient,
 ) -> None:
-    client = _served(monkeypatch, tmp_path)
-    response = client.get(path, follow_redirects=False)
-    assert response.status_code == 404
-    assert response.json() == {"code": "NOT_FOUND", "message": NO_BUNDLE_MESSAGE, "detail": None}
+    """The remedy is the message, because ``/app/``'s own 404 names nothing."""
+    assert BUNDLE_COMMAND in NO_BUNDLE_MESSAGE
+    for path in ("/", f"{UI_PREFIX}/"):
+        response = unbundled.get(path, follow_redirects=False)
+        assert response.status_code == 404
+        assert response.json() == {
+            "code": "NOT_FOUND",
+            "message": NO_BUNDLE_MESSAGE,
+            "detail": None,
+        }
 
 
-def test_the_api_reference_the_explanation_points_at_is_served(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_startup_warns_only_when_there_is_no_bundle(
+    bundled: TestClient, unbundled: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    client = _served(monkeypatch, tmp_path)
-    assert client.get("/docs").status_code == 200
-
-
-def test_startup_warns_when_there_is_no_bundle(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    with caplog.at_level("WARNING", logger="visionset.server.main"), _served(monkeypatch, tmp_path):
-        pass
+    with caplog.at_level("WARNING", logger="visionset.server.main"):
+        with bundled:
+            pass
+        assert NO_BUNDLE_MESSAGE not in caplog.messages
+        with unbundled:
+            pass
     assert NO_BUNDLE_MESSAGE in caplog.messages
-
-
-def test_startup_is_quiet_about_a_bundle_that_is_there(
-    bundled: TestClient, caplog: pytest.LogCaptureFixture
-) -> None:
-    with caplog.at_level("WARNING", logger="visionset.server.main"), bundled:
-        pass
-    assert NO_BUNDLE_MESSAGE not in caplog.messages
-
-
-def test_the_fallback_did_not_reach_the_contract() -> None:
-    """An exception handler is not an operation, so both drift gates stay still."""
-    spec = create_app().openapi()
-    assert not any(path.startswith(UI_PREFIX) for path in spec["paths"])

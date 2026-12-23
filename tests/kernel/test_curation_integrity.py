@@ -432,25 +432,6 @@ def test_a_correction_cannot_carry_an_asset_the_parent_never_had(tmp_path: Path)
     fixture.close()
 
 
-@pytest.mark.parametrize("stage", ["draft", "approved", "in_annotation"])
-def test_promotion_is_refused_until_the_batch_is_completed(tmp_path: Path, stage: str) -> None:
-    fixture = Fixture(tmp_path, images=2)
-    if stage != "draft":
-        fixture.batches.approve(fixture.batch_id)
-    if stage == "in_annotation":
-        (job,) = fixture.batches.jobs(fixture.batch_id)
-        fixture.batches.start(fixture.batch_id)
-        fixture.jobs.start(job.id)
-    assert fixture.batches.get(fixture.batch_id).state.value == stage
-
-    with pytest.raises(BatchNotComplete):
-        fixture.datasets.promote(fixture.batch_id)
-
-    assert _operations(fixture) == []
-    assert fixture.datasets.member_asset_ids(fixture.dataset_id) == frozenset()
-    fixture.close()
-
-
 # --- tracks survive membership changes ---
 
 

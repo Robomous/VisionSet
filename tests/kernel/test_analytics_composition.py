@@ -239,36 +239,28 @@ def test_split_breakdown_without_folds_is_unavailable(seeded: Seeded) -> None:
         assert result.buckets == () and result.selection is None
 
 
-@pytest.mark.parametrize(
-    ("group_by", "bins", "edges", "counts", "members"),
-    [
+def test_image_dimensions_bin_with_documented_edges_and_never_guess_a_size(seeded: Seeded) -> None:
+    for group_by, bins, edges, counts, members in (
         ("width", 4, (32.0, 40.0, 48.0, 56.0, 64.0), (3, 0, 0, 2), [(0, 3, 5), (), (), (1, 4)]),
         ("height", 4, (24.0, 30.0, 36.0, 42.0, 48.0), (4, 0, 0, 1), [(0, 3, 4, 5), (), (), (1,)]),
         ("aspect_ratio", 2, (32 / 24, 2.0, 64 / 24), (4, 1), [(0, 1, 3, 5), (4,)]),
-    ],
-)
-def test_image_dimensions_bin_with_documented_edges_and_never_guess_a_size(
-    seeded: Seeded,
-    group_by: str,
-    bins: int,
-    edges: tuple[float, ...],
-    counts: tuple[int, ...],
-    members: list[tuple[int, ...]],
-) -> None:
-    result = seeded.query("image_dimensions", group_by=group_by, bins=bins)
+    ):
+        result = seeded.query("image_dimensions", group_by=group_by, bins=bins)
 
-    assert result.group_by == group_by and result.unit == "assets"
-    assert result.histogram is not None
-    assert result.histogram.edges == pytest.approx(edges, rel=0, abs=1e-12)
-    assert result.histogram.counts == counts
-    assert [b.value for b in result.buckets] == list(counts)
-    assert [b.key for b in result.buckets] == [str(i) for i in range(bins)]
-    assert list(_members(seeded, result).values()) == [seeded.ids(*one) for one in members]
-    coverage = result.coverage
-    assert coverage is not None
-    assert (coverage.total, coverage.measured, coverage.missing) == (6, 5, 1)
-    assert result.reason == "1 image(s) with no recorded width and height"
-    _drilled(seeded, result)
+        assert result.group_by == group_by and result.unit == "assets", group_by
+        assert result.histogram is not None, group_by
+        assert result.histogram.edges == pytest.approx(edges, rel=0, abs=1e-12), group_by
+        assert result.histogram.counts == counts, group_by
+        assert [b.value for b in result.buckets] == list(counts), group_by
+        assert [b.key for b in result.buckets] == [str(i) for i in range(bins)], group_by
+        assert list(_members(seeded, result).values()) == [seeded.ids(*one) for one in members], (
+            group_by
+        )
+        coverage = result.coverage
+        assert coverage is not None, group_by
+        assert (coverage.total, coverage.measured, coverage.missing) == (6, 5, 1), group_by
+        assert result.reason == "1 image(s) with no recorded width and height", group_by
+        _drilled(seeded, result)
 
 
 def test_object_count_histogram_counts_unannotated_assets_as_zero_in_numeric_order(
@@ -416,31 +408,34 @@ def test_a_grouping_a_metric_does_not_have_is_unavailable_or_invalid(seeded: See
         )
 
 
-@pytest.mark.parametrize(
-    "metric", [AnalyticsMetric.REVIEW_STATUS_BREAKDOWN, AnalyticsMetric.REVIEWED_NEGATIVES]
-)
-def test_review_metrics_are_answered_over_a_dataset_and_not_a_release(
-    seeded: Seeded, metric: AnalyticsMetric
-) -> None:
-    (info,) = [one for one in CATALOGUE if one.name is metric]
-    assert info.available and info.reason is None
+def test_review_metrics_are_answered_over_a_dataset_and_not_a_release(seeded: Seeded) -> None:
+    for metric in (
+        AnalyticsMetric.REVIEW_STATUS_BREAKDOWN,
+        AnalyticsMetric.REVIEWED_NEGATIVES,
+    ):
+        (info,) = [one for one in CATALOGUE if one.name is metric]
+        assert info.available and info.reason is None, metric
 
-    assert seeded.query(metric).status is AnalyticsStatus.AVAILABLE
-    result = seeded.query(metric, RELEASE)
-    assert result.status is AnalyticsStatus.UNAVAILABLE
-    assert result.reason and "release does not record who judged" in result.reason
-    assert result.buckets == () and result.selection is None
+        assert seeded.query(metric).status is AnalyticsStatus.AVAILABLE, metric
+        result = seeded.query(metric, RELEASE)
+        assert result.status is AnalyticsStatus.UNAVAILABLE, metric
+        assert result.reason and "release does not record who judged" in result.reason, metric
+        assert result.buckets == () and result.selection is None, metric
 
 
-@pytest.mark.parametrize("bins", [ANALYTICS_MIN_BINS, 7, ANALYTICS_MAX_BINS])
-def test_histogram_edges_are_equal_width_from_the_minimum_to_the_maximum(bins: int) -> None:
-    edges = histogram_edges([3.0, 10.0, 7.5], bins)
+def test_histogram_edges_are_equal_width_from_the_minimum_to_the_maximum() -> None:
+    for bins in (
+        ANALYTICS_MIN_BINS,
+        7,
+        ANALYTICS_MAX_BINS,
+    ):
+        edges = histogram_edges([3.0, 10.0, 7.5], bins)
 
-    assert len(edges) == bins + 1
-    assert edges[0] == 3.0 and edges[-1] == 10.0
-    assert all(math.isclose(edges[i], 3.0 + 7.0 * i / bins) for i in range(bins + 1))
-    assert histogram_edges([3.0, 10.0, 7.5], bins) == edges
-    assert histogram_edges([5.0, 5.0], bins)[::bins] == (5.0, 6.0)
+        assert len(edges) == bins + 1, bins
+        assert edges[0] == 3.0 and edges[-1] == 10.0, bins
+        assert all(math.isclose(edges[i], 3.0 + 7.0 * i / bins) for i in range(bins + 1)), bins
+        assert histogram_edges([3.0, 10.0, 7.5], bins) == edges, bins
+        assert histogram_edges([5.0, 5.0], bins)[::bins] == (5.0, 6.0), bins
 
 
 @dataclass(frozen=True)

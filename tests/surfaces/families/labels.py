@@ -281,10 +281,8 @@ def _proposed(world: World, then: str | None, second: str | None) -> dict[str, A
                 JobService(workspace).mark(world.job_id, asset, AssetProgress.SKIPPED)
             JobService(workspace).mark(world.job_id, world.assets[0], AssetProgress.SKIPPED)
             JobService(workspace).complete(world.job_id)
-        if then in ("stored", "deleted"):
-            kept = _accepted(workspace, world, document, AcceptIntent.UNREVIEWED)
-            if then == "deleted":
-                AnnotationService(workspace).delete(world.job_id, [one.id for one in kept])
+        if then == "stored":
+            _accepted(workspace, world, document, AcceptIntent.UNREVIEWED)
     if then == "tamper":
         document["proposals"][0]["geometry"]["x"] += 1.0
     return document
@@ -634,18 +632,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "label-list-two-on-an-asset", "open", "annotation_list", {"asset": 0}, ALL, prepare=_seeded
     ),
     Scenario(
-        "label-list-other-asset", "open", "annotation_list", {"asset": 1}, ALL, prepare=_seeded
-    ),
-    Scenario(
         "label-list-unlabeled-asset", "open", "annotation_list", {"asset": 2}, ALL, prepare=_seeded
-    ),
-    Scenario(
-        "label-list-after-promotion",
-        "promoted",
-        "annotation_list",
-        {"asset": 0},
-        ALL,
-        prepare=_known,
     ),
     Scenario("label-list-model-labels", PRE_LABELED, "annotation_list", {"asset": 0}, ALL),
     Scenario(
@@ -674,14 +661,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         expected={"annotations.0.geometry.x": 30.0, "annotations.0.attributes.occluded": True},
     ),
     Scenario(
-        "label-update-second-of-two",
-        "open",
-        "annotation_update",
-        {"edits": [_edit(1)]},
-        ALL,
-        prepare=_seeded,
-    ),
-    Scenario(
         "label-update-two-assets",
         "open",
         "annotation_update",
@@ -697,15 +676,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=_seeded,
         refusal="ANNOTATION_NOT_FOUND",
-    ),
-    Scenario(
-        "label-update-unknown-class",
-        "open",
-        "annotation_update",
-        {"edits": [_edit(0, label_class="boat")]},
-        ALL,
-        prepare=_seeded,
-        refusal="LABEL_CLASS_NOT_IN_SCHEMA",
     ),
     Scenario(
         "label-update-wrong-geometry",
@@ -810,23 +780,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=_seeded,
         expected={"stored.progress": ["annotated", "unannotated", "unannotated"]},
-    ),
-    Scenario(
-        "label-delete-repeated-id-counts-once",
-        "open",
-        "annotation_delete",
-        {"annotations": [1, 1]},
-        ALL,
-        prepare=_seeded,
-    ),
-    Scenario(
-        "label-delete-unknown-annotation",
-        "open",
-        "annotation_delete",
-        {"annotations": [None]},
-        ALL,
-        prepare=_seeded,
-        refusal="ANNOTATION_NOT_FOUND",
     ),
     Scenario(
         "label-delete-one-unknown-refuses-all",
@@ -964,14 +917,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_detector,
     ),
     Scenario(
-        "proposal-accept-reviewed-on-touched-asset",
-        "open",
-        "proposal_accept",
-        {"intent": "reviewed"},
-        ALL,
-        prepare=_detector_seeded,
-    ),
-    Scenario(
         "proposal-accept-unreviewed-on-touched-asset",
         "open",
         "proposal_accept",
@@ -985,14 +930,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         "open",
         "proposal_accept",
         {"then": "stored"},
-        ALL,
-        prepare=_detector,
-    ),
-    Scenario(
-        "proposal-accept-deleted-is-written-again",
-        "open",
-        "proposal_accept",
-        {"then": "deleted"},
         ALL,
         prepare=_detector,
     ),

@@ -118,29 +118,3 @@ test("a hidden object neither renders nor hit-tests", async ({ page }) => {
   await page.mouse.click(middle.x, middle.y);
   await expectCounts(page, 1, 1);
 });
-
-test("the tags section toggles a whole-asset tag, and the demo's own checkbox agrees", async ({
-  page,
-}) => {
-  await frameOf(page);
-
-  // A tag is a command, not an active class — `classAction`'s split, and this
-  // section is the only surface that offers one: it is not a shape, so no
-  // tool and no canvas gesture reaches it.
-  await page.getByTestId("tag-chip-daytime").click();
-  await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "true");
-  // One document, two views of it: the demo's own checkbox reads the same store.
-  await expect(page.getByTestId("tag-daytime")).toBeChecked();
-  // It is counted where it is assigned…
-  await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
-  // …and **not** in the object list, which it used to be: a tag was a chip and a
-  // numbered row at once, with a hide button that hides nothing and a
-  // reassignment menu onto classes that cannot hold it.
-  await expect(page.getByTestId("object-count")).toHaveText("0");
-  await expect(page.getByTestId("objects-empty")).toBeVisible();
-
-  await page.getByTestId("tag-chip-daytime").click();
-  await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "false");
-  await expect(page.getByTestId("tag-daytime")).not.toBeChecked();
-  await expect(page.getByTestId("tag-count")).toHaveText("0 assigned");
-});

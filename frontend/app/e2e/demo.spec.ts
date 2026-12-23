@@ -30,7 +30,6 @@ import {
   focusCanvas,
   frameOf,
   SHOWCASE,
-  zoomWheel,
 } from "./_frame";
 
 test.beforeEach(async ({ page }) => {
@@ -102,29 +101,6 @@ test("the palette activates a tool by click, not only by hotkey", async ({ page 
   // The press that does clear it.
   await page.mouse.click(frame.at(200, 550).x, frame.at(200, 550).y);
   await expectCounts(page, 1, 0);
-});
-
-/**
- * The wheel is the one handler that is not a JSX prop: React attaches `wheel`
- * **passively** at its root container, so `onWheel` plus `preventDefault()` silently
- * does nothing and the page scrolls instead of the image zooming. The adapter
- * registers an imperative non-passive listener instead, and this is what proves the
- * registration is still there — a regression to `onWheel` would leave the zoom flat.
- */
-test("the wheel zooms the stage, and mod+0 puts it back", async ({ page }) => {
-  const frame = await frameOf(page);
-  const fitted = frame.zoom;
-
-  await zoomWheel(page, frame.at(640, 360), -240);
-
-  const zoomed = await frameOf(page);
-  expect(zoomed.zoom).toBeGreaterThan(fitted);
-
-  await focusCanvas(page);
-  await page.keyboard.press("ControlOrMeta+0");
-
-  const refitted = await frameOf(page);
-  expect(refitted.zoom).toBeCloseTo(fitted, 3);
 });
 
 /**

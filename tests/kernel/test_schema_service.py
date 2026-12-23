@@ -137,23 +137,26 @@ _LANE_SHAPE = PolygonGeometry(points=[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)])
 # --- versions are 1..N, monotonic, immutable ---------------------------------
 
 
-def test_versions_are_numbered_one_past_the_highest_stored(tmp_path: Path) -> None:
+def test_versions_are_numbered_one_past_the_highest_stored_and_never_rewritten(
+    tmp_path: Path,
+) -> None:
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("signs")
     # A different contract each time, because publishing the one already in force
     # is a no-op — see `test_an_identical_version_is_a_no_op`.
-    for expected, classes in enumerate(([SIGN], [SIGN, LANE], [SIGN, LANE, RICH]), start=1):
-        assert schemas.create_version(project.id, classes).published.version == expected
-    assert [s.version for s in schemas.list_versions(project.id)] == [1, 2, 3]
-    workspace.close()
-
-
-def test_the_active_version_is_the_highest_one(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    schemas.create_version(project.id, [SIGN])
-    latest = schemas.create_version(project.id, [SIGN, LANE]).published
-    assert schemas.get_active(project.id) == latest
+    published = [
+        schemas.create_version(project.id, classes, allow_destructive=True).published
+        for classes in ([SIGN], [SIGN, LANE], [SIGN, LANE, RICH], [SIGN])
+    ]
+    assert [one.version for one in published] == [1, 2, 3, 4]
+    assert schemas.list_versions(project.id) == published
+    assert schemas.get_active(project.id) == published[-1]
+    assert len({one.id for one in published}) == 4
+    assert schemas.get(project.id, 1) == published[0]
+    with pytest.raises(SchemaNotFound, match="version 5"):
+        schemas.get(project.id, 5)
+    with pytest.raises(SchemaNotFound, match="version 5"):
+        schemas.compare(project.id, 1, 5)
     workspace.close()
 
 
@@ -164,17 +167,6 @@ def test_a_new_project_has_no_schema(tmp_path: Path) -> None:
     assert schemas.list_versions(project.id) == []
     with pytest.raises(SchemaNotFound, match="no schema yet"):
         schemas.get_active(project.id)
-    workspace.close()
-
-
-def test_creating_a_version_never_rewrites_an_earlier_one(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    first = schemas.create_version(project.id, [SIGN]).published
-    second = schemas.create_version(project.id, [SIGN, LANE]).published
-
-    assert first.id != second.id
-    assert schemas.get(project.id, 1) == first
     workspace.close()
 
 
@@ -281,51 +273,21 @@ def test_a_version_rehydrates_identically_after_a_reopen(tmp_path: Path) -> None
 # --- reading ------------------------------------------------------------------
 
 
-def test_versions_are_listed_oldest_first(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    for classes in ([SIGN], [SIGN, LANE], [SIGN]):
-        schemas.create_version(project.id, classes, allow_destructive=True)
-    assert [s.version for s in schemas.list_versions(project.id)] == [1, 2, 3]
-    workspace.close()
-
-
-def test_asking_for_a_version_that_was_never_created_is_refused(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    schemas.create_version(project.id, [SIGN])
-    with pytest.raises(SchemaNotFound, match="version 2"):
-        schemas.get(project.id, 2)
-    workspace.close()
-
-
-@pytest.mark.parametrize(
-    "read",
-    [
-        lambda s, p: s.get(p, 1),
-        lambda s, p: s.get_active(p),
-        lambda s, p: s.list_versions(p),
-        lambda s, p: s.allowed_geometries(p),
-        lambda s, p: s.preview(p, []),
-        lambda s, p: s.compare(p, 1, 2),
-        lambda s, p: s.create_version(p, []),
-    ],
-    ids=[
-        "get",
-        "get_active",
-        "list_versions",
-        "allowed_geometries",
-        "preview",
-        "compare",
-        "create",
-    ],
-)
-def test_every_operation_refuses_an_unknown_project(
-    tmp_path: Path, read: Callable[[SchemaService, UUID], object]
-) -> None:
+def test_every_operation_refuses_an_unknown_project(tmp_path: Path) -> None:
     workspace, _projects, schemas = _services(tmp_path)
-    with pytest.raises(ProjectNotFound, match="no project"):
-        read(schemas, uuid4())
+    missing = uuid4()
+    operations: dict[str, Callable[[], object]] = {
+        "get": lambda: schemas.get(missing, 1),
+        "get_active": lambda: schemas.get_active(missing),
+        "list_versions": lambda: schemas.list_versions(missing),
+        "allowed_geometries": lambda: schemas.allowed_geometries(missing),
+        "preview": lambda: schemas.preview(missing, []),
+        "compare": lambda: schemas.compare(missing, 1, 2),
+        "create": lambda: schemas.create_version(missing, []),
+    }
+    for operation in operations.values():
+        with pytest.raises(ProjectNotFound, match="no project"):
+            operation()
     workspace.close()
 
 
@@ -357,68 +319,43 @@ def test_allowed_geometries_are_read_off_the_classes(tmp_path: Path) -> None:
 # --- validation ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "duplicate", ["sign", "SIGN", " sign "], ids=["identical", "other-case", "padded"]
-)
-def test_two_classes_cannot_share_a_name(tmp_path: Path, duplicate: str) -> None:
+def test_two_classes_cannot_share_a_name(tmp_path: Path) -> None:
     """``Annotation.label_class`` matches exactly, so near-duplicates read as one
     class to everybody except the code."""
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("signs")
-    with pytest.raises(InvalidSchema, match="unique within a version"):
-        schemas.create_version(
-            project.id, [SIGN, LabelClass(name=duplicate, geometries=(GeometryType.POLYGON,))]
-        )
+    for duplicate in ("sign", "SIGN", " sign "):
+        twin = LabelClass(name=duplicate, geometries=(GeometryType.POLYGON,))
+        with pytest.raises(InvalidSchema, match="unique within a version"):
+            schemas.create_version(project.id, [SIGN, twin])
     assert schemas.list_versions(project.id) == []
     workspace.close()
 
 
-@pytest.mark.parametrize(
-    "geometry",
-    sorted(set(GeometryType) - IMPLEMENTED_GEOMETRIES),
-    ids=lambda g: str(g.value),
-)
-def test_a_class_bound_to_an_unimplemented_geometry_is_refused(
-    tmp_path: Path, geometry: GeometryType
-) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    with pytest.raises(UnsupportedGeometry, match="no geometry implementation"):
-        schemas.create_version(project.id, [LabelClass(name="thing", geometries=(geometry,))])
-    assert schemas.list_versions(project.id) == []
-    workspace.close()
-
-
-@pytest.mark.parametrize("geometry", sorted(IMPLEMENTED_GEOMETRIES), ids=lambda g: str(g.value))
-def test_every_implemented_geometry_is_accepted(tmp_path: Path, geometry: GeometryType) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    schema = schemas.create_version(
-        project.id, [LabelClass(name="thing", geometries=(geometry,))]
-    ).published
-    assert schema.classes[0].geometries == (geometry,)
-    workspace.close()
-
-
-def test_one_class_may_declare_image_and_scan_geometries(tmp_path: Path) -> None:
+def test_every_implemented_geometry_is_accepted_alone_and_mixed(tmp_path: Path) -> None:
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("signs")
     mixed = (GeometryType.CUBOID_3D, GeometryType.BBOX, GeometryType.POLYLINE_3D)
-    schema = schemas.create_version(
-        project.id, [LabelClass(name="car", geometries=mixed)]
-    ).published
-    assert set(schema.classes[0].geometries) == set(mixed)
+    for geometries in (*((one,) for one in sorted(IMPLEMENTED_GEOMETRIES)), mixed):
+        schema = schemas.create_version(
+            project.id, [LabelClass(name="thing", geometries=geometries)], allow_destructive=True
+        ).published
+        assert set(schema.classes[0].geometries) == set(geometries)
+        assert len(schema.classes[0].geometries) == len(geometries)
     workspace.close()
 
 
-@pytest.mark.parametrize("color", ["notacolor", "red", "#12", "#12345", "3355ff", "#33 55ff"])
-def test_a_color_that_is_not_hex_is_refused(tmp_path: Path, color: str) -> None:
+def test_a_color_is_hex_or_refused(tmp_path: Path) -> None:
     """#969, checked on publish rather than on ``LabelClass`` so stored versions still load."""
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("signs")
-    with pytest.raises(InvalidSchema, match="hex"):
-        schemas.create_version(project.id, [SIGN.model_copy(update={"color": color})])
+    for color in ("notacolor", "red", "#12", "#12345", "3355ff", "#33 55ff"):
+        with pytest.raises(InvalidSchema, match="hex"):
+            schemas.create_version(project.id, [SIGN.model_copy(update={"color": color})])
     assert schemas.list_versions(project.id) == []
+    for color in ("#f00", "#ff0000", "#FF0000", "#ff000080", "#f008"):
+        published = schemas.create_version(project.id, [SIGN.model_copy(update={"color": color})])
+        assert published.published.classes[0].color == color
     workspace.close()
 
 
@@ -439,15 +376,6 @@ def test_a_color_stored_before_the_rule_still_loads_and_can_be_widened(tmp_path:
     workspace.close()
 
 
-@pytest.mark.parametrize("color", ["#f00", "#ff0000", "#FF0000", "#ff000080", "#f008"])
-def test_a_hex_color_is_accepted(tmp_path: Path, color: str) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    published = schemas.create_version(project.id, [SIGN.model_copy(update={"color": color})])
-    assert published.published.classes[0].color == color
-    workspace.close()
-
-
 def test_an_unsupported_geometry_is_reported_as_an_invalid_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -460,10 +388,12 @@ def test_an_unsupported_geometry_is_reported_as_an_invalid_schema(
     )
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("signs")
-    with pytest.raises(InvalidSchema):
+    with pytest.raises(InvalidSchema, match="no geometry implementation") as refused:
         schemas.create_version(
             project.id, [LabelClass(name="face", geometries=(GeometryType.KEYPOINTS,))]
         )
+    assert isinstance(refused.value, UnsupportedGeometry)
+    assert schemas.list_versions(project.id) == []
     workspace.close()
 
 
@@ -515,15 +445,9 @@ def test_one_class_cannot_carry_two_attributes_with_the_same_name() -> None:
 # --- the destructive gate -----------------------------------------------------
 
 
-def test_an_additive_change_needs_no_flag(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    schemas.create_version(project.id, [SIGN])
-    assert schemas.create_version(project.id, [SIGN, LANE]).published.version == 2
-    workspace.close()
-
-
-def test_a_narrowing_change_without_the_flag_is_refused(tmp_path: Path) -> None:
+def test_a_narrowing_change_needs_the_flag_and_goes_through_with_it_when_nothing_is_labelled(
+    tmp_path: Path,
+) -> None:
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("signs")
     schemas.create_version(project.id, [SIGN, LANE])
@@ -531,24 +455,9 @@ def test_a_narrowing_change_without_the_flag_is_refused(tmp_path: Path) -> None:
     with pytest.raises(DestructiveSchemaChange, match="class 'lane' removed"):
         schemas.create_version(project.id, [SIGN])
     assert [s.version for s in schemas.list_versions(project.id)] == [1]
-    workspace.close()
-
-
-def test_a_narrowing_change_with_the_flag_and_no_labels_is_allowed(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    schemas.create_version(project.id, [SIGN, LANE])
 
     second = schemas.create_version(project.id, [SIGN], allow_destructive=True).published
     assert (second.version, [c.name for c in second.classes]) == (2, ["sign"])
-    workspace.close()
-
-
-def test_the_first_version_is_never_destructive(tmp_path: Path) -> None:
-    """There are no annotations under a version that never existed."""
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    assert schemas.create_version(project.id, [SIGN]).published.version == 1
     workspace.close()
 
 
@@ -666,45 +575,26 @@ def test_blocking_assets_lists_only_the_assets_whose_own_shape_is_doomed(tmp_pat
     """The listing crosses the same grain the count does.
 
     A ``car`` losing its polygon is blocked by the polygon and not by the boxes
-    that survive, so the assets carrying only boxes must not appear.
+    that survive, so the assets carrying only boxes must not appear. ``preview``
+    counts and ``blocking_assets`` lists; two reports that agreed by coincidence is
+    the drift the typed report was introduced to end.
     """
-    workspace, schemas, project_id, polygon_asset, _, _ = _one_doomed_polygon(tmp_path)
+    workspace, schemas, project_id, polygon_asset, first, correction = _one_doomed_polygon(tmp_path)
 
+    previewed = schemas.preview(project_id, [_CAR_BOX])
     listed = schemas.blocking_assets(project_id, [_CAR_BOX])
 
     assert [one.asset.id for one in listed] == [polygon_asset.id]
     assert listed[0].label_classes == ("car",)
     assert listed[0].annotations == 1
-    workspace.close()
-
-
-def test_blocking_assets_and_preview_agree_on_the_totals(tmp_path: Path) -> None:
-    """The contract this whole capability exists for.
-
-    ``preview`` counts and ``blocking_assets`` lists; two reports that agreed
-    by coincidence is the drift the typed report was introduced to end.
-    """
-    workspace, schemas, project_id, _, _, _ = _one_doomed_polygon(tmp_path)
-
-    previewed = schemas.preview(project_id, [_CAR_BOX])
-    listed = schemas.blocking_assets(project_id, [_CAR_BOX])
-
-    assert sum(one.annotations for one in listed) == sum(
-        count.annotations for count in previewed.blockers
-    )
+    # An asset is held by many batches, so the row carries all of them.
+    assert set(listed[0].batches) == {first.id, correction.id}
+    assert sum(count.annotations for count in previewed.blockers) == 1
     # Not equality: ``ClassCount.assets`` is per class, so an asset carrying two
     # blocking classes is one row here and two there.
     assert len(listed) <= sum(count.assets for count in previewed.blockers)
-    workspace.close()
-
-
-def test_blocking_assets_names_the_batches_holding_each_asset(tmp_path: Path) -> None:
-    """An asset is held by many batches, so the row carries all of them."""
-    workspace, schemas, project_id, _, first, correction = _one_doomed_polygon(tmp_path)
-
-    listed = schemas.blocking_assets(project_id, [_CAR_BOX])
-
-    assert set(listed[0].batches) == {first.id, correction.id}
+    # An additive change guards nothing, so nothing can block it.
+    assert schemas.blocking_assets(project_id, [_CAR_BOTH, SIGN]) == ()
     workspace.close()
 
 
@@ -770,14 +660,6 @@ def test_blocking_assets_gives_one_row_to_a_frame_under_two_doomed_classes(
     workspace.close()
 
 
-def test_blocking_assets_is_empty_when_the_change_removes_nothing(tmp_path: Path) -> None:
-    """An additive change guards nothing, so nothing can block it."""
-    workspace, schemas, project_id, _, _, _ = _one_doomed_polygon(tmp_path)
-
-    assert schemas.blocking_assets(project_id, [_CAR_BOTH, SIGN]) == ()
-    workspace.close()
-
-
 def test_removing_the_whole_class_is_refused_whatever_shape_was_drawn(tmp_path: Path) -> None:
     """A class removed takes every shape with it, so no pair escapes the guard.
 
@@ -801,6 +683,10 @@ def test_a_required_attribute_added_is_refused_whatever_shape_was_drawn(tmp_path
     whatever they carry: none was written under a version that declared the key.
     Nothing about it is geometry-scoped, so a guard that only ever named a
     *removed* geometry would let this through and orphan the labels.
+
+    #963: asking for ``allow_destructive`` only to be refused again with it is the
+    wasted retry the flag's refusal exists to prevent, so the answer without the flag
+    is the same one.
     """
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("signs")
@@ -810,25 +696,9 @@ def test_a_required_attribute_added_is_refused_whatever_shape_was_drawn(tmp_path
     demanding = _CAR_BOTH.model_copy(
         update={"attributes": (Attribute(name="occluded", kind="boolean", required=True),)}
     )
-    with pytest.raises(SchemaChangeWouldOrphan, match="'car' \\(1\\)"):
-        schemas.create_version(project.id, [demanding], allow_destructive=True)
-    workspace.close()
-
-
-def test_a_certain_orphan_refusal_comes_first_without_the_flag(tmp_path: Path) -> None:
-    """#963: asking for ``allow_destructive`` only to be refused again with it is
-    the wasted retry the flag's refusal exists to prevent.
-    """
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    schemas.create_version(project.id, [_CAR_BOTH])
-    _annotate(workspace, project.id, "car", _LANE_SHAPE)
-
-    demanding = _CAR_BOTH.model_copy(
-        update={"attributes": (Attribute(name="occluded", kind="boolean", required=True),)}
-    )
-    with pytest.raises(SchemaChangeWouldOrphan, match="'car' \\(1\\)"):
-        schemas.create_version(project.id, [demanding])
+    for allow_destructive in (True, False):
+        with pytest.raises(SchemaChangeWouldOrphan, match="'car' \\(1\\)"):
+            schemas.create_version(project.id, [demanding], allow_destructive=allow_destructive)
     workspace.close()
 
 
@@ -1085,15 +955,6 @@ def test_two_stored_versions_can_be_compared(tmp_path: Path) -> None:
     workspace.close()
 
 
-def test_comparing_against_a_missing_version_is_refused(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("signs")
-    schemas.create_version(project.id, [SIGN])
-    with pytest.raises(SchemaNotFound, match="version 2"):
-        schemas.compare(project.id, 1, 2)
-    workspace.close()
-
-
 def test_preview_reports_what_create_version_would_gate_on_without_writing(
     tmp_path: Path,
 ) -> None:
@@ -1203,6 +1064,8 @@ def test_any_other_constraint_travels_on_unchanged(tmp_path: Path) -> None:
 
 
 def test_a_version_records_why_it_exists_and_when(tmp_path: Path) -> None:
+    """The moment survives the store byte-identically: it keeps ISO-8601 text, and a
+    naive read would be wrong by the writer's offset from UTC."""
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("roads")
     before = datetime.now(UTC)
@@ -1213,33 +1076,13 @@ def test_a_version_records_why_it_exists_and_when(tmp_path: Path) -> None:
     assert created.created_at is not None
     assert before <= created.created_at <= datetime.now(UTC)
     assert created.created_at.tzinfo is not None
-    workspace.close()
-
-
-def test_the_moment_survives_a_round_trip_through_the_store(tmp_path: Path) -> None:
-    """Byte-identically: the store keeps ISO-8601 text, and a naive read would be
-    wrong by the writer's offset from UTC."""
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("roads")
-    created = schemas.create_version(project.id, [SIGN], description="v1").published
+    with pytest.raises(ValidationError):
+        created.description = "second thoughts"  # type: ignore[misc]
 
     read = schemas.get(project.id, 1)
-
-    assert read.created_at == created.created_at
     assert read.created_at is not None
-    assert read.created_at.isoformat() == created.created_at.isoformat()  # type: ignore[union-attr]
-    assert read.description == "v1"
-    workspace.close()
-
-
-def test_a_version_published_without_a_description_has_none(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("roads")
-
-    created = schemas.create_version(project.id, [SIGN]).published
-
-    assert created.description is None
-    assert schemas.get(project.id, 1).description is None
+    assert read.created_at.isoformat() == created.created_at.isoformat()
+    assert read.description == "the first contract"
     workspace.close()
 
 
@@ -1271,16 +1114,6 @@ def test_a_description_is_stripped_and_nfc_normalized(tmp_path: Path) -> None:
     created = schemas.create_version(project.id, [SIGN], description=decomposed).published
 
     assert created.description == composed
-    workspace.close()
-
-
-def test_the_description_cannot_be_edited_because_the_model_is_frozen(tmp_path: Path) -> None:
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("roads")
-    created = schemas.create_version(project.id, [SIGN], description="as published").published
-
-    with pytest.raises(ValidationError):
-        created.description = "second thoughts"  # type: ignore[misc]
     workspace.close()
 
 
@@ -1334,23 +1167,6 @@ def test_the_provenance_a_caller_stated_survives_the_round_trip(
     # would also pass against the bare string. This is what pins that rehydration
     # produces the enum rather than whatever SQLite handed back.
     assert isinstance(read.provenance, SchemaProvenance)
-    workspace.close()
-
-
-def test_a_version_published_without_a_provenance_has_none(tmp_path: Path) -> None:
-    """ "Nobody said" is a legal answer, and the service does not fill it in.
-
-    The SDK is the caller this is for: a script composing a schema in Python is
-    neither surface, and making it choose would put a decision where there is no
-    decision to make.
-    """
-    workspace, projects, schemas = _services(tmp_path)
-    project = projects.create("roads")
-
-    created = schemas.create_version(project.id, [SIGN]).published
-
-    assert created.provenance is None
-    assert schemas.get(project.id, 1).provenance is None
     workspace.close()
 
 

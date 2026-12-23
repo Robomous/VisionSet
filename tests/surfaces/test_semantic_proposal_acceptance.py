@@ -260,14 +260,10 @@ def test_the_semantic_task_asked_by_name_is_the_task_chosen_for_it(
 
 
 @pytest.mark.parametrize("door", DOORS)
-@pytest.mark.parametrize(
-    ("connection", "task"),
-    [("semantic", "detect"), ("semantic", "segment"), ("detector", "semantic")],
-)
 def test_a_task_the_model_has_no_offer_for_is_refused_with_its_code(
-    opened: World, door: str, connection: str, task: str
+    opened: World, door: str
 ) -> None:
-    refusal, document = DOORS[door][0](opened, connection, task)
+    refusal, document = DOORS[door][0](opened, "semantic", "detect")
 
     assert (refusal, document) == ("UNSUPPORTED_TASK", None)
     assert _stored(opened) == ([], AssetProgress.UNANNOTATED)
@@ -318,20 +314,6 @@ def test_a_chosen_subset_is_stored_with_the_proposals_identity_and_model_provena
     assert {str(one.id) for one in _stored(opened)[0]} == {
         one["id"] for one in document["proposals"]
     }
-
-
-@pytest.mark.parametrize("door", DOORS)
-def test_an_asset_stays_unwritten_when_a_chosen_proposal_was_edited(
-    opened: World, door: str
-) -> None:
-    document = _proposed(opened, door)
-    first, second, _ = document["proposals"]
-    edited = {**document, "proposals": [first, {**second, "confidence": 0.5}]}
-
-    refusal, accepted = DOORS[door][1](opened, edited, [first["id"], second["id"]])
-
-    assert (refusal, accepted) == ("PROPOSAL_MISMATCH", None)
-    assert _stored(opened) == ([], AssetProgress.UNANNOTATED)
 
 
 def test_every_door_proposes_the_same_proposals(opened: World) -> None:

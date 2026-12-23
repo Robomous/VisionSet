@@ -145,24 +145,6 @@ def test_a_label_on_a_settled_asset_is_refused(
     assert refused["code"] == "ASSET_NOT_WRITABLE"
 
 
-def test_a_malformed_payload_is_a_usage_error_naming_the_item(
-    root: Path, tmp_path: Path, opened: tuple[str, list[str]]
-) -> None:
-    job, (asset, *_) = opened
-    result = run(root, "annotation", "add", job, _file(tmp_path, [_label(asset), {"x": 1}]))
-    assert result.exit_code == 2
-    assert "1.asset_id" in usage_error(result)
-
-    flat = _label(asset, geometry={**BBOX, "width": 0})
-    zero = run(root, "annotation", "add", job, _file(tmp_path, [_label(asset), flat]))
-    assert zero.exit_code == 2
-    assert "1.geometry.bbox.width: Input should be greater than 0" in usage_error(zero)
-
-    unreadable = run(root, "annotation", "add", job, str(tmp_path / "missing.json"))
-    assert unreadable.exit_code == 2
-    assert "not readable JSON" in plain(usage_error(unreadable))
-
-
 def test_an_empty_array_is_a_no_op(
     root: Path, tmp_path: Path, opened: tuple[str, list[str]]
 ) -> None:
@@ -211,18 +193,31 @@ def test_the_cli_and_mcp_write_the_same_outcome_for_the_same_payload(
     assert cli_refusal["code"] == mcp_refusal["code"]
 
 
-@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity", "1e999"])
-def test_a_non_finite_coordinate_is_refused_before_anything_is_stored(
-    root: Path, tmp_path: Path, opened: tuple[str, list[str]], literal: str
+def test_a_malformed_payload_is_a_usage_error_naming_the_item(
+    root: Path, tmp_path: Path, opened: tuple[str, list[str]]
 ) -> None:
     job, (asset, *_) = opened
-    body = json.dumps([_label(asset)]).replace('"x": 1.0', f'"x": {literal}')
-    assert literal in body
-    path = tmp_path / "nonfinite.json"
-    path.write_text(body, encoding="utf-8")
-    result = run(root, "annotation", "add", job, str(path), "--json")
+    result = run(root, "annotation", "add", job, _file(tmp_path, [_label(asset), {"x": 1}]))
     assert result.exit_code == 2
-    assert json.loads(result.stdout)["error"]["code"] == "USAGE_ERROR"
+    assert "1.asset_id" in usage_error(result)
+
+    flat = _label(asset, geometry={**BBOX, "width": 0})
+    zero = run(root, "annotation", "add", job, _file(tmp_path, [_label(asset), flat]))
+    assert zero.exit_code == 2
+    assert "1.geometry.bbox.width: Input should be greater than 0" in usage_error(zero)
+
+    unreadable = run(root, "annotation", "add", job, str(tmp_path / "missing.json"))
+    assert unreadable.exit_code == 2
+    assert "not readable JSON" in plain(usage_error(unreadable))
+
+    path = tmp_path / "nonfinite.json"
+    for literal in ("NaN", "Infinity", "-Infinity", "1e999"):
+        body = json.dumps([_label(asset)]).replace('"x": 1.0', f'"x": {literal}')
+        assert literal in body
+        path.write_text(body, encoding="utf-8")
+        refused = run(root, "annotation", "add", job, str(path), "--json")
+        assert refused.exit_code == 2, literal
+        assert json.loads(refused.stdout)["error"]["code"] == "USAGE_ERROR"
     assert _json(root, "annotation", "list", job, asset)["total"] == 0
 
 
