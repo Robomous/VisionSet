@@ -6951,6 +6951,153 @@
         "title": "EmbeddingOutlierReportOut",
         "type": "object"
       },
+      "EmbeddingProjectionReportOut": {
+        "additionalProperties": false,
+        "description": "The trunk's vectors on a plane: a picture, never a similarity. Read-only.",
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectionClassOut"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "evidence_version": {
+            "title": "Evidence Version",
+            "type": "integer"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/RegionExtractionOut"
+          },
+          "guaranteed_classes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guaranteed Classes"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ProjectionParametersOut"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectionPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectionQualityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/ProjectionRuntimeOut"
+          },
+          "sampled": {
+            "title": "Sampled",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "unusable": {
+            "title": "Unusable",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "evidence_version",
+          "subject_id",
+          "model",
+          "kind",
+          "extraction",
+          "parameters",
+          "read_only",
+          "note",
+          "status",
+          "reason",
+          "current",
+          "sampled",
+          "stale",
+          "unusable",
+          "compared",
+          "missing",
+          "digest",
+          "guaranteed_classes",
+          "runtime",
+          "points",
+          "classes",
+          "quality"
+        ],
+        "title": "EmbeddingProjectionReportOut",
+        "type": "object"
+      },
       "EmbeddingProvenanceOut": {
         "additionalProperties": false,
         "description": "How many stored vectors one model, revision and preprocessing produced.",
@@ -12078,6 +12225,207 @@
           }
         },
         "title": "ProjectUpdate",
+        "type": "object"
+      },
+      "ProjectionClassOut": {
+        "additionalProperties": false,
+        "description": "One class among the current region vectors.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "projected": {
+            "title": "Projected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "members",
+          "projected"
+        ],
+        "title": "ProjectionClassOut",
+        "type": "object"
+      },
+      "ProjectionParametersOut": {
+        "additionalProperties": false,
+        "description": "How the vectors were sampled and projected.",
+        "properties": {
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "min_per_class": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Per Class"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "method",
+          "limit",
+          "k",
+          "seed",
+          "min_per_class"
+        ],
+        "title": "ProjectionParametersOut",
+        "type": "object"
+      },
+      "ProjectionPointOut": {
+        "additionalProperties": false,
+        "description": "One projected vector and the asset, annotation and occurrence it came from.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Class"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "key",
+          "label_class",
+          "x",
+          "y"
+        ],
+        "title": "ProjectionPointOut",
+        "type": "object"
+      },
+      "ProjectionQualityOut": {
+        "additionalProperties": false,
+        "description": "How well the plane keeps neighbourhoods, on the sample.",
+        "properties": {
+          "converged": {
+            "title": "Converged",
+            "type": "boolean"
+          },
+          "explained_variance_ratio": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Explained Variance Ratio",
+            "type": "array"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "trustworthiness": {
+            "title": "Trustworthiness",
+            "type": "number"
+          }
+        },
+        "required": [
+          "k",
+          "trustworthiness",
+          "explained_variance_ratio",
+          "converged"
+        ],
+        "title": "ProjectionQualityOut",
+        "type": "object"
+      },
+      "ProjectionRuntimeOut": {
+        "additionalProperties": false,
+        "description": "What produced the coordinates.",
+        "properties": {
+          "algorithm": {
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "python": {
+            "title": "Python",
+            "type": "string"
+          },
+          "visionset": {
+            "title": "Visionset",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visionset",
+          "python",
+          "algorithm"
+        ],
+        "title": "ProjectionRuntimeOut",
         "type": "object"
       },
       "PropagationDirection": {
@@ -22640,6 +22988,228 @@
           }
         ],
         "summary": "Dataset Outliers",
+        "tags": [
+          "embeddings"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/projection": {
+      "get": {
+        "description": "Project stored vectors to a plane, read-only; its distances are never a similarity.\n\n`method` is `pca`. An unknown one, or a value out of range, is 422\n`INVALID_PROJECTION_PARAMETERS`. See `docs/content/quality.md#embedding-projection`.",
+        "operationId": "dataset_projection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EmbeddingSubjectKind",
+              "default": "asset"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "k",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "K"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_per_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Per Class"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context_margin",
+            "required": false,
+            "schema": {
+              "default": 0.1,
+              "maximum": 4.0,
+              "minimum": 0.0,
+              "title": "Context Margin",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_side",
+            "required": false,
+            "schema": {
+              "default": 32,
+              "maximum": 4096,
+              "minimum": 1,
+              "title": "Min Side",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "square",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Square",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mask_outside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mask Outside",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingProjectionReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Projection",
         "tags": [
           "embeddings"
         ]

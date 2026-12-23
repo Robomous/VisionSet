@@ -262,7 +262,8 @@ binned by `embedding_score_distribution` below; the flagged vectors, clusters an
 separate [embedding-outlier report](quality.md#embedding-outliers) and
 [uniqueness and representativeness report](quality.md#embedding-uniqueness-and-representativeness),
 a [diverse subset](quality.md#embedding-subsets) is a separate preview, and a
-[two-dimensional projection](quality.md#embedding-projection) is a separate picture.
+[two-dimensional projection](quality.md#embedding-projection) is a separate picture, which the
+browser draws as the [embedding map](#the-embedding-map).
 
 **Vector bound.** Every pair of vectors is compared in pure Python, so the time grows with the
 square of their number: 500 vectors of 768 dimensions take about 3 seconds on a laptop, per
@@ -569,6 +570,36 @@ one offers *Measure again*, and a selection the dataset has moved past says so i
 again. Analytics only read: the one action offered is the working copy's *Remove from dataset* on
 the picked asset, the wall's own dialog and service. No other review action has a service that takes
 an analytics selection, so none is offered.
+
+### The embedding map
+
+*Embedding map* in the *Measure* list is a view, not a metric: no analytics query is asked for while
+it is open. It draws `GET /datasets/{id}/projection` with the server's defaults
+([embedding projection](quality.md#embedding-projection)), one mark per stored vector, each standing
+for a whole image or for one confirmed label (`EmbeddingMap.tsx`, `EmbeddingScatter.tsx`).
+
+- **One selection.** Selected points fill the same gallery, each occurrence once, from the
+  `asset_id` and `occurrence_id` the report gives them; with none selected it holds everything on the
+  map. A whole image's vector names no occurrence, so those are counted as assets. A tile picked in
+  the gallery marks every point of its asset. *Clear selection* and *Reset* work as for a bar.
+- **Pointer and keyboard.** A click selects a point and a drag selects a box. Shift+click adds or
+  removes a point, and Shift+drag adds a box.
+  Pressing again where points overlap goes to the next one. The plane is one tab stop: the arrows go
+  to the nearest point that way, Home and End to the ends, Page Up and Page Down through every point
+  from left to right, Enter or Space selects and Escape clears.
+- **Filters only dim, and say so.** The class filter dims the labels of other classes and counts those
+  that match, keeping the selection. It does not apply to whole images, and the shape and split
+  filters do not apply to the map; the view says so when one is set.
+- **What the picture is worth.** The view always says that a distance on it is not a similarity
+  score. It states how well neighbourhoods are kept, how much of the vectors' variance is shown, a
+  plane that did not converge, a seeded sample (*500 of 1,240*), classes not sure of a place in it,
+  and the vectors that are out of date, missing or not comparable.
+- **When the dataset moves.** A check that brings another `digest`, `parameters` or `runtime` says
+  that the dataset changed and the map was drawn again, and clears the selection. While a check runs,
+  or after one failed, the map says it may be out of date; *Check again* asks for one.
+- **When there is none.** No stored vectors, too few and vectors that do not differ are three
+  explanations, with how vectors are made: the browser does not embed. A release has no map, because
+  the projection covers the dataset as it stands.
 
 ## Compatibility
 

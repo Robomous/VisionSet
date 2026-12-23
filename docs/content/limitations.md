@@ -39,8 +39,9 @@ Embedding uniqueness and representativeness are scored on the same surfaces and 
 uncalibrated defaults, a seed-dependent clustering and no grouping by split or sequence; see
 [embedding uniqueness and representativeness](quality.md#embedding-uniqueness-and-representativeness).
 The embedding projection is PCA only (no nonlinear method such as UMAP, pending a dependency
-decision), samples above 500 vectors, is offered on the SDK, CLI and MCP and not over REST or in the browser
-(#1994), and is a picture whose 2D distances are never a similarity; see
+decision), samples above 500 vectors, covers the dataset as it stands and never a release, and is a
+picture whose 2D distances are never a similarity. The browser draws it with the default parameters
+only, and cannot create the vectors it needs; see
 [embedding projection](quality.md#embedding-projection).
 The diverse-subset preview shares those bounds, recommends and never applies, and offers class
 constraints on region vectors only, with no split or sequence constraint; see

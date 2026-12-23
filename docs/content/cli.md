@@ -112,7 +112,7 @@ visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
 visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--json]   # info only, always exit 0 when produced
 visionset dataset representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N] [--json]   # info only, always exit 0 when produced
-visionset dataset projection --project P [--kind asset|region] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]   # a read-only picture, always exit 0 when produced
+visionset dataset projection --project P [--kind asset|region] [--method pca] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]   # a read-only picture, always exit 0 when produced
 visionset dataset subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N] [--min-per-class N] [--max-per-class N] [--json]   # a preview, always exit 0 when produced
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset dataset missing-annotations --project P [--predictions FILE] [--json]   # suggestions only, always exit 0 when produced
@@ -1003,16 +1003,16 @@ more than 500 vectors, is not scored and says so in the status (see
 [quality.md](quality.md#embedding-uniqueness-and-representativeness)). It runs no model. An omitted
 parameter takes its default; one out of range, or `--group-by label_class` with `--kind asset`, exits 1
 with `INVALID_REPRESENTATIVENESS_PARAMETERS`.
-`projection --project P [--kind asset|region] [--limit N] [--k N] [--seed N] [--min-per-class N]
-[--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
+`projection --project P [--kind asset|region] [--method pca] [--limit N] [--k N] [--seed N]
+[--min-per-class N] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
 `QualityService.project_embeddings`: a two-dimensional PCA projection of the stored vectors of one
 kind, each point with its asset, annotation and occurrence and class, so a selection maps back to
 assets (`--kind asset`, where annotation and occurrence are null) or to region occurrences. More than `--limit` (at most 500) vectors are sampled by `--seed`, keeping
 `--min-per-class` (default 1) of each region class. The report carries the sample, seed, method,
 runtime versions, a `digest` that identifies a stale projection, and trustworthiness at `--k` with the
-explained variance. 2D distance is not similarity, and nothing is changed; no model runs. There is no
-REST route (see [quality.md](quality.md#embedding-projection)). Invalid parameters exit 1 with
-`INVALID_PROJECTION_PARAMETERS`.
+explained variance. 2D distance is not similarity, and nothing is changed; no model runs
+(see [quality.md](quality.md#embedding-projection)). An unknown `--method`, or a parameter out of
+range, exits 1 with `INVALID_PROJECTION_PARAMETERS`.
 `subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N]
 [--min-per-class N] [--max-per-class N] [--context-margin F] [--min-side N] [--no-square]
 [--mask-outside]` → `QualityService.preview_embedding_subset`: `budget` diverse stored vectors of one

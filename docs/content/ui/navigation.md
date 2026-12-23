@@ -319,7 +319,7 @@ instead, so the Overview never loses its way to it.
   query parameter, on the rule below that not everything selectable is a place.
 - **Analytics is a view of the open version, not a section or a route.** A switch at the end
   of the wall's band (*Images*, *Analytics*) turns the wall into the version measured: one
-  metric's bars, or a grid of the picture for where labels sit, beside a gallery of the occurrences behind them (`dataset/analytics/`), for the
+  metric's bars, a grid of the picture for where labels sit, or the map of the dataset's embeddings, beside a gallery of the occurrences behind them (`dataset/analytics/`), for the
   working copy and for any release. Which view is shown is the host's dataset `tab`
   (`analytics`), held as component state; the metric, the filters, the selected bar and the
   picked occurrence are the view's own (`useAnalyticsViewState`, the one seam a host could later

@@ -112,6 +112,12 @@ def test_the_error_is_a_coded_422_family_error() -> None:
     assert ERROR_CODES[InvalidProjectionParameters] == "INVALID_PROJECTION_PARAMETERS"
 
 
+@pytest.mark.parametrize("method", ["umap", ["pca"], 1])
+def test_a_method_not_offered_is_refused_by_name(method: object) -> None:
+    with pytest.raises(InvalidProjectionParameters, match="is not offered"):
+        ProjectionParameters.model_validate({"method": method})
+
+
 def test_the_same_input_and_seed_give_the_same_coordinates_in_any_input_order() -> None:
     subjects = _blobs()
     first = _project(subjects)

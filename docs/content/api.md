@@ -143,6 +143,7 @@ GET    /datasets/{dataset_id}/quality                     the quality report for
 GET    /datasets/{dataset_id}/image-signals               blur, exposure and resolution signals; thresholds as query parameters
 GET    /datasets/{dataset_id}/outliers                    stored vectors unlike their neighbours; parameters as query parameters
 GET    /datasets/{dataset_id}/representativeness          uniqueness and representativeness of stored vectors; parameters as query parameters
+GET    /datasets/{dataset_id}/projection                  stored vectors projected to a plane (method pca); parameters as query parameters
 GET    /datasets/{dataset_id}/subset                      a preview of a diverse subset of stored vectors under a budget; changes nothing
 POST   /datasets/{dataset_id}/suspect-annotations         reviewed labels evidence says may be wrong; a read, predictions in the body
 POST   /datasets/{dataset_id}/review-queue                supplied review candidates ranked; a read, candidates in the body

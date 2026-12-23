@@ -22,6 +22,7 @@ from visionset.kernel.domain import (
     EmbeddingSubjectKind,
     OutlierMethod,
     OutlierParameters,
+    ProjectionParameters,
     RegionExtraction,
     RepresentativenessGrouping,
     RepresentativenessParameters,
@@ -34,6 +35,7 @@ from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.embedding_evidence_models import (
     EmbeddingEvidenceOut,
     EmbeddingOutlierReportOut,
+    EmbeddingProjectionReportOut,
     EmbeddingRepresentativenessReportOut,
     EmbeddingSubsetReportOut,
 )
@@ -355,3 +357,43 @@ def dataset_subset(
         ),
     )
     return EmbeddingSubsetReportOut.of(report)
+
+
+@dataset_router.get("/projection", responses=documented(404))
+def dataset_projection(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    kind: EmbeddingSubjectKind = EmbeddingSubjectKind.ASSET,
+    method: str | None = None,
+    limit: int | None = None,
+    k: int | None = None,
+    seed: int | None = None,
+    min_per_class: int | None = None,
+    context_margin: Annotated[
+        float, Query(ge=0.0, le=MAX_CONTEXT_MARGIN)
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[int, Query(ge=1, le=MAX_MIN_SIDE)] = _DEFAULTS.min_side,
+    square: bool = _DEFAULTS.square,
+    mask_outside: bool = _DEFAULTS.mask_outside,
+) -> EmbeddingProjectionReportOut:
+    """Project stored vectors to a plane, read-only; its distances are never a similarity.
+
+    `method` is `pca`. An unknown one, or a value out of range, is 422
+    `INVALID_PROJECTION_PARAMETERS`. See `docs/content/quality.md#embedding-projection`.
+    """
+    parameters = ProjectionParameters.overriding(
+        method=method, limit=limit, k=k, seed=seed, min_per_class=min_per_class
+    )
+    report = QualityService(workspace).project_embeddings(
+        dataset_id,
+        workspace_embedder(workspace).model,
+        parameters,
+        kind=kind,
+        extraction=RegionExtraction(
+            context_margin=context_margin,
+            min_side=min_side,
+            square=square,
+            mask_outside=mask_outside,
+        ),
+    )
+    return EmbeddingProjectionReportOut.of(report)

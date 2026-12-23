@@ -1015,6 +1015,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/projection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Projection
+         * @description Project stored vectors to a plane, read-only; its distances are never a similarity.
+         *
+         *     `method` is `pca`. An unknown one, or a value out of range, is 422
+         *     `INVALID_PROJECTION_PARAMETERS`. See `docs/content/quality.md#embedding-projection`.
+         */
+        get: operations["dataset_projection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/quality": {
         parameters: {
             query?: never;
@@ -8372,6 +8395,53 @@ export interface components {
             version: number;
         };
         /**
+         * EmbeddingProjectionReportOut
+         * @description The trunk's vectors on a plane: a picture, never a similarity. Read-only.
+         */
+        EmbeddingProjectionReportOut: {
+            /** Classes */
+            classes: components["schemas"]["ProjectionClassOut"][];
+            /** Compared */
+            compared: number;
+            /** Current */
+            current: number;
+            /** Digest */
+            digest: string;
+            /** Evidence Version */
+            evidence_version: number;
+            extraction: components["schemas"]["RegionExtractionOut"];
+            /** Guaranteed Classes */
+            guaranteed_classes: number | null;
+            /** Kind */
+            kind: string;
+            /** Missing */
+            missing: number;
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Note */
+            note: string;
+            parameters: components["schemas"]["ProjectionParametersOut"];
+            /** Points */
+            points: components["schemas"]["ProjectionPointOut"][];
+            quality: components["schemas"]["ProjectionQualityOut"] | null;
+            /** Read Only */
+            read_only: boolean;
+            /** Reason */
+            reason: string | null;
+            runtime: components["schemas"]["ProjectionRuntimeOut"];
+            /** Sampled */
+            sampled: number;
+            /** Stale */
+            stale: number;
+            /** Status */
+            status: string;
+            /** Subject Id */
+            subject_id: string;
+            /** Unusable */
+            unusable: number;
+            /** Version */
+            version: number;
+        };
+        /**
          * EmbeddingProvenanceOut
          * @description How many stored vectors one model, revision and preprocessing produced.
          */
@@ -10846,6 +10916,86 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * ProjectionClassOut
+         * @description One class among the current region vectors.
+         */
+        ProjectionClassOut: {
+            /** Label */
+            label: string;
+            /** Members */
+            members: number;
+            /** Projected */
+            projected: number;
+        };
+        /**
+         * ProjectionParametersOut
+         * @description How the vectors were sampled and projected.
+         */
+        ProjectionParametersOut: {
+            /** K */
+            k: number;
+            /** Limit */
+            limit: number;
+            /** Method */
+            method: string;
+            /** Min Per Class */
+            min_per_class: number | null;
+            /** Seed */
+            seed: number;
+        };
+        /**
+         * ProjectionPointOut
+         * @description One projected vector and the asset, annotation and occurrence it came from.
+         */
+        ProjectionPointOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Key */
+            key: string;
+            /** Label Class */
+            label_class: string | null;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /**
+         * ProjectionQualityOut
+         * @description How well the plane keeps neighbourhoods, on the sample.
+         */
+        ProjectionQualityOut: {
+            /** Converged */
+            converged: boolean;
+            /** Explained Variance Ratio */
+            explained_variance_ratio: [
+                number,
+                number
+            ];
+            /** K */
+            k: number;
+            /** Trustworthiness */
+            trustworthiness: number;
+        };
+        /**
+         * ProjectionRuntimeOut
+         * @description What produced the coordinates.
+         */
+        ProjectionRuntimeOut: {
+            /** Algorithm */
+            algorithm: string;
+            /** Python */
+            python: string;
+            /** Visionset */
+            visionset: string;
         };
         /**
          * PropagationDirection
@@ -16128,6 +16278,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbeddingOutlierReportOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_projection: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["EmbeddingSubjectKind"];
+                method?: string | null;
+                limit?: number | null;
+                k?: number | null;
+                seed?: number | null;
+                min_per_class?: number | null;
+                context_margin?: number;
+                min_side?: number;
+                square?: boolean;
+                mask_outside?: boolean;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingProjectionReportOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

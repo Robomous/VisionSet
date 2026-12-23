@@ -4,6 +4,7 @@
  * a bar selects the occurrences its token resolves to, and an occurrence picked
  * in the gallery marks the bars whose tokens hold its asset. Every answer here is
  * the server's: the stubs below resolve tokens, the view never decides membership.
+ * The embedding map is that selection over points, whose assets its report names.
  */
 
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -13,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DatasetScreen } from "./DatasetScreen";
 import { analyticsReducer, INITIAL_ANALYTICS, occurrenceKey, queryBody } from "./dataset/analytics/analyticsState";
 import { coverageNoun } from "./dataset/analytics/analyticsWords";
+import { spotsOf, stepSpot } from "./dataset/analytics/mapPoints";
 import { visionSetQueryClient } from "../data/queryClient";
 import { renderWithData } from "../testing/dataHarness";
 
@@ -1005,5 +1007,437 @@ describe("answers longer than one page", () => {
     await userEvent.click(await screen.findByTestId(PICK_CAR));
     await waitFor(() => expect(status()).toBe("No cell selected · 3 assets counted · 1 picked, in at least 1 cell"));
     expect(screen.getByTestId("analytics-cell-19-19").getAttribute("aria-label")).toBe("Column 20, row 20: 7, 2 assets, holds the picked asset");
+  });
+});
+
+describe("the embedding map", () => {
+  type Point = { asset_id: string; annotation_id: string | null; occurrence_id: string | null; key: string; label_class: string | null; x: number; y: number };
+  const label = (n: number, asset_id: string, occurrence_id: string | null, label_class: string, x: number, y: number): Point => ({
+    asset_id,
+    annotation_id: `cccccccc-0000-4000-8000-00000000000${n}`,
+    occurrence_id,
+    key: `k${n}`,
+    label_class,
+    x,
+    y,
+  });
+  const image = (asset_id: string, x: number, y: number): Point => ({ asset_id, annotation_id: null, occurrence_id: null, key: asset_id, label_class: null, x, y });
+
+  // Spans 444 by 324, which the 480 by 360 plane draws at scale 1 inside its margin: (x, y) is at (18 + x, 342 - y).
+  const LABELS = [
+    label(1, CAR, FRAME, "vehicle", 0, 324),
+    label(2, CAR, FRAME, "lane", 100, 324),
+    label(3, VAN, null, "vehicle", 200, 0),
+    label(4, BIKE, null, "sign", 444, 162),
+    label(5, BIKE, null, "lane", 444, 162),
+  ];
+  const IMAGES = [image(CAR, 0, 324), image(VAN, 200, 0), image(BIKE, 444, 162)];
+
+  function projection(kind: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    const points = kind === "asset" ? IMAGES : LABELS;
+    return {
+      version: 1,
+      evidence_version: 1,
+      subject_id: `dataset:${DATASET}`,
+      model: { model_id: "google/siglip2-base-patch16-224", revision: "a".repeat(40), preprocessing_hash: "p".repeat(64) },
+      kind,
+      extraction: { version: 1, context_margin: 0.1, min_side: 32, square: true, mask_outside: false },
+      parameters: { method: "pca", limit: 500, k: 5, seed: 0, min_per_class: kind === "asset" ? null : 1 },
+      read_only: true,
+      note: "a picture",
+      status: "projected",
+      reason: null,
+      current: points.length,
+      sampled: points.length,
+      stale: 2,
+      unusable: 1,
+      compared: points.length,
+      missing: 4,
+      digest: "digest-one-0123456789",
+      guaranteed_classes: kind === "asset" ? null : 3,
+      runtime: { visionset: "0.3.0", python: "3.13.1", algorithm: "pca-gram-power-iteration/1" },
+      points,
+      classes: kind === "asset" ? [] : [["lane", 2], ["sign", 1], ["vehicle", 2]].map(([name, members]) => ({ label: name, members, projected: members })),
+      quality: { k: 5, trustworthiness: 0.931, explained_variance_ratio: [0.31, 0.12], converged: true },
+      ...overrides,
+    };
+  }
+
+  const asked: string[] = [];
+  function maps(answer: (kind: string, call: number) => Answer | Promise<Answer>): void {
+    asked.length = 0;
+    on("GET", /\/datasets\/[^/]+\/projection$/, (url) => {
+      asked.push(url.search);
+      return answer(url.searchParams.get("kind") ?? "", asked.length);
+    });
+  }
+
+  beforeEach(() => {
+    vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 480, 360));
+    dataset();
+    answers(result());
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function openMap(kind: "asset" | "region" = "region"): Promise<void> {
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await chooseMeasure("embedding-map");
+    if (kind === "region") await userEvent.click(await screen.findByTestId("embedding-map-kind-region"));
+  }
+  async function chooseMeasure(name: string): Promise<void> {
+    await userEvent.click(screen.getByTestId("analytics-metric"));
+    await userEvent.click(await screen.findByTestId(`analytics-metric-${name}`));
+  }
+  async function filterClass(name: string): Promise<void> {
+    await userEvent.click(screen.getByTestId("analytics-filter"));
+    await userEvent.click(await screen.findByTestId("analytics-filter-class"));
+    await userEvent.click(await screen.findByTestId(`analytics-filter-class-${name}`));
+    await userEvent.keyboard("{Escape}");
+  }
+  const at = (clientX: number, clientY: number) => ({ target: screen.getByTestId("embedding-map-plane"), coords: { clientX, clientY } });
+  async function press(x: number, y: number, shift = false): Promise<void> {
+    const user = userEvent.setup();
+    if (shift) await user.keyboard("{Shift>}");
+    await user.pointer([{ ...at(x, y) }, { ...at(x, y), keys: "[MouseLeft]" }]);
+    if (shift) await user.keyboard("{/Shift}");
+  }
+  async function drag(from: [number, number], to: [number, number], shift = false): Promise<void> {
+    const user = userEvent.setup();
+    if (shift) await user.keyboard("{Shift>}");
+    await user.pointer([{ ...at(...from), keys: "[MouseLeft>]" }, at(...to), { ...at(...to), keys: "[/MouseLeft]" }]);
+  }
+  const point = (n: number): HTMLElement => screen.getByTestId(`embedding-point-${n}`);
+  const plane = async (points: number): Promise<void> => {
+    await waitFor(() => expect(within(screen.getByTestId("embedding-map-plane")).getAllByRole("option")).toHaveLength(points));
+  };
+  const selectedPoints = (): number[] => LABELS.map((_, n) => n).filter((n) => screen.queryByTestId(`embedding-point-${n}`)?.getAttribute("aria-selected") === "true");
+  const tiles = (): string[] =>
+    within(screen.getByTestId("analytics-gallery"))
+      .getAllByRole("option")
+      .map((one) => (one.getAttribute("data-testid") ?? "").replace("gallery-", ""));
+  const CAR_FRAME = occurrenceKey({ asset_id: CAR, occurrence_id: FRAME });
+  const ALONE = (asset_id: string): string => occurrenceKey({ asset_id, occurrence_id: null });
+
+  it("draws whole images first, asks no metric while it is open and shows none of the last one's answer", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap("asset");
+    await plane(3);
+    const metricsAsked = queried.length;
+    expect(asked).toEqual(["?kind=asset"]);
+    expect(screen.queryByTestId("analytics-chart")).toBeNull();
+    expect(screen.queryByTestId("analytics-facts")).toBeNull();
+    expect(screen.queryByTestId("analytics-status")).toBeNull();
+    expect(screen.getByTestId("gallery-title").textContent).toBe("Everything on the map");
+    expect(screen.getByTestId("gallery-count").textContent).toBe("3 assets");
+    expect(tiles()).toEqual([ALONE(CAR), ALONE(VAN), ALONE(BIKE)]);
+    expect(status()).toBe("No points selected · 3 assets on the map");
+    await filterClass("lane");
+    await press(218, 342);
+    expect(status()).toBe("1 asset selected");
+    expect(queried).toHaveLength(metricsAsked);
+  });
+
+  it("shows nothing of the last metric while the map is on its way", async () => {
+    maps(() => new Promise<Answer>(() => undefined));
+    await openMap("asset");
+    expect(screen.getByText("Drawing the map")).toBeTruthy();
+    expect(screen.queryByTestId("analytics-gallery")).toBeNull();
+    expect(screen.getByTestId("gallery-none")).toBeTruthy();
+    expect(status()).toBe("No points selected");
+  });
+
+  it("opens exactly the occurrences of one point, several, and a box, a shared occurrence once", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    expect(tiles()).toEqual([CAR_FRAME, ALONE(VAN), ALONE(BIKE)]);
+
+    await press(219, 340);
+    expect(selectedPoints()).toEqual([2]);
+    expect(tiles()).toEqual([ALONE(VAN)]);
+    expect(screen.getByTestId("gallery-title").textContent).toBe("1 selected label");
+
+    await press(18, 18, true);
+    expect(selectedPoints()).toEqual([0, 2]);
+    expect(tiles()).toEqual([CAR_FRAME, ALONE(VAN)]);
+    await press(218, 342, true);
+    expect(selectedPoints()).toEqual([0]);
+
+    await drag([5, 5], [130, 60]);
+    expect(selectedPoints()).toEqual([0, 1]);
+    expect(tiles()).toEqual([CAR_FRAME]);
+    expect(status()).toBe("2 labels selected in 1 occurrence");
+    expect(screen.getByTestId("gallery-count").textContent).toBe("1 occurrence");
+    expect(screen.queryByTestId("embedding-map-box")).toBeNull();
+    await drag([400, 100], [475, 200], true);
+    expect(selectedPoints()).toEqual([0, 1, 3, 4]);
+    expect(tiles()).toEqual([CAR_FRAME, ALONE(BIKE)]);
+  });
+
+  it("reaches a point under another by pressing again, and names how many overlap", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    await press(462, 180);
+    expect(selectedPoints()).toEqual([3]);
+    expect(screen.getByTestId("embedding-map-readout").textContent).toMatch(/sign, point 4 of 5.*2 points overlap here/);
+    await press(462, 180);
+    expect(selectedPoints()).toEqual([4]);
+    await press(462, 180, true);
+    expect(selectedPoints()).toEqual([3, 4]);
+  });
+
+  it("marks every point of the asset picked in the gallery, and only those", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    await userEvent.click(screen.getByTestId(`gallery-${CAR_FRAME}`));
+    expect([0, 1, 2, 3, 4].filter((n) => point(n).getAttribute("data-holds") === "true")).toEqual([0, 1]);
+    expect(point(0).getAttribute("aria-label")).toBe("vehicle, point 1 of 5, holds the picked asset");
+    expect(status()).toBe("No points selected · 5 labels on the map · 1 picked, marked at 2 points");
+    expect(await screen.findByTestId("analytics-remove")).toBeTruthy();
+  });
+
+  it("draws the map again without an asset removed from it", async () => {
+    maps((kind, call) => ({ status: 200, body: projection(kind, call === 1 ? {} : { digest: "digest-two-0123456789", points: IMAGES.filter((one) => one.asset_id !== VAN) }) }));
+    on("DELETE", /\/datasets\/[^/]+\/assets\/[^/]+$/, { status: 204 });
+    await openMap("asset");
+    await plane(3);
+    await userEvent.click(screen.getByTestId(`gallery-${ALONE(VAN)}`));
+    await userEvent.click(await screen.findByTestId("analytics-remove"));
+    await userEvent.click(await screen.findByTestId("remove-asset-submit"));
+    await plane(2);
+    expect(tiles()).toEqual([ALONE(CAR), ALONE(BIKE)]);
+    expect(screen.getByTestId("embedding-map-redrawn")).toBeTruthy();
+  });
+
+  it("holds the pointer from the press, so a release outside the plane still ends the box", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    const capture = vi.fn();
+    Object.assign(screen.getByTestId("embedding-map-plane"), { setPointerCapture: capture });
+    await userEvent.setup().pointer([{ ...at(5, 5), keys: "[MouseLeft>]" }]);
+    expect(capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("walks from one tab stop, selects, adds, and clears from the keyboard", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    expect(within(screen.getByTestId("embedding-map-plane")).getAllByRole("option").filter((one) => one.getAttribute("tabindex") === "0")).toEqual([point(0)]);
+    point(0).focus();
+    const walk = async (keys: string, to: number): Promise<void> => {
+      await userEvent.keyboard(keys);
+      expect(document.activeElement, keys).toBe(point(to));
+      expect(point(to).getAttribute("tabindex")).toBe("0");
+    };
+    await walk("{ArrowRight}", 1);
+    expect(screen.getByTestId("embedding-map-focus").getAttribute("transform")).toBe(point(1).getAttribute("transform"));
+    await walk("{ArrowDown}", 2);
+    await walk("{End}", 4);
+    await walk("{ArrowLeft}", 3);
+    await walk("{ArrowRight}", 4);
+    await walk("{Home}", 0);
+    await walk("{PageDown}", 1);
+    await walk("{PageUp}", 0);
+    await userEvent.keyboard("{Enter}");
+    expect(selectedPoints()).toEqual([0]);
+    await userEvent.keyboard("{ArrowRight}{Shift>} {/Shift}");
+    expect(selectedPoints()).toEqual([0, 1]);
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(selectedPoints()).toEqual([0]);
+    await userEvent.keyboard("{Escape}");
+    expect(selectedPoints()).toEqual([]);
+    expect(status()).toMatch(/^No points selected/);
+  });
+
+  it("goes to the nearest point in a direction, and stays where there is none", () => {
+    const spots = spotsOf([label(1, CAR, null, "a", 0, 0), label(2, CAR, null, "b", 10, 9), label(3, CAR, null, "c", 30, 0), label(4, CAR, null, "d", 12, -40)]);
+    const from = (id: string): number => spots.findIndex((one) => one.point.label_class === id);
+    expect(spots[stepSpot(spots, from("a"), "right")]?.point.label_class).toBe("b");
+    expect(spots[stepSpot(spots, from("a"), "down")]?.point.label_class).toBe("d");
+    expect(spots[stepSpot(spots, from("c"), "left")]?.point.label_class).toBe("b");
+    expect(stepSpot(spots, from("a"), "left")).toBe(from("a"));
+    expect(spotsOf([label(1, CAR, null, "a", 3, 3)])[0]).toMatchObject({ x: 240, y: 180 });
+
+    // Nearer, but more below than beside.
+    const steep = spotsOf([label(1, CAR, null, "a", 0, 0), label(2, CAR, null, "b", 5, -8), label(3, CAR, null, "c", 12, 0)]);
+    expect(steep[stepSpot(steep, 0, "right")]?.point.label_class).toBe("c");
+    const covered = spotsOf([label(1, CAR, null, "a", 0, 0), label(2, CAR, null, "b", 0, 0), label(3, CAR, null, "c", 12, 0)]);
+    expect([stepSpot(covered, 2, "left"), stepSpot(covered, 1, "left"), stepSpot(covered, 0, "right"), stepSpot(covered, 1, "right")]).toEqual([1, 0, 1, 2]);
+  });
+
+  it("dims the points of other classes and counts the ones that match, keeping the selection", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    await press(218, 342);
+    await userEvent.click(screen.getByTestId(`gallery-${ALONE(VAN)}`));
+    await filterClass("lane");
+    expect(screen.getByTestId("analytics-picked")).toBeTruthy();
+    expect([0, 1, 2, 3, 4].filter((n) => point(n).getAttribute("data-dimmed") === "true")).toEqual([0, 2, 3]);
+    expect(screen.getByTestId("embedding-map-filters").textContent).toBe("2 of 5 points are labeled lane. The others are dimmed, not removed.");
+    expect(selectedPoints()).toEqual([2]);
+    expect(asked).toHaveLength(2);
+    await userEvent.click(screen.getByTestId("embedding-map-kind-asset"));
+    await plane(3);
+    expect(screen.getByTestId("embedding-map-filters").textContent).toMatch(/class filter does not apply here/);
+    expect([0, 1, 2].some((n) => point(n).hasAttribute("data-dimmed"))).toBe(false);
+  });
+
+  it("says the shape filter does not apply", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    await userEvent.click(screen.getByTestId("analytics-filter"));
+    await userEvent.click(await screen.findByTestId("analytics-filter-geometry"));
+    await userEvent.click(await screen.findByTestId("analytics-filter-geometry-bbox"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByTestId("embedding-map-filters").textContent).toMatch(/shape filter does not apply to the map/);
+  });
+
+  it("drops the selection and the pick on Clear, Reset, another kind and another measure", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    await press(18, 18);
+    await userEvent.click(screen.getByTestId("analytics-clear-selection"));
+    expect(selectedPoints()).toEqual([]);
+
+    await press(18, 18);
+    await filterClass("lane");
+    await userEvent.click(screen.getByTestId("analytics-reset"));
+    expect(selectedPoints()).toEqual([]);
+    expect(screen.queryByTestId("analytics-chip-class")).toBeNull();
+    expect(screen.getByTestId("embedding-map-kind-region").getAttribute("data-state")).toBe("on");
+
+    await press(18, 18);
+    await userEvent.click(screen.getByTestId(`gallery-${CAR_FRAME}`));
+    await userEvent.click(screen.getByTestId("embedding-map-kind-asset"));
+    await plane(3);
+    expect(status()).toBe("No points selected · 3 assets on the map");
+
+    await press(18, 18);
+    await chooseMeasure("class_counts");
+    expect(await screen.findByTestId("analytics-chart")).toBeTruthy();
+    expect(status()).toBe("No bar selected · 3 assets counted");
+    await chooseMeasure("embedding-map");
+    await plane(3);
+    expect(status()).toBe("No points selected · 3 assets on the map");
+  });
+
+  it("says the map was drawn again and drops the selection when a check finds another drawing, and only then", async () => {
+    maps((kind, call) => ({ status: 200, body: projection(kind, call <= 3 ? {} : { digest: "digest-two", points: LABELS.slice(0, 3) }) }));
+    await openMap();
+    await plane(5);
+    await press(18, 18);
+    await userEvent.click(screen.getByTestId("embedding-map-check"));
+    await waitFor(() => expect(asked).toHaveLength(3));
+    await waitFor(() => expect(screen.getByTestId("embedding-map-freshness").textContent).toMatch(/^Checked/));
+    expect(selectedPoints()).toEqual([0]);
+    expect(screen.queryByTestId("embedding-map-redrawn")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("embedding-map-check"));
+    expect((await screen.findByTestId("embedding-map-redrawn")).textContent).toMatch(/dataset changed, so the map was drawn again/);
+    await plane(3);
+    expect(selectedPoints()).toEqual([]);
+    expect(status()).toBe("The dataset changed and the map was drawn again · No points selected · 3 labels on the map");
+    // Three points span 200 across, so the first is drawn 140 from the left.
+    await press(140, 18);
+    expect(selectedPoints()).toEqual([0]);
+    expect(screen.queryByTestId("embedding-map-redrawn")).toBeNull();
+  });
+
+  it.each([
+    ["parameters", { parameters: { method: "pca", limit: 500, k: 5, seed: 1, min_per_class: null } }],
+    ["runtime", { runtime: { visionset: "0.3.1", python: "3.13.1", algorithm: "pca-gram-power-iteration/1" } }],
+  ])("takes other %s for another drawing", async (_name, changed) => {
+    maps((kind, call) => ({ status: 200, body: projection(kind, call === 1 ? {} : changed) }));
+    await openMap("asset");
+    await plane(3);
+    await userEvent.click(screen.getByTestId("embedding-map-check"));
+    expect(await screen.findByTestId("embedding-map-redrawn")).toBeTruthy();
+  });
+
+  it("says a map may be out of date while it is read again and when that failed, and tries again", async () => {
+    let release: (answer: Answer) => void = () => undefined;
+    maps((kind, call) => (call === 2 ? new Promise<Answer>((resolve) => (release = resolve)) : { status: 200, body: projection(kind) }));
+    await openMap("asset");
+    await plane(3);
+    await userEvent.click(screen.getByTestId("embedding-map-check"));
+    await waitFor(() => expect(screen.getByTestId("embedding-map-freshness").textContent).toMatch(/Checking for changes.*may be out of date/));
+    release({ status: 404, body: { code: "DATASET_NOT_FOUND", message: "gone" } });
+    await waitFor(() => expect(screen.getByTestId("embedding-map-freshness").textContent).toMatch(/may be out of date: it could not be checked/));
+    expect(screen.getByTestId("embedding-map-freshness").textContent).not.toMatch(/DATASET_NOT_FOUND/);
+    await plane(3);
+    expect(screen.getByTestId("embedding-map-check").textContent).toBe("Try again");
+    await userEvent.click(screen.getByTestId("embedding-map-check"));
+    await waitFor(() => expect(screen.getByTestId("embedding-map-freshness").textContent).toMatch(/^Checked/));
+  });
+
+  it("always says a distance is no similarity, and states quality, sampling and what is not on the map", async () => {
+    maps((kind) => ({
+      status: 200,
+      body: projection(kind, { current: 1240, sampled: 500, compared: 497, unusable: 3, guaranteed_classes: 2, quality: { k: 5, trustworthiness: 0.931, explained_variance_ratio: [0.31, 0.12], converged: false } }),
+    }));
+    await openMap();
+    await plane(5);
+    expect(screen.getByTestId("embedding-map-distance").textContent).toMatch(/not a similarity score/);
+    expect(screen.getByTestId("embedding-map-sample").textContent).toMatch(/497 of 1,240 current vectors drawn: a seeded sample/);
+    expect(screen.getByTestId("embedding-map-sample").textContent).toMatch(/Only 2 of 3 classes were sure of a place/);
+    expect(screen.getByTestId("embedding-map-gaps").textContent).toBe("2 out of date · 4 missing · 3 could not be compared");
+    expect(screen.getByTestId("embedding-map-trust").textContent).toMatch(/^0\.93, where 1 means/);
+    expect(screen.getByTestId("embedding-map-variance").textContent).toMatch(/^43\.0% .*31\.0% left to right, 12\.0% up and down/);
+    expect(screen.getByTestId("embedding-map-unconverged").textContent).toMatch(/not settled/);
+  });
+
+  it("says nothing about a sample or an unsettled plane when there is neither", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    await openMap();
+    await plane(5);
+    expect(screen.queryByTestId("embedding-map-sample")).toBeNull();
+    expect(screen.queryByTestId("embedding-map-unconverged")).toBeNull();
+    expect(screen.getByTestId("embedding-map-distance")).toBeTruthy();
+  });
+
+  it.each([
+    ["none are stored", { current: 0, stale: 0, compared: 0 }, /No vectors to draw yet\..*visionset embed run --assets/],
+    ["all are out of date", { current: 0, stale: 3, compared: 0 }, /No current vectors to draw\..*out of date/],
+    ["too few compare", { current: 4, compared: 4 }, /Too few vectors to draw\..*at least 11 vectors that can be compared, and there are 4/],
+    ["none differ", { current: 12, compared: 12 }, /The vectors do not differ\..*All 12 vectors point the same way/],
+  ])("explains an empty map when %s", async (_name, counts, expected) => {
+    maps((kind) => ({ status: 200, body: projection(kind, { status: "not_enough_vectors", reason: "a terminal's sentence", points: [], quality: null, sampled: counts.current, ...counts }) }));
+    await openMap("asset");
+    expect((await screen.findByTestId("embedding-map-empty")).textContent).toMatch(expected);
+    expect(screen.queryByTestId("embedding-map-plane")).toBeNull();
+    expect(screen.getByTestId("embedding-map-gaps")).toBeTruthy();
+    expect(screen.getByTestId("gallery-none")).toBeTruthy();
+  });
+
+  it("says a refusal in words, and tries again", async () => {
+    maps((kind, call) => (call === 1 ? { status: 404, body: { code: "DATASET_NOT_FOUND", message: "gone" } } : { status: 200, body: projection(kind) }));
+    await openMap("asset");
+    const retry = await within(screen.getByTestId("analytics-chart-pane")).findByRole("button", { name: "Try again" });
+    expect(screen.getByTestId("analytics-chart-pane").textContent).not.toMatch(/DATASET_NOT_FOUND/);
+    expect(screen.getByTestId("gallery-none")).toBeTruthy();
+    await userEvent.click(retry);
+    await plane(3);
+  });
+
+  it("says a release has no map, and asks for none", async () => {
+    maps((kind) => ({ status: 200, body: projection(kind) }));
+    handlers.unshift((request, url) => (request.method === "GET" && /\/releases$/.test(url.pathname) ? { status: 200, body: { items: [RELEASE_ROW], total: 1 } } : undefined));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByTestId("version-v1"));
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await chooseMeasure("embedding-map");
+    expect((await screen.findByTestId("embedding-map-unsupported")).textContent).toMatch(/A release has no embedding map\..*dataset as it stands/);
+    expect(screen.queryByTestId("embedding-map-kind")).toBeNull();
+    expect(screen.getByTestId("gallery-none")).toBeTruthy();
+    expect(asked).toEqual([]);
   });
 });

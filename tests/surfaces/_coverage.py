@@ -400,7 +400,6 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("dataset projection"),
         _o("get_embedding_projection"),
         _v("embed_projection"),
-        rest=_todo(1994),
     ),
     "dataset_subset": Operation(
         _o("dataset subset"), _o("get_embedding_subset"), _v("embed_subset")

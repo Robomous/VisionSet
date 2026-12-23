@@ -324,8 +324,17 @@ def _subject(world: World, subject: str) -> dict[str, str | None]:
 def _projection(surface: Any, value: dict[str, Any]) -> Outcome:
     """Counts, statuses, parameters and the quality settings compare across workspaces, and so do
     the coordinates of whole-image vectors, which depend on the content alone: every point names an
-    asset, and a region's key holds its annotation id."""
+    asset, and a region's key holds its annotation id. ``selected`` is what a selection on the plot
+    opens: the stored asset, annotation and occurrence of each point, under the world's names."""
     quality = value["quality"] or {}
+    selected = sorted(
+        (
+            surface._scrub({k: one[k] for k in ("asset_id", "annotation_id", "label_class")})
+            | {"occurrence": one["occurrence_id"] is not None}
+            for one in value["points"]
+        ),
+        key=lambda one: json.dumps(one, sort_keys=True),
+    )
     coordinates = (
         sorted((one["x"], one["y"]) for one in value["points"]) if value["kind"] == "asset" else []
     )
@@ -336,6 +345,7 @@ def _projection(surface: Any, value: dict[str, Any]) -> Outcome:
             if k not in {"subject_id", "digest", "points", "quality", "classes"}
         },
         plotted=len(value["points"]),
+        selected=selected,
         classes=[(one["label"], one["members"], one["projected"]) for one in value["classes"]],
         coordinates=coordinates,
         k=quality.get("k"),
@@ -526,13 +536,16 @@ class SdkVerbs:
         limit: int | None = None,
         k: int | None = 1,
         min_per_class: int | None = None,
+        method: str | None = None,
     ) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             dataset = ProjectService(ws).get_dataset(self.world.project_id)
             report = QualityService(ws).project_embeddings(
                 dataset.id,
                 MODEL,
-                ProjectionParameters.overriding(limit=limit, k=k, min_per_class=min_per_class),
+                ProjectionParameters.overriding(
+                    method=method, limit=limit, k=k, min_per_class=min_per_class
+                ),
                 kind=EmbeddingSubjectKind(kind),
             )
             return _projection(self, plain(wire.embedding_projection_report(report)))
@@ -638,6 +651,19 @@ class RestVerbs:
             params["min_per_class"] = min_per_class
         response = self.client.get(f"/datasets/{self.world.dataset_id}/subset", params=params)
         return self._fold(self._answer(response, 200), lambda value: _subset(self, value))
+
+    def embed_projection(
+        self: Any,
+        kind: str = "asset",
+        limit: int | None = None,
+        k: int | None = 1,
+        min_per_class: int | None = None,
+        method: str | None = None,
+    ) -> Outcome:
+        given = {"limit": limit, "k": k, "min_per_class": min_per_class, "method": method}
+        params = {"kind": kind, **{name: v for name, v in given.items() if v is not None}}
+        response = self.client.get(f"/datasets/{self.world.dataset_id}/projection", params=params)
+        return self._fold(self._answer(response, 200), lambda value: _projection(self, value))
 
     def embed_search(
         self: Any,
@@ -827,8 +853,10 @@ class CliVerbs:
         limit: int | None = None,
         k: int | None = 1,
         min_per_class: int | None = None,
+        method: str | None = None,
     ) -> Outcome:
         extra = [] if limit is None else ["--limit", str(limit)]
+        extra += [] if method is None else ["--method", method]
         extra += [] if k is None else ["--k", str(k)]
         if min_per_class is not None:
             extra += ["--min-per-class", str(min_per_class)]
@@ -1004,8 +1032,9 @@ class McpVerbs:
         limit: int | None = None,
         k: int | None = 1,
         min_per_class: int | None = None,
+        method: str | None = None,
     ) -> Outcome:
-        given = {"limit": limit, "k": k, "min_per_class": min_per_class}
+        given = {"limit": limit, "k": k, "min_per_class": min_per_class, "method": method}
         return self._fold(
             "get_embedding_projection",
             lambda value: _projection(self, value),
@@ -1668,7 +1697,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "embed_projection",
         {},
-        NO_REST,
+        ALL,
         expected={"status": "not_enough_vectors", "current": 0, "missing": 3, "plotted": 0},
     ),
     Scenario(
@@ -1676,7 +1705,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "embed_projection",
         {},
-        NO_REST,
+        ALL,
         prepare=with_every_asset_embedded,
         expected={
             "status": "projected",
@@ -1687,6 +1716,11 @@ SCENARIOS: tuple[Scenario, ...] = (
             "plotted": 3,
             "parameters.method": "pca",
             "k": 1,
+            "selected": [
+                {"asset_id": f"<asset-{n}>", "annotation_id": None, "label_class": None}
+                | {"occurrence": False}
+                for n in range(3)
+            ],
         },
     ),
     Scenario(
@@ -1694,7 +1728,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "embed_projection",
         {"limit": 3, "k": 1},
-        NO_REST,
+        ALL,
         prepare=with_every_asset_embedded,
         expected={"status": "projected", "current": 3, "sampled": 3, "plotted": 3},
     ),
@@ -1703,13 +1737,18 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "embed_projection",
         {"kind": "region"},
-        NO_REST,
-        prepare=with_embedded_regions_and_assets,
+        ALL,
+        prepare=with_everything_embedded,
         expected={
             "kind": "region",
             "status": "projected",
             "parameters.min_per_class": 1,
             "plotted": 3,
+            "selected": [
+                {"asset_id": f"<asset-{n}>", "annotation_id": f"<label-{n}>", "label_class": "sign"}
+                | {"occurrence": False}
+                for n in range(3)
+            ],
         },
     ),
     Scenario(
@@ -1717,7 +1756,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "embed_projection",
         {"min_per_class": 1},
-        NO_REST,
+        ALL,
         refusal="INVALID_PROJECTION_PARAMETERS",
     ),
     Scenario(
@@ -1725,7 +1764,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "embed_projection",
         {"limit": 2},
-        NO_REST,
+        ALL,
         refusal="INVALID_PROJECTION_PARAMETERS",
     ),
     Scenario(
@@ -1807,5 +1846,23 @@ SCENARIOS: tuple[Scenario, ...] = (
         NO_REST,
         prepare=publish_split,
         refusal="VALIDATION_ERROR",
+    ),
+    Scenario(
+        "embed-projection-unknown-method",
+        "promoted",
+        "embed_projection",
+        {"method": "umap"},
+        ALL,
+        prepare=with_every_asset_embedded,
+        refusal="INVALID_PROJECTION_PARAMETERS",
+    ),
+    Scenario(
+        "embed-projection-names-its-method",
+        "promoted",
+        "embed_projection",
+        {"method": "pca"},
+        ALL,
+        prepare=with_every_asset_embedded,
+        expected={"status": "projected", "parameters.method": "pca"},
     ),
 )

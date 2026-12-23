@@ -1752,17 +1752,29 @@ quality.project_embeddings(
 | Surface | Call |
 | --- | --- |
 | SDK | `QualityService.project_embeddings(dataset_id, model, parameters=None, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
-| REST | not offered; see [Limits](#limits-3) |
-| CLI | `visionset dataset projection -p PROJECT [--kind asset\|region] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]` |
-| MCP | `get_embedding_projection(project, kind?, limit?, k?, seed?, min_per_class?, ...)` |
+| REST | `GET /datasets/{dataset_id}/projection?kind=&method=&limit=&k=&seed=&min_per_class=` plus the region extraction rule |
+| CLI | `visionset dataset projection -p PROJECT [--kind asset\|region] [--method pca] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]` |
+| MCP | `get_embedding_projection(project, kind?, method?, limit?, k?, seed?, min_per_class?, ...)` |
+| Browser | the *Embedding map* of the Dataset section's [Analytics view](analytics.md#the-embedding-map) |
 
-The SDK, the CLI and MCP return the same report for the same state and parameters; the CLI exits 0
-whenever the projection was produced. The model rules are those of
+The SDK, REST, the CLI and MCP return the same report for the same state and parameters; the CLI
+exits 0 whenever the projection was produced. An unknown `method`, a value out of range, or
+`min_per_class` with `kind=asset` is refused with `INVALID_PROJECTION_PARAMETERS` (422 over REST, an
+unknown dataset 404 `DATASET_NOT_FOUND`). The model rules are those of
 [embedding outliers](#embedding-outliers): the SDK reads the vectors of the `EmbeddingModel` it is
-given, whose revision must be pinned, and the CLI and MCP those of the curated SigLIP 2 model. It
-runs no model: vectors must already be stored.
+given, whose revision must be pinned, and REST, the CLI and MCP those of the curated SigLIP 2 model.
+It runs no model: vectors must already be stored.
 
 ### Method
+
+| Method | Vectors | Offered |
+| --- | --- | --- |
+| `pca` | SigLIP 2 (`google/siglip2-base-patch16-224`), whole-image and region | yes |
+| `umap` | none | no: pending a dependency decision |
+
+PCA over the stored SigLIP 2 vectors is the only combination admitted: the curated model is the
+only one embeddings are stored for, and no other method has been evaluated. The report records the
+method in `parameters.method`, and any other value is refused.
 
 `method` is `pca`, the only method shipped: principal component analysis of the unit-normalised
 vectors, to the two leading components, in pure Python with no numerical library. The pairwise
@@ -1790,7 +1802,7 @@ method. It is not offered: it needs a dependency (`umap-learn` brings numba and 
 this project adds none without a decision, and a nonlinear method would need its own reproducibility
 evidence (UMAP's results depend on library and BLAS versions, and parallel runs are only seeded
 reproducible when run single-threaded). `method` is an enum so a second value can be added without
-changing the contract. Until then a plot shows the two linear directions of greatest variance, not
+changing the contract; `runtime` would then also record that library's version. Until then a plot shows the two linear directions of greatest variance, not
 a manifold.
 
 ### Which vectors are projected
@@ -1876,10 +1888,8 @@ re-meaning a field, a score or a status does.
 
 ### Limits
 
-- **REST is not offered.** The published OpenAPI document is near its size ceiling, and a route
-  would grow it for a report whose only consumer so far is a person at a terminal or an agent; raising
-  the ceiling is a separate decision. The browser has no scatter view yet either. Both are tracked in
-  [#1994](https://github.com/Robomous/VisionSet/issues/1994).
+- **The browser draws the defaults only.** Its [embedding map](analytics.md#the-embedding-map) lets a
+  person choose whole images or labels and no other parameter, and has none for a release.
 - **PCA is linear.** It shows the directions of greatest variance; clusters that differ along
   other directions overlap, and on real embeddings the two components often carry a small share of
   the variance (see `explained_variance_ratio`). No nonlinear method is shipped; see above.
