@@ -224,6 +224,14 @@ export const REFUSAL_PROSE: Record<string, string> = {
   ANALYTICS_TOKEN_INVALID: "This selection can no longer be read — measure again.",
   ANALYTICS_SCOPE_UNSUPPORTED: "Analytics cannot measure this kind of view yet.",
 
+  // Saved curation views. The kernel's sentences for these carry a project id or
+  // an item key. CURATION_VIEW_SPEC_INVALID falls through: its message says what
+  // the measure could not answer, which no fixed sentence keeps.
+  CURATION_VIEW_NOT_FOUND: "That saved view is no longer on record.",
+  CURATION_VIEW_NAME_TAKEN: "This project already has a saved view with that name — choose another.",
+  CURATION_VIEW_FROZEN: "This view's result is frozen, so it is not run again — freeze it again to replace it.",
+  CURATION_ITEM_NOT_FOUND: "That item is no longer in this view.",
+
   // Pre-processing recipes. The two 409s arrive on an export, where the
   // remedy is a different release or a different recipe; the kernel's own
   // sentences for the name pair carry a project id, which a person cannot use.
