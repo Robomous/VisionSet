@@ -315,8 +315,8 @@ function DoneSummary({
       )}
       {(view.assetsProtected ?? 0) > 0 && (
         <p className="text-xs text-muted-foreground" data-testid="prelabel-protected">
-          Left {view.assetsProtected} pre-labeled frame{view.assetsProtected === 1 ? "" : "s"}{" "}
-          alone: another batch confirmed {view.assetsProtected === 1 ? "its" : "their"} labels.
+          Left {view.assetsProtected} frame{view.assetsProtected === 1 ? "" : "s"} alone: another
+          batch confirmed {view.assetsProtected === 1 ? "it" : "them"}.
         </p>
       )}
       {skipped > 0 && (

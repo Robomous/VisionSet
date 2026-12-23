@@ -1844,8 +1844,9 @@ the model labels on those N frames, and the launch -
 `Start`, `Run again`, `Continue` or `Try again` - goes live. A job with nothing untouched left
 and the box unticked has no run to launch at all, so the press is disabled and the notice names
 the tick as what would give the run something to do. A settled run's summary reports how many
-earlier model regions it replaced, and how many pre-labeled frames it left alone because
-another batch confirmed their labels (`assets_protected`).
+earlier model regions it replaced, and how many frames it left alone because another batch
+confirmed them (`assets_protected`): pre-labeled frames on a replacing run, and frames with no
+labels on any run.
 
 `POST /jobs/{id}/pre-label` answers `202` with a background job, on the export and
 weight-download routes' contract, and the dialog polls it exactly as `ExportDialog` polls an
