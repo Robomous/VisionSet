@@ -2526,8 +2526,8 @@ function Workspace({
     if (!popoverOpen) return;
     const close = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
-      // A popover inside the panel closes on its own Escape and gives the focus back to its button.
-      if (event.target instanceof Element && event.target.closest('[data-slot="popover-content"]') !== null) return;
+      // A popover or a dialog opened from the panel closes on its own Escape and gives the focus back.
+      if (event.target instanceof Element && event.target.closest('[data-slot="popover-content"], [data-slot="dialog-content"]') !== null) return;
       event.preventDefault();
       event.stopPropagation();
       setPopover(null);

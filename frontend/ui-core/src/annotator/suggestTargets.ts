@@ -74,6 +74,7 @@ export interface BrowserTargets {
 }
 
 export const NO_BROWSER_MODEL = "No model can run in this browser yet.";
+export const BROWSER_READING = "Checking this browser…";
 export const BROWSER_UNREAD = "What this browser can run could not be read. Reload the page to try again.";
 
 const NO_MODELS: readonly BrowserModelCatalogEntry[] = Object.freeze([]);
@@ -117,13 +118,13 @@ export function useBrowserTargets(runtime: VisionSetBrowserInferenceRuntime | nu
   const acquisitions = runtime?.listAcquisitions?.();
   const reason = runtime?.unavailableReason?.() ?? null;
   const offered = new Set([...(listing?.targets ?? []), ...models, ...(acquisitions ?? [])].map((one) => one.id));
-  const empty = runtime !== null && listing !== null && offered.size === 0;
+  const nothing = listing === null ? BROWSER_READING : listing.failed ? BROWSER_UNREAD : NO_BROWSER_MODEL;
 
   return {
     answerable: catalog === undefined ? targets : catalogAnswerable(targets, listing?.targets, models),
     models,
     acquisitions,
-    unavailable: reason ?? (empty ? (listing?.failed === true ? BROWSER_UNREAD : NO_BROWSER_MODEL) : null),
+    unavailable: reason ?? (runtime !== null && offered.size === 0 ? nothing : null),
     isGone: (targetId) => {
       if (runtime === null) return false;
       if (reason !== null) return true;

@@ -151,6 +151,8 @@ export function refreshWithheld(input: {
   readonly runWorking: boolean;
   readonly historyPending: boolean;
   readonly proposeAgain: boolean;
+  /** Where the read of the model connections stands: the run's own is needed to send through. */
+  readonly connections: "reading" | "failed" | "read";
 }): string | null {
   if (input.withheld !== null) return input.withheld;
   if (input.proposeAgain) return REFRESH_PROPOSE_AGAIN;
@@ -158,6 +160,8 @@ export function refreshWithheld(input: {
   if (input.runWorking) return "A run is in progress";
   if (input.accepting) return "Accepting…";
   if (input.historyPending) return REFRESH_HISTORY_PENDING;
+  if (input.connections === "reading") return "Reading the models set up here…";
+  if (input.connections === "failed") return "The model connections could not be read. Reload the page to try again.";
   return null;
 }
 

@@ -181,6 +181,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
     runWorking: runInFlight(session, answer.run.data, answer.run.error),
     historyPending: history?.pending != null,
     proposeAgain: invalidation?.proposeAgain ?? false,
+    connections: connections.data !== undefined ? "read" : connections.isError ? "failed" : "reading",
   });
   const nameAt = frameNamer(props.occurrences, props.jobAssets);
 
@@ -407,8 +408,8 @@ function usePropagationActions(
 
   function repropagate(): void {
     const runId = session.launch?.runId;
-    if (set === null || runId === undefined || refreshSeedList.length === 0 || refreshAsked) return;
-    const connection = connectionItems?.find((one) => one.id === set.origin.connection_id);
+    if (set === null || runId === undefined || refreshSeedList.length === 0 || refreshAsked || connectionItems === undefined) return;
+    const connection = connectionItems.find((one) => one.id === set.origin.connection_id);
     if (connection === undefined) {
       onSession((now) => ({ ...now, outcome: { tone: "error", text: REFRESH_NO_CONNECTION } }));
       return;

@@ -16,7 +16,7 @@ import type {
 } from "./browserPort";
 import { clearPrefs, readPref, writePref } from "../data/prefs";
 import { AnnotationPage } from "../annotator/AnnotationPage";
-import { BROWSER_UNREAD, NO_BROWSER_MODEL, readyBrowserTargets, useBrowserTargets } from "../annotator/suggestTargets";
+import { BROWSER_READING, BROWSER_UNREAD, NO_BROWSER_MODEL, readyBrowserTargets, useBrowserTargets } from "../annotator/suggestTargets";
 import { TooltipProvider } from "@robomous/ui-core";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
@@ -715,6 +715,13 @@ describe("useBrowserTargets", () => {
     const runtime = { ...RUNTIME, listTargets: () => Promise.reject(new Error("storage")) };
     const { result } = renderHook(() => useBrowserTargets(runtime));
     await waitFor(() => expect(result.current.unavailable).toBe(BROWSER_UNREAD));
+  });
+
+  it("withholds Browser while the first list is out and nothing is offered yet", () => {
+    const runtime = { ...RUNTIME, listTargets: () => new Promise<never>(() => {}) };
+    const { result } = renderHook(() => useBrowserTargets(runtime));
+    expect(result.current.unavailable).toBe(BROWSER_READING);
+    expect(result.current.isGone("t1")).toBe(false);
   });
 
   it("is quiet with no runtime", () => {
