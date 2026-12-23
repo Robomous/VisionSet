@@ -451,10 +451,10 @@ function CountedAnswer({
       data-testid="analytics-empty"
       title="Nothing counted."
       description={
-        result.reason !== null
-          ? reasonProse(result.reason)
-          : filtered
-            ? "Nothing in this version matches these filters."
+        filtered
+          ? `Nothing in this version matches these filters.${result.reason === null ? "" : ` ${reasonProse(result.reason)}`}`
+          : result.reason !== null
+            ? reasonProse(result.reason)
             : (emptyProse(result) ?? "Nothing in this version carries what this measures.")
       }
       {...(filtered
@@ -580,6 +580,7 @@ function EvidenceNotes({ result }: { readonly result: AnalyticsResult }): JSX.El
 
 function Facts({ result }: { readonly result: AnalyticsResult }): JSX.Element {
   const coverage = result.coverage;
+  const denominators = result.denominators.length > 0 ? result.denominators : result.denominator === null ? [] : [result.denominator];
   return (
     <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-border/70 pt-3 text-xs" data-testid="analytics-facts">
       {coverage !== null && (
@@ -595,11 +596,11 @@ function Facts({ result }: { readonly result: AnalyticsResult }): JSX.Element {
           </dd>
         </>
       )}
-      {result.denominator !== null && (
+      {denominators.length > 0 && (
         <>
           <dt className="text-muted-foreground">Out of</dt>
-          <dd className="tabular-nums">
-            {formatCount(result.denominator.value)} {spelled(result.denominator.name).toLowerCase()}
+          <dd className="tabular-nums" data-testid="analytics-denominators">
+            {denominators.map((one) => `${formatCount(one.value)} ${spelled(one.name).toLowerCase()}`).join(" · ")}
           </dd>
         </>
       )}

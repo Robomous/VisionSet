@@ -346,7 +346,7 @@ describe("the answer's states", () => {
     answers((body) => {
       const filtered = ((body.filters as { classes: string[] }).classes ?? []).length > 0;
       return filtered
-        ? result({ reason: "a class filter keeps only labeled assets", buckets: [bucket("reviewed_empty", 0, "tok-none")].map((one) => ({ ...one, assets: 0 })) })
+        ? result({ reason: "a class filter keeps only labeled assets", denominators: [{ name: "assets without labels", value: 0 }, { name: "assets", value: 2 }], buckets: [bucket("reviewed_empty", 0, "tok-none")].map((one) => ({ ...one, assets: 0 })) })
         : result();
     });
     renderWithData(<DatasetScreen projectId={PROJECT} />);
@@ -356,7 +356,8 @@ describe("the answer's states", () => {
     await userEvent.click(await screen.findByTestId("analytics-filter-class"));
     await userEvent.click(await screen.findByTestId("analytics-filter-class-lane"));
     await userEvent.keyboard("{Escape}");
-    expect((await screen.findByTestId("analytics-empty")).textContent).toMatch(/A class filter keeps only labeled assets\./);
+    expect((await screen.findByTestId("analytics-empty")).textContent).toMatch(/matches these filters\. A class filter keeps only labeled assets\./);
+    expect(screen.getByTestId("analytics-denominators").textContent).toBe("0 assets without labels · 2 assets");
     expect(screen.getByTestId("analytics-empty-clear")).toBeTruthy();
   });
 });
