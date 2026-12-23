@@ -107,6 +107,8 @@ frontend:
   - "scripts/bundle_static.mjs"
   - "scripts/npm_dist_tag.mjs"
   - "scripts/changelog.mjs"
+  # The reference loop `frontend/browser-inference/src/models/sequenceHost.test.ts` runs.
+  - "scripts/browser_models/sam21/host_loop.mjs"
   # `pnpm test` is the frontend job's last step and it ends in `pnpm test:scripts`,
   # so this is where `tests/scripts/*.test.mjs` actually runs — `tests/**` belongs
   # to `python`, whose pytest never collects them. Without this line, editing one
