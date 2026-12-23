@@ -326,9 +326,8 @@ test("formRanges spans the form and stops at its close", () => {
  * than quietly widening it, which is the failure mode an allow-list normally has.
  */
 const RENDERED_INSIDE_FORMS = {
-  // Empty since the connection form moved to `ConnectionDialog`: its catalog's
-  // error card (`AsyncStates`' `ErrorState`, whose Retry is `type="button"`) is
-  // rendered by a field component, not inside the `<form>` element's own span.
+  CorrectionRows: "frontend/ui-core/src/screens/dataset/analytics/CorrectSelectionDialog.tsx",
+  CorrectionFailure: "frontend/ui-core/src/screens/dataset/analytics/CorrectSelectionDialog.tsx",
 };
 
 /**
@@ -471,6 +470,7 @@ test("the forms this gate is about are all still there, and none nests", () => {
       "frontend/ui-core/src/screens/ProjectFrame.tsx",
       "frontend/ui-core/src/screens/SchemaCommitBar.tsx",
       "frontend/ui-core/src/screens/SchemaEditor.tsx",
+      "frontend/ui-core/src/screens/dataset/analytics/CorrectSelectionDialog.tsx",
       "frontend/ui-core/src/screens/dataset/analytics/SaveViewDialog.tsx",
       "frontend/ui-core/src/screens/dataset/dialogs.tsx",
       "frontend/ui-core/src/screens/dataset/recipe/RecipeDialog.tsx",

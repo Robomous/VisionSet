@@ -11,13 +11,13 @@
  * client never decides which bucket an asset belongs to. The embedding map is the
  * same selection over points, whose assets and occurrences its report names.
  *
- * ## Read-only, but for one curation
+ * ## Read-only, but for two actions
  *
- * Analytics only read. The one action offered is the working copy's existing
- * *Remove from dataset*, on the picked occurrence's asset, through the same
- * dialog and service as the wall. A release is frozen and offers none. No other
- * review action has a service that takes an analytics selection, so none is
- * offered.
+ * Analytics only read. The working copy's existing *Remove from dataset* acts on
+ * the picked occurrence's asset, through the same dialog and service as the wall;
+ * a release is frozen and offers none. *Correct selection* sends everything the
+ * gallery shows to correction, from a release too: it creates draft batches and
+ * changes no release (`CorrectSelection.tsx`).
  */
 
 import { ChartColumn, CircleDot, RotateCcw, Shapes, Split, Tag, X } from "lucide-react";
@@ -101,9 +101,11 @@ export interface AnalyticsViewProps {
   /** The control that switches the wall between Images and Analytics, drawn at the band's end. */
   readonly switcher?: ReactNode;
   readonly onSavedViews: () => void;
+  /** Opens a batch in the project's Overview; absent, a created correction is only named. */
+  readonly onOpenBatch: ((batchId: string) => void) | undefined;
 }
 
-export function AnalyticsView({ projectId, datasetId, version, classes, switcher, onSavedViews }: AnalyticsViewProps): JSX.Element {
+export function AnalyticsView({ projectId, datasetId, version, classes, switcher, onSavedViews, onOpenBatch }: AnalyticsViewProps): JSX.Element {
   const [state, dispatch] = useStartingState();
   const [said, setSaid] = useState<string | null>(null);
   const release = version.release;
@@ -133,6 +135,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
     working: release === null,
     state,
     dispatch,
+    onOpenBatch,
     onRemoved: (label: string) => {
       setSaid(`Removed ${label} from the dataset.`);
       dispatch({ type: "pick", occurrence: null });
@@ -198,6 +201,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
             <Gallery
               {...host}
               result={measured}
+              query={query}
               onMeasureAgain={() => {
                 dispatch({ type: "bucket", bucket: null });
                 void query.refetch();

@@ -673,7 +673,7 @@ function Section({
     case "images":
       return <ImagesSection projectId={projectId} onIngest={onIngest} batch={imagesBatch} />;
     case "dataset":
-      return <DatasetScreen projectId={projectId} tab={datasetTab} onTabChange={onDatasetTabChange} onOpenSection={go} />;
+      return <DatasetScreen projectId={projectId} tab={datasetTab} onTabChange={onDatasetTabChange} onOpenSection={go} onOpenBatch={onOpenBatch} />;
   }
 }
 

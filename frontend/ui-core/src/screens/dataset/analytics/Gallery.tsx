@@ -1,4 +1,4 @@
-/** The occurrences beside the chart, as tiles: a tile picked marks what holds it, and the bar under them offers the one curation. */
+/** The occurrences beside the chart, as tiles: a tile picked marks what holds it, the bar under them removes it, and the head sends all of them to correction. */
 
 import { Trash2, X } from "lucide-react";
 import { useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
@@ -11,8 +11,10 @@ import { formatCount } from "../../../lib/format";
 import { EmptyState, ErrorState, LoadingState } from "../../../patterns/AsyncStates";
 import { AssetThumbnail } from "../../AssetThumbnail";
 import { trunkAssetLabel } from "../../datasetAsset";
-import { useProjectAsset, useSelectionOccurrences, type AnalyticsResult, type OccurrenceRef } from "../../analyticsQueries";
+import { useProjectAsset, useSelectionOccurrences, type AnalyticsResult, type OccurrenceRef, type useAnalyticsQuery } from "../../analyticsQueries";
 import { RemoveAssetDialog } from "../dialogs";
+import { metricLabel } from "./analyticsWords";
+import { CorrectSelection } from "./CorrectSelection";
 import { GALLERY_PAGE, occurrenceKey, sameOccurrence, type AnalyticsAction, type AnalyticsViewState } from "./analyticsState";
 
 /** What every gallery is handed, whatever names its occurrences. */
@@ -23,10 +25,20 @@ export interface GalleryHost {
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
   readonly onRemoved: (label: string) => void;
+  readonly onOpenBatch: ((batchId: string) => void) | undefined;
 }
 
 /** The gallery of a measured answer, read a page at a time from its selection tokens. */
-export function Gallery({ result, onMeasureAgain, ...host }: GalleryHost & { readonly result: AnalyticsResult | undefined; readonly onMeasureAgain: () => void }): JSX.Element {
+export function Gallery({
+  result,
+  query,
+  onMeasureAgain,
+  ...host
+}: GalleryHost & {
+  readonly result: AnalyticsResult | undefined;
+  readonly query: ReturnType<typeof useAnalyticsQuery>;
+  readonly onMeasureAgain: () => void;
+}): JSX.Element {
   const { projectId, state, dispatch } = host;
   const token = state.bucket?.token ?? result?.selection?.token ?? null;
   const [paging, setPaging] = useState({ token, offset: 0 });
@@ -37,8 +49,26 @@ export function Gallery({ result, onMeasureAgain, ...host }: GalleryHost & { rea
   const total = page.data?.total ?? 0;
   const counted = token !== null && page.data !== undefined && !page.isError;
 
+  // Until the question asked now is answered, what is on screen is the last one's.
+  const measuring = query.isPending || query.isPlaceholderData;
+  const action = (
+    <CorrectSelection
+      projectId={projectId}
+      datasetId={host.datasetId}
+      selection={
+        measuring
+          ? { withheld: "Still measuring." }
+          : token === null
+            ? { withheld: "Nothing measured to correct." }
+            : { token, title, about: state.bucket?.label ?? metricLabel(state.metric) }
+      }
+      onMeasureAgain={onMeasureAgain}
+      onOpenBatch={host.onOpenBatch}
+    />
+  );
+
   return (
-    <GalleryFrame {...host} title={title} count={counted ? `${formatCount(total)} ${total === 1 ? "occurrence" : "occurrences"}` : null} total={total} offset={offset} onPage={(next) => setPaging({ token, offset: next })}>
+    <GalleryFrame {...host} title={title} action={action} count={counted ? `${formatCount(total)} ${total === 1 ? "occurrence" : "occurrences"}` : null} total={total} offset={offset} onPage={(next) => setPaging({ token, offset: next })}>
       <GalleryBody projectId={projectId} token={token} page={page} title={title} state={state} dispatch={dispatch} onMeasureAgain={onMeasureAgain} />
     </GalleryFrame>
   );
@@ -52,13 +82,16 @@ export function GalleryFrame({
   dispatch,
   onRemoved,
   title,
+  action,
   count,
   total,
   offset,
   onPage,
   children,
-}: GalleryHost & {
+}: Omit<GalleryHost, "onOpenBatch"> & {
   readonly title: string;
+  /** What can be done with everything the gallery holds. */
+  readonly action: ReactNode;
   /** What the gallery holds, counted in words; null while that is not known. */
   readonly count: string | null;
   readonly total: number;
@@ -77,7 +110,10 @@ export function GalleryFrame({
             {count}
           </span>
         )}
-        <GalleryPager offset={offset} total={total} onPage={onPage} />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {action}
+          <GalleryPager offset={offset} total={total} onPage={onPage} />
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">{children}</div>
       {state.picked !== null && (
@@ -90,7 +126,7 @@ export function GalleryFrame({
 function GalleryPager({ offset, total, onPage }: { readonly offset: number; readonly total: number; readonly onPage: (offset: number) => void }): JSX.Element | null {
   if (total <= GALLERY_PAGE) return null;
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-2">
+    <div className="flex shrink-0 items-center gap-2">
       <span className="text-xs text-muted-foreground tabular-nums">
         {offset + 1}&ndash;{Math.min(offset + GALLERY_PAGE, total)} of {formatCount(total)}
       </span>
