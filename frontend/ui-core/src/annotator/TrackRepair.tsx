@@ -10,7 +10,7 @@ import { useState, type JSX } from "react";
 
 import { Withheld } from "./Withheld";
 import { trackRunRefusal } from "./trackRunModel";
-import { resetPlan, type TimelineAsset } from "./trackTimelineModel";
+import { frameName, frameNameIn, resetPlan, type TimelineAsset } from "./trackTimelineModel";
 import { useMergeTracks, useSplitTrack, useUnobserveTrackMany, type FrameOccurrence, type Track } from "./trackQueries";
 import type { TrackFocus, TrackOutcome } from "./TrackRegion";
 
@@ -83,7 +83,14 @@ export function TrackRepair(props: TrackRepairProps): JSX.Element {
       </div>
 
       {pending !== null && here !== undefined && (
-        <RepairConfirm question={question(pending, name, here.position, label, plan)} pending={pending} plan={plan} onYes={confirm} onNo={() => setPending(null)} />
+        <RepairConfirm
+          question={question(pending, name, frameNameIn(here.position, props.jobAssets.get(here.asset_id)?.index), label, plan)}
+          pending={pending}
+          plan={plan}
+          jobAssets={props.jobAssets}
+          onYes={confirm}
+          onNo={() => setPending(null)}
+        />
       )}
     </div>
   );
@@ -130,7 +137,7 @@ function useRepairWrites(
     if (now.kind === "split") {
       split.mutateAsync({ trackId: track.id, occurrenceId: here.id }).then((answer) => {
         props.onFocus({ trackId: answer.created.id, position: here.position, passed: 0 });
-        props.onOutcome({ tone: "done", text: `Split ${name} at frame ${here.position} — that frame and every later one are a new track now. ${OFF_THE_STACK}` });
+        props.onOutcome({ tone: "done", text: `Split ${name} at ${frameNameIn(here.position, props.jobAssets.get(here.asset_id)?.index)} — that frame and every later one are a new track now. ${OFF_THE_STACK}` });
       }, failed);
       return;
     }
@@ -205,12 +212,14 @@ function RepairConfirm({
   question: asked,
   pending,
   plan,
+  jobAssets,
   onYes,
   onNo,
 }: {
   readonly question: string;
   readonly pending: Pending;
   readonly plan: ReturnType<typeof resetPlan> | null;
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
   readonly onYes: () => void;
   readonly onNo: () => void;
 }): JSX.Element {
@@ -228,7 +237,7 @@ function RepairConfirm({
         <ul className="text-muted-foreground" data-testid="track-reset-kept">
           {kept.map(({ observation, reason }) => (
             <li key={observation.occurrence_id}>
-              Frame {observation.position} stays: {reason}
+              {frameName(observation.position, jobAssets.get(observation.asset_id)?.index)} stays: {reason}
             </li>
           ))}
         </ul>
@@ -249,15 +258,15 @@ function RepairConfirm({
 function question(
   pending: Pending,
   name: string,
-  position: number,
+  at: string,
   label: (track: Track) => string,
   plan: ReturnType<typeof resetPlan> | null,
 ): string {
-  if (pending.kind === "split") return `Split ${name} at frame ${position}? This frame and every later one move to a new track of the same class.`;
+  if (pending.kind === "split") return `Split ${name} at ${at}? This frame and every later one move to a new track of the same class.`;
   if (pending.kind === "merge") {
     const count = pending.absorbed.observations.length;
     return `Merge ${label(pending.absorbed)} into ${name}? Its ${count} ${count === 1 ? "frame moves" : "frames move"} onto ${name}, and ${label(pending.absorbed)} is deleted.`;
   }
   const count = plan?.remove.length ?? 0;
-  return `Remove ${count} ${count === 1 ? "frame" : "frames"} of ${name} from frame ${position} on? The objects stay on their frames.`;
+  return `Remove ${count} ${count === 1 ? "frame" : "frames"} of ${name} from ${at} on? The objects stay on their frames.`;
 }

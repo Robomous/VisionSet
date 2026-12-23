@@ -117,19 +117,19 @@ test("reads a track, badges its object, and steps over the frame outside the job
   await page.getByTestId("object-track-0").click();
   await expect(page.getByTestId("tracks-popover")).toBeVisible();
   await expect(page.getByTestId("track-row-track-1")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at 1");
+  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 1");
   await expect(page.getByTestId("track-status")).toHaveText("1 of 2 settled in this batch · 1 outside it");
 
   await page.getByTestId("track-next").click();
   await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   await openTracks(page);
   await expect(page.getByTestId("track-passed")).toHaveText("Passed over 1 frame outside this job.");
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at 3");
+  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 3");
 
   await page.getByTestId("track-previous").click();
   await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
   await openTracks(page);
-  await expect(page.getByTestId("track-where")).toHaveText("On this frame at 1");
+  await expect(page.getByTestId("track-where")).toHaveText("On this frame at source 1");
 });
 
 test("adds the selected object at the repeated frame's other position, then takes it off", async ({ page }) => {
@@ -139,7 +139,7 @@ test("adds the selected object at the repeated frame's other position, then take
   await openTracks(page);
   await page.getByTestId("track-row-track-1").click();
   await page.getByTestId("track-observe").click();
-  await expect(page.getByTestId("track-done")).toHaveText("Added at frame 4");
+  await expect(page.getByTestId("track-done")).toHaveText("Added at frame 1 · source 4");
   await expect(page.getByTestId("object-track-1")).toBeVisible();
   await expect(page.getByTestId("track-row-track-1")).toContainText("4 frames");
 
@@ -171,7 +171,7 @@ test("a newly drawn object is saved first, then starts a track", async ({ page }
   await page.getByTestId("object-select-1").click();
   await openTracks(page);
   await page.getByTestId("track-start").click();
-  await expect(page.getByTestId("track-done")).toHaveText("Started a track at frame 3");
+  await expect(page.getByTestId("track-done")).toHaveText("Started a track at frame 2 · source 3");
   await expect(page.getByTestId("track-row-track-2")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("object-track-1")).toBeVisible();
 

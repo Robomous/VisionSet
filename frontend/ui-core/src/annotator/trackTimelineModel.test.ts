@@ -10,6 +10,8 @@ import {
   TIMELINE_HELP,
   adjacentTrack,
   cellWords,
+  frameName,
+  frameNameIn,
   gapStep,
   resetPlan,
   scoreWords,
@@ -80,6 +82,21 @@ describe("the timeline's cells", () => {
     expect(cellWords(by.get(3)!)).toContain(`, ${SIGN_WORDS.outside}`);
     expect(cellWords({ ...by.get(3)!, observed: true })).toContain(`, ${SIGN_WORDS.outsideObserved}`);
     expect(cellWords({ ...by.get(2)!, stop: true })).toContain(SIGN_WORDS.stop);
+  });
+
+  it("names a cell's frame as the editor counts it and by its source position, and only the source where the job does not hold it", () => {
+    const cells = timelineCells({ occurrences: OCCURRENCES, track: track("t", ["o1", "o3", "o5"]), jobAssets: JOB, currentPosition: null });
+    const by = new Map(cells.map((one) => [one.position, one]));
+    const index = by.get(2)!.jobIndex!;
+    expect(cellWords(by.get(2)!)).toMatch(new RegExp(`^Frame ${index + 1} · source 2, `));
+    expect(cellWords(by.get(3)!)).toMatch(/^Source frame 3, on the track, outside this job/);
+  });
+
+  it("writes a frame's two numbers one way everywhere", () => {
+    expect(frameName(41, 1)).toBe("Frame 2 · source 41");
+    expect(frameName(41, null)).toBe("Source frame 41");
+    expect(frameNameIn(41, 1)).toBe("frame 2 · source 41");
+    expect(frameNameIn(41, undefined)).toBe("source frame 41");
   });
 
   it("says a frame that is not writable, from the declaration it was given, and counts held-out positions", () => {

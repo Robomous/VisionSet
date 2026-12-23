@@ -55,6 +55,7 @@ import {
   MARK_ORDER,
   MARK_WORDS,
   SIGN_WORDS,
+  frameNamer,
   type CellSign,
   type SequenceMark,
   type TimelineAsset,
@@ -110,7 +111,11 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
   const cells = useCells(props, occurrences, previewed, range, shownSet?.stopped_at ?? null, marks, low);
   const actions = useRunActions(props, formRange, shownSet);
   const onPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
-    (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
+    (update) =>
+      onSession((now) => {
+        const next = typeof update === "function" ? update(now.propagation) : update;
+        return next === now.propagation ? now : { ...now, propagation: next };
+      }),
     [onSession],
   );
 
@@ -189,6 +194,7 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
       {shownSet !== undefined && (
         <TrackProposalReview
           set={shownSet}
+          nameAt={frameNamer(occurrences, props.jobAssets)}
           session={session}
           onSession={onSession}
           withheld={props.withheld}

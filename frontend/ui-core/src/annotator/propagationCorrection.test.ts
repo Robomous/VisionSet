@@ -31,6 +31,7 @@ import {
   undoStepIn,
   watchedActive,
   type AcceptStep,
+  type RefreshSeed,
   type StoredLabel,
 } from "./propagationCorrection";
 import { acceptHistoryBindings } from "./propagationHistory";
@@ -47,6 +48,7 @@ import {
   type ProposalStatus,
   type SequenceRun,
 } from "./propagationModel";
+import { frameNameIn } from "./trackTimelineModel";
 
 const ORIGIN = {
   job_id: "job",
@@ -150,7 +152,7 @@ describe("stale reasons in words", () => {
       reasons: ["a keyframe was edited since the run", UNKNOWN_STALE_REASON],
       proposeAgain: false,
     });
-    expect(invalidationWords(invalidation!)).toBe("3 suggestions invalidated — frames 2–3, 6.");
+    expect(invalidationWords(invalidation!, String)).toBe("3 suggestions invalidated — source frames 2–3, 6.");
     expect(invalidationOf(proposals, new Map([["p2", "pending"]]), reasons)).toBeNull();
   });
 
@@ -179,6 +181,8 @@ describe("a repropagation", () => {
       selected: new Set(["p2", "p3"]),
       rejected: new Set(["p4", "p5"]),
       lastRejected: new Set(["p4"]),
+      pointed: "p3",
+      focused: "p2",
       refresh: { runId: "run-2", fromRunId: "run-1", cancelAsked: false },
     };
     const next = refreshedSession(
@@ -191,6 +195,7 @@ describe("a repropagation", () => {
     expect([...next.selected]).toEqual(["q2"]);
     expect([...next.rejected]).toEqual(["q4"]);
     expect([...next.lastRejected]).toEqual(["q4"]);
+    expect([next.pointed, next.focused]).toEqual([null, null]);
     expect(next.refresh).toBeNull();
     expect(next.outcome).toEqual({ tone: "done", text: "said" });
   });
@@ -198,8 +203,8 @@ describe("a repropagation", () => {
   it("says by frame what it changed", () => {
     const set = { origin: ORIGIN, proposals: [proposal(2), proposal(3), proposal(4)], skipped: [], discarded: 0, frames_run: 1 };
     const changes = { affected: ["occ-3"], carried: [{ old_id: "x2", new_id: "p2" }, { old_id: "x4", new_id: "p4" }], superseded: ["x3"] };
-    expect(refreshDoneWords(changes, set, (id) => Number(id.slice(4)))).toBe(
-      "Repropagated frame 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
+    expect(refreshDoneWords(changes, set, (id) => Number(id.slice(4)), (at) => `frame 2 · source ${at}`)).toBe(
+      "Repropagated frame 2 · source 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
     );
   });
 
@@ -248,8 +253,9 @@ describe("a repropagation", () => {
     ]);
     const anotherTrack = { observations: [observation(4, "ann-4"), observation(5, "other-car")] };
     expect(refreshSeeds(ORIGIN, anotherTrack, listed, all)).toEqual([own]);
-    expect(refreshSeedWords(refreshSeeds(ORIGIN, runTrack, listed, all))).toBe("From the run's keyframe 1 and keyframes 4, 6 added from its track as they are now, plus any label accepted from it that you edited since.");
-    expect(refreshSeedWords([own as never])).toBe("From the run's keyframe 1 as they are now, plus any label accepted from it that you edited since.");
+    const nameOf = (seed: RefreshSeed): string => frameNameIn(seed.position, seed.position - 1);
+    expect(refreshSeedWords(refreshSeeds(ORIGIN, runTrack, listed, all), nameOf)).toBe("From the run's keyframe on frame 1 · source 1 and keyframes on frame 4 · source 4, frame 6 · source 6 added from its track as they are now, plus any label accepted from it that you edited since.");
+    expect(refreshSeedWords([own as never], () => "source frame 1")).toBe("From the run's keyframe on source frame 1 as they are now, plus any label accepted from it that you edited since.");
   });
 });
 
@@ -345,20 +351,22 @@ describe("accept as an editor step", () => {
 
   it("refuses an undo whole when any accepted label was edited or removed since", () => {
     const accepted = { ...step("s1"), covered: false };
+    // The job holds only the picture at source 3, as its first frame.
+    const jobAssets = new Map([["a3", { index: 0, locked: null, progress: null }]]);
     const intact = new Map([
       ["p2", label("p2", "a2")],
       ["p3", label("p3", "a3")],
       ["other", label("other", "a3", 99)],
     ]);
-    expect(undoGuard(accepted, intact)).toBeNull();
-    expect(undoGuard(accepted, new Map([...intact, ["p3", label("p3", "a3", 5)]]))).toBe(
-      "Frame 3's label was edited since the accept — nothing was removed, so the correction stays.",
+    expect(undoGuard(accepted, intact, jobAssets)).toBeNull();
+    expect(undoGuard(accepted, new Map([...intact, ["p3", label("p3", "a3", 5)]]), jobAssets)).toBe(
+      "The label on frame 1 · source 3 was edited since the accept — nothing was removed, so the correction stays.",
     );
-    expect(undoGuard(accepted, new Map([...intact, ["p2", { ...label("p2", "a2"), attributes: { occluded: true } }]]))).toContain("Frame 2's label was edited");
-    expect(undoGuard(accepted, new Map([...intact, ["p2", { ...label("p2", "a2"), label_class: "bus" }]]))).toContain("edited");
+    expect(undoGuard(accepted, new Map([...intact, ["p2", { ...label("p2", "a2"), attributes: { occluded: true } }]]), jobAssets)).toContain("The label on source frame 2 was edited");
+    expect(undoGuard(accepted, new Map([...intact, ["p2", { ...label("p2", "a2"), label_class: "bus" }]]), jobAssets)).toContain("edited");
     const without = new Map(intact);
     without.delete("p2");
-    expect(undoGuard(accepted, without)).toBe("Frame 2's label was removed since the accept — nothing was removed.");
+    expect(undoGuard(accepted, without, jobAssets)).toBe("The label on source frame 2 was removed since the accept — nothing was removed.");
   });
 
   it("binds the undo key only while the acceptance is the last step, and the redo key only while one is undone", () => {

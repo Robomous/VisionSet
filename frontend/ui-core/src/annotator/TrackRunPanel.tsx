@@ -194,7 +194,7 @@ function FramesFields({
 }): JSX.Element {
   return (
     <fieldset className="flex flex-col gap-1" disabled={busy}>
-      <legend className="mb-1 text-xs font-medium text-muted-foreground">Frames</legend>
+      <legend className="mb-1 text-xs font-medium text-muted-foreground">Source frames</legend>
       <div className="grid grid-cols-2 gap-2">
         <RangeField id={`${ids}-start`} label="First" value={form.start} testId="track-run-start" onChange={(start) => setForm({ start })} />
         <RangeField id={`${ids}-end`} label="Last" value={form.end} testId="track-run-end" onChange={(end) => setForm({ end })} />

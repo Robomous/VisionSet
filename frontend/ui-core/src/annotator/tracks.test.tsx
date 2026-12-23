@@ -9,7 +9,7 @@
  * part of a track, and a frame of a source that is not a sequence.
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,7 @@ import { trackGeometryKind } from "./trackQueries";
 import { AUTOSAVE_MS } from "./AnnotationPage";
 import { SCAN_UNTRACKABLE_REASON, TRACK_INVALID_ANNOTATION_PROSE } from "./TrackRegion";
 import { REFUSAL_PROSE } from "../data/refusals";
+import { encodeMask } from "@visionset/annotator";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, assetWithheld, batchActions, jobActions } from "../testing/wire.fixtures.js";
@@ -167,6 +168,8 @@ interface World {
   foreign: { annotation_id: string; track_id: string; label_class: string }[];
   /** When set, the first frame's declaration is this, whatever the tracks now say: a stale read. */
   staleObserved: { annotation_id: string; track_id: string; label_class: string }[] | null;
+  /** A SAM 2.1 connection is set up, and a propagation run answers with `PROPAGATED`. */
+  propagation: boolean;
 }
 
 let world: World;
@@ -202,6 +205,7 @@ function freshWorld(): World {
     jobAssets: [A1, A2],
     foreign: [],
     staleObserved: null,
+    propagation: false,
   };
 }
 
@@ -213,7 +217,115 @@ function trackOut(id: string) {
   return world.tracks.find((one) => one.id === id)!;
 }
 
+const SAM = "77777777-7777-4777-8777-777777777777";
+const RUN = "99999999-9999-4999-8999-999999999999";
+
+const SAM_CONNECTION = {
+  id: SAM,
+  name: "sam2.1-hiera-tiny",
+  connection_type: "local",
+  model_id: "facebook/sam2.1-hiera-tiny",
+  model_revision: "rev",
+  device: "cpu",
+  precision: null,
+  endpoint_url: null,
+  provider_id: "transformers",
+  credential_env: null,
+  origin: "huggingface",
+  setup_state: "ready",
+  allowed_actions: [],
+  capabilities: ["point_suggest"],
+  produces: ["mask"],
+  offers: [],
+  download: null,
+  integrity_check: null,
+  weights_cache: null,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+};
+
+/** A 640×480 mask with a 40×30 block set at (100, 100). */
+function blockMask() {
+  const mask = new Uint8Array(640 * 480);
+  for (let y = 100; y < 130; y += 1) mask.fill(1, y * 640 + 100, y * 640 + 140);
+  return encodeMask({ width: 640, height: 480, mask });
+}
+
+/** Back from the keyframe at source 5: a box on the first frame and a mask on the second. */
+const PROPAGATED = {
+  origin: {
+    job_id: JOB,
+    source_id: SOURCE,
+    start: 1,
+    end: 5,
+    direction: "backward",
+    schema_version: 1,
+    label_class: "vehicle",
+    seeds: [
+      { source_id: SOURCE, occurrence_id: "occ-5", position: 5, asset_id: A2, annotation_id: "ann-5", label_class: "vehicle", geometry_type: "bbox", revision: "r1" },
+    ],
+    connection_id: SAM,
+    model_id: "facebook/sam2.1-hiera-tiny",
+    model_revision: "rev",
+    model_ref: "facebook/sam2.1-hiera-tiny@rev",
+    runtime: "transformers",
+    algorithm: "nearest_seed_v1",
+    known: [],
+    earlier_seeds: [],
+  },
+  proposals: [
+    { id: "p1", occurrence_id: "occ-1", position: 1, asset_id: A1, geometry: { type: "bbox", x: 300, y: 300, width: 40, height: 30 } },
+    { id: "p2", occurrence_id: "occ-2", position: 2, asset_id: A2, geometry: blockMask() },
+  ].map((one) => ({
+    ...one,
+    content_hash: "ab".padEnd(64, "0"),
+    seed_annotation_id: "ann-5",
+    seed_occurrence_id: "occ-5",
+    rank: 0,
+    confidence: 0.9,
+    attributes: {},
+  })),
+  skipped: [],
+  discarded: 0,
+  frames_run: 2,
+};
+
+function propagationAnswer(method: string, path: string, body: unknown): Response | null {
+  if (path === "/inference/connections") return json({ items: [SAM_CONNECTION], total: 1 });
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals`) {
+    return json(
+      {
+        id: RUN,
+        type: "annotation.sequence_proposal",
+        state: "queued",
+        attempt: 1,
+        cancel_requested: false,
+        created_at: "2026-12-01T00:00:00Z",
+        started_at: null,
+        finished_at: null,
+        error: null,
+        error_code: null,
+        failures: [],
+        processed: 0,
+        total: null,
+        result: {},
+      },
+      202,
+    );
+  }
+  if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${RUN}`) {
+    return json({ id: RUN, state: "succeeded", done: 2, total: 2, error_code: null, outcome: "completed", proposals: PROPAGATED, unanswered: 0, refresh: null });
+  }
+  if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/review`) {
+    const asked = body as { proposals: { id: string }[]; rejected: string[] };
+    return json({ proposals: asked.proposals.map((one) => ({ proposal: one, status: asked.rejected.includes(one.id) ? "rejected" : "pending", reasons: [] })) });
+  }
+  return null;
+}
+
 function answer(method: string, path: string, body: unknown): Response {
+  const propagated = world.propagation ? propagationAnswer(method, path, body) : null;
+  if (propagated !== null) return propagated;
   const batchState = world.readOnly ? "completed" : "in_annotation";
   if (path === `/jobs/${JOB}`) {
     return json({
@@ -455,7 +567,7 @@ describe("reading tracks", () => {
   it("badges only the object a track observes", async () => {
     await open();
     await region();
-    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1"));
+    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1 · source 1"));
     expect(screen.queryByTestId("object-track-1")).toBeNull();
     expect(screen.queryByTestId("object-track-2")).toBeNull();
   });
@@ -467,7 +579,7 @@ describe("reading tracks", () => {
     await userEvent.click(await screen.findByTestId("object-track-0"));
     const popover = await screen.findByTestId("tracks-popover");
     expect(within(popover).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
-    expect((await within(popover).findByTestId("track-where")).textContent).toBe("On this frame at 1");
+    expect((await within(popover).findByTestId("track-where")).textContent).toBe("On this frame at source 1");
   });
 
   it("states the batch's work on the focused track, counting what lies outside it", async () => {
@@ -695,7 +807,7 @@ describe("a frame in two sequences", () => {
     await userEvent.click(await screen.findByTestId("object-select-2"));
     const focused = await focusTrack("track-b1");
     await userEvent.click(within(focused).getByTestId("track-observe"));
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 0"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 0"));
   });
 
   it("adds the object at the focused track's own source, never the other's", async () => {
@@ -707,7 +819,7 @@ describe("a frame in two sequences", () => {
     expect(within(focused).getByTestId("track-where").textContent).toBe("Not on this frame");
     await userEvent.click(within(focused).getByTestId("track-observe"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 0 in drive-b"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 0 in drive-b"));
     expect(writes()).toEqual([
       {
         method: "POST",
@@ -726,14 +838,14 @@ describe("a frame in two sequences", () => {
     const menu = await screen.findByTestId("track-start-positions");
     await waitFor(() =>
       expect(within(menu).getAllByRole("menuitem").map((one) => one.textContent)).toEqual([
-        "At frame 1 in drive-a",
-        "At frame 4 in drive-a",
-        "At frame 0 in drive-b",
+        "At frame 1 · source 1 in drive-a",
+        "At frame 1 · source 4 in drive-a",
+        "At frame 1 · source 0 in drive-b",
       ]),
     );
     await userEvent.click(within(menu).getByTestId("track-start-at-occ-b0"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 0 in drive-b"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 1 · source 0 in drive-b"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks`, body: { occurrence_id: "occ-b0", annotation_id: "ann-2" } },
     ]);
@@ -746,7 +858,7 @@ describe("a frame in two sequences", () => {
     await open();
     await region();
     await waitFor(() =>
-      expect(screen.getByTestId("object-track-2").getAttribute("aria-label")).toBe("On track pedestrian #1 in drive-b at frame 0"),
+      expect(screen.getByTestId("object-track-2").getAttribute("aria-label")).toBe("On track pedestrian #1 in drive-b at frame 1 · source 0"),
     );
     await openClassMenu(userEvent, 2);
     const other = await screen.findByTestId("reclass-2-vehicle");
@@ -761,10 +873,10 @@ describe("a frame in two sequences", () => {
     await open();
     await region();
     const focused = await focusTrack("track-b1");
-    await waitFor(() => expect(within(focused).getByTestId("track-where").textContent).toBe("On this frame at 0"));
+    await waitFor(() => expect(within(focused).getByTestId("track-where").textContent).toBe("On this frame at source 0"));
     await userEvent.click(within(focused).getByTestId("track-unobserve-0"));
     await waitFor(() =>
-      expect(screen.getByTestId("track-done").textContent).toBe("Removed from the track at frame 0 in drive-b — the object stays"),
+      expect(screen.getByTestId("track-done").textContent).toBe("Removed from the track at frame 1 · source 0 in drive-b — the object stays"),
     );
     expect(writes()).toEqual([{ method: "DELETE", path: `/jobs/${JOB}/tracks/track-b1/observations/occ-b0`, body: null }]);
     await openClassMenu(userEvent, 2);
@@ -845,7 +957,7 @@ describe("reassigning an observed object", () => {
     await userEvent.click(screen.getByTestId("object-select-1"));
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-observe"));
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 4"));
 
     await waitFor(() => expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true"));
     expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Undo would move an object off its track's class");
@@ -881,7 +993,7 @@ describe("stepping along a track", () => {
     // track is pressing Next again, not reopening the tracks every time.
     expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
     expect((await screen.findByTestId("track-passed")).textContent).toBe("Passed over 1 frame outside this job.");
-    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5");
+    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5");
   });
 
   it("lands the step in Select and keeps following the track", async () => {
@@ -998,7 +1110,7 @@ describe("writing", () => {
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-observe"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 4"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks/track-1/observations`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } },
     ]);
@@ -1036,6 +1148,45 @@ describe("writing", () => {
     await focusTrack("track-1");
     expect(screen.getByTestId("track-observe").getAttribute("data-reason")).toBe("That object is already on vehicle 17");
     expect(screen.getByTestId("track-start").getAttribute("data-reason")).toBe("That object is already on vehicle 17");
+  });
+
+  it("says on screen why a new track cannot start, and ties the reason to the button", async () => {
+    await open();
+    await region();
+    const start = screen.getByTestId("track-start");
+    const why = screen.getByTestId("track-start-why");
+    expect(why.textContent).toBe("New track: Select an object to start a track from it");
+    expect(start.getAttribute("aria-describedby")).toBe(why.id);
+    await userEvent.click(await screen.findByTestId("object-select-0"));
+    await focusTrack("track-1");
+    expect(screen.getByTestId("track-start-why").textContent).toBe("New track: That object is already on vehicle 17");
+  });
+
+  it("reads a withheld write's reason to a screen reader from its tooltip", async () => {
+    await open();
+    await focusTrack("track-1");
+    const add = screen.getByTestId("track-observe");
+    const reason = add.getAttribute("data-reason");
+    expect(reason).not.toBeNull();
+    act(() => add.focus());
+    await waitFor(() => expect(document.getElementById(add.getAttribute("aria-describedby") ?? "")?.textContent).toContain(reason));
+  });
+
+  it("says no reason line for a write in flight, only for a standing reason", async () => {
+    let release: () => void = () => {};
+    world.observeGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await open();
+    await userEvent.click(await screen.findByTestId("object-select-1"));
+    await focusTrack("track-1");
+    expect(screen.queryByTestId("track-start-why")).toBeNull();
+    await userEvent.click(screen.getByTestId("track-observe"));
+    await waitFor(() => expect(screen.getByTestId("track-start").getAttribute("data-reason")).toBe("Working…"));
+    expect(screen.queryByTestId("track-start-why")).toBeNull();
+    expect(screen.getByTestId("track-start").getAttribute("aria-describedby")).toBeNull();
+    release();
+    await waitFor(() => expect(screen.getByTestId("track-start").getAttribute("data-reason")).not.toBe("Working…"));
   });
 
   it("renders the kernel's refusal as prose", async () => {
@@ -1098,7 +1249,7 @@ describe("writing", () => {
     await userEvent.click(screen.getByTestId("track-start"));
     await userEvent.click(await screen.findByTestId("track-start-at-occ-4"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 1 · source 4"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } },
     ]);
@@ -1161,7 +1312,7 @@ describe("tracks on a scan", () => {
     const tracks = await region();
     expect(within(tracks).getByTestId("track-count").textContent).toBe("2");
     expect(within(tracks).getByTestId("track-row-track-1").textContent).toMatch(/vehicle 17.*here.*3 frames/);
-    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1"));
+    await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1 · source 1"));
     expect(screen.queryByTestId("object-track-1")).toBeNull();
     expect(sent.some((one) => one.path === `/projects/${PROJECT}/assets/${A1}/occurrences`)).toBe(true);
   });
@@ -1188,7 +1339,7 @@ describe("tracks on a scan", () => {
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-observe"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Added at frame 1 · source 4"));
     expect(writes()).toEqual([
       { method: "POST", path: `/jobs/${JOB}/tracks/track-1/observations`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } },
     ]);
@@ -1202,7 +1353,7 @@ describe("tracks on a scan", () => {
     await userEvent.click(screen.getByTestId("track-start"));
     await userEvent.click(await screen.findByTestId("track-start-at-occ-4"));
 
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 4"));
+    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 1 · source 4"));
     expect(writes()).toEqual([{ method: "POST", path: `/jobs/${JOB}/tracks`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } }]);
     expect(screen.getByTestId("track-row-track-3").getAttribute("aria-pressed")).toBe("true");
   });
@@ -1263,7 +1414,7 @@ describe("tracks on a scan", () => {
 
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
     await openTracks();
-    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5");
+    expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5");
     await waitFor(() => expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("true"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
   });
@@ -1280,7 +1431,7 @@ describe("tracks on a scan", () => {
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
     await openTracks();
     await screen.findByTestId("track-focus");
-    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
+    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
     expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("false");
   });
@@ -1298,7 +1449,7 @@ describe("tracks on a scan", () => {
     release();
 
     await openTracks();
-    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
+    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("true");
     expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("false");
   });
@@ -1347,7 +1498,120 @@ describe("tracks on an image", () => {
     await userEvent.click(screen.getByTestId("track-next"));
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
     await openTracks();
-    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
+    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
+  });
+});
+
+describe("a propagation under review, on the page", () => {
+  const previews = (): string[] =>
+    screen.queryAllByTestId("proposal-preview").map((one) => `${one.getAttribute("data-proposal-id")}${one.getAttribute("data-focused") === "true" ? "*" : ""}:${one.getAttribute("data-geometry")}`);
+  const reviewReads = (): number => sent.filter((one) => one.path.endsWith("/sequence-proposals/review")).length;
+  const runReads = (): number => sent.filter((one) => one.path === `/jobs/${JOB}/sequence-proposals/${RUN}`).length;
+
+  async function reviewing(): Promise<void> {
+    world.propagation = true;
+    await open();
+    await focusTrack("track-1");
+    await userEvent.click(screen.getByTestId("propagation-toggle"));
+    await userEvent.click(within(await screen.findByTestId("propagation-seed-occ-5")).getByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    await userEvent.click(screen.getByTestId("propagation-fit"));
+    await waitFor(() => expect(screen.getByTestId("propagation-launch").getAttribute("data-reason")).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await screen.findByTestId("propagation-list");
+    await waitFor(() => expect(reviewReads()).toBeGreaterThan(0));
+  }
+
+  it("draws a ticked proposal over the canvas, and keeps the row pointed at drawn on the frame its link opens", async () => {
+    await reviewing();
+    expect(previews()).toEqual([]);
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p2"));
+    await userEvent.click(within(screen.getByTestId("propagation-proposal-p2")).getByRole("button", { name: "Frame 2 · source 2" }));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+    await waitFor(() => expect(previews()).toEqual(["p2*:mask"]));
+    expect(screen.getByTestId("tracks-popover")).toBeTruthy();
+
+    const row = await screen.findByTestId("propagation-proposal-p2");
+    expect(row.contains(document.activeElement)).toBe(true);
+    fireEvent.pointerMove(screen.getByTestId("propagation-counts"));
+    expect(previews()).toEqual(["p2*:mask"]);
+    act(() => screen.getByTestId("propagation-select-pending").focus());
+    expect(previews()).toEqual([]);
+  });
+
+  it("with the popover closed, lets go of the row pointed at, keeps a ticked one drawn, and reads nothing on a save", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p1"));
+    await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+    expect(previews()).toEqual(["p1:bbox"]);
+    const reviewed = reviewReads();
+    const ran = runReads();
+    await deleteRow(userEvent, 2);
+    await waitFor(() => expect(sent.some((one) => one.method === "DELETE" && one.path.endsWith("/annotations"))).toBe(true), { timeout: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reviewReads()).toBe(reviewed);
+    expect(runReads()).toBe(ran);
+    expect(previews()).toEqual(["p1:bbox"]);
+  });
+
+  it("never makes a drawn proposal part of the frame: no object, no undo, nothing unsaved, and nothing of it in a save", async () => {
+    await reviewing();
+    const annotationWrites = () => writes().filter((one) => one.path.endsWith("/annotations"));
+    const rows = screen.getAllByTestId(/^object-select-/).length;
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
+    await new Promise((resolve) => setTimeout(resolve, AUTOSAVE_MS + 200));
+    expect(annotationWrites()).toEqual([]);
+    expect(screen.getByTestId("save-state").dataset["state"]).toBe("idle");
+    expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Nothing to undo");
+    expect(screen.getAllByTestId(/^object-select-/)).toHaveLength(rows);
+
+    await openClassMenu(userEvent, 1);
+    await userEvent.click(await screen.findByTestId("reclass-1-pedestrian"));
+    await waitFor(() => expect(annotationWrites()).toHaveLength(1), { timeout: 4000 });
+    expect(previews()).toEqual(["p1:bbox"]);
+    expect(annotationWrites()[0]!.method).toBe("PATCH");
+    const saved = JSON.stringify(annotationWrites()[0]!.body);
+    expect(saved).toContain("pedestrian");
+    expect(saved).not.toContain("p1");
+    expect(saved).not.toContain('"x":300');
+  });
+});
+
+describe("the Tracks popover's height", () => {
+  const dockAt = (top: number): void => {
+    const dock = screen.getByTestId("frame-dock");
+    vi.spyOn(dock, "getBoundingClientRect").mockReturnValue({ top, bottom: top + 40, left: 0, right: 1000, width: 1000, height: 40, x: 0, y: top, toJSON: () => ({}) });
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("stops above the frame dock under it, reads the dock again on a resize, and stays inside a window too short for both", async () => {
+    vi.stubGlobal("innerHeight", 600);
+    await open();
+    await screen.findByTestId("tool-tracks");
+    dockAt(500);
+    const popover = await openTracks();
+    const top = Number.parseFloat(popover.style.top);
+    expect(popover.style.maxHeight).toBe(`${600 - top - (600 - 500 + 8)}px`);
+    expect(popover.className).toContain("scroll-pb-16");
+    dockAt(400);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(popover.style.maxHeight).toBe(`${600 - top - (600 - 400 + 8)}px`));
+    dockAt(100);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(popover.style.maxHeight).toBe(`${600 - top - 16}px`));
+    vi.stubGlobal("innerHeight", 200);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(Number.parseFloat(popover.style.top) + Number.parseFloat(popover.style.maxHeight)).toBe(184));
+    expect(Number.parseFloat(popover.style.maxHeight)).toBeGreaterThanOrEqual(160);
   });
 });

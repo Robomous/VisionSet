@@ -100,17 +100,17 @@ function wholeNumber(text: string): number | null {
 export function checkRange(occurrences: readonly FrameOccurrence[], startText: string, endText: string): RangeCheck {
   const start = wholeNumber(startText);
   const end = wholeNumber(endText);
-  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last frame — positions of this sequence." };
+  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last source frame — positions of this sequence." };
   if (start > end) return { ok: false, reason: "The range ends before it starts." };
   const held = new Set(occurrences.map((one) => one.position));
   for (const position of [start, end]) {
-    if (!held.has(position)) return { ok: false, reason: `Frame ${position} is not a position of this sequence.` };
+    if (!held.has(position)) return { ok: false, reason: `Source frame ${position} is not a position of this sequence.` };
   }
   const count = occurrences.filter((one) => one.position >= start && one.position <= end).length;
   if (count > MAX_TRACKING_OCCURRENCES) {
     return {
       ok: false,
-      reason: `Frames ${start}–${end} hold ${count} frames, and one run covers at most ${MAX_TRACKING_OCCURRENCES} — track a shorter range.`,
+      reason: `Source frames ${start}–${end} hold ${count} frames, and one run covers at most ${MAX_TRACKING_OCCURRENCES} — track a shorter range.`,
     };
   }
   return { ok: true, range: { start, end }, count };
@@ -203,7 +203,7 @@ export function staleReason(launch: TrackRunLaunch, origin: TrackProposalOrigin 
   }
   const onRunSequence = now.sourceId === null || now.sourceId === ran.sourceId;
   if (onRunSequence && now.range !== null && (now.range.start !== ran.start || now.range.end !== ran.end)) {
-    return `The range changed since this run, which tracked frames ${ran.start}–${ran.end}.`;
+    return `The range changed since this run, which tracked source frames ${ran.start}–${ran.end}.`;
   }
   return null;
 }
@@ -368,7 +368,7 @@ export function refusalInvalidates(cause: unknown): boolean {
 }
 
 /** Where the run stopped short of its range, and why, or null when it covered it. */
-export function stopWords(set: Pick<TrackProposalSet, "stopped_at" | "stopped_progress" | "origin">): string | null {
+export function stopWords(set: Pick<TrackProposalSet, "stopped_at" | "stopped_progress" | "origin">, nameAt: (position: number) => string): string | null {
   if (set.stopped_at === null) return null;
   const progress = set.stopped_progress === null ? null : (PROGRESS_LABEL[set.stopped_progress] ?? set.stopped_progress);
   const why =
@@ -377,13 +377,13 @@ export function stopWords(set: Pick<TrackProposalSet, "stopped_at" | "stopped_pr
       : progress === "pre-labeled"
         ? "it holds a model's labels nobody has judged"
         : `it is ${progress}`;
-  return `Stopped at frame ${set.stopped_at} of ${set.origin.start}–${set.origin.end}: ${why}. A run never proposes over work somebody did or a model's unjudged labels — the frames from there on were not asked.`;
+  return `Stopped at ${nameAt(set.stopped_at)} of source frames ${set.origin.start}–${set.origin.end}: ${why}. A run never proposes over work somebody did or a model's unjudged labels — the frames from there on were not asked.`;
 }
 
-export function proposalWords(proposal: TrackProposal): string {
+export function proposalWords(proposal: TrackProposal, nameAt: (position: number) => string): string {
   const positions = proposal.frames.map((one) => one.position);
   const count = proposal.frames.length;
-  const span = count === 0 ? "" : ` · frames ${Math.min(...positions)}–${Math.max(...positions)}`;
+  const span = count === 0 ? "" : count === 1 ? ` · ${nameAt(positions[0]!)}` : ` · source frames ${Math.min(...positions)}–${Math.max(...positions)}`;
   return `${proposal.label_class} · ${count} ${count === 1 ? "frame" : "frames"}${span}`;
 }
 

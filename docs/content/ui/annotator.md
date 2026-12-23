@@ -511,8 +511,14 @@ disabled with *Viewing only*. The arrows step frames there.
 follows one object through the frame occurrences of one video, image-sequence or point-cloud-sequence source. The
 rail's Tracks button (`tool-tracks`, the tracks glyph) toggles a popover beside it holding the region, on a scan as on a
 picture. An object row's track
-glyph (when the track is what its status shows) and its menu's *Show track* open the popover too, on that track. Escape or a press outside closes it and the canvas keeps the keyboard; only one
-popover, Tags or Tracks, is open at a time, and moving to another frame shuts it. The button is there when the frame sits in a
+glyph (when the track is what its status shows) and its menu's *Show track* open the popover too, on that track. Escape or a press anywhere outside it, its rail button included, closes it and the canvas keeps the
+keyboard; only one popover, Tags or Tracks, is open at a time, and stepping to another frame keeps it
+open. The Tracks popover is 560px wide and never scrolls sideways; where it spans the frame dock it
+stops above the dock, so the dock stays visible (the press that closes the popover does not reach it),
+and it reads the dock again when the window is resized. It always ends inside the window: where fewer
+than 160px are left above the dock it opens higher, and where the window has no such room it covers the
+dock. Its own scroller therefore always reaches the propagation review's action bar, and a row focused
+under that sticky bar scrolls clear of it. The button is there when the frame sits in a
 sequence whose tracks were read, and also when that read failed, so the failure has somewhere to be said. The
 region reads the frame's occurrences in every source (`GET
 /projects/{id}/assets/{id}/occurrences`) and renders only when it has some; a folder's frame and an
@@ -536,7 +542,15 @@ the picture. Following is held above the frame, so it survives moving between fr
 
 The followed track opens beneath the list: its standing in this batch in a line
 (`3 of 4 settled in this batch · 2 outside it`, from `GET /tracks/{id}/status`, derived on every
-read), `‹` and `›` either side of where it is on this frame (`On this frame at 12`), then the writes.
+read), `‹` and `›` either side of where it is on this frame (`On this frame at source 12`), then the writes.
+**A frame has two numbers, and the panel says both.** The editor counts a job's frames from 1
+(`Frame 2 of 40`); a source numbers its positions, and a clip need not start at 0. Wherever the
+panel names a frame — a proposal row, a seed, a keyframe chip, a timeline cell, a write's outcome, a
+repair, a repropagation's keyframes, a refused undo — it says both, in one form (`Frame 2 · source 41`, `frameName` in `trackTimelineModel.ts`),
+and `Source frame 41` for a frame the job does not hold. A range or a list of frames — the frame fields, a run's span, an acceptance preview, the frames a
+correction invalidated, what an undo removes — is in source positions and says so (`source frames 41–48`), except
+that a list of one names its frame both ways.
+
 **A step opens the asset of the track's previous or next observation, through the same save-first
 path as the stepper**, and only an asset this job carries: observations on assets another job holds — the
 rest of a sequence a correction batch did not take — are passed over, and the frame it lands on says
@@ -556,8 +570,8 @@ observing the object, in one write: a refusal leaves no track behind, and says w
 Adding and starting save first, so an object drawn a moment ago is stored before a track names it,
 and a refused save stops there with its own notice; removing names only the occurrence and needs no
 save. What a write came to is held above the frame, so one that lands after a step is still said. Where this frame is several positions of its source, a write
-asks which (`At frame 4`); starting a track on a frame in several sources asks which position of
-which source (`At frame 0 in drive-b`), and adding names a position of the followed track's own
+asks which (`At frame 1 · source 4`); starting a track on a frame in several sources asks which position of
+which source (`At frame 1 · source 0 in drive-b`), and adding names a position of the followed track's own
 source only, since a track never spans two. Removing is gated on the frame declaring `annotate`; adding and starting
 on its declaring `observe`, which a frame of a model's labels nobody has judged yet does not. Each
 is otherwise withheld with its reason: `Viewing only`, the frame's own `withheld_actions` code as
@@ -571,7 +585,10 @@ selected polyline is withheld from both writes with `A track follows a scan's cu
 polyline cannot be on one.`, and a track write the kernel refuses `INVALID_ANNOTATION` is said as
 that rule, for an image or a scan. What only the kernel can know — an asset
 another job carries, a declaration gone stale — is its refusal, rendered under the region as prose;
-what landed is said there too (`Added at frame 4`). Changing a track's class and deleting a track
+what landed is said there too (`Added at frame 1 · source 4`). Why the `+` is withheld is also said
+in words under the Tracks head (`New track: Select an object to start a track from it`) and is the
+button's description, so it is found without hovering; a track write in flight is not said there, so
+the line does not flicker. Changing a track's class and deleting a track
 are not offered in the editor; splitting and merging are, below.
 
 **The sequence's timeline** sits under the tracks: one cell per occurrence of the source (`GET
@@ -651,7 +668,8 @@ keyframes through a range of the sequence with a model's [sequence
 session](../annotations.md#propagating-from-keyframes), over the [REST
 routes](../surfaces.md#sequence-auto-labeling-over-rest). The seeds are offered from the followed
 track's observations and the object selected on this frame once it is saved; one on a frame nobody
-judged here, on another job's frame, or that is not a box or a mask is listed disabled with why.
+judged here, on another job's frame, or that is not a box or a mask is listed disabled with why. The
+seeds are listed by position, so choosing one or selecting an object never moves a row.
 The direction — *Backward*, *Both ways*, *Forward* — has no default, as the kernel has none. The
 range is a first and last frame (*Fit to the keyframes* fills at most 300 occurrences on the side
 the direction names, or *From this frame* / *To this frame*), and the panel counts the frames the
@@ -672,7 +690,8 @@ checkpoints first; no model capability declares a sequence session, so another m
 with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The run's progress
 is a bar and `done` of `total` frames; *Cancel the run* asks the queue to stop it, and a cancelled
 run keeps the proposals of the frames it answered for review and says how many were never asked.
-The review counts proposals over frames, and lists every proposal with its frame, its keyframe, its score and the kernel's status
+The review counts `N proposals on M frames` — where the two differ it says that a frame between two
+keyframes gets one proposal from each — and its status counts are of proposals. It lists every proposal with its frame, its keyframe, its score and the kernel's status
 (`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
 only with the review, never stored, and can be taken back; the list shows a rejection or its undo at
 once, while only the kernel's accepted and stale stand over it. A stale proposal's row says every
@@ -683,15 +702,16 @@ already propagated onto the frame; a cause this build does not know reads *somet
 on changed*, and a review that names none falls back to the client's own reading.
 
 **After a correction** — a keyframe edited, deleted or added, or anything else that makes proposals
-stale — the review heads its list with *N suggestions invalidated — frames …* and the distinct
+stale — the review heads its list with *N suggestions invalidated — source frames …* (a single one by name, *frame 2 · source 41*) and the distinct
 causes. *Repropagate affected frames* is the one way to recompute, and never runs on its own: it
 saves first, then sends the run's origin and proposals unchanged with the run's own keyframes — by
 the label each named, which the server reads as it is now — plus any keyframe checked in the form
 that is an observation of the run's own track (the followed track, when it holds one of the run's
 keyframes), to `POST .../sequence-proposals/refresh`, which writes nothing. Unchecking a keyframe in
 the form never drops one of the run's, and a keyframe of another object of the same class is never
-sent; the group's note names what is sent (*From the run's keyframe 1 and keyframe 4 added
-from its track as they are now, plus any label accepted from it that you edited since*). The server
+sent; the group's note names what is sent (*From the run's keyframe on frame 2 · source 41 and
+keyframe on frame 5 · source 44 added from its track as they are now, plus any label accepted from
+it that you edited since*). The server
 adds each such edited label as a keyframe of the same object, so the refreshed run's own keyframes
 include it. It is withheld, with the reason, on the same job declaration as
 *Propagate*, while a run or an acceptance is in progress, while an accept is being undone or redone,
@@ -700,7 +720,7 @@ model, which a repropagation cannot answer, it is withheld and says to propose a
 how far it got and offers *Cancel repropagation* (the queue's cancel), which takes the focus, and
 *Accept selected* is withheld. When it succeeds its proposals replace the list: the selection, the
 rejections and the last bulk rejection follow each carried proposal to its new id, and a superseded
-or rerun proposal leaves them; the outcome says which frames were rerun, how many suggestions are
+or rerun proposal leaves them and the picture; the outcome says which source frames were rerun, how many suggestions are
 new, kept or replaced, and the focus moves to it. Accepted labels and every frame it did not affect
 are untouched. A cancelled run, a failed one, one something it relied on changed under while it ran
 (`PROPOSAL_STALE`, which the run reports for a keyframe, the schema pin and the model alike, so the
@@ -717,6 +737,19 @@ form is open or the page has started a run for the source, and polled only while
 started for the source is queued or running — another person's or another sequence's run never
 keeps it polling. Each answer is cut to the sequence runs and their results, which carry every
 proposal, are not kept. It is absent when there is none; a list that cannot be read says so.
+
+**A proposal is drawn on its frame while it is weighed.** A ticked pending proposal on the frame on
+screen, and the row pointed at or focused, are drawn over the picture in the dashed
+outline every shape not stored yet wears, in the class colour over a light fill, the pointed-at one
+haloed, so none is taken for a stored label; never stored and never pressed.
+Only a box or a mask is drawn, and only the frame on screen's. A proposal leaves the picture when it
+is unticked, accepted, rejected or discarded; the row under the
+pointer is drawn over the focused one, which is drawn again once the pointer leaves; both are let go
+when the popover closes, so the ticked ones stay to be judged with the popover shut. A row's frame
+link keeps both: the frame it opens draws the ticked proposals and the row followed there, which takes
+the focus back in the list, so it is let go as any focused row is. With the
+popover shut the drawing comes from what was last read: a save rereads no status and a run is not
+polled until the popover opens again.
 
 **A proposal's score is not a probability.** The wire carries one `confidence` per proposal, a raw
 model score in [0, 1] that nothing declares calibrated, so the row says *Score 0.87* beside a short
@@ -740,10 +773,11 @@ the rank, the keyframe and the run's origin are shown.
 
 **Reviewing in bulk** chooses proposals one at a time by their checkboxes, or several at once:
 *All pending* takes every pending proposal, one per picture — the nearest keyframe's where a picture
-has two; *Invert* works picture by picture — a picture holding a selected pending proposal is left
+has two; *Invert selection* (its tooltip: it swaps which pending proposals are selected and rejects
+nothing; withheld with the reason said under the row when nothing is pending) works picture by picture — a picture holding a selected pending proposal is left
 with none, and every other picture takes its nearest-keyframe pending proposal — so it never chooses
-two on one picture; *Clear* empties the selection; *Frames from … to …* with *Add these frames* adds
-that range's pending proposals; and, when a run has more than one keyframe, *Add from keyframe* adds
+two on one picture; *Clear* empties the selection; *Source frames from … to …* with *Add these frames* adds
+that range's pending proposals, and the range empties once an acceptance lands; and, when a run has more than one keyframe, *Add from keyframe* adds
 the pending proposals one keyframe answered, each button counting them. Adding keeps one proposal per
 picture: a picture already holding a selected pending proposal keeps it, while a selected proposal
 that has since gone stale or been accepted holds no picture. Only a pending proposal's checkbox can be
@@ -764,13 +798,14 @@ preview then reads *Accept is withheld:* and the reason, with a warning icon, an
 what storing would do. Only a pending row carries a reject button; an accepted or stale row has none.
 *Reject selected* rejects every selected pending proposal at once and *Undo reject* takes exactly
 that rejection back, making those proposals pending and selecting them again one per picture. Both
-are announced in a short polite message that says the truth of it — how many were selected again,
+are said on screen and announced in a short polite message that says the truth of it — how many were selected again,
 and how many were left pending because their picture already had a chosen proposal — and the next
 action clears that message and the last acceptance's outcome. *Undo reject* is shown only while
 there is a rejection to undo; pressing it moves focus to *Reject selected*. *Clear* stays in place,
 withheld with a reason, when nothing is selected. A withheld control here — *Accept selected* included — is drawn
 dimmed, with the not-allowed cursor and no hover ground or press, yet stays focusable with its reason
-as its tooltip. A rejection — one row's or the
+as its tooltip. *Accept selected*, *Reject selected* and *Discard all* sit in a bar that stays at the
+bottom of the popover while the list scrolls. A rejection — one row's or the
 selection's — is the reviewer's: it lives on this screen, travels only with the review request
 (`rejected`), is never stored, and is forgotten when the run is discarded or another is launched.
 
@@ -792,10 +827,11 @@ never changed.
 
 **An acceptance is one editor step.** *Undo accept*, beside the acceptance's outcome, removes
 exactly the labels that acceptance stored (named in its description: *Removes the 3 labels on
-frames 2–4 the last accept stored*): it saves first, reads each label back (at most four frames at
+source frames 42–44 the last accept stored*): it saves first, reads each label back (at most four frames at
 a time), and deletes them in one request through the page's own delete path (`DELETE
 /jobs/{id}/annotations`) only when every one is still as stored. One edited or removed since refuses
-the whole undo with the frame and nothing removed, so a correction is never deleted. From the press
+the whole undo, naming the frame (*The label on frame 3 · source 42 was edited since the accept*),
+with nothing removed, so a correction is never deleted. From the press
 until the undo or redo lands the frame on screen — and any frame stepped to meanwhile — takes no
 edits: the canvas, the tools, the track actions and the frame's own undo are read-only, and a banner
 says why (*Undoing the accept — this frame takes no edits until it is done.*), so nothing can be
@@ -804,7 +840,7 @@ undo with nothing removed; once the delete is sent it completes. A refusal from 
 batch no longer open, a finished job — is said in words. The labels leave the frame on screen once
 the delete lands, any other unsaved work kept. The check and the delete are two requests, so an edit
 made through another client between them is not seen. *Redo accept* sends the same proposals through the same atomic
-acceptance, which may refuse them as stale and says so. Each is withheld while the job does not
+acceptance, which may refuse them as stale and says so. A redo's proposals leave the selection, so none stays drawn over its stored label. Each is withheld while the job does not
 declare `pre_label` and while the other is in flight; the focus moves to the counterpart a press
 brings in. `mod+z` and `mod+shift+z` — and the tool strip's undo and redo, which then read *Undo
 accept — …* — reach it only while it is the last step taken: the first edit of a frame's document
@@ -822,7 +858,7 @@ accept* showing its key as *Undo accept* does.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and
-position on hover (`On track car 7 at frame 12`), and a press opens the tracks popover on that track. The badge is keyed
+position on hover (`On track car 7 at frame 3 · source 12`), and a press opens the tracks popover on that track. The badge is keyed
 by the annotation the kernel stored, so **a pasted copy is on no track** — paste mints a fresh id,
 which no observation names — and copy and paste are otherwise untouched by tracking. **The
 reassignment menu offers an observed object only its track's class**: from the row and from the

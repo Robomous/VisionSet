@@ -25,6 +25,8 @@ import {
 
 export interface TrackProposalReviewProps {
   readonly set: TrackProposalSet;
+  /** A frame of the sequence, named by its source position. */
+  readonly nameAt: (position: number) => string;
   readonly session: TrackRunSession;
   readonly onSession: Dispatch<SetStateAction<TrackRunSession>>;
   /** Why accepting is withheld here, or null. */
@@ -33,10 +35,10 @@ export interface TrackProposalReviewProps {
   readonly onAccept: (proposals: readonly TrackProposal[]) => void;
 }
 
-export function TrackProposalReview({ set, session, onSession, withheld, accepting, onAccept }: TrackProposalReviewProps): JSX.Element {
+export function TrackProposalReview({ set, nameAt, session, onSession, withheld, accepting, onAccept }: TrackProposalReviewProps): JSX.Element {
   const shown = shownProposals(set, session);
   const chosen = shown.filter((one) => session.selected.has(one.id));
-  const stop = stopWords(set);
+  const stop = stopWords(set, nameAt);
   const { origin } = set;
   const acceptReason = withheld ?? (accepting ? "Accepting…" : chosen.length === 0 ? "Select the tracks to keep" : null);
 
@@ -51,7 +53,7 @@ export function TrackProposalReview({ set, session, onSession, withheld, accepti
           {parameterWords(origin)}
         </span>
         <span className="text-muted-foreground">
-          Frames {origin.start}–{origin.end} · {set.frames_run} asked · {set.detections_unlinked} boxes left unlinked
+          Source frames {origin.start}–{origin.end} · {set.frames_run} asked · {set.detections_unlinked} boxes left unlinked
           {set.detections_discarded > 0 ? ` · ${set.detections_discarded} discarded` : ""}
           {set.detections_out_of_bounds > 0 ? ` · ${set.detections_out_of_bounds} outside the picture` : ""}
         </span>
@@ -73,6 +75,7 @@ export function TrackProposalReview({ set, session, onSession, withheld, accepti
             <ProposalRow
               key={proposal.id}
               proposal={proposal}
+              words={proposalWords(proposal, nameAt)}
               selected={session.selected.has(proposal.id)}
               previewed={session.preview === proposal.id}
               accepting={accepting}
@@ -119,6 +122,7 @@ export function TrackProposalReview({ set, session, onSession, withheld, accepti
 
 function ProposalRow({
   proposal,
+  words,
   selected,
   previewed,
   accepting,
@@ -128,6 +132,7 @@ function ProposalRow({
   onReject,
 }: {
   readonly proposal: TrackProposal;
+  readonly words: string;
   readonly selected: boolean;
   readonly previewed: boolean;
   readonly accepting: boolean;
@@ -148,11 +153,11 @@ function ProposalRow({
         checked={selected}
         disabled={accepting}
         onCheckedChange={onToggle}
-        aria-label={`Keep ${proposalWords(proposal)}`}
+        aria-label={`Keep ${words}`}
         data-testid={`${id}-select`}
       />
       <label htmlFor={`${id}-select`} className="flex min-w-0 flex-1 flex-col text-xs">
-        <span className="truncate">{proposalWords(proposal)}</span>
+        <span className="truncate">{words}</span>
         <span className="truncate text-muted-foreground" title={provenance}>
           {provenance}
         </span>
@@ -167,7 +172,7 @@ function ProposalRow({
         size="icon-xs"
         className="pointer-coarse:size-10"
         aria-pressed={previewed}
-        aria-label={`Preview ${proposalWords(proposal)} on the timeline`}
+        aria-label={`Preview ${words} on the timeline`}
         data-testid={`${id}-preview`}
         onClick={onPreview}
       >
@@ -178,7 +183,7 @@ function ProposalRow({
           variant="ghost"
           size="icon-xs"
           className="pointer-coarse:size-10"
-          aria-label={`Reject ${proposalWords(proposal)} — it is never written`}
+          aria-label={`Reject ${words} — it is never written`}
           data-testid={`${id}-reject`}
           onClick={() => {
             if (!accepting) onReject();

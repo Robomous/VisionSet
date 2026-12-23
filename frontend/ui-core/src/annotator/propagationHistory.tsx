@@ -40,8 +40,9 @@ import {
   type HistoryScope,
   type StoredLabel,
 } from "./propagationCorrection";
-import { propagationAcceptanceWords, propagationRefusal, type PropagationOutcome, type PropagationSession } from "./propagationModel";
+import { propagationAcceptanceWords, propagationRefusal, proposalsStored, type PropagationOutcome, type PropagationSession } from "./propagationModel";
 import { useAcceptSequenceProposals } from "./propagationQueries";
+import type { TimelineAsset } from "./trackTimelineModel";
 
 export type HistoryPlace = "keys" | "review";
 
@@ -98,6 +99,8 @@ export interface PropagationHistoryHandle {
   /** Why neither may run now, or null. */
   readonly withheld: string | null;
   readonly pending: "undo" | "redo" | null;
+  /** The frames a step wrote, in words. */
+  readonly words: (step: AcceptStep) => string;
   readonly undo: (place: HistoryPlace) => void;
   readonly redo: (place: HistoryPlace) => void;
 }
@@ -116,9 +119,11 @@ export interface PropagationHistoryInput {
   readonly forget: (ids: readonly string[]) => void;
   /** The job and the open frame's sequences: a step of another is neither shown nor taken back. */
   readonly scope: HistoryScope;
+  /** The job's frames, so a refusal names one as the editor counts it too. */
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
 }
 
-export function usePropagationHistory({ jobId, batchId, session, onSession, withheld, saveThen, forget, scope }: PropagationHistoryInput): PropagationHistoryHandle {
+export function usePropagationHistory({ jobId, batchId, session, onSession, withheld, saveThen, forget, scope, jobAssets }: PropagationHistoryInput): PropagationHistoryHandle {
   const client = useApiClient();
   const remove = useSaveAnnotations(jobId, undefined);
   const accept = useAcceptSequenceProposals(jobId, batchId);
@@ -182,14 +187,14 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
       () =>
         void readBack(step)
           .then(async (now) => {
-            const guard = undoGuard(step, now);
+            const guard = undoGuard(step, now, jobAssets);
             if (guard !== null) return refused(guard);
             if (!mounted.current || latest.current.editedDuring) return refused(EDITED_DURING);
             const ids = step.written.map((one) => one.id);
             await remove.mutateAsync({ created: [], updated: [], deleted: ids });
             if (mounted.current) forget(ids);
             settle((later) =>
-              said(place, { tone: "done", text: `Accept undone — removed ${acceptStepWords(step)}. Redo stores them again.` })({
+              said(place, { tone: "done", text: `Accept undone — removed ${acceptStepWords(step, jobAssets)}. Redo stores them again.` })({
                 ...later,
                 history: undoneAccept(later.history, step.key),
               }),
@@ -209,7 +214,7 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
           (result) =>
             settle((now) =>
               said(place, { tone: "done", text: `Accept redone — ${propagationAcceptanceWords(result)}` })({
-                ...now,
+                ...proposalsStored(now, new Set(step.proposals.map((one) => one.id))),
                 history: redoneAccept(now.history, step.key, result.written),
               }),
             ),
@@ -232,6 +237,7 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
     keyRedo: keyRedo(history, scope) !== null && reason === null,
     withheld: reason,
     pending,
+    words: (step) => acceptStepWords(step, jobAssets),
     undo,
     redo,
   };

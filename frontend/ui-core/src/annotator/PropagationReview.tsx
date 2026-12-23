@@ -9,11 +9,11 @@
 
 import { Alert, AlertDescription, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Label, cn } from "@robomous/ui-core";
 import { ChevronRight, TriangleAlert, Undo2, X } from "lucide-react";
-import { useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type JSX, type ReactNode, type RefObject, type SetStateAction } from "react";
 
 import { DescriptionRow } from "../patterns/DataDisplay";
 import { formatScore } from "./reviewQueue";
-import { LOW_FOR_RUN, LOW_FOR_RUN_NOTE, scoreWords, type TimelineAsset } from "./trackTimelineModel";
+import { LOW_FOR_RUN, LOW_FOR_RUN_NOTE, frameName, frameNameIn, frameNamer, scoreWords, type TimelineAsset } from "./trackTimelineModel";
 import { LowScoreIcon, SequenceMarkIcon } from "./TrackTimeline";
 import { Withheld } from "./Withheld";
 import {
@@ -21,13 +21,16 @@ import {
   acceptancePreview,
   DIRECTIONS,
   frameRange,
+  inSeedOrder,
   invertedSelection,
   lowForRun,
+  ONE_PER_KEYFRAME,
   originWords,
   pendingFromKeyframe,
   pendingInFrames,
   pendingPerPicture,
   previewLines,
+  proposalAttention,
   previewSummary,
   propagationDiscarded,
   proposalSource,
@@ -75,10 +78,14 @@ const BUTTON = "h-8 text-xs pointer-coarse:h-10";
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
+const INVERT_TIP = "Swap which pending proposals are selected, one per picture. It rejects nothing.";
+const NOTHING_TO_INVERT = "Invert selection needs a pending proposal — none is left.";
+
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
   const { origin } = set;
-  const seedPosition = new Map(origin.seeds.map((one) => [one.occurrence_id, one.position]));
+  const indexOf = (assetId: string): number | undefined => props.jobAssets.get(assetId)?.index;
+  const seedName = new Map(origin.seeds.map((one) => [one.occurrence_id, frameNameIn(one.position, indexOf(one.asset_id))]));
   const preview = acceptancePreview({
     proposals: set.proposals,
     selected: session.selected,
@@ -103,14 +110,19 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   return (
     <section className="flex flex-col gap-2" aria-label="Proposed by propagation" data-testid="propagation-review">
       <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-provenance">
-        <Origin origin={origin} />
+        <Origin origin={origin} indexOf={indexOf} />
         <span className="break-words text-muted-foreground">{originWords(origin)}</span>
-        <span className="text-muted-foreground">
-          {spreadWords(set)} · {set.frames_run} asked · {set.skipped.length} skipped
+        <span className="text-muted-foreground" data-testid="propagation-spread">
+          {spreadWords(set.proposals)} · {plural(set.frames_run, "frame", "frames")} asked · {plural(set.skipped.length, "frame", "frames")} skipped
           {set.discarded > 0 ? ` · ${set.discarded} answers discarded` : ""}
         </span>
+        {set.proposals.length > new Set(set.proposals.map((one) => one.occurrence_id)).size && (
+          <span className="text-muted-foreground" data-testid="propagation-one-per-keyframe">
+            {ONE_PER_KEYFRAME}
+          </span>
+        )}
         <span className="text-muted-foreground" data-testid="propagation-counts">
-          {(["pending", "accepted", "stale", "rejected"] as const).map((status) => `${counts[status]} ${status}`).join(" · ")}
+          Proposals: {(["pending", "accepted", "stale", "rejected"] as const).map((status) => `${counts[status]} ${status}`).join(" · ")}
         </span>
       </div>
 
@@ -128,14 +140,25 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </p>
       ) : (
         <>
-          <SelectionTools set={set} statuses={statuses} session={session} onSession={act} accepting={accepting} pending={pending} />
+          {/* Keyed by the acceptances that landed, so a range typed before one does not outlive it. */}
+          <SelectionTools
+            key={session.acceptances}
+            set={set}
+            statuses={statuses}
+            session={session}
+            onSession={act}
+            accepting={accepting}
+            pending={pending}
+            indexOf={indexOf}
+          />
           <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
             {set.proposals.map((proposal) => (
               <ProposalRow
                 key={proposal.id}
                 proposal={proposal}
                 status={statuses.get(proposal.id) ?? "pending"}
-                seedPosition={seedPosition.get(proposal.seed_occurrence_id) ?? null}
+                name={frameName(proposal.position, indexOf(proposal.asset_id))}
+                seedName={seedName.get(proposal.seed_occurrence_id) ?? null}
                 stale={staleReason(proposal, set.proposals, statuses, props.reasons?.get(proposal.id))}
                 low={low.has(proposal.id)}
                 selected={session.selected.has(proposal.id)}
@@ -144,14 +167,20 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
                 onReject={() => act((now) => rejectedProposal(now, proposal.id))}
                 onRestore={() => act((now) => restoredProposal(now, proposal.id))}
                 onOpen={props.openOccurrence === null ? null : () => props.openOccurrence?.(proposal.occurrence_id)}
+                pointed={session.pointed === proposal.id}
+                focused={session.focused === proposal.id}
+                onAttention={(by, on) => onSession((now) => proposalAttention(now, by, proposal.id, on))}
               />
             ))}
           </ul>
-          <Preview preview={preview} />
+          <Preview preview={preview} nameAt={frameNamer(set.proposals, props.jobAssets)} />
         </>
       )}
 
-      <div className="flex flex-wrap items-center gap-1">
+      <div
+        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-1 border-t border-border bg-popover py-1.5"
+        data-testid="propagation-actions"
+      >
         <Withheld reason={acceptReason}>
           <Button
             size="sm"
@@ -209,7 +238,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
           Discard all
         </Button>
       </div>
-      <p className="sr-only" role="status" aria-live="polite" data-testid="propagation-said">
+      <p className={cn("text-xs text-foreground", said === "" && "sr-only")} role="status" aria-live="polite" data-testid="propagation-said">
         {said}
       </p>
       <p className="text-xs text-muted-foreground">
@@ -230,6 +259,7 @@ function SelectionTools({
   onSession,
   accepting,
   pending,
+  indexOf,
 }: {
   readonly set: PropagationProposalSet;
   readonly statuses: ReadonlyMap<string, ProposalStatus>;
@@ -237,21 +267,11 @@ function SelectionTools({
   readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
   readonly accepting: boolean;
   readonly pending: readonly string[];
+  readonly indexOf: (assetId: string) => number | undefined;
 }): JSX.Element {
   const ids = useId();
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const range = frameRange(start, end);
-  const inRange = typeof range === "string" ? [] : pendingInFrames(set.proposals, statuses, range);
-  const rangeReason = accepting
-    ? "Accepting…"
-    : typeof range === "string"
-      ? range
-      : inRange.length === 0
-        ? `No pending proposal in frames ${range.start}–${range.end}`
-        : null;
   const anyPending = set.proposals.some((one) => statuses.get(one.id) === "pending");
-  const seeds = set.origin.seeds;
+  const invertReason = accepting ? "Accepting…" : anyPending ? null : NOTHING_TO_INVERT;
 
   return (
     <div className="flex flex-col gap-1.5" data-testid="propagation-selection">
@@ -268,16 +288,20 @@ function SelectionTools({
         >
           All pending
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={BUTTON}
-          data-testid="propagation-select-invert"
-          disabled={accepting || !anyPending}
-          onClick={() => onSession((now) => invertedSelection(now, set.proposals, statuses))}
-        >
-          Invert
-        </Button>
+        <Withheld reason={invertReason} tip={INVERT_TIP}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={BUTTON}
+            data-testid="propagation-select-invert"
+            {...(invertReason === NOTHING_TO_INVERT ? { "aria-describedby": `${ids}-invert-why` } : {})}
+            onClick={() => {
+              if (invertReason === null) onSession((now) => invertedSelection(now, set.proposals, statuses));
+            }}
+          >
+            Invert selection
+          </Button>
+        </Withheld>
         <Withheld reason={accepting ? "Accepting…" : session.selected.size === 0 ? "Nothing is selected" : null}>
         <Button
           variant="ghost"
@@ -292,74 +316,13 @@ function SelectionTools({
         </Button>
         </Withheld>
       </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <fieldset className="flex min-w-0 flex-wrap items-end gap-1.5" disabled={accepting}>
-          <legend className="sr-only">Select by frames</legend>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${ids}-from`} className="text-xs font-medium text-muted-foreground">
-              Frames from
-            </Label>
-            <Input
-              id={`${ids}-from`}
-              data-testid="propagation-select-from"
-              inputMode="numeric"
-              className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
-              value={start}
-              onChange={(event) => setStart(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${ids}-to`} className="text-xs font-medium text-muted-foreground">
-              to
-            </Label>
-            <Input
-              id={`${ids}-to`}
-              data-testid="propagation-select-to"
-              inputMode="numeric"
-              className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
-              value={end}
-              onChange={(event) => setEnd(event.target.value)}
-            />
-          </div>
-        </fieldset>
-        <Withheld reason={rangeReason}>
-          <Button
-            variant="outline"
-            size="sm"
-            className={BUTTON}
-            data-testid="propagation-select-frames"
-            onClick={() => {
-              if (rangeReason === null) onSession((now) => selectedToo(now, set.proposals, statuses, inRange));
-            }}
-          >
-            Add these frames
-          </Button>
-        </Withheld>
-      </div>
-      {seeds.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Select by keyframe">
-          <span className="mr-1 text-xs font-medium text-muted-foreground">Add from keyframe</span>
-          {seeds.map((seed) => {
-            const answered = pendingFromKeyframe(set.proposals, statuses, seed.occurrence_id);
-            return (
-              <Withheld key={seed.occurrence_id} reason={accepting ? "Accepting…" : answered.length === 0 ? "No pending proposal from this keyframe" : null}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={BUTTON}
-                  data-testid={`propagation-select-seed-${seed.occurrence_id}`}
-                  onClick={() => {
-                    if (!accepting && answered.length > 0) onSession((now) => selectedToo(now, set.proposals, statuses, answered));
-                  }}
-                >
-                  <SequenceMarkIcon mark="keyframe" className="size-3" />
-                  {seed.position} ({answered.length})
-                </Button>
-              </Withheld>
-            );
-          })}
-        </div>
+      {invertReason === NOTHING_TO_INVERT && (
+        <p className="text-xs text-muted-foreground" id={`${ids}-invert-why`} data-testid="propagation-invert-why">
+          {NOTHING_TO_INVERT}
+        </p>
       )}
+      <FrameRangeSelection set={set} statuses={statuses} onSession={onSession} accepting={accepting} />
+      <KeyframeSelection set={set} statuses={statuses} onSession={onSession} accepting={accepting} indexOf={indexOf} />
       <p className="text-xs text-muted-foreground">
         Frames and keyframes add to the selection, one proposal per picture; a picture already chosen keeps its choice.
       </p>
@@ -367,10 +330,125 @@ function SelectionTools({
   );
 }
 
+/** A first and a last source frame, adding the pending proposals between them. */
+function FrameRangeSelection({
+  set,
+  statuses,
+  onSession,
+  accepting,
+}: {
+  readonly set: PropagationProposalSet;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
+  readonly accepting: boolean;
+}): JSX.Element {
+  const ids = useId();
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const range = frameRange(start, end);
+  const inRange = typeof range === "string" ? [] : pendingInFrames(set.proposals, statuses, range);
+  const rangeReason = accepting
+    ? "Accepting…"
+    : typeof range === "string"
+      ? range
+      : inRange.length === 0
+        ? `No pending proposal in source frames ${range.start}–${range.end}`
+        : null;
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <fieldset className="flex min-w-0 flex-wrap items-end gap-1.5" disabled={accepting}>
+        <legend className="sr-only">Select by frames</legend>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${ids}-from`} className="text-xs font-medium text-muted-foreground">
+            Source frames from
+          </Label>
+          <Input
+            id={`${ids}-from`}
+            data-testid="propagation-select-from"
+            inputMode="numeric"
+            className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
+            value={start}
+            onChange={(event) => setStart(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${ids}-to`} className="text-xs font-medium text-muted-foreground">
+            to
+          </Label>
+          <Input
+            id={`${ids}-to`}
+            data-testid="propagation-select-to"
+            inputMode="numeric"
+            className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
+            value={end}
+            onChange={(event) => setEnd(event.target.value)}
+          />
+        </div>
+      </fieldset>
+      <Withheld reason={rangeReason}>
+        <Button
+          variant="outline"
+          size="sm"
+          className={BUTTON}
+          data-testid="propagation-select-frames"
+          onClick={() => {
+            if (rangeReason === null) onSession((now) => selectedToo(now, set.proposals, statuses, inRange));
+          }}
+        >
+          Add these frames
+        </Button>
+      </Withheld>
+    </div>
+  );
+}
+
+/** One button per keyframe of the run, adding the pending proposals it answered. */
+function KeyframeSelection({
+  set,
+  statuses,
+  onSession,
+  accepting,
+  indexOf,
+}: {
+  readonly set: PropagationProposalSet;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
+  readonly accepting: boolean;
+  readonly indexOf: (assetId: string) => number | undefined;
+}): JSX.Element | null {
+  const seeds = inSeedOrder(set.origin.seeds.map((one) => ({ ...one, key: one.occurrence_id })));
+  if (seeds.length <= 1) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Select by keyframe">
+      <span className="mr-1 text-xs font-medium text-muted-foreground">Add from keyframe</span>
+      {seeds.map((seed) => {
+        const answered = pendingFromKeyframe(set.proposals, statuses, seed.occurrence_id);
+        return (
+          <Withheld key={seed.occurrence_id} reason={accepting ? "Accepting…" : answered.length === 0 ? "No pending proposal from this keyframe" : null}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={BUTTON}
+              data-testid={`propagation-select-seed-${seed.occurrence_id}`}
+              onClick={() => {
+                if (!accepting && answered.length > 0) onSession((now) => selectedToo(now, set.proposals, statuses, answered));
+              }}
+            >
+              <SequenceMarkIcon mark="keyframe" className="size-3" />
+              {frameName(seed.position, indexOf(seed.asset_id))} ({answered.length})
+            </Button>
+          </Withheld>
+        );
+      })}
+    </div>
+  );
+}
+
 const LINE_TONE = { plain: "text-muted-foreground", warning: "text-foreground" } as const;
 
-function Preview({ preview }: { readonly preview: AcceptancePreview }): JSX.Element | null {
-  const lines = previewLines(preview);
+function Preview({ preview, nameAt }: { readonly preview: AcceptancePreview; readonly nameAt: (position: number) => string }): JSX.Element | null {
+  const lines = previewLines(preview, nameAt);
   const blocked = preview.conflict !== null;
   if (preview.sending.length === 0 && lines.length === 0) return null;
   return (
@@ -380,7 +458,7 @@ function Preview({ preview }: { readonly preview: AcceptancePreview }): JSX.Elem
         <span className="min-w-0">
           <span className="font-medium">{blocked ? "Accept is withheld: " : "If you accept: "}</span>
           <span role="status" data-testid="propagation-preview-summary">
-            {previewSummary(preview)}
+            {previewSummary(preview, nameAt)}
           </span>
         </span>
       </p>
@@ -404,10 +482,43 @@ function countOf(statuses: ReadonlyMap<string, ProposalStatus>): Record<Proposal
   return counts;
 }
 
+type RowAttention = (by: "pointed" | "focused", on: boolean) => void;
+
+/**
+ * A step to the row's frame mounts the list again, and a removed row fires
+ * neither leave nor blur. So a row held as focused takes the focus back when it
+ * mounts, and one no longer under the pointer or holding the focus is let go at
+ * the next move of either.
+ */
+function useRowAttention(pointed: boolean, focused: boolean, onAttention: RowAttention): RefObject<HTMLLIElement | null> {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const node = row.current;
+    if (focused && node !== null && !node.contains(document.activeElement)) node.querySelector<HTMLElement>("[data-row-link]")?.focus();
+  }, [focused]);
+  useEffect(() => {
+    if (!pointed && !focused) return;
+    const check = (event: Event): void => {
+      const node = row.current;
+      if (node === null) return;
+      if (pointed && event.type === "pointermove" && !(event.target instanceof Node && node.contains(event.target))) onAttention("pointed", false);
+      if (focused && !node.contains(document.activeElement)) onAttention("focused", false);
+    };
+    document.addEventListener("pointermove", check);
+    document.addEventListener("focusin", check);
+    return () => {
+      document.removeEventListener("pointermove", check);
+      document.removeEventListener("focusin", check);
+    };
+  }, [pointed, focused, onAttention]);
+  return row;
+}
+
 function ProposalRow({
   proposal,
   status,
-  seedPosition,
+  name,
+  seedName,
   stale,
   low,
   selected,
@@ -416,10 +527,15 @@ function ProposalRow({
   onReject,
   onRestore,
   onOpen,
+  pointed,
+  focused,
+  onAttention,
 }: {
   readonly proposal: PropagationProposal;
   readonly status: ProposalStatus;
-  readonly seedPosition: number | null;
+  /** The frame, named as the editor counts it and by its source position. */
+  readonly name: string;
+  readonly seedName: string | null;
   /** Why it reads stale, or null. */
   readonly stale: string | null;
   /** Its score is among the lowest of this run's. */
@@ -430,13 +546,29 @@ function ProposalRow({
   readonly onReject: () => void;
   readonly onRestore: () => void;
   readonly onOpen: (() => void) | null;
+  readonly pointed: boolean;
+  readonly focused: boolean;
+  /** The row gained or lost the pointer or the focus. */
+  readonly onAttention: RowAttention;
 }): JSX.Element {
   const id = `propagation-proposal-${proposal.id}`;
-  const words = proposalWords(proposal, seedPosition);
+  const row = useRowAttention(pointed, focused, onAttention);
+  const words = proposalWords(proposal, name, seedName);
   const pending = status === "pending";
   const described = [`${id}-source`, `${id}-score-words`, low ? `${id}-low` : null, stale === null ? null : `${id}-stale`].filter((one) => one !== null).join(" ");
   return (
-    <li data-testid={id} data-status={status} className={cn("flex items-start gap-1.5 rounded-md px-1.5 py-1", selected && pending && "bg-muted")}>
+    <li
+      ref={row}
+      data-testid={id}
+      data-status={status}
+      className={cn("flex items-start gap-1.5 rounded-md px-1.5 py-1", selected && pending && "bg-muted")}
+      onPointerEnter={() => onAttention("pointed", true)}
+      onPointerLeave={() => onAttention("pointed", false)}
+      onFocus={() => onAttention("focused", true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onAttention("focused", false);
+      }}
+    >
       <Checkbox
         id={`${id}-select`}
         checked={selected && pending}
@@ -450,15 +582,16 @@ function ProposalRow({
       <span className="flex min-w-0 flex-1 flex-col text-xs">
         <span className="flex flex-wrap items-center gap-x-1.5">
           {onOpen === null ? (
-            <span className="font-medium tabular-nums">Frame {proposal.position}</span>
+            <span className="font-medium tabular-nums">{name}</span>
           ) : (
             <button
               type="button"
+              data-row-link=""
               className="rounded-sm font-medium tabular-nums underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-foreground"
-              title={`Open frame ${proposal.position}`}
+              title={`Open ${name.charAt(0).toLowerCase()}${name.slice(1)}`}
               onClick={onOpen}
             >
-              Frame {proposal.position}
+              {name}
             </button>
           )}
           <span className="flex items-center gap-1 text-muted-foreground" data-testid={`${id}-status`}>
@@ -474,7 +607,7 @@ function ProposalRow({
           )}
         </span>
         <span className="break-words text-muted-foreground" id={`${id}-source`} data-testid={`${id}-source`}>
-          {proposalSource(proposal, seedPosition)}
+          {proposalSource(proposal, seedName)}
         </span>
         {stale !== null && (
           <span className="break-words text-muted-foreground" id={`${id}-stale`} data-testid={`${id}-stale`}>
@@ -545,9 +678,15 @@ function Score({ score, id }: { readonly score: number; readonly id: string }): 
 }
 
 /** Where the proposals came from, folded under one line until asked for. */
-function Origin({ origin }: { readonly origin: PropagationProposalSet["origin"] }): JSX.Element {
+function Origin({
+  origin,
+  indexOf,
+}: {
+  readonly origin: PropagationProposalSet["origin"];
+  readonly indexOf: (assetId: string) => number | undefined;
+}): JSX.Element {
   const way = DIRECTIONS.find((one) => one.value === origin.direction)?.label ?? origin.direction;
-  const keyframes = [...origin.seeds].sort((a, b) => a.position - b.position).map((one) => one.position);
+  const keyframes = [...origin.seeds].sort((a, b) => a.position - b.position).map((one) => frameName(one.position, indexOf(one.asset_id)));
   return (
     <Collapsible data-testid="propagation-origin">
       <CollapsibleTrigger
@@ -566,10 +705,10 @@ function Origin({ origin }: { readonly origin: PropagationProposalSet["origin"] 
           <DescriptionRow term="Runtime">{origin.runtime ?? "not recorded"}</DescriptionRow>
           <DescriptionRow term="Algorithm">{origin.algorithm}</DescriptionRow>
           <DescriptionRow term="Direction">{way}</DescriptionRow>
-          <DescriptionRow term="Frames">
+          <DescriptionRow term="Source frames">
             {origin.start}–{origin.end}
           </DescriptionRow>
-          <DescriptionRow term={keyframes.length === 1 ? "Keyframe" : "Keyframes"}>{keyframes.join(", ")}</DescriptionRow>
+          <DescriptionRow term={keyframes.length === 1 ? "Keyframe" : "Keyframes"}>{keyframes.join("; ")}</DescriptionRow>
         </dl>
       </CollapsibleContent>
     </Collapsible>

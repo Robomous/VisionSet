@@ -12,6 +12,7 @@ import {
   checkParameters,
   checkRange,
   discarded,
+  proposalWords,
   launched,
   rangeFrom,
   refusalInvalidates,
@@ -28,6 +29,9 @@ import {
   type TrackProposalSet,
   type TrackRunLaunch,
 } from "./trackRunModel";
+import { frameNameIn } from "./trackTimelineModel";
+
+const nameAt = (position: number): string => frameNameIn(position, 2);
 
 function occurrences(count: number, from = 0): FrameOccurrence[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -47,12 +51,18 @@ describe("the range", () => {
     expect(checkRange(held, "5", "5")).toEqual({ ok: true, range: { start: 5, end: 5 }, count: 1 });
   });
 
+  it("names a proposal's span in source positions, saying so", () => {
+    const at = (position: number) => ({ occurrence_id: `occ-${position}`, position, asset_id: "a", confidence: 0.9, geometry: { type: "bbox", x: 0, y: 0, width: 1, height: 1 } });
+    expect(proposalWords({ id: "p", label_class: "car", frames: [at(41), at(48)] } as Parameters<typeof proposalWords>[0], nameAt)).toBe("car · 2 frames · source frames 41–48");
+    expect(proposalWords({ id: "p", label_class: "car", frames: [at(41)] } as Parameters<typeof proposalWords>[0], nameAt)).toBe("car · 1 frame · frame 3 · source 41");
+  });
+
   it("refuses a range over 300 occurrences, one out of order, and a position the source does not hold", () => {
     const long = checkRange(held, "0", "300");
     expect(long.ok).toBe(false);
-    expect(!long.ok && long.reason).toMatch(/hold 301 frames.*at most 300/);
+    expect(!long.ok && long.reason).toMatch(/^Source frames 0–300 hold 301 frames.*at most 300/);
     expect(checkRange(held, "9", "3")).toEqual({ ok: false, reason: "The range ends before it starts." });
-    expect(checkRange(held, "0", "450")).toEqual({ ok: false, reason: "Frame 450 is not a position of this sequence." });
+    expect(checkRange(held, "0", "450")).toEqual({ ok: false, reason: "Source frame 450 is not a position of this sequence." });
     expect(checkRange(held, "", "3").ok).toBe(false);
     expect(checkRange(held, "1.5", "3").ok).toBe(false);
   });
@@ -153,7 +163,7 @@ describe("when proposals go stale", () => {
     expect(staleReason(LAUNCH, null, { ...NOW, schemaVersion: 3 })).toMatch(/version 2 to 3/);
     expect(staleReason(LAUNCH, null, { ...NOW, connection: { modelRevision: "r2" } })).toMatch(/revision r2/);
     expect(staleReason(LAUNCH, null, { ...NOW, connection: null })).toMatch(/no longer set up/);
-    expect(staleReason(LAUNCH, null, { ...NOW, range: { start: 1, end: 9 } })).toMatch(/frames 0–9/);
+    expect(staleReason(LAUNCH, null, { ...NOW, range: { start: 1, end: 9 } })).toMatch(/source frames 0–9/);
   });
 
   it("counts a run in flight until it is read as finished", () => {
@@ -241,8 +251,8 @@ describe("words for a run", () => {
   });
 
   it("explains a stop at a reviewed boundary, and says nothing when the run covered its range", () => {
-    expect(stopWords(SET)).toMatch(/^Stopped at frame 7 of 0–9: it is annotated\..*never proposes over work somebody did/);
-    expect(stopWords({ ...SET, stopped_progress: "pre_labeled" })).toMatch(/a model's labels nobody has judged/);
-    expect(stopWords({ ...SET, stopped_at: null })).toBeNull();
+    expect(stopWords(SET, nameAt)).toMatch(/^Stopped at frame 3 · source 7 of source frames 0–9: it is annotated\..*never proposes over work somebody did/);
+    expect(stopWords({ ...SET, stopped_progress: "pre_labeled" }, nameAt)).toMatch(/a model's labels nobody has judged/);
+    expect(stopWords({ ...SET, stopped_at: null }, nameAt)).toBeNull();
   });
 });

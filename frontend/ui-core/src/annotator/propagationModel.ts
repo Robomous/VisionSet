@@ -24,7 +24,7 @@ import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import type { components, KnownMembers } from "../generated/api";
 import type { AcceptHistory, KnownRun, PropagationRefreshLaunch } from "./propagationCorrection";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import { byPosition, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
+import { byPosition, frameName, frameNameIn, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
 
 export type SequenceRun = components["schemas"]["SequenceRunOut"];
 export type PropagationProposal = components["schemas"]["PropagationProposalBody"];
@@ -92,8 +92,8 @@ export interface SelectedSeed {
 
 /**
  * The keyframes a run may start from: every observation of the followed track
- * and the object selected on this frame. One an unjudged or foreign frame holds
- * is listed with why, never dropped silently.
+ * and the object selected on this frame, by position. One an unjudged or
+ * foreign frame holds is listed with why, never dropped silently.
  */
 export function seedCandidates(
   track: Track | null,
@@ -117,7 +117,7 @@ export function seedCandidates(
       unusable: seedProblem(jobAssets.get(selected.occurrence.asset_id), selected.geometry),
     });
   }
-  for (const observation of byPosition(track?.observations ?? [])) {
+  for (const observation of track?.observations ?? []) {
     const key = seedKey(observation.occurrence_id, observation.annotation_id);
     if (track === null || seen.has(key)) continue;
     seeds.push({
@@ -132,7 +132,12 @@ export function seedCandidates(
       unusable: seedProblem(jobAssets.get(observation.asset_id), track.geometry_kind ?? null),
     });
   }
-  return seeds;
+  return inSeedOrder(seeds);
+}
+
+/** Seeds by position, so neither choosing one nor selecting an object moves a row. */
+export function inSeedOrder<T extends { readonly position: number; readonly key: string }>(seeds: readonly T[]): T[] {
+  return [...seeds].sort((a, b) => a.position - b.position || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 export interface PropagationForm {
@@ -180,7 +185,7 @@ export function seedList(
       ...one,
       unusable: one.from === "selection" ? seedProblem(jobAssets.get(one.assetId), one.geometry) : NO_LONGER_OFFERED,
     }));
-  return [...candidates, ...kept];
+  return inSeedOrder([...candidates, ...kept]);
 }
 
 export interface SequenceRange {
@@ -292,34 +297,34 @@ export function checkPropagation(
   if (seeds.length === 0) return { ok: false, reason: "Choose a reviewed keyframe to start from." };
   if (seeds.length > MAX_SEEDS) return { ok: false, reason: `At most ${MAX_SEEDS} keyframes seed one run.` };
   const unusable = seeds.find((one) => one.unusable !== null);
-  if (unusable !== undefined) return { ok: false, reason: `Frame ${unusable.position}: ${unusable.unusable}` };
+  if (unusable !== undefined) return { ok: false, reason: `${frameName(unusable.position, jobAssets.get(unusable.assetId)?.index)}: ${unusable.unusable}` };
   if (new Set(seeds.map((one) => one.labelClass)).size > 1) {
     return { ok: false, reason: "The keyframes chosen are of different classes — one run carries one object." };
   }
   if (form.direction === null) return { ok: false, reason: "Choose a direction." };
   const start = wholeNumber(form.start);
   const end = wholeNumber(form.end);
-  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last frame — positions of this sequence." };
+  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last source frame — positions of this sequence." };
   if (start > end) return { ok: false, reason: "The range ends before it starts." };
   const held = new Set(occurrences.map((one) => one.position));
   for (const position of [start, end]) {
-    if (!held.has(position)) return { ok: false, reason: `Frame ${position} is not a position of this sequence.` };
+    if (!held.has(position)) return { ok: false, reason: `Source frame ${position} is not a position of this sequence.` };
   }
   const count = occurrences.filter((one) => one.position >= start && one.position <= end).length;
   if (count > MAX_SEQUENCE_OCCURRENCES) {
     return {
       ok: false,
-      reason: `Frames ${start}–${end} hold ${count} frames, and one run covers at most ${MAX_SEQUENCE_OCCURRENCES} — choose a shorter range.`,
+      reason: `Source frames ${start}–${end} hold ${count} frames, and one run covers at most ${MAX_SEQUENCE_OCCURRENCES} — choose a shorter range.`,
     };
   }
   const outside = seeds.find((one) => one.position < start || one.position > end);
-  if (outside !== undefined) return { ok: false, reason: `The keyframe at frame ${outside.position} is outside frames ${start}–${end}.` };
+  if (outside !== undefined) return { ok: false, reason: `The keyframe on ${frameNameIn(outside.position, jobAssets.get(outside.assetId)?.index)} is outside source frames ${start}–${end}.` };
   const range = { start, end };
   const reach = [...reachEach(occurrences, seeds, range, form.direction).values()];
   if (reach.length === 0) {
     return {
       ok: false,
-      reason: `No frame of ${start}–${end} lies ${WAY[form.direction]} the keyframes before another keyframe — widen the range or change direction.`,
+      reason: `No frame of source frames ${start}–${end} lies ${WAY[form.direction]} the keyframes before another keyframe — widen the range or change direction.`,
     };
   }
   const taking = reach.filter(({ occurrence }) => {
@@ -390,6 +395,10 @@ export interface PropagationSession {
   readonly rejected: ReadonlySet<string>;
   /** The proposals the last *Reject selected* rejected, so it can be undone at once. */
   readonly lastRejected: ReadonlySet<string>;
+  /** The proposal row under the pointer, drawn on its frame; it wins over the focused one. */
+  readonly pointed: string | null;
+  /** The proposal row holding the focus, drawn on its frame while none is pointed at. */
+  readonly focused: string | null;
   readonly outcome: PropagationOutcome | null;
   /** A repropagation asked for after a correction, until it settles. */
   readonly refresh: PropagationRefreshLaunch | null;
@@ -399,6 +408,8 @@ export interface PropagationSession {
   readonly history: AcceptHistory;
   /** What the last undo or redo of an accept did, said where the keys were pressed. */
   readonly historyNotice: PropagationOutcome | null;
+  /** How many acceptances have landed, so what was typed for the last one can be let go. */
+  readonly acceptances: number;
 }
 
 export const IDLE_PROPAGATION: PropagationSession = {
@@ -411,11 +422,14 @@ export const IDLE_PROPAGATION: PropagationSession = {
   selected: NONE,
   rejected: NONE,
   lastRejected: NONE,
+  pointed: null,
+  focused: null,
   outcome: null,
   refresh: null,
   runs: [],
   history: { done: [], undone: [], pending: null, editedDuring: false },
   historyNotice: null,
+  acceptances: 0,
 };
 
 export function propagationLaunched(session: PropagationSession, launch: PropagationLaunch): PropagationSession {
@@ -427,6 +441,8 @@ export function propagationLaunched(session: PropagationSession, launch: Propaga
     selected: NONE,
     rejected: NONE,
     lastRejected: NONE,
+    pointed: null,
+    focused: null,
     outcome: null,
     refresh: null,
     runs: [...session.runs, { id: launch.runId, sourceId: launch.sourceId }],
@@ -435,7 +451,7 @@ export function propagationLaunched(session: PropagationSession, launch: Propaga
 
 /** Forget the run. Nothing was written, so nothing is undone; an accept already stored keeps its undo. */
 export function propagationDiscarded(session: PropagationSession): PropagationSession {
-  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, outcome: null, refresh: null };
+  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, pointed: null, focused: null, outcome: null, refresh: null };
 }
 
 export function toggledSeed(session: PropagationSession, seed: SeedCandidate): PropagationSession {
@@ -530,13 +546,65 @@ export function undoneRejection(
   return selectedToo({ ...session, rejected, lastRejected: NONE }, proposals, statuses, back);
 }
 
+/** Row `id` gained or lost the pointer or the focus; losing it leaves another row's alone. */
+export function proposalAttention(session: PropagationSession, by: "pointed" | "focused", id: string, on: boolean): PropagationSession {
+  if (on === (session[by] === id)) return session;
+  return { ...session, [by]: on ? id : null };
+}
+
+/** No row is pointed at or focused any more. */
+export function rowsLetGo(session: PropagationSession): PropagationSession {
+  return session.pointed === null && session.focused === null ? session : { ...session, pointed: null, focused: null };
+}
+
+/** The proposals `ids` are stored: none is left to choose or to draw. */
+export function proposalsStored(session: PropagationSession, ids: ReadonlySet<string>): PropagationSession {
+  const kept = (id: string | null): string | null => (id !== null && ids.has(id) ? null : id);
+  return {
+    ...session,
+    selected: new Set([...session.selected].filter((id) => !ids.has(id))),
+    pointed: kept(session.pointed),
+    focused: kept(session.focused),
+  };
+}
+
+/** A pending proposal drawn over its frame while the reviewer weighs it. */
+export interface PropagationPreview {
+  readonly proposal: PropagationProposal;
+  readonly labelClass: string;
+  /** The row pointed at or focused, rather than only ticked. */
+  readonly focused: boolean;
+}
+
+/**
+ * The proposals to draw over the frame on screen: the pending ones ticked or
+ * pointed at, on this picture, and only a box or a mask. Accepting, rejecting
+ * or discarding takes a proposal off the list, because none of those is pending
+ * and selected any more.
+ */
+export function propagationPreviews(input: {
+  readonly set: PropagationProposalSet | null;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly selected: ReadonlySet<string>;
+  readonly previewed: string | null;
+  readonly assetId: string;
+}): readonly PropagationPreview[] {
+  const { set, selected, previewed } = input;
+  if (set === null) return [];
+  return set.proposals
+    .filter((one) => one.asset_id === input.assetId && input.statuses.get(one.id) === "pending")
+    .filter((one) => SEED_GEOMETRIES.has(one.geometry.type))
+    .filter((one) => selected.has(one.id) || previewed === one.id)
+    .map((proposal) => ({ proposal, labelClass: set.origin.label_class, focused: previewed === proposal.id }));
+}
+
 /** Why the chosen proposals cannot be sent together, or null. */
-export function selectionProblem(chosen: readonly PropagationProposal[]): string | null {
+export function selectionProblem(chosen: readonly PropagationProposal[], jobAssets: ReadonlyMap<string, TimelineAsset>): string | null {
   const byAsset = new Map<string, number>();
   for (const one of chosen) {
     const other = byAsset.get(one.asset_id);
-    if (other === one.position) return `Frame ${other} holds two proposals — keep one.`;
-    if (other !== undefined) return `Frames ${other} and ${one.position} show the same picture — keep one proposal there.`;
+    if (other === one.position) return `${frameName(other, jobAssets.get(one.asset_id)?.index)} holds two proposals — keep one.`;
+    if (other !== undefined) return `Source frames ${other} and ${one.position} show the same picture — keep one proposal there.`;
     byAsset.set(one.asset_id, one.position);
   }
   return null;
@@ -600,8 +668,7 @@ export function propagationStanding(run: SequenceRun, cancelAsked: boolean): Pro
       if (cancelAsked) return { tone: "working", text: `Stopping after the frame in hand${of === null ? "" : ` — ${of}`}…` };
       return { tone: "working", text: of === null ? "Counting the frames…" : `Propagating — ${of}…` };
     case "succeeded": {
-      const count = run.proposals?.proposals.length ?? 0;
-      return { tone: "done", text: `Done — ${plural(count, "proposal", "proposals")}. Nothing is stored until you accept.` };
+      return { tone: "done", text: `Done — ${spreadWords(run.proposals?.proposals ?? [])}. Nothing is stored until you accept.` };
     }
     case "cancelled": {
       if (run.proposals === null) return { tone: "cancelled", text: "Cancelled before it started — nothing was proposed and nothing was written." };
@@ -651,22 +718,26 @@ export function sequenceMarks(input: {
   return marks;
 }
 
-/** Where a proposal came from, beside its frame: its keyframe, and whether another keyframe answered nearer. */
-export function proposalSource(proposal: PropagationProposal, seedPosition: number | null): string {
-  const from = seedPosition === null ? "from a keyframe" : `from keyframe ${seedPosition}`;
+/**
+ * Where a proposal came from, beside its frame: its keyframe, named as
+ * {@link frameNameIn} names it, and whether another keyframe answered nearer.
+ */
+export function proposalSource(proposal: PropagationProposal, seedName: string | null): string {
+  const from = seedName === null ? "from a keyframe" : `from the keyframe on ${seedName}`;
   return proposal.rank === 0 ? from : `${from} · a nearer keyframe also answered`;
 }
 
-export function proposalWords(proposal: PropagationProposal, seedPosition: number | null): string {
-  return `Frame ${proposal.position}, ${proposalSource(proposal, seedPosition)}`;
+export function proposalWords(proposal: PropagationProposal, name: string, seedName: string | null): string {
+  return `${name}, ${proposalSource(proposal, seedName)}`;
 }
 
-/** How many proposals over how many frames: a frame two keyframes reach holds two. */
-export function spreadWords(set: PropagationProposalSet): string {
-  const count = set.proposals.length;
-  const frames = new Set(set.proposals.map((one) => one.occurrence_id)).size;
-  return `${plural(count, "proposal", "proposals")} over ${plural(frames, "frame", "frames")}`;
+/** How many proposals on how many frames: a frame two keyframes reach holds two. */
+export function spreadWords(proposals: readonly PropagationProposal[]): string {
+  const frames = new Set(proposals.map((one) => one.occurrence_id)).size;
+  return `${plural(proposals.length, "proposal", "proposals")} on ${plural(frames, "frame", "frames")}`;
 }
+
+export const ONE_PER_KEYFRAME = "A frame between two keyframes gets one proposal from each, so there are more proposals than frames.";
 
 /**
  * The ids whose score is among the lowest quarter of this run's — relative to
@@ -708,7 +779,7 @@ export function propagationAcceptanceWords(result: SequenceAcceptance): string {
 
 export function originWords(origin: PropagationOrigin): string {
   const way = DIRECTIONS.find((one) => one.value === origin.direction)?.label ?? origin.direction;
-  return `${origin.label_class} · frames ${origin.start}–${origin.end} · ${way.toLowerCase()} · ${plural(origin.seeds.length, "keyframe", "keyframes")}`;
+  return `${origin.label_class} · source frames ${origin.start}–${origin.end} · ${way.toLowerCase()} · ${plural(origin.seeds.length, "keyframe", "keyframes")}`;
 }
 
 /** Each proposal's status: accepted or stale as the kernel reads it, else rejected where the reviewer said so, else pending. */
@@ -772,7 +843,7 @@ export function pendingFromKeyframe(
 export function frameRange(start: string, end: string): SequenceRange | string {
   const first = wholeNumber(start);
   const last = wholeNumber(end);
-  if (first === null || last === null) return "Type a first and a last frame";
+  if (first === null || last === null) return "Type a first and a last source frame";
   if (first > last) return "The range ends before it starts";
   return { start: first, end: last };
 }
@@ -810,7 +881,7 @@ export function acceptancePreview(input: {
     read: input.read,
     sending,
     holding: sending.filter((one) => (input.jobAssets.get(one.asset_id)?.annotations ?? 0) > 0).map((one) => one.position),
-    conflict: selectionProblem(sending),
+    conflict: selectionProblem(sending, input.jobAssets),
     accepted: having("accepted").map((one) => one.position),
     stale: having("stale").map((one) => one.position),
   };
@@ -824,9 +895,10 @@ export function acceptWithheld(preview: AcceptancePreview): string | null {
   return "Select the proposals to keep";
 }
 
-/** Positions in words, consecutive ones as a span: `frames 2–4, 7`. */
-export function positionsWords(positions: readonly number[]): string {
+/** Source positions in words, consecutive ones as a span: `source frames 2–4, 7`. One alone is named by `nameAt`. */
+export function positionsWords(positions: readonly number[], nameAt: (position: number) => string): string {
   const sorted = [...new Set(positions)].sort((a, b) => a - b);
+  if (sorted.length === 1) return nameAt(sorted[0]!);
   const spans: string[] = [];
   for (let at = 0; at < sorted.length; ) {
     let to = at;
@@ -834,7 +906,7 @@ export function positionsWords(positions: readonly number[]): string {
     spans.push(to === at ? `${sorted[at]}` : `${sorted[at]}–${sorted[to]}`);
     at = to + 1;
   }
-  return `${sorted.length === 1 ? "frame" : "frames"} ${spans.join(", ")}`;
+  return `source frames ${spans.join(", ")}`;
 }
 
 export interface PreviewLine {
@@ -847,21 +919,21 @@ export interface PreviewLine {
  * The preview's detail under its summary. While a conflict withholds the
  * acceptance nothing would be stored, so what storing would do is not said.
  */
-export function previewLines(preview: AcceptancePreview): readonly PreviewLine[] {
+export function previewLines(preview: AcceptancePreview, nameAt: (position: number) => string): readonly PreviewLine[] {
   const lines: PreviewLine[] = [];
   const storable = preview.conflict === null && preview.sending.length > 0;
   if (storable && preview.holding.length > 0) {
     lines.push({
       key: "holding",
       tone: "plain",
-      text: `${capitalised(positionsWords(preview.holding))} already ${preview.holding.length === 1 ? "holds" : "hold"} labels — each proposal is added beside them; nothing stored is changed.`,
+      text: `${capitalised(positionsWords(preview.holding, nameAt))} already ${preview.holding.length === 1 ? "holds" : "hold"} labels — each proposal is added beside them; nothing stored is changed.`,
     });
   }
   if (preview.accepted.length > 0) {
-    lines.push({ key: "accepted", tone: "plain", text: `${capitalised(positionsWords(preview.accepted))}: already accepted — not sent again.` });
+    lines.push({ key: "accepted", tone: "plain", text: `${capitalised(positionsWords(preview.accepted, nameAt))}: already accepted — not sent again.` });
   }
   if (preview.stale.length > 0) {
-    lines.push({ key: "stale", tone: "warning", text: `${capitalised(positionsWords(preview.stale))}: stale — not sent; propagate again for ${preview.stale.length === 1 ? "it" : "them"}.` });
+    lines.push({ key: "stale", tone: "warning", text: `${capitalised(positionsWords(preview.stale, nameAt))}: stale — not sent; propagate again for ${preview.stale.length === 1 ? "it" : "them"}.` });
   }
   if (storable && !preview.read) {
     lines.push({ key: "unread", tone: "warning", text: "Where each proposal stands is not read yet — the server judges each again when you accept." });
@@ -870,10 +942,10 @@ export function previewLines(preview: AcceptancePreview): readonly PreviewLine[]
 }
 
 /** The preview's one-line summary, the part read aloud when it changes: the conflict that withholds it, else what it stores. */
-export function previewSummary(preview: AcceptancePreview): string {
+export function previewSummary(preview: AcceptancePreview, nameAt: (position: number) => string): string {
   if (preview.conflict !== null) return preview.conflict;
   if (preview.sending.length === 0) return "Nothing to store.";
-  return `Stores ${plural(preview.sending.length, "label", "labels")} on ${positionsWords(preview.sending.map((one) => one.position))}, all or none.`;
+  return `Stores ${plural(preview.sending.length, "label", "labels")} on ${positionsWords(preview.sending.map((one) => one.position), nameAt)}, all or none.`;
 }
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

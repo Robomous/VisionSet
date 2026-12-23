@@ -83,6 +83,8 @@ export interface TransientLayerProps {
   readonly suggestions?: readonly PaintedSuggestion[];
   /** An automatic proposal review's visible candidates. */
   readonly proposals?: readonly PaintedProposal[];
+  /** Shapes the host previews without a review session: a suggestion's dashes over a lighter fill, never pressed. */
+  readonly previews?: readonly PaintedProposal[];
   /**
    * Every click of the suggest session so far, drawn whatever the answer is
    * doing — including while one is in flight and after a refusal.
@@ -127,6 +129,7 @@ export function TransientLayer({
   asset,
   suggestions = NO_SUGGESTIONS,
   proposals = NO_PROPOSALS,
+  previews = NO_PROPOSALS,
   promptPoints,
   highlightedVertex = null,
 }: TransientLayerProps): JSX.Element {
@@ -186,6 +189,14 @@ export function TransientLayer({
         <g data-testid="proposal-candidates">
           {proposals.map((one) => (
             <ProposalCandidate key={one.id} proposal={one} zoom={zoom} />
+          ))}
+        </g>
+      )}
+
+      {previews.length > 0 && (
+        <g data-testid="proposal-previews" pointerEvents="none">
+          {previews.map((one) => (
+            <ProposalCandidate key={one.id} proposal={one} zoom={zoom} preview />
           ))}
         </g>
       )}
@@ -297,18 +308,30 @@ function suggestionOutline(suggestion: PaintedSuggestion, zoom: number, hatchId:
  * drawn solid-edged and filled stronger, and the focused one carries a white
  * halo, so the three states read apart without colour.
  */
-function ProposalCandidate({ proposal, zoom }: { readonly proposal: PaintedProposal; readonly zoom: number }): JSX.Element {
-  const { outline, selected, focused } = proposal;
-  const look = candidateLook(proposal, zoom);
+function ProposalCandidate({
+  proposal,
+  zoom,
+  preview = false,
+}: {
+  readonly proposal: PaintedProposal;
+  readonly zoom: number;
+  /** A host's preview: dashed like every shape not stored yet, ticked or not. */
+  readonly preview?: boolean;
+}): JSX.Element {
+  const { outline, focused } = proposal;
+  const selected = proposal.selected && !preview;
+  const look = preview ? previewLook(proposal, zoom) : candidateLook(proposal, zoom);
   return (
     <g
-      data-testid="proposal-candidate"
+      data-testid={preview ? "proposal-preview" : "proposal-candidate"}
       data-proposal-id={proposal.id}
       data-geometry={proposal.geometryType}
       data-selected={selected ? "true" : "false"}
       data-focused={focused ? "true" : undefined}
     >
-      {outline.kind === "area" && <CandidateArea points={outline.points} color={proposal.color} selected={selected} look={look} />}
+      {outline.kind === "area" && (
+        <CandidateArea points={outline.points} color={proposal.color} fillOpacity={preview ? PREVIEW_FILL_OPACITY : undefined} selected={selected} look={look} />
+      )}
       {outline.kind === "path" && <CandidatePath points={outline.points} look={look} />}
       {outline.kind === "joints" && <CandidateJoints outline={outline} proposal={proposal} look={look} zoom={zoom} />}
     </g>
@@ -347,6 +370,25 @@ function candidateLook(proposal: PaintedProposal, zoom: number): CandidateLook {
   };
 }
 
+const PREVIEW_FILL_OPACITY = 0.1;
+
+/** A preview: a suggestion's dashed edge in its class colour over a light fill, haloed while its row is pointed at. */
+function previewLook(proposal: PaintedProposal, zoom: number): CandidateLook {
+  const width = screenPx(STROKE_PX - 0.5, zoom);
+  return {
+    receding: false,
+    stroke: {
+      stroke: proposal.color,
+      strokeOpacity: 1,
+      strokeWidth: width,
+      strokeDasharray: dashAt(SUGGESTION_DASH_PX, zoom),
+      strokeLinejoin: "round",
+      strokeLinecap: "round",
+    },
+    halo: proposal.focused ? { stroke: "#ffffff", strokeOpacity: 0.85, strokeWidth: width * 3, fill: "none" } : null,
+  };
+}
+
 function pointList(list: readonly Point[]): string {
   return list.map((point) => `${point[0]},${point[1]}`).join(" ");
 }
@@ -354,15 +396,17 @@ function pointList(list: readonly Point[]): string {
 function CandidateArea({
   points,
   color,
+  fillOpacity: fill,
   selected,
   look,
 }: {
   readonly points: readonly Point[];
   readonly color: string;
+  readonly fillOpacity?: number | undefined;
   readonly selected: boolean;
   readonly look: CandidateLook;
 }): JSX.Element {
-  const fillOpacity = selected ? FOCUSED_SUGGESTION_FILL_OPACITY : SUGGESTION_FILL_OPACITY;
+  const fillOpacity = fill ?? (selected ? FOCUSED_SUGGESTION_FILL_OPACITY : SUGGESTION_FILL_OPACITY);
   return (
     <>
       {look.halo !== null && <polygon points={pointList(points)} {...look.halo} />}

@@ -9,7 +9,7 @@ import { Redo2, RefreshCw, TriangleAlert, Undo2 } from "lucide-react";
 import { useEffect, useRef, type JSX } from "react";
 
 import { modKey } from "./modKey";
-import { acceptStepWords, invalidationWords, type Invalidation, type SequenceJobRow } from "./propagationCorrection";
+import { invalidationWords, type Invalidation, type SequenceJobRow } from "./propagationCorrection";
 import type { PropagationHistoryHandle } from "./propagationHistory";
 import { Withheld } from "./Withheld";
 
@@ -19,6 +19,7 @@ const capitalised = (text: string): string => text.charAt(0).toUpperCase() + tex
 
 export function InvalidatedSuggestions({
   invalidation,
+  nameAt,
   refreshing,
   standing,
   cancelAsked,
@@ -28,6 +29,7 @@ export function InvalidatedSuggestions({
   onCancel,
 }: {
   readonly invalidation: Invalidation | null;
+  readonly nameAt: (position: number) => string;
   readonly refreshing: boolean;
   /** Where the repropagation stands, while it works. */
   readonly standing: string;
@@ -55,7 +57,7 @@ export function InvalidatedSuggestions({
           <p className="flex items-start gap-1 font-medium">
             <TriangleAlert className="mt-px size-3 shrink-0 text-warning" aria-hidden="true" />
             <span className="min-w-0 break-words" data-testid="propagation-invalidated-count">
-              {invalidationWords(invalidation)}
+              {invalidationWords(invalidation, nameAt)}
             </span>
           </p>
           {invalidation.reasons.length > 0 && (
@@ -257,12 +259,12 @@ export function AcceptHistoryControls({
       )}
       {undoStep !== null && (
         <span id="propagation-undo-what" className="text-xs text-muted-foreground" data-testid="propagation-undo-what">
-          Removes the {acceptStepWords(undoStep)} the last accept stored.
+          Removes the {handle.words(undoStep)} the last accept stored.
         </span>
       )}
       {redoStep !== null && (
         <span id="propagation-redo-what" className="sr-only">
-          Stores the {acceptStepWords(redoStep)} again, if they still stand.
+          Stores the {handle.words(redoStep)} again, if they still stand.
         </span>
       )}
     </div>

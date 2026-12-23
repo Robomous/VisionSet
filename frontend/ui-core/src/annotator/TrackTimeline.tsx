@@ -101,6 +101,9 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
   const anyLow = cells.some((one) => one.low);
 
   useEffect(() => {
+    const held = document.activeElement;
+    // A proposal row that kept the focus across the step stays in view instead.
+    if (strip.current?.closest("dialog")?.contains(held) && !strip.current.contains(held)) return;
     const current = strip.current?.querySelector<HTMLElement>('[data-current="true"]');
     current?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [currentIndex]);

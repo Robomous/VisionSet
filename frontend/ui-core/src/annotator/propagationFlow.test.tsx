@@ -5,9 +5,11 @@
  * wrapper, because every claim here is about what is sent and what is said.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { useCallback, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useState, type Dispatch, type JSX, type ReactNode, type SetStateAction } from "react";
+
+import { encodeMask } from "@visionset/annotator";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { QueryClient } from "@tanstack/react-query";
@@ -15,15 +17,15 @@ import type { QueryClient } from "@tanstack/react-query";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { TrackSequenceTools } from "./TrackSequenceTools";
-import { ACCEPT_DROPPED, REFRESHING } from "./SequencePropagation";
+import { ACCEPT_DROPPED, REFRESHING, usePropagationPreviewShapes } from "./SequencePropagation";
 import { frameEdited, REFRESH_HISTORY_PENDING, REFRESH_OVERTAKEN, REFRESH_PROPOSE_AGAIN, REFRESH_STALE, type HistoryScope } from "./propagationCorrection";
 import { PROPAGATION_PROSE, propagationDiscarded, propagationLaunched, seedKey, type SeedCandidate } from "./propagationModel";
-import { IDLE_PROPAGATION, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
+import { IDLE_PROPAGATION, ONE_PER_KEYFRAME, rejectedProposal, staleSentence, type PropagationSession, type SelectedSeed } from "./propagationModel";
 import { EDITED_DURING, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
 
 /** What a row says for the review's `seed_edited`, the reason this world gives every stale proposal. */
 const EDITED = staleSentence(["seed_edited"]);
-const REFRESH_NOTE = "From the run's keyframe 1 as they are now, plus any label accepted from it that you edited since.";
+const REFRESH_NOTE = "From the run's keyframe on frame 2 · source 1 as they are now, plus any label accepted from it that you edited since.";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
@@ -300,6 +302,7 @@ beforeEach(() => {
     deleteGate: null,
   };
   sent.length = 0;
+  sessions.length = 0;
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
@@ -361,7 +364,7 @@ function WithHistory({
     (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
     [onSession],
   );
-  const handle = usePropagationHistory({ jobId: JOB, batchId: "batch", session: session.propagation, onSession: onPropagation, withheld, saveThen, forget, scope });
+  const handle = usePropagationHistory({ jobId: JOB, batchId: "batch", session: session.propagation, onSession: onPropagation, withheld, saveThen, forget, scope, jobAssets: JOB_ASSETS });
   return (
     <PropagationHistoryContext.Provider value={handle}>
       <button type="button" data-testid="harness-key-undo" onClick={() => handle.undo("keys")} />
@@ -393,6 +396,18 @@ function WithHistory({
   );
 }
 
+/** Every session the harness held, in order, so a test can tell an unchanged one by identity. */
+const sessions: TrackRunSession[] = [];
+
+/** A 4×4 mask with its middle 2×2 set, as the kernel encodes one. */
+const MASK = encodeMask({ width: 4, height: 4, mask: Uint8Array.from([0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]) });
+
+/** What the canvas would draw over picture `a3`, as `id` and `*` for the row pointed at. */
+function PreviewProbe({ session }: { readonly session: PropagationSession }): JSX.Element {
+  const shapes = usePropagationPreviewShapes(JOB, "a3", session);
+  return <output data-testid="harness-previews">{shapes.map((one) => `${one.id}${one.focused ? "*" : ""}:${one.geometry.type}`).join(",")}</output>;
+}
+
 function Harness({
   initial = IDLE_TRACK_RUN,
   propagationWithheld = null,
@@ -413,15 +428,21 @@ function Harness({
   const [session, setSession] = useState<TrackRunSession>(initial);
   const [visit, setVisit] = useState(0);
   const [onSelection, setOnSelection] = useState(selecting);
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    sessions.push(session);
+  }, [session]);
   const tools = (
     <>
     <button type="button" data-testid="harness-step" onClick={() => setOnSelection(false)} />
+    {/* Unmounts and remounts the tools, as a step to another frame remounts the page's workspace. */}
+    <button type="button" data-testid="harness-close" onClick={() => setShown((was) => !was)} />
     <button
       type="button"
       data-testid="harness-reject-p3"
       onClick={() => setSession((now) => ({ ...now, propagation: rejectedProposal(now.propagation, "p3") }))}
     />
-    <TrackSequenceTools
+    {shown && <TrackSequenceTools
       jobId={JOB}
       batchId="batch"
       schemaVersion={1}
@@ -438,7 +459,8 @@ function Harness({
       saveThen={saveThen}
       selectedSeed={onSelection ? SELECTED_ON_5 : null}
       propagationWithheld={propagationWithheld}
-    />
+    />}
+    <PreviewProbe session={session.propagation} />
     </>
   );
   return history ? (
@@ -525,11 +547,11 @@ describe("launching a propagation", () => {
     await userEvent.click(screen.getByTestId("propagation-direction-backward"));
     await userEvent.type(screen.getByTestId("propagation-start"), "1");
     await userEvent.type(screen.getByTestId("propagation-end"), "9");
-    expect(launchReason()).toBe("Frame 9 is not a position of this sequence.");
+    expect(launchReason()).toBe("Source frame 9 is not a position of this sequence.");
     await userEvent.clear(screen.getByTestId("propagation-end"));
     await userEvent.type(screen.getByTestId("propagation-end"), "3");
     expect(screen.getByTestId("propagation-check").textContent).toBe(
-      "No frame of 1–3 lies before the keyframes before another keyframe — widen the range or change direction.",
+      "No frame of source frames 1–3 lies before the keyframes before another keyframe — widen the range or change direction.",
     );
     await userEvent.click(screen.getByTestId("propagation-launch"));
     expect(writes()).toEqual([]);
@@ -578,6 +600,13 @@ describe("launching a propagation", () => {
     await userEvent.click(screen.getByTestId("propagation-launch"));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]!.body).toMatchObject({ seeds: [{ occurrence_id: "occ-5", annotation_id: "ann-5" }] });
+  });
+
+  it("rings a focused seed checkbox in the foreground colour, as a proposal row's", async () => {
+    renderWithData(<Harness />);
+    await openPanel();
+    const box = within(screen.getByTestId("propagation-seed-occ-1")).getByRole("checkbox");
+    expect(box.className).toContain("focus-visible:ring-foreground");
   });
 
   it("withholds the launch on the job's own declaration, not the frame's", async () => {
@@ -711,11 +740,121 @@ describe("reviewing what a propagation proposed", () => {
     world.reviewGate = null;
   });
 
-  it("names each row's frame and its keyframe in full, and counts proposals over frames", async () => {
+  it("names each row's frame as the editor counts it and by its source position, and its keyframe alike", async () => {
     await reviewing();
-    expect(screen.getByTestId("propagation-proposal-p3").textContent).toContain("Frame 3");
-    expect(screen.getByTestId("propagation-proposal-p3-source").textContent).toBe("from keyframe 1");
-    expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals over 3 frames");
+    expect(screen.getByTestId("propagation-proposal-p3").textContent).toContain("Frame 4 · source 3");
+    expect(screen.getByTestId("propagation-proposal-p3-source").textContent).toBe("from the keyframe on frame 2 · source 1");
+    expect(screen.getByRole("button", { name: "Frame 4 · source 3" }).getAttribute("title")).toBe("Open frame 4 · source 3");
+    expect(screen.getByLabelText("Source frames from")).toBeTruthy();
+    expect(screen.getByTestId("propagation-provenance").textContent).toContain("3 proposals on 3 frames");
+    expect(screen.queryByTestId("propagation-one-per-keyframe")).toBeNull();
+  });
+
+  it("draws a pending proposal over its own frame while its row is ticked or pointed at, and lets go on reject, accept and discard", async () => {
+    await reviewing();
+    const drawn = (): string => screen.getByTestId("harness-previews").textContent ?? "";
+    const row = screen.getByTestId("propagation-proposal-p3");
+    expect(drawn()).toBe("");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    expect(drawn()).toBe("");
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p4"));
+    expect(drawn()).toBe("");
+    await userEvent.hover(row);
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.unhover(row);
+    expect(drawn()).toBe("");
+    const focus = (id: string): void => act(() => (screen.getByTestId(`propagation-proposal-${id}-select`) as HTMLElement).focus());
+    const elsewhere = (): void => act(() => screen.getByTestId("propagation-select-pending").focus());
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.unhover(row);
+    expect(drawn()).toBe("p3*:bbox");
+    elsewhere();
+    expect(drawn()).toBe("p3:bbox");
+    focus("p3");
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-reject"));
+    elsewhere();
+    expect(drawn()).toBe("");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-restore"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    elsewhere();
+    await waitFor(() => expect(drawn()).toBe("p3*:bbox"));
+    await userEvent.unhover(screen.getByTestId("propagation-proposal-p3"));
+    expect(drawn()).toBe("p3:bbox");
+    world.accepted = new Set(["p2", "p3"]);
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await screen.findByTestId("propagation-done");
+    await waitFor(() => expect(drawn()).toBe(""));
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    expect(drawn()).toBe("");
+  });
+
+  it("keeps a pointed-at and a ticked row drawn when the list remounts, as a step to the row's frame does", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    // `fireEvent`, so no focus moves: the list goes while the pointer and focus are still on its row.
+    fireEvent.click(screen.getByTestId("harness-close"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    fireEvent.click(screen.getByTestId("harness-close"));
+    await screen.findByTestId("propagation-list");
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+  });
+
+  it("lets go of a row whose list remounted away from the pointer, at the pointer's next move", async () => {
+    await reviewing();
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    fireEvent.click(screen.getByTestId("harness-close"));
+    fireEvent.click(screen.getByTestId("harness-close"));
+    await screen.findByTestId("propagation-list");
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    fireEvent.pointerMove(screen.getByTestId("propagation-counts"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("");
+  });
+
+  it("draws the focused row again once another row is no longer pointed at", async () => {
+    await reviewing();
+    const drawn = (): string => screen.getByTestId("harness-previews").textContent ?? "";
+    act(() => screen.getByTestId("propagation-proposal-p3-select").focus());
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p4"));
+    expect(drawn()).toBe("");
+    await userEvent.unhover(screen.getByTestId("propagation-proposal-p4"));
+    expect(drawn()).toBe("p3*:bbox");
+  });
+
+  it("draws a mask proposal as a mask", async () => {
+    world.run = sequenceRun("succeeded", {
+      done: 1,
+      total: 1,
+      outcome: "completed",
+      proposals: { ...proposalSet([3]), proposals: [{ ...proposal(3), geometry: MASK }] },
+    });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    await waitFor(() => expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:mask"));
+  });
+
+  it("leaves the session as it was when pointing changes nothing, so the page does not re-render", async () => {
+    await reviewing();
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    const pointed = sessions.length;
+    fireEvent.pointerEnter(screen.getByTestId("propagation-proposal-p3"));
+    fireEvent.pointerLeave(screen.getByTestId("propagation-proposal-p4"));
+    fireEvent.pointerEnter(screen.getByTestId("propagation-proposal-p3"));
+    expect(sessions.length).toBe(pointed);
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+  });
+
+  it("lets go of a pointed-at row when the run is discarded", async () => {
+    await reviewing();
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    await userEvent.click(screen.getByTestId("propagation-discard"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("");
   });
 
   it("forgets the run on Discard all without sending anything", async () => {
@@ -787,16 +926,16 @@ describe("a proposal's score and where it came from", () => {
       const box = screen.getByRole("checkbox", { name });
       return (box.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "<missing>").join(" | ");
     };
-    expect(described("Keep Frame 3, from keyframe 1")).toBe(
-      "from keyframe 1 | Model score 0.62 of 1 — a raw model score, not a probability; it is not calibrated. | low for this run. Among the lowest quarter of this run's scores — relative to this run only, not a fixed threshold.",
+    expect(described("Keep Frame 4 · source 3, from the keyframe on frame 2 · source 1")).toBe(
+      "from the keyframe on frame 2 · source 1 | Model score 0.62 of 1 — a raw model score, not a probability; it is not calibrated. | low for this run. Among the lowest quarter of this run's scores — relative to this run only, not a fixed threshold.",
     );
-    expect(described("Keep Frame 4, from keyframe 1 · a nearer keyframe also answered")).toBe(
-      "from keyframe 1 · a nearer keyframe also answered | Model score 0.85 of 1 — a raw model score, not a probability; it is not calibrated.",
+    expect(described("Keep Frame 5 · source 4, from the keyframe on frame 2 · source 1 · a nearer keyframe also answered")).toBe(
+      "from the keyframe on frame 2 · source 1 · a nearer keyframe also answered | Model score 0.85 of 1 — a raw model score, not a probability; it is not calibrated.",
     );
-    expect(described("Keep Frame 4, from keyframe 1")).toBe(
-      `from keyframe 1 | Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. | ${EDITED}`,
+    expect(described("Keep Frame 5 · source 4, from the keyframe on frame 2 · source 1")).toBe(
+      `from the keyframe on frame 2 · source 1 | Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. | ${EDITED}`,
     );
-    expect(screen.getByRole("checkbox", { name: "Keep Frame 4, from keyframe 1", description: `from keyframe 1 Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. ${EDITED}` })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 5 · source 4, from the keyframe on frame 2 · source 1", description: `from the keyframe on frame 2 · source 1 Model score 0.88 of 1 — a raw model score, not a probability; it is not calibrated. ${EDITED}` })).toBeTruthy();
 
     const staleRow = screen.getByTestId("propagation-proposal-p4");
     expect(screen.queryByTestId("propagation-proposal-p4-low")).toBeNull();
@@ -809,7 +948,7 @@ describe("a proposal's score and where it came from", () => {
     expect(lowCell.querySelector("svg[data-low]")).not.toBeNull();
     expect(lowCell.querySelector("svg[data-low]")?.parentElement?.querySelector("svg[data-mark]")).toBeNull();
     expect(lowCell.querySelector('svg[data-mark="pending"]')?.getAttribute("class")).not.toContain("size-3 ");
-    expect(screen.getByRole("checkbox", { name: "Keep Frame 3, from keyframe 1" }).className).toContain("focus-visible:ring-foreground");
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 4 · source 3, from the keyframe on frame 2 · source 1" }).className).toContain("focus-visible:ring-foreground");
     expect(lowCell.className).toContain("focus-visible:ring-foreground");
     const staleCell = screen.getByTestId("track-cell-occ-4");
     expect(staleCell.dataset["mark"]).toBe("stale");
@@ -827,7 +966,7 @@ describe("a proposal's score and where it came from", () => {
     await userEvent.keyboard("{Enter}");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const details = screen.getByTestId("propagation-origin-details");
-    for (const fact of ["facebook/sam2.1-hiera-tiny", "rev", "facebook/sam2.1-hiera-tiny@rev", "transformers", "nearest_seed_v1", "Forward", "1–5", "Keyframe1"]) {
+    for (const fact of ["facebook/sam2.1-hiera-tiny", "rev", "facebook/sam2.1-hiera-tiny@rev", "transformers", "nearest_seed_v1", "Forward", "Source frames1–5", "KeyframeFrame 2 · source 1"]) {
       expect(details.textContent).toContain(fact);
     }
     await userEvent.keyboard(" ");
@@ -861,7 +1000,7 @@ describe("reviewing in bulk", () => {
     await reviewing();
     await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on frame 2, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on frame 3 · source 2, all or none.");
     await userEvent.click(screen.getByTestId("propagation-accept"));
     await waitFor(() => expect(status("p2")).toBe("accepted"));
     expect(accepts().map((one) => one.proposals.map((p) => p.id))).toEqual([["p2"]]);
@@ -958,7 +1097,7 @@ describe("reviewing in bulk", () => {
     const preview = screen.getByTestId("propagation-preview");
     expect(preview.getAttribute("role")).toBeNull();
     expect(within(preview).getAllByRole("status")).toEqual([screen.getByTestId("propagation-preview-summary")]);
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 3 labels on frames 2–4, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 3 labels on source frames 2–4, all or none.");
   });
 
   it("says truthfully what an undo left pending, and clears the notice and the outcome on the next action", async () => {
@@ -995,7 +1134,7 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-proposal-p4-select"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p4b-select"));
     const preview = screen.getByTestId("propagation-preview");
-    expect(preview.textContent).toBe("Accept is withheld: Frame 4 holds two proposals — keep one.");
+    expect(preview.textContent).toBe("Accept is withheld: Frame 5 · source 4 holds two proposals — keep one.");
     expect(preview.querySelector("svg")).not.toBeNull();
   });
 
@@ -1014,12 +1153,101 @@ describe("reviewing in bulk", () => {
     await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
     await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
     await userEvent.click(screen.getByTestId("propagation-select-frames"));
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 2 labels on frames 3–4, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 2 labels on source frames 3–4, all or none.");
     await userEvent.click(screen.getByTestId("propagation-select-invert"));
     expect(screen.getByTestId("propagation-accept").textContent).toBe("Accept 1 selected");
     expect(screen.getByTestId("propagation-proposal-p2-select").getAttribute("data-state")).toBe("checked");
     await userEvent.click(screen.getByTestId("propagation-select-clear"));
     expect(screen.queryByTestId("propagation-preview")).toBeNull();
+  });
+
+  it("empties the frame range once an acceptance lands, so it never names frames with nothing left", async () => {
+    await reviewing();
+    await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
+    await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
+    await userEvent.click(screen.getByTestId("propagation-select-frames"));
+    world.accepted = new Set(["p3", "p4"]);
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await screen.findByTestId("propagation-done");
+    await waitFor(() => expect(status("p3")).toBe("accepted"));
+    expect((screen.getByTestId("propagation-select-from") as HTMLInputElement).value).toBe("");
+    expect((screen.getByTestId("propagation-select-to") as HTMLInputElement).value).toBe("");
+  });
+
+  it("shows the reject notice on screen, not only to a screen reader", async () => {
+    await reviewing();
+    const said = screen.getByTestId("propagation-said");
+    expect(said.className).toContain("sr-only");
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    expect(said.className).not.toContain("sr-only");
+    expect(said.textContent).toContain("never stored");
+  });
+
+  it("names what Invert selection does, and says on screen why it is withheld", async () => {
+    await reviewing();
+    const invert = screen.getByTestId("propagation-select-invert");
+    expect(invert.textContent).toBe("Invert selection");
+    expect(invert.getAttribute("aria-disabled")).toBeNull();
+    expect(screen.queryByTestId("propagation-invert-why")).toBeNull();
+    act(() => invert.focus());
+    await waitFor(() => expect(document.getElementById(invert.getAttribute("aria-describedby") ?? "")?.textContent).toContain("It rejects nothing"));
+    await userEvent.click(screen.getByTestId("propagation-select-pending"));
+    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
+    expect(invert.getAttribute("aria-disabled")).toBe("true");
+    const why = screen.getByTestId("propagation-invert-why");
+    expect(invert.getAttribute("aria-describedby")).toBe(why.id);
+    await userEvent.click(invert);
+    expect(["p2", "p3", "p4"].map(status)).toEqual(["rejected", "rejected", "rejected"]);
+  });
+
+  it("does nothing on a press of Invert selection while it is withheld for an acceptance in flight", async () => {
+    await reviewing();
+    await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
+    let release = (): void => {};
+    world.acceptGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    const invert = screen.getByTestId("propagation-select-invert");
+    expect(invert.getAttribute("data-reason")).toBe("Accepting…");
+    await userEvent.click(invert);
+    expect(["p2", "p3", "p4"].map((id) => screen.getByTestId(`propagation-proposal-${id}-select`).getAttribute("data-state"))).toEqual([
+      "checked",
+      "unchecked",
+      "unchecked",
+    ]);
+    release();
+    await screen.findByTestId("propagation-done");
+    world.acceptGate = null;
+  });
+
+  it("keeps the frame range when a status moves under it or an acceptance is refused, and empties it only once one lands", async () => {
+    await reviewing();
+    const from = (): string => (screen.getByTestId("propagation-select-from") as HTMLInputElement).value;
+    const to = (): string => (screen.getByTestId("propagation-select-to") as HTMLInputElement).value;
+    await userEvent.type(screen.getByTestId("propagation-select-from"), "3");
+    await userEvent.type(screen.getByTestId("propagation-select-to"), "4");
+    world.accepted = new Set(["p2"]);
+    await userEvent.click(screen.getByTestId("harness-reject-p3"));
+    await waitFor(() => expect(status("p2")).toBe("accepted"));
+    expect([from(), to()]).toEqual(["3", "4"]);
+    await userEvent.click(screen.getByTestId("propagation-proposal-p4-select"));
+    world.refuseAccept = { status: 409, body: { code: "PROPOSAL_STALE", message: "stale" } };
+    await userEvent.click(screen.getByTestId("propagation-accept"));
+    await screen.findByTestId("propagation-error");
+    expect([from(), to()]).toEqual(["3", "4"]);
+    expect((screen.getByTestId("propagation-select-to") as HTMLInputElement).value).toBe("4");
+  });
+
+  it("counts proposals on frames, and says why a frame two keyframes reach holds two", async () => {
+    const alternative = { ...proposal(2), id: "p2b", rank: 1 };
+    world.run = sequenceRun("succeeded", { done: 2, total: 2, outcome: "completed", proposals: { ...proposalSet([2, 3]), proposals: [proposal(2), alternative, proposal(3)] } });
+    renderWithData(<Harness initial={LAUNCHED} />);
+    await screen.findByTestId("propagation-list");
+    expect(screen.getByTestId("propagation-spread").textContent).toContain("3 proposals on 2 frames");
+    expect(screen.getByTestId("propagation-one-per-keyframe").textContent).toBe(ONE_PER_KEYFRAME);
+    expect(screen.getByTestId("propagation-counts").textContent).toMatch(/^Proposals: 3 pending/);
   });
 
   it("says a refused stale acceptance stored nothing, then shows which selected proposal went stale and sends the rest", async () => {
@@ -1030,7 +1258,7 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-accept"));
     expect((await screen.findByTestId("propagation-error")).textContent).toContain("Nothing was stored.");
     await waitFor(() => expect(status("p3")).toBe("stale"));
-    expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Frame 3: stale — not sent; propagate again for it.");
+    expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Frame 4 · source 3: stale — not sent; propagate again for it.");
     expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(EDITED);
     world.refuseAccept = null;
     await userEvent.click(screen.getByTestId("propagation-accept"));
@@ -1046,7 +1274,7 @@ describe("reviewing in bulk", () => {
     world.accepted = new Set(["p2"]);
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
     expect(screen.getByTestId("propagation-preview-holding").textContent).toBe(
-      "Frame 1 already holds labels — each proposal is added beside them; nothing stored is changed.",
+      "Frame 2 · source 1 already holds labels — each proposal is added beside them; nothing stored is changed.",
     );
     expect(screen.getByTestId("propagation-preview-unread")).toBeTruthy();
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
@@ -1101,7 +1329,7 @@ describe("after a correction", () => {
     world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: proposalSet([2, 3, 4]) });
     world.stale = new Set(["p2", "p3"]);
     renderWithData(<Harness initial={LAUNCHED_FROM_1} />);
-    expect((await screen.findByTestId("propagation-invalidated-count")).textContent).toBe("2 suggestions invalidated — frames 2–3.");
+    expect((await screen.findByTestId("propagation-invalidated-count")).textContent).toBe("2 suggestions invalidated — source frames 2–3.");
     expect(within(screen.getByTestId("propagation-invalidated-reasons")).getAllByRole("listitem").map((one) => one.textContent)).toEqual([
       "A keyframe was edited since the run.",
       "The batch now pins another schema version.",
@@ -1145,7 +1373,7 @@ describe("after a correction", () => {
     });
     await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
     expect((await screen.findByTestId("propagation-done")).textContent).toBe(
-      "Repropagated frame 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
+      "Repropagated frame 4 · source 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
     );
     await waitFor(() => expect(status("q3")).toBe("pending"));
     expect(screen.queryByTestId("propagation-proposal-p2")).toBeNull();
@@ -1181,14 +1409,14 @@ describe("after a correction", () => {
       refresh: { affected: ["occ-3", "occ-4"], carried: [], superseded: ["p3", "p4"] },
     });
     await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
-    expect((await screen.findByTestId("propagation-done")).textContent).toContain("Repropagated frames 3–4 — 2 new suggestions");
+    expect((await screen.findByTestId("propagation-done")).textContent).toContain("Repropagated source frames 3–4 — 2 new suggestions");
     await waitFor(() => expect(status("q3")).toBe("pending"));
     expect(screen.queryByTestId("propagation-proposal-p3")).toBeNull();
     expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
 
     world.stale = new Set(["q4"]);
     await queryClient.invalidateQueries({ queryKey: ["jobs", JOB, "sequence-review"] });
-    expect((await screen.findByTestId("propagation-refresh-note")).textContent).toContain("From the run's keyframes 1, 2 as they are now");
+    expect((await screen.findByTestId("propagation-refresh-note")).textContent).toContain("From the run's keyframes on frame 2 · source 1, frame 3 · source 2 as they are now");
   });
 
   it("cancels a repropagation and keeps the suggestions shown", async () => {
@@ -1382,12 +1610,12 @@ describe("undoing an accept", () => {
 
   it("removes exactly the labels the accept stored through the delete path, after a save, and a redo stores them again", async () => {
     await accepted();
-    expect(screen.getByTestId("propagation-undo-what").textContent).toBe("Removes the 3 labels on frames 2–4 the last accept stored.");
+    expect(screen.getByTestId("propagation-undo-what").textContent).toBe("Removes the 3 labels on source frames 2–4 the last accept stored.");
     expect(screen.getByTestId("harness-key-binds").textContent).toBe("undo");
     world.labels.set("unrelated", { ...stored(proposal(3)), id: "unrelated" });
     sent.length = 0;
     await userEvent.click(screen.getByTestId("propagation-undo-accept"));
-    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Accept undone — removed 3 labels on frames 2–4. Redo stores them again.");
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Accept undone — removed 3 labels on source frames 2–4. Redo stores them again.");
     expect(deletes()).toHaveLength(1);
     expect(sent.find((one) => one.method === "DELETE")!.path).toBe(`/jobs/${JOB}/annotations`);
     expect([...world.labels.keys()]).toEqual(["unrelated"]);
@@ -1413,7 +1641,7 @@ describe("undoing an accept", () => {
     world.labels.set("p3", { ...world.labels.get("p3")!, geometry: { type: "bbox", x: 12, y: 10, width: 20, height: 20 } });
     await userEvent.click(screen.getByTestId("propagation-undo-accept"));
     expect((await screen.findByTestId("propagation-error")).textContent).toBe(
-      "Undo refused — Frame 3's label was edited since the accept — nothing was removed, so the correction stays.",
+      "Undo refused — The label on frame 4 · source 3 was edited since the accept — nothing was removed, so the correction stays.",
     );
     expect(deletes()).toEqual([]);
     expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
@@ -1534,6 +1762,26 @@ describe("undoing an accept", () => {
     expect(screen.getByTestId("propagation-undo-accept")).toBeTruthy();
   });
 
+  it("draws nothing of an accept undone or redone by the keys with the list closed, though its proposals were ticked again", async () => {
+    await accepted();
+    const drawn = (): string => screen.getByTestId("harness-previews").textContent ?? "";
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    await screen.findByTestId("propagation-redo-accept");
+    expect(drawn()).toBe("");
+    await waitFor(() => expect(screen.getByTestId("propagation-proposal-p3").dataset["status"]).toBe("pending"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    act(() => screen.getByTestId("propagation-select-clear").focus());
+    fireEvent.pointerMove(document.body);
+    expect(drawn()).toBe("p3:bbox");
+    fireEvent.click(screen.getByTestId("harness-close"));
+    fireEvent.click(screen.getByTestId("harness-key-redo"));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toContain("Accept redone"));
+    expect(drawn()).toBe("");
+    fireEvent.click(screen.getByTestId("harness-key-undo"));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toContain("Accept undone"));
+    expect(drawn()).toBe("");
+  });
+
   it("says a redo refused as stale and stores nothing", async () => {
     await accepted();
     await userEvent.click(screen.getByTestId("propagation-undo-accept"));
@@ -1547,7 +1795,7 @@ describe("undoing an accept", () => {
   it("answers the keys' undo where the keys were pressed, and refuses it with the job's reason while writes are closed", async () => {
     await accepted();
     await userEvent.click(screen.getByTestId("harness-key-undo"));
-    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept undone — removed 3 labels on frames 2–4. Redo stores them again."));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept undone — removed 3 labels on source frames 2–4. Redo stores them again."));
     expect(screen.getByTestId("propagation-done").textContent).toBe("Stored 3 labels.");
     await userEvent.click(screen.getByTestId("harness-key-redo"));
     await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept redone — Stored 3 labels."));

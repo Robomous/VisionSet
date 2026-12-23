@@ -63,6 +63,7 @@ import {
   type Point,
   type PolygonGeometry,
   type PolylineGeometry,
+  type StoredGeometry,
 } from "../../core/types";
 
 /** A shape whose class the schema declares, ready to draw. */
@@ -424,6 +425,59 @@ export function paintSuggestions(
   return painted;
 }
 
+function proposalOutline(id: string, labelClass: string, geometry: StoredGeometry, classes: readonly LabelClass[]): ProposalOutline | null {
+  if (geometry.type === "bbox") {
+    const { x, y, width, height } = geometry;
+    return { kind: "area", points: [[x, y], [x + width, y], [x + width, y + height], [x, y + height]] };
+  }
+  if (geometry.type === "obb") return { kind: "area", points: obbCorners(geometry) };
+  if (geometry.type === "polygon") return { kind: "area", points: geometry.points };
+  if (geometry.type === "mask") return { kind: "area", points: maskOutline(geometry) };
+  if (geometry.type === "polyline") return { kind: "path", points: geometry.points };
+  if (geometry.type === "keypoints") {
+    const [joints] = keypointLabels([{ id, label_class: labelClass, geometry }], classes);
+    return { kind: "joints", points: joints?.points ?? [], edges: joints?.edges ?? [] };
+  }
+  return null;
+}
+
+/**
+ * A shape a host shows for a moment and never stores — a propagated proposal
+ * under review, say. Drawn dashed over a light fill, so it is never
+ * taken for a stored label, and never hit-tested.
+ */
+export interface PreviewShape {
+  readonly id: string;
+  readonly labelClass: string;
+  readonly geometry: StoredGeometry;
+  readonly confidence: number;
+  /** The one the reviewer is pointing at or has focused. */
+  readonly focused: boolean;
+}
+
+/** Previews as a draw list. A box and a mask only: nothing else is previewed. */
+export function paintPreviews(previews: readonly PreviewShape[], classes: readonly LabelClass[]): readonly PaintedProposal[] {
+  const byName = new Map<string, LabelClass>();
+  for (const one of classes) if (!byName.has(one.name)) byName.set(one.name, one);
+  const painted: PaintedProposal[] = [];
+  for (const preview of previews) {
+    if (preview.geometry.type !== "bbox" && preview.geometry.type !== "mask") continue;
+    const outline = proposalOutline(preview.id, preview.labelClass, preview.geometry, classes);
+    if (outline === null) continue;
+    painted.push({
+      id: preview.id,
+      geometryType: preview.geometry.type,
+      outline,
+      color: classColor(byName.get(preview.labelClass), preview.labelClass),
+      confidence: preview.confidence,
+      label: preview.labelClass,
+      selected: false,
+      focused: preview.focused,
+    });
+  }
+  return painted;
+}
+
 /** A candidate's outline: a closed area, an open path, or a set of joints. */
 export type ProposalOutline =
   | { readonly kind: "area"; readonly points: readonly Point[] }
@@ -468,24 +522,8 @@ export function paintProposals(state: ProposalReviewState, classes: readonly Lab
   for (const one of classes) if (!byName.has(one.name)) byName.set(one.name, one);
   for (const candidate of visibleProposals(state)) {
     const { geometry } = candidate;
-    let outline: ProposalOutline;
-    if (geometry.type === "bbox") {
-      const { x, y, width, height } = geometry;
-      outline = { kind: "area", points: [[x, y], [x + width, y], [x + width, y + height], [x, y + height]] };
-    } else if (geometry.type === "obb") {
-      outline = { kind: "area", points: obbCorners(geometry) };
-    } else if (geometry.type === "polygon") {
-      outline = { kind: "area", points: geometry.points };
-    } else if (geometry.type === "mask") {
-      outline = { kind: "area", points: maskOutline(geometry) };
-    } else if (geometry.type === "polyline") {
-      outline = { kind: "path", points: geometry.points };
-    } else if (geometry.type === "keypoints") {
-      const [joints] = keypointLabels([{ id: candidate.id, label_class: candidate.labelClass, geometry }], classes);
-      outline = { kind: "joints", points: joints?.points ?? [], edges: joints?.edges ?? [] };
-    } else {
-      continue;
-    }
+    const outline = proposalOutline(candidate.id, candidate.labelClass, geometry, classes);
+    if (outline === null) continue;
     const declared = byName.get(candidate.labelClass);
     painted.push({
       id: candidate.id,

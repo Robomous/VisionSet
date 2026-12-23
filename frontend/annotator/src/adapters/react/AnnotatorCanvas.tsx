@@ -231,8 +231,8 @@ import { KeypointLayer } from "./KeypointLayer";
 import { createDecodedAssetImage, type DecodedAssetImage } from "./decodedAssetImage";
 import { useAnnotatorSnapshot } from "./hooks";
 import { digitFromCode, isComposing, isTextEntry } from "./keyboard";
-import { classColor, editedId, paintAnnotation, paintHighlightedVertex, paintProposals, paintSuggestions } from "./paint";
-import type { PaintedProposal, PaintedSuggestion } from "./paint";
+import { classColor, editedId, paintAnnotation, paintHighlightedVertex, paintPreviews, paintProposals, paintSuggestions } from "./paint";
+import type { PaintedProposal, PaintedSuggestion, PreviewShape } from "./paint";
 import { stageScreenSizes } from "./Shapes";
 import { ShapeTags } from "./ShapeTags";
 import { chipAt, tagPlan, type TagFacts } from "./tagFacts";
@@ -636,6 +636,11 @@ export interface AnnotatorCanvasProps {
   readonly proposals?: ProposalReviewState | null;
   readonly onToggleProposal?: (id: string) => void;
   /**
+   * Shapes the host shows over the picture without storing them — a propagated
+   * proposal under review. Boxes and masks only; never pressed, never in the document.
+   */
+  readonly previews?: readonly PreviewShape[] | null;
+  /**
    * The hand: while it is on, a **primary** drag pans instead of drawing.
    *
    * The host holds it for the reason it holds `suggestion` — the palette lights
@@ -735,6 +740,7 @@ export function AnnotatorCanvas({
   focusedSuggestion = null,
   proposals = null,
   onToggleProposal,
+  previews = null,
   panTool = false,
   preciseDeviceSeen = false,
   onPreciseDevice,
@@ -2149,6 +2155,10 @@ export function AnnotatorCanvas({
     () => (proposals === null ? EMPTY_PROPOSALS : paintProposals(proposals, schema.classes)),
     [proposals, schema],
   );
+  const paintedPreviews = useMemo(
+    () => (previews === null || previews.length === 0 ? EMPTY_PROPOSALS : paintPreviews(previews, schema.classes)),
+    [previews, schema],
+  );
   // Where every chip goes, decided once at the stepped zoom: the tag layer draws
   // it and the pane hit-tests it, so a chip is pressed exactly where it is shown.
   // Memoized over what the tag layer's `memo` was over, so a pointer-move — and a
@@ -2376,6 +2386,7 @@ export function AnnotatorCanvas({
               asset={asset}
               suggestions={painted}
               proposals={paintedProposals}
+              previews={paintedPreviews}
               highlightedVertex={highlightedVertex}
               {...(suggestion === null ? {} : { promptPoints: suggestion.points })}
             />

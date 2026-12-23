@@ -17,7 +17,7 @@
 
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, cn } from "@robomous/ui-core";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useEffect, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useEffect, useId, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { asApiError } from "../data/errors";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
@@ -27,7 +27,7 @@ import { Withheld } from "./Withheld";
 import { useBackgroundJob } from "../screens/queries";
 import type { SelectedSeed } from "./propagationModel";
 import { rangeFrom, runInFlight, type TrackRunSession } from "./trackRunModel";
-import type { TimelineAsset } from "./trackTimelineModel";
+import { frameNameIn, type TimelineAsset } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import {
   observationOf,
@@ -118,8 +118,9 @@ export interface TrackRegionProps {
 /** What the last track write came to, in words. Held above the frame, so a write that lands after a step is still said. */
 export type TrackOutcome = { readonly tone: "error" | "done"; readonly text: string };
 
-function frameWord(position: number, source: string | null = null): string {
-  return source === null ? `frame ${position}` : `frame ${position} in ${source}`;
+function frameWord(occurrence: FrameOccurrence, jobAssets: ReadonlyMap<string, TimelineAsset>, source: string | null = null): string {
+  const name = frameNameIn(occurrence.position, jobAssets.get(occurrence.asset_id)?.index);
+  return source === null ? name : `${name} in ${source}`;
 }
 
 export function TrackRegion(props: TrackRegionProps): JSX.Element {
@@ -133,6 +134,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   const { tracks, here, focused, focusedSequence, activeSequence, candidateServerId, candidateOn } = view;
   const label = (track: Track): string => sequenceTrackLabel(track, sequences);
   const sourceName = (sourceId: string): string | null => sourceNameIn(sequences, sourceId);
+  const regionId = useId();
 
   function failed(cause: unknown): void {
     setOutcome({ tone: "error", text: trackWriteRefusal(cause) });
@@ -150,6 +152,8 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   }
 
   const startReason = startWithheld({ withheld: props.observeWithheld, candidate, selectionCount: props.selectionCount, candidateOn, label, here, busy });
+  // Said under the head only for a standing reason: a write in flight would make the line flicker.
+  const startStanding = startWithheld({ withheld: props.observeWithheld, candidate, selectionCount: props.selectionCount, candidateOn, label, here, busy: false });
 
   function startAt(occurrence: FrameOccurrence): void {
     if (startReason !== null || candidate === null) return;
@@ -159,7 +163,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
       // once its component is gone. Both setters are the page's.
       start.mutateAsync({ occurrenceId: occurrence.id, annotationId }).then((track) => {
         onFocus({ trackId: track.id, position: occurrence.position, passed: 0 });
-        setOutcome({ tone: "done", text: `Started a track at ${frameWord(occurrence.position, sourceName(occurrence.source_id))}` });
+        setOutcome({ tone: "done", text: `Started a track at ${frameWord(occurrence, props.timelineAssets, sourceName(occurrence.source_id))}` });
       }, failed),
     );
   }
@@ -176,14 +180,21 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
         <PositionPicker
           positions={here}
           sourceName={sourceName}
+          jobAssets={props.timelineAssets}
           reason={startReason}
           testId="track-start"
           label="New track from the selected object"
           onPick={startAt}
           trigger={<Plus className="size-3.5" aria-hidden="true" />}
           iconOnly
+          describedBy={startStanding === null ? undefined : `${regionId}-start-why`}
         />
       </div>
+      {startStanding !== null && (
+        <p className="-mt-1 pr-2 pl-4 text-xs text-muted-foreground" id={`${regionId}-start-why`} data-testid="track-start-why">
+          New track: {startStanding}
+        </p>
+      )}
 
       {sequences.map((sequence) => (
         <SequenceTracks key={sequence.sourceId} region={props} sequence={sequence} />
@@ -205,7 +216,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
             withStored((annotationId) =>
               observe
                 .mutateAsync({ trackId: focused.id, occurrenceId: occurrence.id, annotationId })
-                .then(() => setOutcome({ tone: "done", text: `Added at ${frameWord(occurrence.position, focusedSequence.name)}` }), failed),
+                .then(() => setOutcome({ tone: "done", text: `Added at ${frameWord(occurrence, props.timelineAssets, focusedSequence.name)}` }), failed),
             )
           }
           onUnobserve={(occurrence) => {
@@ -216,7 +227,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
                 () =>
                   setOutcome({
                     tone: "done",
-                    text: `Removed from the track at ${frameWord(occurrence.position, focusedSequence.name)} — the object stays`,
+                    text: `Removed from the track at ${frameWord(occurrence, props.timelineAssets, focusedSequence.name)} — the object stays`,
                   }),
                 failed,
               );
@@ -445,7 +456,7 @@ function FocusedTrack({
         <StepButton step={steps.previous} way="earlier" name={name} onGo={go} />
         <span className="min-w-0 flex-1 truncate text-center text-xs tabular-nums" data-testid="track-where">
           {observedHere.length > 0
-            ? `On this frame at ${observedHere.map((one) => one.position).join(", ")}`
+            ? `On this frame at source ${observedHere.map((one) => one.position).join(", ")}`
             : "Not on this frame"}
         </span>
         <StepButton step={steps.next} way="later" name={name} onGo={go} />
@@ -457,6 +468,7 @@ function FocusedTrack({
         <PositionPicker
           positions={free}
           sourceName={() => sourceName}
+          jobAssets={timelineAssets}
           reason={addReason}
           testId="track-observe"
           label="Add the selected object"
@@ -468,7 +480,7 @@ function FocusedTrack({
             key={occurrence.id}
             occurrence={occurrence}
             reason={withheld ?? (busy ? "Working…" : null)}
-            text={observedHere.length > 1 ? `Remove at ${frameWord(occurrence.position, sourceName)}` : "Remove from track"}
+            text={observedHere.length > 1 ? `Remove at ${frameWord(occurrence, timelineAssets, sourceName)}` : "Remove from track"}
             onUnobserve={onUnobserve}
           />
         ))}
@@ -698,27 +710,33 @@ function addWithheld(
 function PositionPicker({
   positions,
   sourceName,
+  jobAssets,
   reason,
   testId,
   label,
   onPick,
   trigger,
   iconOnly = false,
+  describedBy,
 }: {
   readonly positions: readonly FrameOccurrence[];
   readonly sourceName: (sourceId: string) => string | null;
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
   readonly reason: string | null;
   readonly testId: string;
   readonly label: string;
   readonly onPick: (occurrence: FrameOccurrence) => void;
   readonly trigger: JSX.Element | string;
   readonly iconOnly?: boolean;
+  /** The visible reason the pick is withheld, for a screen reader on the control. */
+  readonly describedBy?: string | undefined;
 }): JSX.Element {
   const button = (
     <Button
       variant={iconOnly ? "ghost" : "outline"}
       size={iconOnly ? "icon-xs" : "xs"}
       aria-label={iconOnly ? label : undefined}
+      {...(describedBy === undefined ? {} : { "aria-describedby": describedBy })}
       data-testid={testId}
       onClick={() => {
         const [only] = positions;
@@ -741,7 +759,7 @@ function PositionPicker({
       <DropdownMenuContent align="end" data-testid={`${testId}-positions`}>
         {positions.map((occurrence) => (
           <DropdownMenuItem key={occurrence.id} data-testid={`${testId}-at-${occurrence.id}`} onSelect={() => onPick(occurrence)}>
-            At {frameWord(occurrence.position, sourceName(occurrence.source_id))}
+            At {frameWord(occurrence, jobAssets, sourceName(occurrence.source_id))}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

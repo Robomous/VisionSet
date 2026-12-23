@@ -219,7 +219,7 @@ import type { AttributesHandle } from "./AttributesForm";
 import { FrameDock } from "./FrameDock";
 import { DepthLegend, DepthMenu, useDepthDisplay } from "./DepthDisplay";
 import { DEFAULT_DEPTH_VIEW, type DepthView } from "./depthView";
-import { DOCK_RESERVE_PX } from "./frameDockLayout";
+import { DOCK_RESERVE_PX, popoverBottomReserve, popoverFit } from "./frameDockLayout";
 import { FrameInfo } from "./FrameInfo";
 import { FrameTags } from "./FrameTags";
 import { JobReview } from "./JobReview";
@@ -240,7 +240,9 @@ import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import { historyHold, PropagationHistoryContext, usePropagationHistory } from "./propagationHistory";
 import { AcceptHistoryNotice, AcceptHoldBanner, acceptHostAction, useAcceptHistoryKeys } from "./acceptHistoryWiring";
 import { HistoryIsland } from "./historyIsland";
-import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
+import { usePropagationPreviewShapes } from "./SequencePropagation";
+import { rowsLetGo } from "./propagationModel";
+import { adjacentTrack, frameNameIn, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
@@ -838,6 +840,15 @@ function JobScreen({
   const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
   // A tracking run, its answer and the reviewer's choices outlive a step for the track focus's reason.
   const [trackRun, setTrackRun] = useState<TrackRunSession>(IDLE_TRACK_RUN);
+  // A row pointed at or focused survives a step to its frame, and is let go when the Tracks popover closes.
+  const tracksOpen = popover?.kind === "tracks";
+  useEffect(() => {
+    if (tracksOpen) return;
+    setTrackRun((now) => {
+      const propagation = rowsLetGo(now.propagation);
+      return propagation === now.propagation ? now : { ...now, propagation };
+    });
+  }, [tracksOpen]);
   const [trackArrival, setTrackArrival] = useState<TrackArrival | null>(null);
   // The review queue's session, here for the clipboard's reason: the gallery's
   // filter, the next-frame keys and the accept marks must outlive the remount.
@@ -1393,6 +1404,7 @@ function Workspace({
     onRecorded: (recorded) => setSavedRecords((known) => new Map([...known, ...recorded])),
     onClaimed: claimed,
   });
+  const propagationPreviewShapes = usePropagationPreviewShapes(jobId, asset.id, trackRun.propagation);
   const maskKeys = masks?.bindings;
   const poseKeys = poses?.bindings;
   const reviewKeys = proposalReview.bindings;
@@ -2425,6 +2437,18 @@ function Workspace({
     },
     [commit],
   );
+  /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
+  const timelineAssets = useMemo(
+    () =>
+      timelineAssetsOf(assets, (index) => {
+        const one = assets[index]!;
+        return declares(one, ASSET_ACTION.annotate)
+          ? null
+          : (REFUSAL_PROSE[withheldCode(one, ASSET_ACTION.annotate) ?? ""] ??
+              `${PROGRESS_LABEL[one.progress ?? "unannotated"] ?? one.progress ?? "unannotated"}, not writable here`);
+      }),
+    [assets],
+  );
   const quietRef = useRef(false);
   const propagationHistory = usePropagationHistory({
     jobId,
@@ -2435,6 +2459,7 @@ function Workspace({
     saveThen: attempt,
     forget: (ids) => frameSession.forget(ids, quietRef.current),
     scope: historyScope,
+    jobAssets: timelineAssets,
   });
 
   /**
@@ -2562,6 +2587,13 @@ function Workspace({
     window.addEventListener("keydown", close, true);
     return () => window.removeEventListener("keydown", close, true);
   }, [popoverOpen, setPopover]);
+  // The dock moves with the window, so the room left under it is read again on a resize.
+  useEffect(() => {
+    if (!popoverOpen) return;
+    const refit = (): void => setPopover((was) => (was === null ? null : { ...was, bottom: dockReserve(was.left, RAIL_POPOVER_WIDTH[was.kind]) }));
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  }, [popoverOpen, setPopover]);
   /** From the rail's button and the `T` key beside the rail; from the stage's chip row, under that row. */
   function toggleTags(row?: HTMLElement): void {
     setPopover((was) => (was?.kind === "tags" ? null : railPopoverAt("tags", row)));
@@ -2663,18 +2695,6 @@ function Workspace({
     });
   }, [refetchOccurrences, refetchTracksOf, trackReads.bySource]);
   const regionFailure = occurrences.error ?? sourceNames.error;
-  /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
-  const timelineAssets = useMemo(
-    () =>
-      timelineAssetsOf(assets, (index) => {
-        const one = assets[index]!;
-        return declares(one, ASSET_ACTION.annotate)
-          ? null
-          : (REFUSAL_PROSE[withheldCode(one, ASSET_ACTION.annotate) ?? ""] ??
-              `${PROGRESS_LABEL[one.progress ?? "unannotated"] ?? one.progress ?? "unannotated"}, not writable here`);
-      }),
-    [assets],
-  );
   const followed = trackFocus === null ? undefined : readTracks.find((one) => one.id === trackFocus.trackId);
   const followedOccurrences = useSourceOccurrences(followed?.source_id ?? null);
 
@@ -2728,7 +2748,7 @@ function Workspace({
       const on = observationOf(readTracks, frame.minted.get(annotation.id) ?? annotation.id);
       if (on === null) continue;
       marks.set(annotation.id, {
-        label: `${sequenceTrackLabel(on.track, trackSequences)} at frame ${on.observation.position}`,
+        label: `${sequenceTrackLabel(on.track, trackSequences)} at ${frameNameIn(on.observation.position, timelineAssets.get(on.observation.asset_id)?.index)}`,
         onShow: () => {
           onTrackFocus({ trackId: on.track.id, position: on.observation.position, passed: 0 });
           onTrackArrival({ assetId: asset.id });
@@ -2737,7 +2757,7 @@ function Workspace({
       });
     }
     return marks;
-  }, [trackSequences, readTracks, snapshot.document, scanDocument, frame.minted, onTrackFocus, onTrackArrival, asset.id, openTracks]);
+  }, [trackSequences, readTracks, snapshot.document, scanDocument, frame.minted, onTrackFocus, onTrackArrival, asset.id, openTracks, timelineAssets]);
   /**
    * The class a track keeps each drawn object to. The tracks read of each
    * source the frame sits in are the fresher word on their own tracks — a
@@ -3732,6 +3752,7 @@ function Workspace({
                   focusedSuggestion={reviewing ? focusIndex : null}
                   proposals={proposalReview.state}
                   onToggleProposal={proposalReview.toggle}
+                  previews={propagationPreviewShapes}
                   // Autosave waits for a gesture to end — see `busy`.
                   onGestureChange={setGesturing}
                   // The halo and the busy cursor. Keyed to `diverting` for the same
@@ -4180,8 +4201,10 @@ function Workspace({
             className={cn(
               "fixed z-40 m-0 max-w-none overflow-y-auto rounded-xl border border-border bg-popover px-0 py-3 text-popover-foreground shadow-[0_4px_12px_-2px_rgb(0_0_0/0.05),0_16px_32px_-8px_rgb(0_0_0/0.1)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 motion-safe:ease-out",
               popover.origin === "bar" ? "origin-top-right" : "origin-top-left",
+              // The propagation review's action bar is sticky at the bottom; a row focused under it scrolls clear.
+              popover.kind === "tracks" && "scroll-pb-16",
             )}
-            style={{ top: popover.top, left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind], maxHeight: `calc(100vh - ${popover.top + 16}px)` }}
+            style={{ ...popoverFit(popover.top, popover.bottom, window.innerHeight), left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind] }}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.stopPropagation();
@@ -4221,6 +4244,8 @@ interface RailPopover {
   readonly origin: "rail" | "bar" | "stage";
   readonly top: number;
   readonly left: number;
+  /** The window's bottom it keeps clear: the frame dock's band where the dock sits under it. */
+  readonly bottom: number;
 }
 
 // Tracks carries the timeline and the propagation form, which read better with the room; the editor targets tablets and larger.
@@ -4233,6 +4258,16 @@ const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags
  * edge on the button's. From the stage's tag chips it opens under that row instead.
  */
 function railPopoverAt(kind: RailPopover["kind"], under?: HTMLElement): RailPopover {
+  const placed = railPopoverPlace(kind, under);
+  return { ...placed, bottom: dockReserve(placed.left, RAIL_POPOVER_WIDTH[kind]) };
+}
+
+function dockReserve(left: number, width: number): number {
+  const dock = document.querySelector<HTMLElement>('[data-testid="frame-dock"]')?.getBoundingClientRect();
+  return popoverBottomReserve(dock === undefined || dock.height === 0 ? null : dock, left, width, window.innerHeight);
+}
+
+function railPopoverPlace(kind: RailPopover["kind"], under?: HTMLElement): Omit<RailPopover, "bottom"> {
   if (under !== undefined) {
     // Under the stage's chip row, its left edge on the row's — kept inside the window.
     const rect = under.getBoundingClientRect();
