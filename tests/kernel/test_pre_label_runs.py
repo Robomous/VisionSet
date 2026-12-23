@@ -499,15 +499,16 @@ def _settled_run(
     job_id: UUID,
     state: BackgroundJobState,
     fingerprint: PreLabelFingerprint | None,
+    **result: object,
 ) -> BackgroundJob:
     row = enqueue_run(workspace, uuid4(), job_id)
     workspace.job_queue.claim("w", job_id=row.id)
-    result = {} if fingerprint is None else {"fingerprint": fingerprint.to_json()}
+    stored = {} if fingerprint is None else {"fingerprint": fingerprint.to_json()}
     workspace.job_queue.finish(
         row.id,
         BackgroundJobOutcome(
             state=state,
-            result=result,  # type: ignore[arg-type]
+            result={**stored, **result},  # type: ignore[arg-type]
             error=None if state is BackgroundJobState.SUCCEEDED else "stopped",
         ),
         worker="w",
@@ -575,6 +576,25 @@ def test_a_windowed_success_only_resolves_an_interrupted_run_with_equal_inputs(
     assert jobs.interrupted_pre_label_run(job_id) == (stopped.id, first)
     _settled_run(workspace, job_id, BackgroundJobState.SUCCEEDED, first)
     assert jobs.interrupted_pre_label_run(job_id) is None
+
+
+def test_a_run_without_a_receipt_that_only_removed_labels_is_not_passed_over(
+    workspace: WorkspaceService,
+) -> None:
+    """Rows settled before the receipt existed: written 0 alone does not mean nothing
+    changed, a replacing run may have removed labels."""
+    jobs, job_id = JobService(workspace), uuid4()
+    fingerprint = _fingerprint(replace_model_labels=True)
+    stopped = _settled_run(
+        workspace,
+        job_id,
+        BackgroundJobState.CANCELLED,
+        fingerprint,
+        annotations_written=0,
+        annotations_replaced=2,
+    )
+
+    assert jobs.interrupted_pre_label_run(job_id) == (stopped.id, fingerprint)
 
 
 def test_a_windowed_success_never_hides_a_whole_job_run(

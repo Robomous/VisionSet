@@ -34,6 +34,7 @@ from visionset.kernel.domain import (
     PreLabelRange,
     RunFence,
 )
+from visionset.kernel.domain.pre_label_resume import PRE_LABEL_WRITES_KEY
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import ConstraintViolated, JobNotFound, PreLabelInputsStale
 from visionset.kernel.services import JobService
@@ -355,6 +356,57 @@ def test_cancellation_after_an_empty_prediction_allows_new_inputs(world: Fixture
     assert report.items[0].outcome is not None
     assert report.items[0].outcome.annotations_written == 0
     assert JobService(world.workspace).interrupted_pre_label_run(world.job_id) is None
+
+
+def test_a_cancelled_replacing_run_that_only_removed_labels_still_holds_the_range(
+    world: Fixture,
+) -> None:
+    """Written 0 with replaced > 0 is still a change: the range must not look untouched."""
+    enqueue(world)
+    runner_of(world).drain()
+    assert [len(ids) for ids in label_ids(world).values()] == [1] * ASSETS
+
+    world.pool.regions = ()
+    stopped: list[bool] = []
+    the_nth_forward_pass(world, 1, lambda: stopped.append(True))
+    launch = prepare_job_launch(
+        world.workspace,
+        world.job_id,
+        PreLabelParameters(world.connection.id, replace_model_labels=True),
+        pool=world.pool,
+    )
+    report = run_launch(world.workspace, launch, should_stop=lambda: bool(stopped), pool=world.pool)
+    assert report.items[0].status.value == "cancelled"
+    assert report.items[0].outcome is not None
+    assert report.items[0].outcome.annotations_written == 0
+    assert report.items[0].outcome.annotations_replaced == 1
+    assert [len(ids) for ids in label_ids(world).values()] == [0, 1, 1, 1]
+    assert JobService(world.workspace).interrupted_pre_label_run(world.job_id) is not None
+
+
+def test_a_crash_after_removing_labels_still_holds_the_range(world: Fixture) -> None:
+    """The receipt must say a deletion-only run wrote, or a crash looks like no work."""
+    enqueue(world)
+    runner_of(world).drain()
+    assert [len(ids) for ids in label_ids(world).values()] == [1] * ASSETS
+
+    world.pool.regions = ()
+    queued = enqueue(world, replace=True)
+    world.workspace.job_queue.claim("a-process-that-is-gone")
+    stops = iter([False, True])
+    pre_label(
+        world.workspace,
+        job_id=world.job_id,
+        connection_id=world.connection.id,
+        replace_model_labels=True,
+        should_stop=lambda: next(stops),
+        pool=world.pool,
+        fence=RunFence(job_id=queued.id, worker="a-process-that-is-gone"),
+    )
+    assert settled(world, queued).state is BackgroundJobState.RUNNING
+    assert [len(ids) for ids in label_ids(world).values()] == [0, 1, 1, 1]
+    # The receipt is what a crash leaves behind: a removal-only write must set it.
+    assert settled(world, queued).result.get(PRE_LABEL_WRITES_KEY) is True
 
 
 def test_a_crash_before_any_write_does_not_hold_the_job_to_its_inputs(world: Fixture) -> None:
