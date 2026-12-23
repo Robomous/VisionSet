@@ -16,18 +16,19 @@ const TYPES = {
   ".bin": "application/octet-stream",
 };
 
+const PAGES = { "/": path.join(here, "page.html"), "/page.mjs": path.join(here, "page.mjs") };
+
 const within = (root, relative) => {
   const target = path.resolve(root, `.${path.posix.normalize(`/${relative}`)}`);
   return target.startsWith(root + path.sep) ? target : null;
 };
 
-export const startServer = ({ mounts, dumpDir, manifest }) =>
+export const startServer = ({ mounts, dumpDir, manifest, pages = PAGES }) =>
   new Promise((resolve) => {
     const roots = {
       ort: path.resolve(mounts.ort),
       graphs: path.resolve(mounts.graphs),
       ref: mounts.ref ? path.resolve(mounts.ref) : null,
-      page: here,
     };
     const server = createServer(async (req, res) => {
       res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
@@ -53,8 +54,7 @@ export const startServer = ({ mounts, dumpDir, manifest }) =>
           return send(200, JSON.stringify(manifest));
         }
         let file = null;
-        if (url.pathname === "/") file = path.join(here, "page.html");
-        else if (url.pathname === "/page.mjs") file = path.join(here, "page.mjs");
+        if (Object.hasOwn(pages, url.pathname)) file = pages[url.pathname];
         else {
           for (const name of ["ort", "graphs", "ref"]) {
             const prefix = `/${name}/`;
