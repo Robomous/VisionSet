@@ -451,10 +451,10 @@ function CountedAnswer({
       data-testid="analytics-empty"
       title="Nothing counted."
       description={
-        filtered
-          ? "Nothing in this version matches these filters."
-          : result.reason !== null
-            ? reasonProse(result.reason)
+        result.reason !== null
+          ? reasonProse(result.reason)
+          : filtered
+            ? "Nothing in this version matches these filters."
             : (emptyProse(result) ?? "Nothing in this version carries what this measures.")
       }
       {...(filtered
