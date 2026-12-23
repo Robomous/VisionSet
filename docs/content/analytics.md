@@ -35,6 +35,7 @@ visionset analytics query --project road-signs --metric image_quality_distributi
 visionset analytics query --project road-signs --metric embedding_score_distribution --group-by uniqueness --model curated
 visionset analytics compare --project road-signs --metric class_counts --baseline-release v1
 visionset analytics occurrences TOKEN --limit 20 --offset 20
+visionset analytics correct TOKEN --name "fix small signs" --dry-run
 ```
 
 Without `--json`, `query` prints the status, evidence revision, unit, denominator, coverage and the
@@ -43,8 +44,8 @@ counted and the next cursor. An unavailable
 metric prints its reason and exits 0. `analytics metrics` also takes `--release`, and
 `list_analytics_metrics` a `tag`; REST has no catalogue route for a release.
 
-The MCP tools are `list_analytics_metrics`, `query_analytics`, `compare_analytics` and
-`list_selection_occurrences`.
+The MCP tools are `list_analytics_metrics`, `query_analytics`, `compare_analytics`,
+`list_selection_occurrences`, `get_selection_correction_plan` and `create_selection_corrections`.
 A refusal is the usual `{"error": {"code", "message", "retry_with", "hint"}}` result with
 `isError` false.
 
@@ -513,6 +514,9 @@ names is trusted on resolve within the project its scope belongs to.
 Resolving it lists `asset_id` and `occurrence_id` pairs ordered by asset then occurrence. An asset
 seen at two positions of a clip appears once per occurrence, and an asset outside any clip appears
 once with `occurrence_id` null.
+
+A token can also be [sent to correction](batches.md#correcting-an-analytics-selection): the one
+thing done with a selection that writes, and it creates draft batches only.
 
 | Refusal | When |
 | --- | --- |

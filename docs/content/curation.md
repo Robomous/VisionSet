@@ -7,6 +7,8 @@ computation takes. It belongs to one project and holds immutable, numbered revis
 A view only reads. Saving, running, freezing or reviewing one never writes a label, an asset's
 progress, a batch, a job, a dataset or a release. The decision record is
 [A saved view records its evidence and never recomputes](architecture/decisions/a-saved-view-records-its-evidence-and-never-recomputes.md).
+To change the labels behind an analytics selection, send its token to correction
+([batches.md](batches.md#correcting-an-analytics-selection)); a saved view itself is not accepted there.
 
 ## The spec
 

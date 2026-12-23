@@ -289,6 +289,50 @@ asset seeded `annotated` can be completed with no edits at all**. That is the in
 a correction is opt-in per asset, and the alternative is making somebody re-declare work
 nobody disputed.
 
+### Correcting an analytics selection
+
+A [selection token](analytics.md#evidence-revisions-and-selection-tokens) names assets of a dataset or a release, which may
+come from several batches. `CorrectionService` sends it to correction as **one draft per original
+batch**: the batch whose promotion last put the asset in the dataset, the one
+`promoted_by_batch_id` shows. Each draft carries that batch in `parent_batch_id` and is an ordinary
+correction from there on.
+
+```python
+corrections = CorrectionService(workspace)
+plan = corrections.plan(token, "fix small signs")  # writes nothing
+if plan.can_create:
+    created = corrections.create(token, "fix small signs")
+```
+
+| Surface | Plan | Create |
+| --- | --- | --- |
+| REST | `GET /analytics/selections/{token}/correction-plan?name=N` | `POST /analytics/selections/{token}/corrections` with `name`, 201 |
+| CLI | `analytics correct TOKEN --name N --dry-run` | `analytics correct TOKEN --name N` |
+| MCP | `get_selection_correction_plan` | `create_selection_corrections` |
+
+The plan carries `can_create`, `asset_count` (the whole selection), `batches` (`parent_batch_id`,
+`parent_name`, the final `name` and `asset_count` of each) and `left_out` (`reason` and
+`asset_count`). Every selected asset is in one batch or under one reason, the first that applies:
+
+| `reason` | The asset |
+| --- | --- |
+| `not_in_dataset` | is no longer in the dataset, which a selection over a release can hold |
+| `no_original_batch` | has no recorded promotion by a batch |
+| `in_open_batch` | is already in a batch of the project that is not `completed`; correct it there |
+
+- An asset seen at several frame occurrences counts once.
+- One resulting batch takes the name as given. Several get ` - ` and their parent's name appended,
+  cut to the 255-character limit and numbered where two would still be equal.
+- Creating judges all of this again under the store's write lock and writes every batch or none, so
+  two overlapping sends cannot both take an asset. It answers the created `batches` and `left_out`.
+- When every asset is left out, `can_create` is false and creating is refused with 409
+  `NOTHING_TO_CORRECT`. Sending the same selection twice ends there.
+- A stale or altered token is refused as it is [everywhere else](analytics.md#evidence-revisions-and-selection-tokens). No
+  release is written.
+
+The decision record is
+[A selection is corrected per original batch](architecture/decisions/a-selection-is-corrected-per-original-batch.md).
+
 ### What the trunk projects: one set per asset, never one per round
 
 Promotion moves **membership** and nothing else, and the replacement semantics fall out of
