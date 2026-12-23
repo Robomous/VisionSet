@@ -23,12 +23,12 @@ export interface SavedViewToolsProps {
 export function SavedViewTools({ projectId, scope, title, state, result, onSaved, onBrowse }: SavedViewToolsProps): JSX.Element {
   const [saving, setSaving] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const mapped = state.map !== null;
+  const withheld = state.map !== null ? "The map cannot be saved as a view." : state.compare !== null ? "A comparison cannot be saved as a view." : null;
   return (
     <>
-      {mapped && (
+      {withheld !== null && (
         <span id="save-view-withheld" className="mx-1 text-xs text-muted-foreground" data-testid="save-view-withheld">
-          The map cannot be saved as a view.
+          {withheld}
         </span>
       )}
       <BandTip label="Save view">
@@ -37,8 +37,8 @@ export function SavedViewTools({ projectId, scope, title, state, result, onSaved
           label="Save view"
           icon={BookmarkPlus}
           data-testid="save-view"
-          disabled={mapped || scope === undefined}
-          aria-describedby={mapped ? "save-view-withheld" : undefined}
+          disabled={withheld !== null || scope === undefined}
+          aria-describedby={withheld !== null ? "save-view-withheld" : undefined}
           onClick={() => setSaving(true)}
         />
       </BandTip>

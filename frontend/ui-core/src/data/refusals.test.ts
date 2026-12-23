@@ -48,6 +48,15 @@ describe("refusalProse — RELEASE_HAS_DELETED_LABELS", () => {
   });
 });
 
+describe("refusalProse — ANALYTICS_COMPARISON_REFUSED", () => {
+  it("says why the sides do not compare and what to choose, not the server message", () => {
+    const prose = refusalProse(new ApiError({ code: "ANALYTICS_COMPARISON_REFUSED", message: "server wording" }));
+    expect(prose).toMatch(/different projects/);
+    expect(prose).toMatch(/choose two/i);
+    expect(prose).not.toContain("server wording");
+  });
+});
+
 describe("refusalProse — CALIBRATION_IN_USE", () => {
   it("returns the fixed sentence, not the server message", () => {
     const prose = refusalProse(new ApiError({ code: "CALIBRATION_IN_USE", message: "server wording" }));

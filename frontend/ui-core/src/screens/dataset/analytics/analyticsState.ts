@@ -58,6 +58,29 @@ export interface OpenedView {
   readonly model: { readonly model_id: string; readonly revision: string; readonly preprocessing_hash: string } | null;
 }
 
+/** A bar of the open version kept to compare: its token still names its assets once the measure moves on. */
+export interface KeptBar {
+  readonly token: string;
+  /** The bar and what was measured when it was kept. */
+  readonly label: string;
+  /** The version it was kept in. */
+  readonly title: string;
+}
+
+/** One side of a comparison: a whole version by its id, or a kept bar by its token. */
+export interface CompareSide {
+  readonly kind: "version" | "kept";
+  readonly id: string;
+}
+
+export type SideRole = "baseline" | "proposed";
+
+export type Comparison = Readonly<Record<SideRole, CompareSide>>;
+
+export function sameSide(a: CompareSide, b: CompareSide): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
+
 export interface AnalyticsViewState {
   readonly metric: AnalyticsMetric;
   readonly map: EmbeddingMapState | null;
@@ -66,6 +89,9 @@ export interface AnalyticsViewState {
   readonly bucket: SelectedBucket | null;
   readonly picked: OccurrenceRef | null;
   readonly saved: OpenedView | null;
+  /** The two sides being compared, in place of the open version's own answer. */
+  readonly compare: Comparison | null;
+  readonly kept: readonly KeptBar[];
 }
 
 export type AnalyticsAction =
@@ -82,6 +108,12 @@ export type AnalyticsAction =
   /** The saved view's bar: found in the answer, or null once the whole answer lacks it. */
   | { readonly type: "sought"; readonly bucket: SelectedBucket | null }
   | { readonly type: "pick"; readonly occurrence: OccurrenceRef | null }
+  | { readonly type: "compare"; readonly sides: Comparison; readonly keep: KeptBar | null }
+  | { readonly type: "side"; readonly role: SideRole; readonly side: CompareSide }
+  | { readonly type: "swapSides" }
+  /** Drops every kept bar, and compares `sides` instead or nothing. */
+  | { readonly type: "forgetKept"; readonly sides: Comparison | null }
+  | { readonly type: "endCompare" }
   | { readonly type: "reset" };
 
 export const NO_FILTERS: AnalyticsFilters = { labelClass: null, geometry: null, split: null };
@@ -94,6 +126,8 @@ export const INITIAL_ANALYTICS: AnalyticsViewState = {
   bucket: null,
   picked: null,
   saved: null,
+  compare: null,
+  kept: [],
 };
 
 /** The occurrence's identity, as a string a list can key by. */
@@ -121,7 +155,7 @@ export function analyticsReducer(state: AnalyticsViewState, action: AnalyticsAct
     case "metric":
       return action.metric === state.metric && state.map === null ? state : { ...state, metric: action.metric, map: null, groupBy: null, ...UNSELECTED };
     case "map":
-      return action.kind === state.map?.kind ? state : { ...state, map: { kind: action.kind, drawn: null, redrawn: false, points: [] }, ...UNSELECTED };
+      return action.kind === state.map?.kind ? state : { ...state, map: { kind: action.kind, drawn: null, redrawn: false, points: [] }, compare: null, ...UNSELECTED };
     case "drawn":
       if (state.map === null || state.map.drawn === action.drawing) return state;
       return state.map.drawn === null
@@ -144,8 +178,24 @@ export function analyticsReducer(state: AnalyticsViewState, action: AnalyticsAct
       return state.saved?.step !== "seeking" ? state : { ...state, bucket: action.bucket, saved: { ...state.saved, step: action.bucket === null ? "gone" : "shown" } };
     case "pick":
       return { ...state, picked: sameOccurrence(action.occurrence, state.picked) ? null : action.occurrence };
+    case "compare": {
+      const { sides, keep } = action;
+      const kept = keep === null || state.kept.some((one) => one.token === keep.token) ? state.kept : [...state.kept, keep];
+      return { ...state, map: null, compare: sides, kept, ...UNSELECTED };
+    }
+    case "side": {
+      if (state.compare === null) return state;
+      const next = { ...state.compare, [action.role]: action.side };
+      return sameSide(next.baseline, next.proposed) ? state : { ...state, compare: next, ...UNSELECTED };
+    }
+    case "swapSides":
+      return state.compare === null ? state : { ...state, compare: { baseline: state.compare.proposed, proposed: state.compare.baseline }, ...UNSELECTED };
+    case "forgetKept":
+      return { ...state, compare: action.sides, kept: [], ...UNSELECTED };
+    case "endCompare":
+      return { ...state, compare: null, ...UNSELECTED };
     case "reset":
-      return { ...INITIAL_ANALYTICS, metric: state.metric, groupBy: state.groupBy, map: state.map === null ? null : { ...state.map, points: [] } };
+      return { ...INITIAL_ANALYTICS, compare: state.compare, kept: state.kept, metric: state.metric, groupBy: state.groupBy, map: state.map === null ? null : { ...state.map, points: [] } };
   }
 }
 
@@ -176,7 +226,8 @@ export const BUCKET_LIMIT = 200;
 /** Bins a histogram is asked for, and the cells on each side of the spatial grid. */
 export const BINS = 20;
 
-export function queryBody(state: AnalyticsViewState): AnalyticsQueryBody {
+/** What is measured and how, whether over one scope or two sides. */
+export function measureBody(state: AnalyticsViewState): Omit<AnalyticsQueryBody, "limit" | "cursor"> {
   const { labelClass, geometry, split } = state.filters;
   return {
     metric: state.metric,
@@ -187,10 +238,12 @@ export function queryBody(state: AnalyticsViewState): AnalyticsQueryBody {
     },
     group_by: state.groupBy,
     bins: BINS,
-    limit: BUCKET_LIMIT,
-    cursor: null,
     mode: "read",
     embedding_model: null,
     ...KNOBS[state.metric],
   };
+}
+
+export function queryBody(state: AnalyticsViewState): AnalyticsQueryBody {
+  return { ...measureBody(state), limit: BUCKET_LIMIT, cursor: null };
 }

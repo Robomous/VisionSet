@@ -328,6 +328,10 @@ instead, so the Overview never loses its way to it.
   yet — add a batch to the dataset first*, or *This release holds no assets to measure*), and
   while the working copy's count is loading nothing is withheld. A project with no images never
   reaches it, because its Dataset tab is withheld first.
+- **A comparison is a mode of that view, not a place.** *Compare*, in the Analytics band, puts two
+  [sides](../analytics.md#comparing-in-the-browser) where the open version's own answer was, and
+  *Stop comparing* brings that answer back. The sides are the view's own state: opening another
+  version ends the comparison, and the address does not change.
 - **A saved view is not a place either.** *Saved views*, in the Analytics band, opens the
   project's [curation views](../curation.md#in-the-browser) in a sheet over the page; which one is
   open is the sheet's own state. *Open in Analytics* opens the version the view was saved for and

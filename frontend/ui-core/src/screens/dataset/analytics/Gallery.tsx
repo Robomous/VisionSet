@@ -28,15 +28,28 @@ export interface GalleryHost {
   readonly onOpenBatch: ((batchId: string) => void) | undefined;
 }
 
+const NOTHING_TO_CORRECT = "Nothing measured to correct.";
+
+/** Why what is shown cannot be sent to correction; null when it can. */
+function correctionWithheld(comparing: boolean, { isPending, isPlaceholderData }: ReturnType<typeof useAnalyticsQuery>, token: string | null): string | null {
+  if (comparing) return "A comparison cannot be sent to correction.";
+  // Until the question asked now is answered, what is on screen is the last one's.
+  if (isPending || isPlaceholderData) return "Still measuring.";
+  return token === null ? NOTHING_TO_CORRECT : null;
+}
+
 /** The gallery of a measured answer, read a page at a time from its selection tokens. */
 export function Gallery({
   result,
   query,
+  comparing,
   onMeasureAgain,
   ...host
 }: GalleryHost & {
   readonly result: AnalyticsResult | undefined;
   readonly query: ReturnType<typeof useAnalyticsQuery>;
+  /** The answer is one side of a comparison, which only reads. */
+  readonly comparing: boolean;
   readonly onMeasureAgain: () => void;
 }): JSX.Element {
   const { projectId, state, dispatch } = host;
@@ -44,24 +57,17 @@ export function Gallery({
   const [paging, setPaging] = useState({ token, offset: 0 });
   const offset = paging.token === token ? paging.offset : 0;
   const page = useSelectionOccurrences(token, GALLERY_PAGE, offset);
-  const title = state.bucket?.label ?? "Everything counted";
+  const title = state.bucket?.label ?? (comparing ? "Everything counted, proposed" : "Everything counted");
 
   const total = page.data?.total ?? 0;
   const counted = token !== null && page.data !== undefined && !page.isError;
 
-  // Until the question asked now is answered, what is on screen is the last one's.
-  const measuring = query.isPending || query.isPlaceholderData;
+  const withheld = correctionWithheld(comparing, query, token);
   const action = (
     <CorrectSelection
       projectId={projectId}
       datasetId={host.datasetId}
-      selection={
-        measuring
-          ? { withheld: "Still measuring." }
-          : token === null
-            ? { withheld: "Nothing measured to correct." }
-            : { token, title, about: state.bucket?.label ?? metricLabel(state.metric) }
-      }
+      selection={token === null || withheld !== null ? { withheld: withheld ?? NOTHING_TO_CORRECT } : { token, title, about: state.bucket?.label ?? metricLabel(state.metric) }}
       onMeasureAgain={onMeasureAgain}
       onOpenBatch={host.onOpenBatch}
     />
