@@ -1,6 +1,8 @@
 import type { ExecutionProvider } from "./capabilities.js";
 import type { InferenceRuntimeErrorCode } from "./errors.js";
 import type { EmbeddingKey, PointPrompt } from "./models/promptable.js";
+import type { Sam21Graphs } from "./models/sam21.js";
+import type { SequenceObjectResult, SequenceRequest, SequenceSeed } from "./models/sequence.js";
 
 /**
  * Correlates one worker request with its one reply, and nothing else.
@@ -96,6 +98,31 @@ export type ToWorker =
       readonly generation: number;
       readonly prompt: PointPrompt;
     }
+  | { readonly kind: "sequence-load"; readonly id: OperationId; readonly graphs: Sam21Graphs }
+  | {
+      readonly kind: "sequence-open";
+      readonly id: OperationId;
+      readonly sessionId: string;
+      readonly request: SequenceRequest;
+    }
+  | {
+      readonly kind: "sequence-seeds";
+      readonly id: OperationId;
+      readonly sessionId: string;
+      readonly seeds: readonly SequenceSeed[];
+    }
+  | {
+      // One frame per operation, so a cancellation never has a whole clip to wait for and
+      // progress needs no unsolicited message.
+      readonly kind: "sequence-step";
+      readonly id: OperationId;
+      readonly sessionId: string;
+      readonly step: number;
+      readonly width: number;
+      readonly height: number;
+      readonly rgb: Uint8Array;
+    }
+  | { readonly kind: "sequence-close"; readonly id: OperationId; readonly sessionId: string }
   | { readonly kind: "cancel"; readonly id: OperationId }
   | { readonly kind: "shutdown"; readonly id: OperationId };
 
@@ -135,7 +162,19 @@ export type FromWorker =
       readonly height: number;
       readonly mask: Uint8Array;
       readonly confidence: number;
-    };
+    }
+  | { readonly kind: "sequence-loaded"; readonly id: OperationId }
+  | { readonly kind: "sequence-opened"; readonly id: OperationId }
+  | { readonly kind: "sequence-seeded"; readonly id: OperationId }
+  | {
+      readonly kind: "sequence-frame";
+      readonly id: OperationId;
+      readonly frame: number;
+      readonly completed: number;
+      readonly total: number;
+      readonly objects: readonly SequenceObjectResult[];
+    }
+  | { readonly kind: "sequence-closed"; readonly id: OperationId };
 
 /** The replies that carry an answer rather than a failure. */
 export type WorkerSuccess = Exclude<FromWorker, { kind: "error" }>;

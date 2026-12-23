@@ -37,6 +37,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [The inference worker is persistent](the-inference-worker-is-persistent.md) | One worker outlives every operation, so routing, cancellation and disposal become the runtime's own obligations - and its operation ids are not the editor's suggestion serial. |
 | [The image embedding stays in the worker](the-image-embedding-stays-in-the-worker.md) | An encoded image never crosses the worker boundary, in either direction, and the worker holds exactly one at a time. |
+| [The sequence memory stays in the worker](the-sequence-memory-stays-in-the-worker.md) | What a browser sequence session remembers of each object never crosses to the page; a runtime holds one session, keeps only what a remaining step can use, and a superseded run hands nothing on. |
 
 ## Running a model on this machine
 

@@ -1,8 +1,10 @@
 # SAM 2.1 Hiera-Tiny exporter
 
 Exports `facebookresearch/sam2`'s Hiera-Tiny checkpoint to five ONNX graphs that together track
-one object through a clip, and checks them against upstream. It is a build-time tool: nothing in
-VisionSet loads these graphs, no weights are committed, and nothing is published.
+one object through a clip, and checks them against upstream. It is a build-time tool: no
+weights are committed and nothing is published.
+[A sequence session](../../../docs/content/architecture/frontend/browser-inference.md#sequence-sessions)
+can load these graphs, and the app does not use one.
 
 ```bash
 uv sync --locked --group browser-models

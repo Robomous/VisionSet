@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isInferenceRuntimeError } from "../errors.js";
-import { createEfficientSamRuntime } from "./index.js";
+import { createEfficientSamRuntime, createSam21SequenceRuntime } from "./index.js";
 
 interface PostedMessage {
   readonly message: unknown;
@@ -98,5 +98,27 @@ describe("createEfficientSamRuntime", () => {
 
     expect(isInferenceRuntimeError(error) && error.code).toBe("webgpu-unavailable");
     expect(FakeWorker.instances).toHaveLength(0);
+  });
+});
+
+describe("createSam21SequenceRuntime", () => {
+  it("loads each graph into its own slot and transfers all five", () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const graphs = {
+      visionEncoder: Uint8Array.of(1),
+      maskPrompt: Uint8Array.of(2),
+      maskDecoder: Uint8Array.of(3),
+      memoryEncoder: Uint8Array.of(4),
+      memoryAttention: Uint8Array.of(5),
+    };
+
+    createSam21SequenceRuntime({ policy: "wasm-only", ...graphs });
+
+    const [worker] = FakeWorker.instances as [FakeWorker];
+    const load = worker.posted.find(
+      (posted) => (posted.message as { kind: string }).kind === "sequence-load",
+    );
+    expect(load?.message).toMatchObject({ graphs });
+    expect(load?.transfer).toEqual(Object.values(graphs).map((bytes) => bytes.buffer));
   });
 });

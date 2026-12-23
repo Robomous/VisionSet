@@ -44,6 +44,18 @@ function valueOf(reply: WorkerSuccess): unknown {
       return { generation: reply.generation, width: reply.width, height: reply.height };
     case "segmentation":
       return { width: reply.width, height: reply.height, mask: reply.mask, confidence: reply.confidence };
+    case "sequence-loaded":
+    case "sequence-opened":
+    case "sequence-seeded":
+    case "sequence-closed":
+      return undefined;
+    case "sequence-frame":
+      return {
+        frame: reply.frame,
+        completed: reply.completed,
+        total: reply.total,
+        objects: reply.objects,
+      };
     default: {
       // A compiler-checked catch-all: adding a `FromWorker` success kind without a
       // matching case here is a type error at this line, not a silent `undefined` a

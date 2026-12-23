@@ -38,6 +38,16 @@ export type {
   RawSegmentation,
 } from "./models/promptable.js";
 
+export type {
+  SequenceFrameResult,
+  SequenceObjectResult,
+  SequencePrompt,
+  SequenceRequest,
+  SequenceSeed,
+  SequenceSegmentationRuntime,
+  SequenceSession,
+} from "./models/sequence.js";
+
 /**
  * The public slice of `EFFICIENT_SAM_TI`: `maxPoints`, because a caller sizing a prompt
  * UI needs to know how many points the model takes, and `candidates`, because a caller

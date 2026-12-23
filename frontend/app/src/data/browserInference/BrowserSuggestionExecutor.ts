@@ -86,6 +86,7 @@ const REFUSAL_FOR: Readonly<Record<InferenceRuntimeErrorCode, string>> = {
   "prompt-rejected": INFERENCE_FAILED,
   cancelled: INFERENCE_FAILED,
   "image-superseded": ASSET_CHANGED,
+  "session-superseded": INFERENCE_FAILED,
 };
 
 /** The runtime's own error as a refusal, or anything else untouched. */
