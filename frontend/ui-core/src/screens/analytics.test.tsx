@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DatasetScreen } from "./DatasetScreen";
 import { analyticsReducer, INITIAL_ANALYTICS, occurrenceKey, queryBody } from "./dataset/analytics/analyticsState";
 import { coverageNoun } from "./dataset/analytics/analyticsWords";
-import { visionSetQueryClient } from "../data/VisionSetDataProvider";
+import { visionSetQueryClient } from "../data/queryClient";
 import { renderWithData } from "../testing/dataHarness";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";

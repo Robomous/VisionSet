@@ -78,7 +78,8 @@ import { ScoreHistogram } from "./ScoreHistogram";
 import { pairMatrixOf } from "./pairMatrix";
 import { SplitPairMatrix } from "./SplitPairMatrix";
 import { MoreBuckets, UnfinishedGrid, useWholeGrid } from "./MoreBuckets";
-import { CheckMore, pickedWords, usePickedBuckets, type PickedBuckets } from "./pickedBuckets";
+import { CheckMore } from "./CheckMore";
+import { pickedWords, usePickedBuckets, type PickedBuckets } from "./pickedBuckets";
 import { SpatialGrid } from "./SpatialGrid";
 import { awaitsWholeGrid, chartNoun, spatialGridOf, type ChartNoun } from "./spatialCells";
 

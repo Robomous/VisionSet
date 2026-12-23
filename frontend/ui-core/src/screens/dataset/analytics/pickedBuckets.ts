@@ -4,9 +4,7 @@
  * was not asked, could not be read or is too large to walk is never counted as a no.
  */
 
-import { useRef, useState, type JSX } from "react";
-
-import { Button } from "@robomous/ui-core";
+import { useState } from "react";
 
 import { formatCount } from "../../../lib/format";
 import { useBucketMembers, type AnalyticsBucket, type AnalyticsResult, type OccurrenceRef } from "../../analyticsQueries";
@@ -95,33 +93,4 @@ export function pickedWords(found: PickedBuckets, noun: ChartNoun): string {
   if (allLoaded && !found.partial) return `1 picked, in ${counted}`;
   if (count > 0) return `1 picked, in at least ${counted}`;
   return `1 picked, not in the ${noun}s ${allLoaded ? "shown" : "checked"}`;
-}
-
-export function CheckMore({ found, noun }: { readonly found: PickedBuckets; readonly noun: ChartNoun }): JSX.Element | null {
-  const note = useRef<HTMLParagraphElement>(null);
-  if (!found.ready || found.checkable <= CHECK_BATCH) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-      <p ref={note} tabIndex={-1} className="tabular-nums outline-none" data-testid="analytics-checked">
-        {formatCount(found.checked)} of {formatCount(found.checkable)} {noun}s checked for the picked asset.
-      </p>
-      {found.remaining > 0 && (
-        <Button
-          variant="outline"
-          size="sm"
-          aria-disabled={found.checking || undefined}
-          className="aria-disabled:opacity-50"
-          data-testid="analytics-check-more"
-          onClick={() => {
-            if (found.checking) return;
-            // The last batch takes this button away with it.
-            if (found.remaining <= CHECK_BATCH) note.current?.focus();
-            found.checkMore();
-          }}
-        >
-          Check {formatCount(Math.min(CHECK_BATCH, found.remaining))} more
-        </Button>
-      )}
-    </div>
-  );
 }
