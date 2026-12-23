@@ -844,7 +844,8 @@ and every shipped runner are unchanged.
   about an unseeded object with `SEQUENCE_ANSWER_MISALIGNED`.
 - **Proposals only.** Answers are values; nothing on this path writes or edits an annotation,
   and a seed is read, never changed. Admitting a driver to this path is a separate runtime
-  admission; [SAM 2.1](#video) is the one admitted today.
+  admission; [SAM 2.1](#video) is the one admitted today. The weightless stand-in opens a session at
+  revision `sequence` and runs no model, so there is nothing to admit.
 
 **Propagation from keyframes is the first caller.** `propose_propagation` plans with
 `PropagationService.plan` (seeds, range, direction, progress; no runner yet), builds the runner

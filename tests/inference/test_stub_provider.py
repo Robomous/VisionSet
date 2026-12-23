@@ -18,14 +18,17 @@ from tests.fixtures.media import write_image
 
 from visionset.inference.families import capabilities_of
 from visionset.inference.providers import provider_for
+from visionset.inference.sequence import propagate_sequence, require_sequence_segmenter
 from visionset.inference.stub_provider import (
     SCORE,
     STUB_FAMILIES,
     STUB_FAMILY,
     STUB_MODEL_ID,
+    STUB_SEQUENCE_REVISION,
     STUB_VISUAL_FAMILY,
     STUB_VISUAL_REVISION,
     StubSegmenter,
+    StubSequenceSegmenter,
     StubVisualDetector,
 )
 from visionset.inference.weights import fetch_weights, measure
@@ -33,6 +36,7 @@ from visionset.kernel.domain import (
     BboxGeometry,
     ConnectionSetupState,
     ConnectionType,
+    FrameOccurrence,
     InferenceConnection,
     ModelCapability,
     PointPrompt,
@@ -41,9 +45,17 @@ from visionset.kernel.domain import (
     PredictionTarget,
     RegionExemplar,
     RegionPrompt,
+    SequenceFrame,
+    SequenceRequest,
+    SequenceSeed,
     TextPrompt,
 )
-from visionset.kernel.errors import InferenceConnectionNotSetUp, UnsupportedPrompt
+from visionset.kernel.errors import (
+    InferenceConnectionNotSetUp,
+    InvalidSequenceRequest,
+    SequenceSessionUnsupported,
+    UnsupportedPrompt,
+)
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
 
 SIZE = (60, 48)
@@ -69,13 +81,13 @@ def connections(workspace: WorkspaceService) -> InferenceConnectionService:
 
 
 def a_stub(
-    connections: InferenceConnectionService, *, name: str = "built-in"
+    connections: InferenceConnectionService, *, name: str = "built-in", revision: str = "stub"
 ) -> InferenceConnection:
     return connections.create(
         name,
         connection_type=ConnectionType.LOCAL,
         model_id=STUB_MODEL_ID,
-        model_revision="stub",
+        model_revision=revision,
         device="cpu",
         precision="fp32",
     )
@@ -267,3 +279,86 @@ def test_the_visual_stand_in_answers_each_example_where_it_sat_clipped_to_the_ta
 
 def test_the_visual_stand_in_declares_visual_prompt_only() -> None:
     assert capabilities_of(STUB_VISUAL_FAMILY) == [ModelCapability.VISUAL_PROMPT]
+
+
+def _clip(sizes: tuple[tuple[int, int], ...], seeded: dict[int, BboxGeometry]) -> SequenceRequest:
+    source, tracked = uuid4(), uuid4()
+    frames = tuple(
+        SequenceFrame(
+            occurrence=FrameOccurrence(
+                source_id=source, asset_id=uuid4(), position=at, timestamp=None
+            ),
+            content=b"not read",
+            media_type="image/png",
+            width=width,
+            height=height,
+        )
+        for at, (width, height) in enumerate(sizes)
+    )
+    return SequenceRequest(
+        frames=frames,
+        seeds=tuple(
+            SequenceSeed(
+                object_id=tracked,
+                occurrence_id=frames[at].occurrence.id,
+                label="car",
+                geometry=box,
+            )
+            for at, box in seeded.items()
+        ),
+    )
+
+
+def test_the_sequence_stand_in_repeats_the_nearest_seed_clipped_to_each_frame() -> None:
+    early = BboxGeometry(x=10.0, y=5.0, width=20.0, height=10.0)
+    late = BboxGeometry(x=30.0, y=20.0, width=20.0, height=10.0)
+    request = _clip((SIZE, SIZE, (40, 48), (30, 48), SIZE), {0: early, 4: late})
+    runner = StubSequenceSegmenter(connection_name="sequence", frame_seconds=0)
+
+    answers = list(propagate_sequence(runner, request))
+
+    assert [[one.region.geometry for one in answer.regions] for answer in answers] == [
+        [early],
+        [early],
+        [early],
+        [],
+        [late],
+    ]
+    clipped = _clip((SIZE, (20, 48)), {0: early})
+    (_, narrow) = propagate_sequence(runner, clipped)
+    assert narrow.regions[0].region.geometry == BboxGeometry(x=10.0, y=5.0, width=10.0, height=10.0)
+    assert narrow.model_ref == f"{STUB_MODEL_ID}@{STUB_SEQUENCE_REVISION}"
+
+
+def test_the_sequence_stand_in_stops_between_frames_and_answers_only_once_entered() -> None:
+    request = _clip((SIZE,) * 4, {0: BboxGeometry(x=1.0, y=1.0, width=5.0, height=5.0)})
+    runner = StubSequenceSegmenter(connection_name="sequence", frame_seconds=0)
+
+    assert len(list(propagate_sequence(runner, request, should_stop=lambda: True))) == 1
+
+    session = runner.open_session(request)
+    with pytest.raises(InvalidSequenceRequest):
+        next(session.propagate())
+    with session:
+        session.cancel()
+        assert list(session.propagate()) == []
+        session.reset()
+        assert len(list(session.propagate())) == 4
+
+
+@pytest.mark.parametrize(("revision", "opens"), [(STUB_SEQUENCE_REVISION, True), ("v1", False)])
+def test_only_the_sequence_revision_opens_a_session(
+    workspace: WorkspaceService,
+    connections: InferenceConnectionService,
+    revision: str,
+    opens: bool,
+) -> None:
+    made = a_stub(connections, revision=revision)
+    fetch_weights(workspace, made.id)
+    runner = provider_for(connections.get(made.id), workspace_root=workspace.root)
+
+    if opens:
+        assert require_sequence_segmenter(runner) is runner
+    else:
+        with pytest.raises(SequenceSessionUnsupported):
+            require_sequence_segmenter(runner)
