@@ -459,6 +459,16 @@ describe("reviewing the items", () => {
     expect(await screen.findByTestId("saved-item-k24")).toBeTruthy();
     expect(screen.getByTestId<HTMLButtonElement>("saved-view-next").disabled).toBe(true);
   });
+
+  it("leaves the focus where the person put it when a marked item is paged away", async () => {
+    views = [stored("many", { items: Array.from({ length: 60 }, (_, at) => ({ ...item(CAR), key: `k${at}` })) })];
+    await openView("many");
+    await userEvent.click(within(await screen.findByTestId("saved-item-k0")).getByTestId("item-status-reviewed"));
+    await said(/^Marked frame 1 reviewed\.$/);
+    await press("saved-view-next");
+    expect(await screen.findByTestId("saved-item-k24")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByTestId("saved-view-next"));
+  });
 });
 
 describe("deleting a view", () => {

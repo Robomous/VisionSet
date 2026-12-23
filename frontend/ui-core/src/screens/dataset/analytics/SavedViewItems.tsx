@@ -85,6 +85,8 @@ function useFocusAfterMark(list: RefObject<HTMLUListElement | null>, items: read
     const mark = last.current;
     if (mark === null || items.some((one) => one.key === mark.key)) return;
     last.current = null;
+    // Paged or run away instead: the focus is already on what the person pressed.
+    if (document.activeElement !== document.body) return;
     const rows = list.current?.children;
     const row = rows?.[Math.min(mark.at, rows.length - 1)];
     row?.querySelector<HTMLElement>('[role="radio"][data-state="on"]')?.focus();
