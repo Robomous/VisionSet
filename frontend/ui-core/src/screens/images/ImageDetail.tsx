@@ -93,10 +93,11 @@ export function ImageDetail({
         <span className="ml-auto shrink-0 px-1 text-xs text-muted-foreground tabular-nums" data-testid="image-detail-position">
           {formatCount(at + 1)} of {formatCount(count)}
         </span>
-        <Button variant="ghost" size="icon" aria-label="Previous image" disabled={at === 0} onClick={() => onPick(at - 1)} data-testid="image-previous">
+        {/* aria-disabled, not disabled: a button disabled while it holds the focus drops it to the page. */}
+        <Button variant="ghost" size="icon" className="aria-disabled:opacity-50" aria-label="Previous image" aria-disabled={at === 0 || undefined} onClick={() => at > 0 && onPick(at - 1)} data-testid="image-previous">
           <ChevronLeft />
         </Button>
-        <Button variant="ghost" size="icon" aria-label="Next image" disabled={at >= count - 1} onClick={() => onPick(at + 1)} data-testid="image-next">
+        <Button variant="ghost" size="icon" className="aria-disabled:opacity-50" aria-label="Next image" aria-disabled={at >= count - 1 || undefined} onClick={() => at < count - 1 && onPick(at + 1)} data-testid="image-next">
           <ChevronRight />
         </Button>
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
