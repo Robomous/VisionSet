@@ -5,12 +5,11 @@
  * answers.
  *
  * The connection is the shipped `visionset/stub-segmenter`, the only model that reaches
- * `ready` without weights. It opens no sequence session, so the run is queued and then
- * fails on the server with `SEQUENCE_SESSION_UNSUPPORTED`; a keyframe deleted under the
- * open form is refused before anything queues. A run that proposes — and so its cancel,
- * its stale review and its acceptance — needs an admitted SAM 2.1 checkpoint, and is
- * covered against the stubbed API in `ui-core`'s `propagationFlow.test.tsx` and against
- * REST in `tests/examples/test_sequence_workflow.py`.
+ * `ready` without weights. At revision `sequence` it carries the keyframe's box through the
+ * clip, half a second a frame, so a run proposes, can be cancelled part way, and its
+ * proposals are accepted or refused as stale. At any other revision it opens no sequence
+ * session and the run fails with `SEQUENCE_SESSION_UNSUPPORTED`. What a real model answers
+ * is outside this suite: SAM 2.1 needs weights.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
@@ -21,7 +20,10 @@ import { openTracks } from "../e2e/_frame";
 const PROJECT = "propagation";
 const BATCH = "clip";
 const STUB_MODEL_ID = "visionset/stub-segmenter";
+const SEQUENCE_REVISION = "sequence";
 const FRAMES = 4;
+/** The most one frame upload takes: sixteen seconds of run, so a cancel lands long before the end. */
+const LONG_CLIP = 32;
 const KEYFRAME = 1;
 const SIZE = { width: 320, height: 240 };
 
@@ -39,7 +41,7 @@ async function json<T>(response: Response, what: string): Promise<T> {
 }
 
 /** Distinct JPEG frames, encoded by the page's own canvas: the import route takes JPEG only. */
-async function jpegFrames(page: Page): Promise<Buffer[]> {
+async function jpegFrames(page: Page, count = FRAMES): Promise<Buffer[]> {
   const encoded = await page.evaluate(
     ({ count, width, height }) =>
       Array.from({ length: count }, (_, index) => {
@@ -47,18 +49,22 @@ async function jpegFrames(page: Page): Promise<Buffer[]> {
         canvas.width = width;
         canvas.height = height;
         const context = canvas.getContext("2d")!;
-        context.fillStyle = `rgb(${40 + index * 50}, 90, 140)`;
+        context.fillStyle = `rgb(${40 + index * 5}, 90, 140)`;
         context.fillRect(0, 0, width, height);
         context.fillStyle = "white";
         context.fillRect(40 + index * 30, 80, 60, 50);
         return canvas.toDataURL("image/jpeg", 0.95).split(",")[1];
       }),
-    { count: FRAMES, ...SIZE },
+    { count, ...SIZE },
   );
   return encoded.map((one) => Buffer.from(one, "base64"));
 }
 
 interface World {
+  readonly project: string;
+  readonly batch: string;
+  readonly revision: string;
+  readonly frames: number;
   readonly job: string;
   readonly track: string;
   readonly keyframeAsset: string;
@@ -68,8 +74,8 @@ interface World {
   readonly reached: readonly string[];
 }
 
-/** A clip of `FRAMES` frames in a started batch, a reviewed box at `KEYFRAME` that a track observes, and a ready stub connection. */
-async function seed(request: APIRequestContext, frames: readonly Buffer[]): Promise<World> {
+/** A clip of those frames in a started batch, a reviewed box at `KEYFRAME` that a track observes, and a ready stub connection. */
+async function seed(request: APIRequestContext, frames: readonly Buffer[], revision = "v1"): Promise<World> {
   const post = async <T>(url: string, data?: unknown): Promise<T> =>
     json<T>(await request.post(url, { headers: headers(), data }), `POST ${url}`);
   const get = async <T>(url: string): Promise<T> => json<T>(await request.get(url, { headers: headers() }), `GET ${url}`);
@@ -82,7 +88,7 @@ async function seed(request: APIRequestContext, frames: readonly Buffer[]): Prom
 
   const session = await post<{ id: string; source_id: string }>(`/projects/${project}/video-imports`, {
     display_name: "clip.webm",
-    metadata: { ...SIZE, fps: 30, duration_seconds: FRAMES, codec: "vp9" },
+    metadata: { ...SIZE, fps: 30, duration_seconds: frames.length, codec: "vp9" },
     extraction_fps: 1,
     batch_name: BATCH,
     materializer: "canvas",
@@ -107,7 +113,7 @@ async function seed(request: APIRequestContext, frames: readonly Buffer[]): Prom
   const occurrences = await get<{ items: { id: string; position: number; asset_id: string }[] }>(
     `/sources/${session.source_id}/occurrences`,
   );
-  expect(occurrences.items).toHaveLength(FRAMES);
+  expect(occurrences.items).toHaveLength(frames.length);
   const keyframe = occurrences.items.find((one) => one.position === KEYFRAME)!;
 
   const written = await post<{ items: { id: string }[] }>(`/jobs/${job}/annotations`, [
@@ -132,7 +138,7 @@ async function seed(request: APIRequestContext, frames: readonly Buffer[]): Prom
     name: "stub",
     connection_type: "local",
     model_id: STUB_MODEL_ID,
-    model_revision: "v1",
+    model_revision: revision,
     device: "cpu",
     precision: "fp32",
   });
@@ -143,6 +149,10 @@ async function seed(request: APIRequestContext, frames: readonly Buffer[]): Prom
     .toBe("ready");
 
   return {
+    project,
+    batch,
+    revision,
+    frames: frames.length,
     job,
     track: track.id,
     keyframeAsset: keyframe.asset_id,
@@ -160,12 +170,18 @@ async function fillForm(page: Page, world: World): Promise<void> {
   await page.getByTestId(`track-row-${world.track}`).click();
   await page.getByTestId("propagation-toggle").click();
   await expect(page.getByTestId("propagation-panel")).toBeVisible();
-  await expect(page.getByTestId("propagation-other-model")).toContainText("Only the SAM 2.1 checkpoints");
+  const otherModel = page.getByTestId("propagation-other-model");
+  if (world.revision === SEQUENCE_REVISION) {
+    await expect(page.getByTestId("propagation-model")).toContainText("stub");
+    await expect(otherModel).toHaveCount(0);
+  } else {
+    await expect(otherModel).toContainText("Only the SAM 2.1 checkpoints");
+  }
   await page.getByTestId(`propagation-seed-${world.keyframeOccurrence}`).getByRole("checkbox").click();
   await page.getByTestId("propagation-direction-forward").click();
   await page.getByTestId("propagation-fit").click();
   await expect(page.getByTestId("propagation-check")).toHaveText(
-    `${FRAMES - KEYFRAME} frames in range · ${FRAMES - KEYFRAME - 1} frames to propagate into.`,
+    `${world.frames - KEYFRAME} frames in range · ${world.reached.length} frames to propagate into.`,
   );
   await expect(page.getByTestId("propagation-launch")).toBeEnabled();
 }
@@ -246,4 +262,112 @@ test("a keyframe deleted while the form is open is refused at launch, and nothin
   await expect(page.getByTestId("propagation-status")).toHaveCount(0);
   expect(await sequenceRuns(request)).toBe(before);
   expect(await labelsAfterKeyframe(request, world, world.reached)).toBe(0);
+});
+
+interface Run {
+  readonly state: string;
+  readonly unanswered: number;
+  readonly proposals: { readonly proposals: readonly { readonly asset_id: string }[] } | null;
+}
+
+const readRun = async (request: APIRequestContext, world: World, id: string): Promise<Run> =>
+  json<Run>(await request.get(`/jobs/${world.job}/sequence-proposals/${id}`, { headers: headers() }), "GET the sequence run");
+
+/** Launch the filled form and answer the queued run's id. */
+async function launch(page: Page, answers: readonly { readonly id?: string }[]): Promise<string> {
+  const already = answers.length;
+  await page.getByTestId("propagation-launch").click();
+  await expect.poll(() => answers.length).toBe(already + 1);
+  const id = answers[already].id;
+  expect(id, "the launch was not queued").toBeDefined();
+  return id!;
+}
+
+test("a cancelled run stops part way, and keeps only the answered frames' proposals", async ({ page, request }) => {
+  test.slow();
+  await page.goto("./");
+  const world = await seed(request, await jpegFrames(page, LONG_CLIP), SEQUENCE_REVISION);
+  const answers = proposeAnswers(page);
+  await fillForm(page, world);
+
+  const id = await launch(page, answers);
+  const status = page.getByTestId("propagation-status");
+  // The keyframe's own answer proposes nothing, so wait for one more frame.
+  await expect(status).toHaveText(/^Propagating — ([2-9]|\d{2}) of \d+ frames answered…$/);
+  await page.getByTestId("propagation-cancel").click();
+
+  await expect(status).toHaveText(/^Cancelled — /);
+  const run = await readRun(request, world, id);
+  const proposed = run.proposals?.proposals.length ?? 0;
+  expect(run.state).toBe("cancelled");
+  expect(proposed).toBeGreaterThan(0);
+  expect(run.unanswered).toBeGreaterThan(0);
+  expect(proposed + run.unanswered).toBe(world.reached.length);
+  await expect(page.getByTestId("propagation-counts")).toHaveText(
+    `Proposals: ${proposed} pending · 0 accepted · 0 stale · 0 rejected`,
+  );
+  expect(await labelsAfterKeyframe(request, world, world.reached)).toBe(0);
+});
+
+test("proposals made before the schema pin moved are refused, and a fresh run's are stored", async ({ page, request }) => {
+  test.slow();
+  await page.goto("./");
+  const world = await seed(request, await jpegFrames(page), SEQUENCE_REVISION);
+  const answers = proposeAnswers(page);
+  await fillForm(page, world);
+  const reached = world.reached.length;
+
+  await launch(page, answers);
+  const status = page.getByTestId("propagation-status");
+  const counts = page.getByTestId("propagation-counts");
+  await expect(status).toHaveText(/^Done — /);
+  await expect(counts).toHaveText(`Proposals: ${reached} pending · 0 accepted · 0 stale · 0 rejected`);
+  await page.getByTestId("propagation-select-pending").click();
+  const accept = page.getByTestId("propagation-accept");
+  await expect(accept).toHaveText(`Accept ${reached} selected`);
+
+  // The pin moves behind the page, which still shows the proposals as pending.
+  await json(
+    await request.post(`/projects/${world.project}/schema/versions`, {
+      headers: headers(),
+      data: {
+        provenance: "curated",
+        classes: [
+          { name: "car", geometries: ["bbox"], color: "#38bdf8" },
+          { name: "sign", geometries: ["bbox"], color: "#f97316" },
+        ],
+      },
+    }),
+    "POST the second schema version",
+  );
+  await json(await request.post(`/batches/${world.batch}/repin`, { headers: headers() }), "POST repin");
+  const refused = page.waitForResponse((one) => one.url().endsWith("/sequence-proposals/accept"));
+  await accept.click();
+
+  const refusal = await refused;
+  expect(refusal.status()).toBe(409);
+  expect(await refusal.json()).toMatchObject({ code: "PROPOSAL_STALE" });
+  await expect(page.getByTestId("propagation-error")).toContainText("those proposals no longer stand");
+  await expect(counts).toHaveText(`Proposals: 0 pending · 0 accepted · ${reached} stale · 0 rejected`);
+  expect(await labelsAfterKeyframe(request, world, world.reached)).toBe(0);
+
+  await launch(page, answers);
+  await expect(counts).toHaveText(`Proposals: ${reached} pending · 0 accepted · 0 stale · 0 rejected`);
+  await page.getByTestId("propagation-select-pending").click();
+  await accept.click();
+
+  await expect(page.getByTestId("propagation-done")).toHaveText(`Stored ${reached} labels.`);
+  await expect(counts).toHaveText(`Proposals: 0 pending · ${reached} accepted · 0 stale · 0 rejected`);
+  for (const asset of world.reached) {
+    const stored = await json<{ items: { provenance: string; label_class: string; geometry: unknown }[] }>(
+      await request.get(`/jobs/${world.job}/assets/${asset}/annotations`, { headers: headers() }),
+      "GET annotations",
+    );
+    expect(stored.items).toHaveLength(1);
+    expect(stored.items[0]).toMatchObject({
+      provenance: "model",
+      label_class: "car",
+      geometry: { type: "bbox", x: 70, y: 80, width: 60, height: 50 },
+    });
+  }
 });

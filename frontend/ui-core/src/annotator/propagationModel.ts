@@ -15,7 +15,7 @@
  * - `SEED_GEOMETRIES`: a box or a mask seeds a run;
  * - `reachOf`: a walk stops before another seed's occurrence or a seed's asset;
  * - `MAX_SEQUENCE_OCCURRENCES` and `MAX_SEEDS`: the kernel's 300 and 32;
- * - `opensSequence`: SAM 2.1 by model id, since no capability declares a sequence session.
+ * - `opensSequence`: SAM 2.1 by model id and the built-in stand-in by revision, since no capability declares a sequence session.
  */
 
 import { asApiError } from "../data/errors";
@@ -349,7 +349,13 @@ export function checkWords(check: PropagationCheck & { readonly ok: true }): str
 /** SAM 2.1 is the one family admitted to open a sequence session (`model-admission.md`). */
 const SEQUENCE_FAMILY = /(^|\/)sam2(\.1)?-hiera/i;
 
-export const opensSequence = (connection: Connection): boolean => SEQUENCE_FAMILY.test(connection.model_id);
+const isSam = (connection: Connection): boolean => SEQUENCE_FAMILY.test(connection.model_id);
+
+/** The built-in stand-in opens a session at this revision alone; it is never sorted ahead of a model that tracks. */
+const isSequenceStandIn = (connection: Connection): boolean =>
+  connection.model_id === "visionset/stub-segmenter" && connection.model_revision === "sequence";
+
+export const opensSequence = (connection: Connection): boolean => isSam(connection) || isSequenceStandIn(connection);
 
 export interface PropagationModels {
   /** Usable connections, SAM 2.1 first; any other is offered and refused at run time if it opens no session. */
@@ -361,8 +367,8 @@ export interface PropagationModels {
 export function propagationModels(connections: readonly Connection[]): PropagationModels {
   const usable = connections.filter(isUsable);
   return {
-    candidates: [...usable.filter(opensSequence), ...usable.filter((one) => !opensSequence(one))],
-    unavailable: connections.filter((one) => opensSequence(one) && !isUsable(one)),
+    candidates: [...usable.filter(isSam), ...usable.filter((one) => !isSam(one))],
+    unavailable: connections.filter((one) => isSam(one) && !isUsable(one)),
   };
 }
 

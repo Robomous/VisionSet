@@ -33,10 +33,13 @@ a pipeline that ignored the prompt entirely.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator, Mapping
 from io import BytesIO
 from pathlib import Path
+from types import TracebackType
 from typing import Final
+from uuid import UUID
 
 from PIL import Image
 
@@ -53,11 +56,16 @@ from visionset.kernel.domain import (
     InferenceConnection,
     ModelCapability,
     NoPrompt,
+    OccurrencePrediction,
     PointPrompt,
     PredictedRegion,
     PredictionRequest,
+    PropagatedRegion,
     RegionPrompt,
     SegmentedMask,
+    SequenceFrame,
+    SequenceRequest,
+    SequenceSeed,
     ServedCapability,
     ServedFamily,
     Task,
@@ -65,7 +73,7 @@ from visionset.kernel.domain import (
     WeightsAvailability,
     WeightsCache,
 )
-from visionset.kernel.errors import UnsupportedPrompt
+from visionset.kernel.errors import InvalidSequenceRequest, UnsupportedPrompt
 
 STUB_MODEL_ID: Final = "visionset/stub-segmenter"
 """The reserved model id that resolves to this, rather than to the hub.
@@ -106,6 +114,19 @@ STUB_VISUAL_REVISION: Final = "visual-prompt"
 
 STUB_VISUAL_FAMILY: Final = "visionset_stub_visual"
 """The family of the visually prompted stand-in: boxes for example regions, and nothing else."""
+
+STUB_SEQUENCE_REVISION: Final = "sequence"
+"""The revision of the stand-in that also carries seeds through a run of frames.
+
+It keeps :data:`STUB_FAMILY`: no offer declares a sequence session, so the
+revision alone decides which runner is built, as it does for a SAM 2.1 checkpoint.
+"""
+
+SEQUENCE_FRAME_SECONDS: Final = 0.5
+"""How long the sequence stand-in takes over one frame.
+
+An instant answer would settle every run before anybody could cancel it.
+"""
 
 STUB_CLASSES: Final = ("car", "person", "sign")
 """The closed vocabulary the multi-task stand-in answers in, as a closed-set model would."""
@@ -288,6 +309,104 @@ class StubVisualDetector:
             yield AssetPrediction(
                 asset_id=target.asset_id, model_ref=self.model_ref, regions=tuple(regions)
             )
+
+
+class StubSequenceSegmenter(StubSegmenter):
+    """The default stand-in, which also implements ``SequenceSegmenter``."""
+
+    def __init__(
+        self, *, connection_name: str, frame_seconds: float = SEQUENCE_FRAME_SECONDS
+    ) -> None:
+        super().__init__(connection_name=connection_name)
+        self._frame_seconds = frame_seconds
+
+    @property
+    def model_ref(self) -> str:
+        return f"{STUB_MODEL_ID}@{STUB_SEQUENCE_REVISION}"
+
+    def open_session(self, request: SequenceRequest) -> StubSequenceSession:
+        """A session over ``request``, which has nothing to load."""
+        return StubSequenceSession(
+            request, model_ref=self.model_ref, frame_seconds=self._frame_seconds
+        )
+
+
+class StubSequenceSession:
+    """Repeats each object's nearest seed on every frame, clipped to that frame."""
+
+    def __init__(self, request: SequenceRequest, *, model_ref: str, frame_seconds: float) -> None:
+        self._request = request
+        self._model_ref = model_ref
+        self._frame_seconds = frame_seconds
+        self._stop = threading.Event()
+        self._entered = False
+
+    def __enter__(self) -> StubSequenceSession:
+        self._entered = True
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self._entered = False
+
+    @property
+    def cancelled(self) -> bool:
+        return self._stop.is_set()
+
+    def cancel(self) -> None:
+        self._stop.set()
+
+    def reset(self) -> None:
+        self._stop.clear()
+
+    def propagate(self) -> Iterator[OccurrencePrediction]:
+        """One answer per frame, in the request's order.
+
+        Raises:
+            InvalidSequenceRequest: the session was not entered.
+        """
+        if not self._entered:
+            raise InvalidSequenceRequest("a sequence session answers only once it is entered")
+        position = {one.occurrence.id: one.occurrence.position for one in self._request.frames}
+        for frame in self._request.frames:
+            if self._stop.wait(self._frame_seconds):
+                return
+            at = frame.occurrence.position
+            nearest: dict[UUID, SequenceSeed] = {}
+            for seed in sorted(
+                self._request.seeds, key=lambda one: abs(position[one.occurrence_id] - at)
+            ):
+                nearest.setdefault(seed.object_id, seed)
+            regions = (_carried(seed, frame) for seed in nearest.values())
+            yield OccurrencePrediction(
+                occurrence_id=frame.occurrence.id,
+                asset_id=frame.occurrence.asset_id,
+                model_ref=self._model_ref,
+                regions=tuple(one for one in regions if one is not None),
+            )
+
+
+def _carried(seed: SequenceSeed, frame: SequenceFrame) -> PropagatedRegion | None:
+    """The seed's own shape on ``frame``, or nothing where the frame has no room for it."""
+    geometry = seed.geometry
+    if isinstance(geometry, BboxGeometry):
+        right = min(geometry.x + geometry.width, float(frame.width))
+        bottom = min(geometry.y + geometry.height, float(frame.height))
+        if right <= geometry.x or bottom <= geometry.y:
+            return None
+        geometry = BboxGeometry(
+            x=geometry.x, y=geometry.y, width=right - geometry.x, height=bottom - geometry.y
+        )
+    elif geometry.size != (frame.height, frame.width):
+        return None
+    return PropagatedRegion(
+        object_id=seed.object_id,
+        region=PredictedRegion(label=seed.label, confidence=SCORE, geometry=geometry),
+    )
 
 
 def _laid_out(names: tuple[str, ...], *, width: int, height: int) -> tuple[PredictedRegion, ...]:
@@ -482,6 +601,8 @@ class StubProvider:
             return StubTextDetector(connection_name=connection.name)
         if family == STUB_VISUAL_FAMILY:
             return StubVisualDetector(connection_name=connection.name)
+        if connection.model_revision == STUB_SEQUENCE_REVISION:
+            return StubSequenceSegmenter(connection_name=connection.name)
         return StubSegmenter(connection_name=connection.name)
 
     def price(self, model_id: str, model_revision: str) -> DownloadSize:

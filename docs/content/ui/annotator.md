@@ -687,7 +687,8 @@ job's declaration for an unattended model run into it, an open batch and an unfi
 action declares propagation itself — and whether each frame takes a proposal is the server's.
 *Propagate* saves first, so a seed drawn or edited on this frame is read as stored. The model list puts the SAM 2.1
 checkpoints first; no model capability declares a sequence session, so another model stays offered
-with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The run's progress
+with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The built-in
+stand-in at revision `sequence` runs, so it carries no note. The run's progress
 is a bar and `done` of `total` frames; *Cancel the run* asks the queue to stop it, and a cancelled
 run keeps the proposals of the frames it answered for review and says how many were never asked.
 The review counts `N proposals on M frames` — where the two differ it says that a frame between two

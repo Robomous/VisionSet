@@ -1826,7 +1826,9 @@ one whole-image `car` tag when asked nothing, and the same square for a click - 
 prompt choices of a pre-label run and of proposals can be exercised without a real model. At
 revision `text-detector` it answers words with one box per phrase, and the default stand-in
 answers a box prompt with the box itself, so the two run a detector-and-segmenter proposal end to
-end. It is not a model, it predicts
+end. At revision `sequence` it answers as the default does and also carries keyframes through a
+clip: each object's nearest keyframe, unchanged, on every frame, at half a second a frame so that a
+run can be cancelled part way. It is not a model, it predicts
 nothing, and no dataset should contain its output.
 
 It exists so the path between a click and a shape can be exercised without weights. Set one up as
@@ -1948,6 +1950,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
 | Stand-in `visionset/stub-segmenter` | point suggest | cpu | End to end through the server routes and editor | It is not a model |
+| Stand-in `visionset/stub-segmenter` at `sequence` | keyframe propagation | cpu | Propagate, cancel, a stale accept refused and an accepted run, in a browser against a real server (`cycle/propagation.spec.ts`) | It is not a model |
 
 The remote row's loopback server is a stand-in for the contract, not for any particular provider.
 Timings and sizes quoted on this page are one-time measurements unless a test or script is named.
