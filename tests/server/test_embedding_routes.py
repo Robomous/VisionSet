@@ -111,56 +111,56 @@ def test_the_regions_of_an_unconfirmed_asset_are_left_out(
     assert embedder.requests == []
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {},
-        {"batch_id": str(uuid4()), "asset_ids": [str(uuid4())]},
-    ],
-)
-def test_naming_both_or_neither_of_a_batch_and_assets_is_refused(
-    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]], body: Any
+def test_an_embedding_request_the_wire_or_the_kernel_cannot_hold_is_refused(
+    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
 ) -> None:
-    project, *_ = confirmed
+    project, _, assets = confirmed
+    some = str(uuid4())
 
-    response = _regions(client, project, **body)
+    def embed(**body: Any) -> Any:
+        return client.post(f"/projects/{project}/embeddings/assets", json=body)
 
-    assert response.status_code == 422
-    assert response.json()["code"] == "EMBEDDING_INVALID"
+    for response, code in (
+        (_regions(client, project), "EMBEDDING_INVALID"),
+        (_regions(client, project, batch_id=some, asset_ids=[some]), "EMBEDDING_INVALID"),
+        (_regions(client, project, asset_ids=[]), "EMBEDDING_INVALID"),
+        (_regions(client, project, batch_id=some, context_margin=99), "VALIDATION_ERROR"),
+        (embed(asset_ids=[]), "EMBEDDING_INVALID"),
+        (embed(asset_ids=[assets[0]], mask_outside=True), "VALIDATION_ERROR"),
+    ):
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == code
     assert embedder.requests == []
 
 
-def test_no_asset_is_refused_and_an_out_of_range_rule_is_a_validation_error(
+def test_an_unknown_or_foreign_project_asset_or_batch_is_404(
     client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
 ) -> None:
-    project, *_ = confirmed
+    project, _, assets = confirmed
+    stranger = client.post("/projects", json={"name": "elsewhere"}).json()["id"]
+    nobody = str(uuid4())
 
-    empty = client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": []})
-    wide = _regions(client, project, batch_id=str(uuid4()), context_margin=99)
+    def embed(where: str, asset: str) -> Any:
+        return client.post(f"/projects/{where}/embeddings/assets", json={"asset_ids": [asset]})
 
-    assert empty.status_code == 422
-    assert empty.json()["code"] == "EMBEDDING_INVALID"
+    def listed(where: str, asset: str) -> Any:
+        return client.get(f"/projects/{where}/assets/{asset}/embeddings")
+
+    for response, code in (
+        (embed(nobody, nobody), "PROJECT_NOT_FOUND"),
+        (_search(client, nobody, asset_id=nobody), "PROJECT_NOT_FOUND"),
+        (_near(client, nobody), "PROJECT_NOT_FOUND"),
+        (embed(project, nobody), "ASSET_NOT_FOUND"),
+        (_regions(client, project, batch_id=nobody), "BATCH_NOT_FOUND"),
+        (listed(project, nobody), "ASSET_NOT_FOUND"),
+        (embed(stranger, assets[0]), "ASSET_NOT_FOUND"),
+        (_regions(client, stranger, asset_ids=[assets[0]]), "ASSET_NOT_FOUND"),
+        (listed(stranger, assets[0]), "ASSET_NOT_FOUND"),
+    ):
+        assert (response.status_code, response.json()["code"]) == (404, code), response.text
+    assert embedder.requests == []
+    wide = client.get(f"/projects/{project}/assets/{assets[0]}/embeddings?min_side=0")
     assert wide.status_code == 422
-    assert wide.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_an_unknown_project_asset_or_batch_is_404(
-    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
-) -> None:
-    project, *_ = confirmed
-
-    no_project = client.post(
-        f"/projects/{uuid4()}/embeddings/assets", json={"asset_ids": [str(uuid4())]}
-    )
-    no_asset = client.post(
-        f"/projects/{project}/embeddings/assets", json={"asset_ids": [str(uuid4())]}
-    )
-    no_batch = _regions(client, project, batch_id=str(uuid4()))
-
-    assert no_project.json()["code"] == "PROJECT_NOT_FOUND"
-    assert no_asset.json()["code"] == "ASSET_NOT_FOUND"
-    assert no_batch.json()["code"] == "BATCH_NOT_FOUND"
-    assert {no_project.status_code, no_asset.status_code, no_batch.status_code} == {404}
 
 
 def test_weights_that_are_not_cached_are_refused_and_nothing_is_stored(
@@ -204,18 +204,6 @@ def test_a_listing_says_which_vectors_are_current_under_the_rule_asked(
         ("region", False),
         ("region", False),
     ]
-
-
-def test_listing_refuses_an_unknown_asset_and_a_rule_out_of_range(
-    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
-) -> None:
-    project, _, assets = confirmed
-
-    missing = client.get(f"/projects/{project}/assets/{uuid4()}/embeddings")
-    wide = client.get(f"/projects/{project}/assets/{assets[0]}/embeddings?min_side=0")
-
-    assert missing.json()["code"] == "ASSET_NOT_FOUND"
-    assert wide.status_code == 422
 
 
 def _second_batch(root: Path, project: str, asset: str, *, clear: bool = False) -> tuple[Any, Any]:
@@ -283,47 +271,6 @@ def test_an_asset_written_to_in_another_batch_after_its_confirmation_is_left_out
     assert done["computed"] == 3
 
 
-def test_an_asset_of_another_project_is_not_found(
-    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
-) -> None:
-    project, _, assets = confirmed
-    stranger = client.post("/projects", json={"name": "elsewhere"}).json()["id"]
-
-    embedded = client.post(
-        f"/projects/{stranger}/embeddings/assets", json={"asset_ids": [assets[0]]}
-    )
-    regions = _regions(client, stranger, asset_ids=[assets[0]])
-    listed = client.get(f"/projects/{stranger}/assets/{assets[0]}/embeddings")
-
-    assert [r.json()["code"] for r in (embedded, regions, listed)] == ["ASSET_NOT_FOUND"] * 3
-    assert embedder.requests == []
-
-
-def test_an_empty_list_of_assets_is_refused_for_regions(
-    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
-) -> None:
-    project, *_ = confirmed
-
-    response = _regions(client, project, asset_ids=[])
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "EMBEDDING_INVALID"
-
-
-def test_an_asset_request_takes_no_region_rule(
-    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
-) -> None:
-    project, _, assets = confirmed
-
-    response = client.post(
-        f"/projects/{project}/embeddings/assets",
-        json={"asset_ids": [assets[0]], "mask_outside": True},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
 def test_embedding_evidence_refuses_an_unknown_dataset_and_a_rule_out_of_range(
     client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
 ) -> None:
@@ -360,42 +307,27 @@ def test_a_search_answers_the_index_it_ranked_with_and_reads_no_weights(
     assert len(embedder.requests) == asked
 
 
-@pytest.mark.parametrize(
-    ("body", "status", "code"),
-    [
+def test_a_search_refuses_what_it_cannot_answer(
+    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
+) -> None:
+    project, _, assets = confirmed
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets[:1]})
+    unknown = str(uuid4())
+    cases: list[tuple[dict[str, Any], int, str]] = [
         ({"limit": 0}, 422, "VALIDATION_ERROR"),
         ({"limit": 201}, 422, "VALIDATION_ERROR"),
         ({"min_side": 0}, 422, "VALIDATION_ERROR"),
         ({"query": "a"}, 422, "VALIDATION_ERROR"),
-        ({"annotation_id": "both"}, 422, "EMBEDDING_INVALID"),
+        ({"annotation_id": unknown}, 422, "EMBEDDING_INVALID"),
         ({"asset_id": None}, 422, "EMBEDDING_INVALID"),
-        ({"asset_id": "unknown"}, 404, "ASSET_NOT_FOUND"),
-        ({"release_id": "unknown"}, 404, "RELEASE_NOT_FOUND"),
+        ({"asset_id": unknown}, 404, "ASSET_NOT_FOUND"),
+        ({"release_id": unknown}, 404, "RELEASE_NOT_FOUND"),
         ({"cursor": "garbage"}, 422, "ANALYTICS_TOKEN_INVALID"),
-        ({"asset_id": "bare"}, 404, "EMBEDDING_NOT_FOUND"),
-    ],
-)
-def test_a_search_refuses_what_it_cannot_answer(
-    client: TestClient,
-    embedder: FakeEmbedder,
-    confirmed: tuple[str, str, list[str]],
-    body: dict[str, Any],
-    status: int,
-    code: str,
-) -> None:
-    project, _, assets = confirmed
-    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets[:1]})
-    named = {"both": None, "unknown": str(uuid4()), "bare": assets[1]}
-    sent = {"asset_id": assets[0]} | {
-        key: named.get(value, value) if isinstance(value, str) else value
-        for key, value in body.items()
-    }
-    if body.get("annotation_id") == "both":
-        sent["annotation_id"] = str(uuid4())
-
-    response = _search(client, project, **sent)
-
-    assert (response.status_code, response.json()["code"]) == (status, code), response.text
+        ({"asset_id": assets[1]}, 404, "EMBEDDING_NOT_FOUND"),
+    ]
+    for body, status, code in cases:
+        response = _search(client, project, **{"asset_id": assets[0], **body})
+        assert (response.status_code, response.json()["code"]) == (status, code), body
 
 
 @pytest.fixture()
@@ -433,43 +365,28 @@ def test_a_text_search_ranks_every_image_and_echoes_the_text_it_encoded(
     assert _search(client, project, asset_id=assets[0]).json()["text"] is None
 
 
-@pytest.mark.parametrize(
-    ("body", "code"),
-    [
+def test_a_text_search_refuses_an_unsupported_text(
+    client: TestClient,
+    embedder: FakeEmbedder,
+    text_encoder: FakeTextEncoder,
+    confirmed: tuple[str, str, list[str]],
+) -> None:
+    project, _, assets = confirmed
+    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets})
+    cases: list[tuple[dict[str, Any], str]] = [
         ({"text": ""}, "TEXT_QUERY_INVALID"),
         ({"text": "a\u0000car"}, "TEXT_QUERY_INVALID"),
         *(({"text": text}, "TEXT_QUERY_INVALID") for _, text in EDGE_REFUSALS),
         ({"text": "x" * 301}, "TEXT_QUERY_INVALID"),
         ({"text": " ".join(["car"] * 64)}, "TEXT_QUERY_INVALID"),
         ({"text": 5}, "VALIDATION_ERROR"),
-        ({"text": "a car", "asset_id": "first"}, "EMBEDDING_INVALID"),
+        ({"text": "a car", "asset_id": assets[0]}, "EMBEDDING_INVALID"),
         ({"text": "a car", "kind": "frame"}, "VALIDATION_ERROR"),
-        ({"kind": "region", "asset_id": "first"}, "EMBEDDING_INVALID"),
-    ],
-)
-def test_a_text_search_refuses_an_unsupported_text(
-    client: TestClient,
-    embedder: FakeEmbedder,
-    text_encoder: FakeTextEncoder,
-    confirmed: tuple[str, str, list[str]],
-    body: dict[str, Any],
-    code: str,
-) -> None:
-    project, _, assets = confirmed
-    client.post(f"/projects/{project}/embeddings/assets", json={"asset_ids": assets})
-    sent = {key: assets[0] if value == "first" else value for key, value in body.items()}
-
-    response = _search(client, project, **sent)
-
-    assert (response.status_code, response.json()["code"]) == (422, code), response.text
-
-
-def test_a_search_of_an_unknown_project_is_not_found(
-    client: TestClient, embedder: FakeEmbedder
-) -> None:
-    response = _search(client, str(uuid4()), asset_id=str(uuid4()))
-
-    assert (response.status_code, response.json()["code"]) == (404, "PROJECT_NOT_FOUND")
+        ({"kind": "region", "asset_id": assets[0]}, "EMBEDDING_INVALID"),
+    ]
+    for body, code in cases:
+        response = _search(client, project, **body)
+        assert (response.status_code, response.json()["code"]) == (422, code), body
 
 
 def test_a_search_by_a_subject_of_another_project_is_not_found(
@@ -514,37 +431,18 @@ def test_near_duplicates_answer_what_judged_them_and_read_no_weights(
     assert len(embedder.requests) == asked
 
 
-@pytest.mark.parametrize(
-    ("body", "status", "code"),
-    [
+def test_near_duplicates_refuse_what_they_cannot_answer(
+    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
+) -> None:
+    project, _, _ = confirmed
+    for body, status, code in (
         ({"threshold": 0.49}, 422, "VALIDATION_ERROR"),
         ({"threshold": 1.5}, 422, "VALIDATION_ERROR"),
         ({"candidates": 0}, 422, "VALIDATION_ERROR"),
         ({"limit": 201}, 422, "VALIDATION_ERROR"),
         ({"kind": "frame"}, 422, "VALIDATION_ERROR"),
         ({"delete": True}, 422, "VALIDATION_ERROR"),
-        ({"release_id": "unknown"}, 404, "RELEASE_NOT_FOUND"),
-    ],
-)
-def test_near_duplicates_refuse_what_they_cannot_answer(
-    client: TestClient,
-    embedder: FakeEmbedder,
-    confirmed: tuple[str, str, list[str]],
-    body: dict[str, Any],
-    status: int,
-    code: str,
-) -> None:
-    project, _, _ = confirmed
-    sent = {k: str(uuid4()) if v == "unknown" else v for k, v in body.items()}
-
-    response = _near(client, project, **sent)
-
-    assert (response.status_code, response.json()["code"]) == (status, code), response.text
-
-
-def test_near_duplicates_of_an_unknown_project_are_not_found(
-    client: TestClient, embedder: FakeEmbedder
-) -> None:
-    response = _near(client, str(uuid4()))
-
-    assert (response.status_code, response.json()["code"]) == (404, "PROJECT_NOT_FOUND")
+        ({"release_id": str(uuid4())}, 404, "RELEASE_NOT_FOUND"),
+    ):
+        response = _near(client, project, **body)
+        assert (response.status_code, response.json()["code"]) == (status, code), body

@@ -233,6 +233,10 @@ def test_the_embedding_key_of_a_positive_is_recorded_when_the_vector_exists(rig:
         rig.project.id, [EmbeddingSubject.of_region(labelled.id)], MODEL, FakeProvider()
     )
 
+    (unasked,) = rig.add(positives=[rig.ref(0, labelled)]).positives
+    assert unasked.embedding is None
+    rig.service.remove(rig.project.id, 1, "sign", positives=[rig.ref(0, labelled)])
+
     bank = rig.add(positives=[rig.ref(0, labelled), rig.ref(1, plain)], embedding_model=MODEL)
 
     first, second = bank.positives
@@ -245,43 +249,23 @@ def test_the_embedding_key_of_a_positive_is_recorded_when_the_vector_exists(rig:
     assert second.embedding is None
 
 
-def test_no_embedding_is_recorded_without_a_model(rig: Rig) -> None:
-    labelled = rig.label(0)
-    EmbeddingService(rig.workspace).embed(
-        rig.project.id, [EmbeddingSubject.of_region(labelled.id)], MODEL, FakeProvider()
-    )
-
-    (entry,) = rig.add(positives=[rig.ref(0, labelled)]).positives
-
-    assert entry.embedding is None
-
-
 # --- invalid input -----------------------------------------------------------
 
 
-def test_an_unknown_project_schema_version_or_class_is_refused(rig: Rig) -> None:
-    ref = rig.positive(0)
-    with pytest.raises(ProjectNotFound):
-        rig.service.add(uuid4(), 1, "sign", positives=[ref])
-    with pytest.raises(SchemaNotFound):
-        rig.service.add(rig.project.id, 9, "sign", positives=[ref])
-    with pytest.raises(LabelClassNotInSchema):
-        rig.service.add(rig.project.id, 1, "boat", positives=[ref])
-    assert rig.rows() == 0
+def test_an_unknown_project_schema_version_or_class_is_refused_by_every_call(rig: Rig) -> None:
+    service, ref = rig.service, rig.positive(0)
 
+    def add(*bank):
+        return service.add(*bank, positives=[ref])
 
-@pytest.mark.parametrize("read", ["bank", "check", "snapshot"])
-def test_a_read_of_an_unknown_project_schema_version_or_class_is_refused(
-    rig: Rig, read: str
-) -> None:
-    call = getattr(rig.service, read)
-    with pytest.raises(ProjectNotFound):
-        call(uuid4(), 1, "sign")
-    with pytest.raises(SchemaNotFound):
-        call(rig.project.id, 9, "sign")
-    with pytest.raises(LabelClassNotInSchema):
-        call(rig.project.id, 1, "boat")
-    call(rig.project.id, 1, "sign")
+    for call in (add, service.bank, service.check, service.snapshot):
+        with pytest.raises(ProjectNotFound):
+            call(uuid4(), 1, "sign")
+        with pytest.raises(SchemaNotFound):
+            call(rig.project.id, 9, "sign")
+        with pytest.raises(LabelClassNotInSchema):
+            call(rig.project.id, 1, "boat")
+        assert rig.rows() == 0
 
 
 def test_unknown_references_are_refused(rig: Rig) -> None:
@@ -315,39 +299,29 @@ def test_an_annotation_of_another_class_or_schema_version_is_not_eligible(rig: R
     assert rig.rows() == 0
 
 
-def test_a_frame_nobody_confirmed_is_not_eligible(rig: Rig) -> None:
-    asset = rig.assets[2]
-    rig.skip_later(asset)
+def test_a_frame_skipped_later_or_never_judged_is_not_eligible(rig: Rig) -> None:
+    rig.skip_later(rig.assets[2])
     label = rig.label(2)
+    with rig.workspace.unit_of_work() as uow:
+        lone = uow.assets.add(
+            Asset(
+                project_id=rig.project.id,
+                content_hash=rig.workspace.blob_store.put(BytesIO(b"lone")),
+                uri="/tmp/lone.png",
+                width=40,
+                height=40,
+            )
+        )
+        never_judged = uow.frame_occurrences.add(
+            FrameOccurrence(source_id=rig.source.id, position=9, timestamp=None, asset_id=lone.id)
+        )
 
     with pytest.raises(ExampleNotEligible):
         rig.add(positives=[rig.ref(2, label)])
     with pytest.raises(ExampleNotEligible):
         rig.add(negatives=[rig.negative(2, _box(20.0))])
-
-
-def test_a_frame_never_judged_is_not_eligible(tmp_path: Path) -> None:
-    fresh = Rig(tmp_path / "x", count=1)
-    try:
-        with fresh.workspace.unit_of_work() as uow:
-            lone = uow.assets.add(
-                Asset(
-                    project_id=fresh.project.id,
-                    content_hash=fresh.workspace.blob_store.put(BytesIO(b"lone")),
-                    uri="/tmp/lone.png",
-                    width=40,
-                    height=40,
-                )
-            )
-            occurrence = uow.frame_occurrences.add(
-                FrameOccurrence(
-                    source_id=fresh.source.id, position=9, timestamp=None, asset_id=lone.id
-                )
-            )
-        with pytest.raises(ExampleNotEligible):
-            fresh.add(negatives=[NegativeExample(occurrence_id=occurrence.id)])
-    finally:
-        fresh.workspace.close()
+    with pytest.raises(ExampleNotEligible):
+        rig.add(negatives=[NegativeExample(occurrence_id=never_judged.id)])
 
 
 def test_a_frame_a_job_holds_pre_labeled_is_excluded(rig: Rig) -> None:
@@ -391,6 +365,9 @@ def test_a_negative_the_class_cannot_hold_or_a_label_covers_is_refused(rig: Rig)
         rig.add(negatives=[rig.negative(0, _box(5.0))])
     assert rig.rows() == 0
 
+    # Only an equal geometry contradicts the label.
+    assert len(rig.add(negatives=[rig.negative(0, _box(5.0 + 1e-9))]).negatives) == 1
+
 
 def test_an_add_that_fails_mid_write_leaves_no_entry_and_the_revision_unchanged(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
@@ -418,11 +395,6 @@ def test_an_add_that_fails_mid_write_leaves_no_entry_and_the_revision_unchanged(
     assert rig.rows() == 1
 
 
-def test_adding_nothing_changes_nothing(rig: Rig) -> None:
-    before = rig.bank()
-    assert rig.add() == before
-
-
 # --- duplicates, limits, removal ---------------------------------------------
 
 
@@ -433,43 +405,27 @@ def test_adding_an_example_again_is_a_no_op_that_keeps_the_revision(rig: Rig) ->
 
     again = rig.add(positives=[ref, ref], negatives=[negative, negative])
 
-    assert again == first
+    assert again == first == rig.add()
     assert rig.rows() == 2
 
 
-def test_the_limits_are_fifty_each() -> None:
+def test_adding_past_the_positive_limit_is_refused_whole_and_evicts_nothing(rig: Rig) -> None:
     assert (MAX_BANK_POSITIVES, MAX_BANK_NEGATIVES) == (50, 50)
+    refs = [rig.positive(0) for _ in range(MAX_BANK_POSITIVES + 1)]
+    held = rig.add(positives=refs[: MAX_BANK_POSITIVES - 1])
+    with pytest.raises(ClassExampleBankFull):
+        rig.add(positives=refs[MAX_BANK_POSITIVES - 1 :])
+    assert rig.bank() == held
 
-
-@pytest.fixture()
-def wide(tmp_path: Path) -> Iterator[Rig]:
-    made = Rig(tmp_path, count=MAX_BANK_POSITIVES + 2)
-    yield made
-    made.workspace.close()
-
-
-def test_adding_past_the_positive_limit_is_refused_and_evicts_nothing(wide: Rig) -> None:
-    refs = [wide.positive(at) for at in range(MAX_BANK_POSITIVES + 1)]
-    full = wide.add(positives=refs[:MAX_BANK_POSITIVES])
+    full = rig.add(positives=[refs[MAX_BANK_POSITIVES - 1]])
     assert len(full.positives) == MAX_BANK_POSITIVES
-
     with pytest.raises(ClassExampleBankFull):
-        wide.add(positives=[refs[MAX_BANK_POSITIVES]])
+        rig.add(positives=[refs[MAX_BANK_POSITIVES]])
 
-    assert wide.bank() == full
-    assert wide.add(positives=[refs[0]]) == full
-    wide.service.remove(wide.project.id, 1, "sign", positives=[refs[0]])
-    assert len(wide.add(positives=[refs[MAX_BANK_POSITIVES]]).positives) == MAX_BANK_POSITIVES
-
-
-def test_an_add_that_would_pass_the_limit_is_refused_whole(wide: Rig) -> None:
-    refs = [wide.positive(at) for at in range(MAX_BANK_POSITIVES + 1)]
-    held = wide.add(positives=refs[: MAX_BANK_POSITIVES - 1])
-
-    with pytest.raises(ClassExampleBankFull):
-        wide.add(positives=refs[MAX_BANK_POSITIVES - 1 :])
-
-    assert wide.bank() == held
+    assert rig.bank() == full
+    assert rig.add(positives=[refs[0]]) == full
+    rig.service.remove(rig.project.id, 1, "sign", positives=[refs[0]])
+    assert len(rig.add(positives=[refs[MAX_BANK_POSITIVES]]).positives) == MAX_BANK_POSITIVES
 
 
 def test_adding_past_the_negative_limit_is_refused(rig: Rig) -> None:
@@ -517,7 +473,7 @@ def test_the_revision_advances_with_each_change_and_returns_with_the_content(rig
 
 
 def test_the_revision_does_not_depend_on_the_order_entries_were_added(rig: Rig) -> None:
-    refs = [rig.positive(at) for at in range(3)]
+    refs = [rig.positive(at) for at in (2, 0, 1)]
     negatives = [rig.negative(at, _box(20.0)) for at in range(3)]
     forward = rig.add(positives=refs, negatives=negatives)
     rig.service.remove(rig.project.id, 1, "sign", positives=refs, negatives=negatives)
@@ -525,7 +481,8 @@ def test_the_revision_does_not_depend_on_the_order_entries_were_added(rig: Rig) 
         backward = rig.add(positives=[ref], negatives=[negative])
 
     assert backward.revision == forward.revision
-    assert backward == forward
+    assert backward == forward == rig.snapshot()
+    assert [one.example.position for one in backward.positives] == [0, 1, 2]
 
 
 def test_the_revision_function_sorts_its_entries() -> None:
@@ -647,9 +604,10 @@ def test_an_edited_label_is_reported_and_the_bank_keeps_its_entry(rig: Rig) -> N
         rig.snapshot()
 
 
-def test_a_deleted_label_is_reported_and_never_dropped(rig: Rig) -> None:
+def test_a_deleted_label_is_reported_never_dropped_and_cleared_by_removing_it(rig: Rig) -> None:
     label = rig.label(0)
-    held = rig.add(positives=[rig.ref(0, label)])
+    good = rig.positive(1)
+    held = rig.add(positives=[rig.ref(0, label), good])
     with rig.workspace.unit_of_work() as uow:
         uow.annotations.delete(label.id)
 
@@ -660,7 +618,8 @@ def test_a_deleted_label_is_reported_and_never_dropped(rig: Rig) -> None:
     with pytest.raises(ExampleBankStale):
         rig.snapshot()
     removed = rig.service.remove(rig.project.id, 1, "sign", positives=[rig.ref(0, label)])
-    assert removed.positives == () and rig.check().current
+    assert [one.example.annotation_id for one in removed.positives] == [good.annotation_id]
+    assert rig.check().current and rig.snapshot() == removed
 
 
 def test_a_frame_withdrawn_after_banking_is_reported(rig: Rig) -> None:
@@ -689,19 +648,6 @@ def test_a_label_drawn_over_a_banked_negative_contradicts_it(rig: Rig) -> None:
     assert change.polarity is ExamplePolarity.NEGATIVE
 
 
-def test_a_stale_snapshot_is_never_returned_and_removing_the_entry_clears_it(rig: Rig) -> None:
-    good, stale = rig.positive(0), rig.label(1)
-    rig.add(positives=[good, rig.ref(1, stale)])
-    with rig.workspace.unit_of_work() as uow:
-        uow.annotations.delete(stale.id)
-    with pytest.raises(ExampleBankStale):
-        rig.snapshot()
-
-    rig.service.remove(rig.project.id, 1, "sign", positives=[rig.ref(1, stale)])
-
-    assert rig.snapshot() == rig.bank()
-
-
 def test_a_snapshot_is_an_immutable_value(rig: Rig) -> None:
     first = rig.add(positives=[rig.positive(0)])
     snapshot = rig.snapshot()
@@ -716,27 +662,18 @@ def test_a_snapshot_is_an_immutable_value(rig: Rig) -> None:
     assert isinstance(snapshot.positives, tuple)
 
 
-def test_a_snapshot_lists_positives_in_source_position_order(rig: Rig) -> None:
-    refs = [rig.positive(at) for at in (2, 0, 1)]
-    rig.add(positives=refs)
-
-    positions = [one.example.position for one in rig.snapshot().positives]
-
-    assert positions == [0, 1, 2]
-
-
 # --- concurrency -------------------------------------------------------------
 
 
 def test_two_adds_at_the_limit_cannot_both_succeed(
-    wide: Rig, monkeypatch: pytest.MonkeyPatch
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from visionset.kernel.services import example_bank_service as module
 
-    refs = [wide.positive(at) for at in range(MAX_BANK_POSITIVES + 1)]
-    wide.add(positives=refs[: MAX_BANK_POSITIVES - 1])
-    other = WorkspaceService.open(wide.root)
-    services = [wide.service, ExampleBankService(other)]
+    refs = [rig.positive(0) for _ in range(MAX_BANK_POSITIVES + 1)]
+    rig.add(positives=refs[: MAX_BANK_POSITIVES - 1])
+    other = WorkspaceService.open(rig.root)
+    services = [rig.service, ExampleBankService(other)]
     barrier = threading.Barrier(2)
     real = module._held
 
@@ -752,7 +689,7 @@ def test_two_adds_at_the_limit_cannot_both_succeed(
     def run(at: int) -> None:
         try:
             services[at].add(
-                wide.project.id, 1, "sign", positives=[refs[MAX_BANK_POSITIVES - 1 + at]]
+                rig.project.id, 1, "sign", positives=[refs[MAX_BANK_POSITIVES - 1 + at]]
             )
             outcomes[at] = "added"
         except Exception as exc:
@@ -770,7 +707,7 @@ def test_two_adds_at_the_limit_cannot_both_succeed(
         "ClassExampleBankFull",
         "added",
     ]
-    assert len(wide.bank().positives) == MAX_BANK_POSITIVES
+    assert len(rig.bank().positives) == MAX_BANK_POSITIVES
 
 
 # --- backup, restore, verify -------------------------------------------------
@@ -851,14 +788,6 @@ def test_a_tracked_annotation_is_banked_only_at_the_occurrence_it_is_observed_at
 
     (entry,) = rig.add(positives=[rig.ref(0, label)], embedding_model=MODEL).positives
     assert entry.example.occurrence_id == rig.occurrences[0].id
-
-
-def test_a_negative_over_a_labeled_object_is_refused_only_for_an_equal_geometry(rig: Rig) -> None:
-    rig.label(0, geometry=_box(5.0))
-
-    shifted = rig.add(negatives=[rig.negative(0, _box(5.0 + 1e-9))])
-
-    assert len(shifted.negatives) == 1
 
 
 def test_a_frame_whose_asset_changed_is_reported_for_either_polarity(rig: Rig) -> None:

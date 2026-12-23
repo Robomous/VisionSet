@@ -268,11 +268,11 @@ def test_every_event_has_a_sample() -> None:
     assert set(SAMPLES) == set(DomainEvent.__subclasses__())
 
 
-@pytest.mark.parametrize("event", list(SAMPLES.values()), ids=lambda e: str(e.name))
-def test_every_event_survives_a_round_trip_through_json(event: DomainEvent) -> None:
+def test_every_event_survives_a_round_trip_through_json() -> None:
     """Webhook-readiness, stated as a test: no custom encoder, no lost field."""
-    payload = json.loads(json.dumps(event.model_dump(mode="json")))
-    assert type(event).model_validate(payload) == event
+    for event in list(SAMPLES.values()):
+        payload = json.loads(json.dumps(event.model_dump(mode="json")))
+        assert type(event).model_validate(payload) == event, event
 
 
 def test_every_event_name_is_unique_across_the_tree() -> None:
@@ -280,10 +280,11 @@ def test_every_event_name_is_unique_across_the_tree() -> None:
     assert sorted(names) == sorted(set(names))
 
 
-@pytest.mark.parametrize("event", list(SAMPLES.values()), ids=lambda e: str(e.name))
-def test_an_event_cannot_be_edited_after_it_is_announced(event: DomainEvent) -> None:
-    with pytest.raises(Exception, match="frozen"):
-        event.id = uuid4()
+def test_an_event_cannot_be_edited_after_it_is_announced() -> None:
+    for event in list(SAMPLES.values()):
+        with pytest.raises(Exception, match="frozen"):
+            event.id = uuid4()
+            pytest.fail(f"{event!r} was accepted")
 
 
 def test_a_naive_occurred_at_is_refused() -> None:

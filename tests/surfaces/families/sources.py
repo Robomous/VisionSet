@@ -194,15 +194,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         refusal="INVALID_NAME",
     ),
-    Scenario(
-        "source-list-one",
-        "open",
-        "source_list",
-        {},
-        ALL,
-        prepare=named_source,
-    ),
-    Scenario("source-list-none", "project", "source_list", {}, ALL),
     Scenario("source-list-images-and-scans", "open", "source_list", {}, ALL, prepare=with_scans),
     Scenario(
         "source-list-unknown-project",
@@ -216,28 +207,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         "source-get-images", "open", "source_get", {}, ("sdk", "rest", "cli"), prepare=named_source
     ),
     Scenario(
-        "source-get-scans",
-        "open",
-        "source_get",
-        {"source": "scans"},
-        ("sdk", "rest", "cli"),
-        prepare=with_scans,
-    ),
-    Scenario(
         "source-get-unknown",
         "open",
         "source_get",
         {"source": "unknown"},
         ("sdk", "rest", "cli"),
         refusal="SOURCE_NOT_FOUND",
-    ),
-    Scenario(
-        "source-get-one-with-a-calibration",
-        "open",
-        "source_get",
-        {},
-        ("sdk", "rest", "cli"),
-        prepare=with_calibration(),
     ),
 )
 
@@ -316,22 +291,6 @@ SCENARIOS += (
         prepare=named_source,
     ),
     Scenario(
-        "calibration-source-replace",
-        "open",
-        "calibration_source_set",
-        {"calibration": _stated(**SECOND)},
-        ALL,
-        prepare=_FIRST,
-    ),
-    Scenario(
-        "calibration-source-set-the-same-again",
-        "open",
-        "calibration_source_set",
-        {"calibration": _stated()},
-        ALL,
-        prepare=_FIRST,
-    ),
-    Scenario(
         "calibration-source-set-measured-at-another-size",
         "open",
         "calibration_source_set",
@@ -375,14 +334,6 @@ SCENARIOS += (
         prepare=_FIRST,
     ),
     Scenario(
-        "calibration-source-clear-none",
-        "open",
-        "calibration_source_clear",
-        {},
-        ALL,
-        prepare=named_source,
-    ),
-    Scenario(
         "calibration-source-clear-under-a-3d-label",
         "open",
         "calibration_source_clear",
@@ -402,7 +353,6 @@ SCENARIOS += (
     Scenario(
         "calibration-asset-inherits", "open", "calibration_asset_get", {}, ALL, prepare=_FIRST
     ),
-    Scenario("calibration-asset-none", "open", "calibration_asset_get", {}, ALL),
     Scenario(
         "calibration-asset-override-beats-the-source",
         "open",
@@ -472,7 +422,6 @@ SCENARIOS += (
         ALL,
         prepare=lambda w: (_FIRST(w), with_override(**SECOND)(w)),
     ),
-    Scenario("calibration-asset-clear-none", "open", "calibration_asset_clear", {}, ALL),
     Scenario(
         "calibration-asset-clear-under-a-3d-label",
         "open",

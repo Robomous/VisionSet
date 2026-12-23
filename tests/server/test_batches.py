@@ -59,31 +59,46 @@ def ingested(client: TestClient, tmp_path: Path, runner: InlineDispatcher, proje
 # --- the listing, and the collection envelope ---------------------------------
 
 
-def test_a_batchs_assets_answer_with_the_envelope(client: TestClient, ingested: str) -> None:
+def test_a_draft_reads_as_its_assets_and_no_work(
+    client: TestClient, project: str, ingested: str
+) -> None:
+    """A draft has no jobs, so every count is zero while asset_count is not.
+
+    `uri` is a server-side path; reaching the bytes is the download by hash.
+    """
     response = client.get(f"/batches/{ingested}/assets")
-
     assert response.status_code == 200
-    body = response.json()
-    assert body["total"] == 3
-    assert len(body["items"]) == 3
-
-
-def test_membership_order_is_stable(client: TestClient, ingested: str) -> None:
-    """Stored order, so reading twice gives the same sequence — what paging pages."""
-    first = client.get(f"/batches/{ingested}/assets").json()["items"]
-    second = client.get(f"/batches/{ingested}/assets").json()["items"]
-
-    assert [asset["id"] for asset in first] == [asset["id"] for asset in second]
-
-
-def test_an_asset_carries_its_hashes_but_not_its_path(client: TestClient, ingested: str) -> None:
-    """`uri` is a server-side path; reaching the bytes is the download by hash."""
-    asset = client.get(f"/batches/{ingested}/assets").json()["items"][0]
-
+    page = response.json()
+    assert page["total"] == len(page["items"]) == 3
+    asset = page["items"][0]
     assert "uri" not in asset
     assert len(asset["content_hash"]) == 64
     assert len(asset["thumbnail_hash"]) == 64
     assert asset["format"] == "png"
+    assert asset["job_id"] is None
+    assert asset["progress"] is None
+
+    body = client.get(f"/batches/{ingested}").json()
+    assert body["state"] == "draft"
+    assert body["schema_version"] is None
+    assert body["asset_count"] == 3
+    assert body["progress"] == {
+        "unannotated": 0,
+        "pre_labeled": 0,
+        "annotated": 0,
+        "skipped": 0,
+        "review_pending": 0,
+        "accepted": 0,
+        "total": 0,
+    }
+
+    listing = client.get(f"/projects/{project}/batches").json()
+    assert listing["total"] == 1
+    assert [batch["id"] for batch in listing["items"]] == [ingested]
+    empty = {"items": [], "total": 0}
+    assert client.get(f"/batches/{ingested}/jobs").json() == empty
+    filtered = client.get(f"/batches/{ingested}/assets", params={"progress": "unannotated"})
+    assert filtered.json() == empty
 
 
 def test_an_ingest_that_read_nothing_reaches_no_batch(
@@ -128,48 +143,73 @@ def test_a_declared_group_reaches_the_job_and_every_asset_it_created(
     assert {asset["group_label"] for asset in listed} == {"drive-01"}
 
 
-@pytest.mark.parametrize(
-    ("label", "code"),
-    [(" ", "INVALID_NAME"), ("a\nb", "INVALID_NAME"), ("x" * 256, "VALIDATION_ERROR")],
-)
 def test_an_invalid_group_is_422_before_a_job_exists(
-    client: TestClient, project: str, tmp_path: Path, label: str, code: str
+    client: TestClient, project: str, tmp_path: Path
 ) -> None:
-    write_image(tmp_path / "a.png")
-    with (tmp_path / "a.png").open("rb") as handle:
-        source = client.post(
-            f"/projects/{project}/sources/images",
-            files=[("files", ("a.png", handle, "image/png"))],
-        ).json()["id"]
+    source = client.post(
+        f"/projects/{project}/sources/images", files=[png_part(tmp_path, "a.png")]
+    ).json()["id"]
 
-    response = client.post(f"/sources/{source}/ingest-jobs", json={"group_label": label})
-
-    assert response.status_code == 422
-    assert response.json()["code"] == code
+    for label, code in (
+        (" ", "INVALID_NAME"),
+        ("a\nb", "INVALID_NAME"),
+        ("x" * 256, "VALIDATION_ERROR"),
+    ):
+        response = client.post(f"/sources/{source}/ingest-jobs", json={"group_label": label})
+        assert response.status_code == 422
+        assert response.json()["code"] == code
     assert client.get(f"/sources/{source}/ingest-jobs").json() == {"items": [], "total": 0}
 
 
-def test_an_empty_batch_is_an_empty_page_not_a_404(client: TestClient, project: str) -> None:
-    batch_id = client.post(f"/projects/{project}/batches", json={"name": "empty"}).json()["id"]
+def test_a_batch_may_start_empty_but_cannot_be_approved(client: TestClient, project: str) -> None:
+    """It would have no jobs, so it could never complete."""
+    empty = {"items": [], "total": 0}
+    assert client.get(f"/projects/{project}/batches").json() == empty
 
-    response = client.get(f"/batches/{batch_id}/assets")
+    created = client.post(f"/projects/{project}/batches", json={"name": "empty"})
+    assert created.status_code == 201
+    assert created.json()["asset_count"] == 0
+    batch_id = created.json()["id"]
+    page = client.get(f"/batches/{batch_id}/assets")
+    assert page.status_code == 200
+    assert page.json() == empty
 
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
+    response = client.post(f"/batches/{batch_id}/approve")
+    assert response.status_code == 409
+    assert response.json()["code"] == "EMPTY_BATCH"
 
 
-def test_an_unknown_batch_is_404(client: TestClient) -> None:
-    response = client.get(f"/batches/{uuid4()}/assets")
+def test_a_batch_naming_a_stranger_or_nothing_is_refused(client: TestClient, project: str) -> None:
+    stranger = client.post(
+        f"/projects/{project}/batches", json={"name": "wrong", "asset_ids": [str(uuid4())]}
+    )
+    assert stranger.status_code == 404
+    assert stranger.json()["code"] == "ASSET_NOT_FOUND"
+    blank = client.post(f"/projects/{project}/batches", json={"name": "   "})
+    assert blank.status_code == 422
+    assert blank.json()["code"] == "INVALID_NAME"
 
-    assert response.status_code == 404
-    assert response.json()["code"] == "BATCH_NOT_FOUND"
 
+def test_an_unknown_batch_is_404_on_every_route(client: TestClient) -> None:
+    missing = f"/batches/{uuid4()}"
+    answers = [
+        client.get(f"{missing}/assets"),
+        *(
+            client.post(f"{missing}/{action}")
+            for action in ("approve", "start", "complete", "finish", "repin")
+        ),
+        client.post(f"{missing}/assets", json={"asset_ids": [str(uuid4())]}),
+        client.request("DELETE", f"{missing}/assets", params={"id": [str(uuid4())]}),
+        client.delete(missing, params={"confirm": True}),
+    ]
+    assert [(one.status_code, one.json()["code"]) for one in answers] == [
+        (404, "BATCH_NOT_FOUND")
+    ] * len(answers)
 
-def test_a_malformed_batch_id_is_422_not_404(client: TestClient) -> None:
-    response = client.get("/batches/not-a-uuid/assets")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
+    listing = client.get(f"/projects/{uuid4()}/batches")
+    assert (listing.status_code, listing.json()["code"]) == (404, "PROJECT_NOT_FOUND")
+    malformed = client.get("/batches/not-a-uuid/assets")
+    assert (malformed.status_code, malformed.json()["code"]) == (422, "VALIDATION_ERROR")
 
 
 def test_the_batch_route_refuses_a_request_with_no_token(client: TestClient) -> None:
@@ -182,76 +222,35 @@ def test_the_batch_route_refuses_a_request_with_no_token(client: TestClient) -> 
 # --- paging: it bounds the response, not the read -----------------------------
 
 
-def test_a_limit_bounds_the_page_and_never_the_total(client: TestClient, ingested: str) -> None:
-    body = client.get(f"/batches/{ingested}/assets", params={"limit": 2}).json()
-
-    assert len(body["items"]) == 2
-    assert body["total"] == 3
-
-
-def test_limit_and_offset_walk_the_batch_in_membership_order(
+def test_a_window_bounds_the_page_never_the_total_and_walks_in_membership_order(
     client: TestClient, ingested: str
 ) -> None:
-    everything = [a["id"] for a in client.get(f"/batches/{ingested}/assets").json()["items"]]
+    target = f"/batches/{ingested}/assets"
+    everything = [a["id"] for a in client.get(target).json()["items"]]
+    assert [a["id"] for a in client.get(target).json()["items"]] == everything
 
     walked = []
     for offset in (0, 2):
-        page = client.get(f"/batches/{ingested}/assets", params={"limit": 2, "offset": offset})
-        walked.extend(a["id"] for a in page.json()["items"])
-
+        page = client.get(target, params={"limit": 2, "offset": offset}).json()
+        assert len(page["items"]) == (2 if offset == 0 else 1)
+        assert page["total"] == 3
+        walked.extend(a["id"] for a in page["items"])
     assert walked == everything
 
+    past = client.get(target, params={"offset": 99})
+    assert past.status_code == 200
+    assert past.json() == {"items": [], "total": 3}
 
-def test_an_offset_past_the_end_is_an_empty_page_not_an_error(
-    client: TestClient, ingested: str
-) -> None:
-    response = client.get(f"/batches/{ingested}/assets", params={"offset": 99})
-
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 3}
-
-
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": -1}, {"offset": -1}])
-def test_a_nonsense_window_is_refused_by_the_signature(
-    client: TestClient, ingested: str, params: dict[str, int]
-) -> None:
-    response = client.get(f"/batches/{ingested}/assets", params=params)
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
+    for params in ({"limit": 0}, {"limit": -1}, {"offset": -1}, {"sort": "size"}):
+        refused = client.get(target, params=params)
+        assert refused.status_code == 422
+        assert refused.json()["code"] == "VALIDATION_ERROR"
 
 
 # --- detail, listing, and the counts ------------------------------------------
 
 
-def test_a_draft_batch_reports_its_assets_and_no_progress(
-    client: TestClient, ingested: str
-) -> None:
-    """A draft has no jobs, so every count is zero while asset_count is not."""
-    body = client.get(f"/batches/{ingested}").json()
-
-    assert body["state"] == "draft"
-    assert body["schema_version"] is None
-    assert body["asset_count"] == 3
-    assert body["progress"] == {
-        "unannotated": 0,
-        "pre_labeled": 0,
-        "annotated": 0,
-        "skipped": 0,
-        "review_pending": 0,
-        "accepted": 0,
-        "total": 0,
-    }
-
-
-def test_an_asset_of_a_draft_batch_belongs_to_no_job_yet(client: TestClient, ingested: str) -> None:
-    asset = client.get(f"/batches/{ingested}/assets").json()["items"][0]
-
-    assert asset["job_id"] is None
-    assert asset["progress"] is None
-
-
-def test_approval_pins_the_version_and_gives_every_asset_a_job(
+def test_approval_pins_the_version_and_gives_every_asset_a_job_once(
     client: TestClient, ingested: str
 ) -> None:
     approved = client.post(f"/batches/{ingested}/approve")
@@ -265,41 +264,32 @@ def test_approval_pins_the_version_and_gives_every_asset_a_job(
     assert all(asset["progress"] == "unannotated" for asset in assets)
     assert len({asset["job_id"] for asset in assets}) == 1
 
-
-def test_the_project_listing_carries_every_batch(
-    client: TestClient, project: str, ingested: str
-) -> None:
-    body = client.get(f"/projects/{project}/batches").json()
-
-    assert body["total"] == 1
-    assert [batch["id"] for batch in body["items"]] == [ingested]
-
-
-def test_a_project_with_no_batches_is_an_empty_page(client: TestClient, project: str) -> None:
-    assert client.get(f"/projects/{project}/batches").json() == {"items": [], "total": 0}
-
-
-def test_listing_the_batches_of_an_unknown_project_is_404(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}/batches")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
+    again = client.post(f"/batches/{ingested}/approve")
+    assert again.status_code == 409
+    assert again.json()["code"] == "INVALID_TRANSITION"
+    assert client.get(f"/batches/{ingested}/jobs").json()["total"] == 1
 
 
 # --- the partition ------------------------------------------------------------
 
 
-def test_a_draft_has_no_jobs_and_that_is_a_200(client: TestClient, ingested: str) -> None:
-    assert client.get(f"/batches/{ingested}/jobs").json() == {"items": [], "total": 0}
-
-
-def test_by_size_cuts_the_batch_into_jobs_of_that_length(client: TestClient, ingested: str) -> None:
+def test_by_size_cuts_the_batch_into_jobs_the_asset_listing_filters_by(
+    client: TestClient, ingested: str
+) -> None:
     client.post(f"/batches/{ingested}/approve", json={"partition": {"kind": "by_size", "size": 2}})
 
     jobs = client.get(f"/batches/{ingested}/jobs").json()
     assert jobs["total"] == 2
     assert [job["asset_count"] for job in jobs["items"]] == [2, 1]
     assert {job["batch_id"] for job in jobs["items"]} == {ingested}
+
+    first = jobs["items"][0]["id"]
+    page = client.get(f"/batches/{ingested}/assets", params={"job": first}).json()
+    assert page["total"] == 2
+    assert {one["job_id"] for one in page["items"]} == {first}
+    stranger = client.get(f"/batches/{ingested}/assets", params={"job": str(uuid4())})
+    assert stranger.status_code == 404
+    assert stranger.json()["code"] == "JOB_NOT_FOUND"
 
 
 def test_by_segments_says_exactly_which_assets_go_together(
@@ -316,69 +306,33 @@ def test_by_segments_says_exactly_which_assets_go_together(
     assert [job["asset_count"] for job in jobs] == [1, 2]
 
 
-def test_segments_that_do_not_reproduce_the_batch_are_refused(
+def test_a_partition_that_cannot_hold_is_422_and_leaves_the_draft(
     client: TestClient, ingested: str
 ) -> None:
-    ids = [a["id"] for a in client.get(f"/batches/{ingested}/assets").json()["items"]]
+    """`BySize` carries `gt=0`, where a pydantic error from a body would be a 500, and
+    the discriminator has no default, so the contract and the parser agree."""
+    first = asset_ids(client, ingested)[0]
 
-    response = client.post(
-        f"/batches/{ingested}/approve",
-        json={"partition": {"kind": "by_segments", "segments": [[ids[0]]]}},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "INVALID_PARTITION"
+    for partition, code in (
+        ({"kind": "by_segments", "segments": [[first]]}, "INVALID_PARTITION"),
+        ({"kind": "by_size", "size": 0}, "VALIDATION_ERROR"),
+        ({"size": 2}, "VALIDATION_ERROR"),
+        ({"kind": "by_vibes"}, "VALIDATION_ERROR"),
+    ):
+        response = client.post(f"/batches/{ingested}/approve", json={"partition": partition})
+        assert response.status_code == 422, partition
+        assert response.json()["code"] == code
     assert client.get(f"/batches/{ingested}").json()["state"] == "draft"
-
-
-def test_a_partition_the_domain_refuses_is_422_not_500(client: TestClient, ingested: str) -> None:
-    """`BySize` carries `gt=0`, and a pydantic error from a body would be a 500."""
-    response = client.post(
-        f"/batches/{ingested}/approve", json={"partition": {"kind": "by_size", "size": 0}}
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_a_partition_with_no_kind_cannot_pick_a_variant(client: TestClient, ingested: str) -> None:
-    """The discriminator carries no default, so the contract and the parser agree."""
-    response = client.post(f"/batches/{ingested}/approve", json={"partition": {"size": 2}})
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_an_unknown_partition_kind_is_refused(client: TestClient, ingested: str) -> None:
-    response = client.post(f"/batches/{ingested}/approve", json={"partition": {"kind": "by_vibes"}})
-
-    assert response.status_code == 422
 
 
 # --- the lifecycle ------------------------------------------------------------
 
 
-def test_the_walk_from_draft_to_completed(client: TestClient, ingested: str) -> None:
-    client.post(f"/batches/{ingested}/approve")
-    assert client.post(f"/batches/{ingested}/start").json()["state"] == "in_annotation"
-
-    job = client.get(f"/batches/{ingested}/jobs").json()["items"][0]["id"]
-    client.post(f"/jobs/{job}/start")
-    for asset in client.get(f"/jobs/{job}/next", params={"n": 99}).json()["items"]:
-        client.put(f"/jobs/{job}/assets/{asset['id']}/progress", json={"progress": "skipped"})
-    client.post(f"/jobs/{job}/complete")
-
-    completed = client.post(f"/batches/{ingested}/complete")
-    assert completed.status_code == 200
-    assert completed.json()["state"] == "completed"
-    assert completed.json()["progress"]["skipped"] == 3
-
-
-def test_complete_is_declared_only_once_every_asset_has_settled(
+def test_the_walk_to_completed_declares_complete_only_once_every_asset_has_settled(
     client: TestClient, ingested: str
 ) -> None:
     client.post(f"/batches/{ingested}/approve")
-    client.post(f"/batches/{ingested}/start")
+    assert client.post(f"/batches/{ingested}/start").json()["state"] == "in_annotation"
 
     def declared() -> tuple[bool, bool]:
         """The batch read alone, and the same batch in its project's listing."""
@@ -388,6 +342,10 @@ def test_complete_is_declared_only_once_every_asset_has_settled(
         return "complete" in one["allowed_actions"], "complete" in listed["allowed_actions"]
 
     assert declared() == (False, False)
+    early = client.post(f"/batches/{ingested}/complete")
+    assert early.status_code == 409
+    assert early.json()["code"] == "BATCH_NOT_COMPLETE"
+
     job = client.get(f"/batches/{ingested}/jobs").json()["items"][0]["id"]
     client.post(f"/jobs/{job}/start")
     assets = client.get(f"/jobs/{job}/next", params={"n": 99}).json()["items"]
@@ -399,97 +357,53 @@ def test_complete_is_declared_only_once_every_asset_has_settled(
     client.put(f"/jobs/{job}/assets/{assets[-1]['id']}/progress", json={"progress": "skipped"})
     assert declared() == (True, True)
 
+    client.post(f"/jobs/{job}/complete")
+    completed = client.post(f"/batches/{ingested}/complete")
+    assert completed.status_code == 200
+    assert completed.json()["state"] == "completed"
+    assert completed.json()["progress"]["skipped"] == 3
 
-def test_finish_closes_every_job_and_the_batch_in_one_call(
+
+def test_finish_closes_every_job_and_the_batch_in_one_call_or_moves_no_job(
     client: TestClient, ingested: str
 ) -> None:
     client.post(f"/batches/{ingested}/approve", json={"partition": {"kind": "by_size", "size": 1}})
     client.post(f"/batches/{ingested}/start")
     jobs = [job["id"] for job in client.get(f"/batches/{ingested}/jobs").json()["items"]]
     assert len(jobs) == 3
-    client.post(f"/jobs/{jobs[0]}/start")
-    for job in jobs:
+
+    def settle(job: str) -> None:
         for asset in client.get(f"/jobs/{job}/next", params={"n": 99}).json()["items"]:
             client.put(f"/jobs/{job}/assets/{asset['id']}/progress", json={"progress": "skipped"})
-    client.post(f"/jobs/{jobs[0]}/complete")
 
+    def states() -> list[str]:
+        return [job["state"] for job in client.get(f"/batches/{ingested}/jobs").json()["items"]]
+
+    for job in jobs[:-1]:
+        settle(job)
+    refused = client.post(f"/batches/{ingested}/finish")
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "BATCH_NOT_COMPLETE"
+    assert client.get(f"/batches/{ingested}").json()["state"] == "in_annotation"
+    assert states() == ["pending"] * 3
+
+    settle(jobs[-1])
+    client.post(f"/jobs/{jobs[0]}/start")
+    client.post(f"/jobs/{jobs[0]}/complete")
     response = client.post(f"/batches/{ingested}/finish")
 
     assert response.status_code == 200
     assert response.json()["jobs_completed"] == 2
     assert response.json()["batch"]["state"] == "completed"
     assert response.json()["batch"]["progress"]["skipped"] == 3
-    states = [job["state"] for job in client.get(f"/batches/{ingested}/jobs").json()["items"]]
-    assert states == ["completed"] * 3
+    assert states() == ["completed"] * 3
 
 
-def test_finish_with_an_unsettled_asset_is_refused_and_moves_no_job(
-    client: TestClient, ingested: str
-) -> None:
-    client.post(f"/batches/{ingested}/approve", json={"partition": {"kind": "by_size", "size": 1}})
-    client.post(f"/batches/{ingested}/start")
-    jobs = [job["id"] for job in client.get(f"/batches/{ingested}/jobs").json()["items"]]
-    for job in jobs[:-1]:
-        for asset in client.get(f"/jobs/{job}/next", params={"n": 99}).json()["items"]:
-            client.put(f"/jobs/{job}/assets/{asset['id']}/progress", json={"progress": "skipped"})
-
-    response = client.post(f"/batches/{ingested}/finish")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "BATCH_NOT_COMPLETE"
-    assert client.get(f"/batches/{ingested}").json()["state"] == "in_annotation"
-    states = [job["state"] for job in client.get(f"/batches/{ingested}/jobs").json()["items"]]
-    assert states == ["pending"] * 3
-
-
-def test_finish_before_the_batch_is_open_is_an_invalid_transition(
-    client: TestClient, ingested: str
-) -> None:
-    response = client.post(f"/batches/{ingested}/finish")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "INVALID_TRANSITION"
-
-
-def test_approving_twice_is_refused_rather_than_re_partitioned(
-    client: TestClient, ingested: str
-) -> None:
-    client.post(f"/batches/{ingested}/approve")
-
-    response = client.post(f"/batches/{ingested}/approve")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "INVALID_TRANSITION"
-    assert client.get(f"/batches/{ingested}/jobs").json()["total"] == 1
-
-
-def test_a_batch_cannot_be_started_before_it_is_approved(client: TestClient, ingested: str) -> None:
-    response = client.post(f"/batches/{ingested}/start")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "INVALID_TRANSITION"
-
-
-def test_a_batch_with_an_unfinished_job_will_not_complete(
-    client: TestClient, ingested: str
-) -> None:
-    client.post(f"/batches/{ingested}/approve")
-    client.post(f"/batches/{ingested}/start")
-
-    response = client.post(f"/batches/{ingested}/complete")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "BATCH_NOT_COMPLETE"
-
-
-def test_an_empty_batch_cannot_be_approved(client: TestClient, project: str) -> None:
-    """It would have no jobs, so it could never complete."""
-    batch_id = client.post(f"/projects/{project}/batches", json={"name": "empty"}).json()["id"]
-
-    response = client.post(f"/batches/{batch_id}/approve")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "EMPTY_BATCH"
+def test_a_draft_cannot_be_started_finished_or_repinned(client: TestClient, ingested: str) -> None:
+    for action in ("start", "finish", "repin"):
+        response = client.post(f"/batches/{ingested}/{action}")
+        assert response.status_code == 409, action
+        assert response.json()["code"] == "INVALID_TRANSITION"
 
 
 def test_a_project_with_no_schema_has_nothing_to_pin(
@@ -502,14 +416,6 @@ def test_a_project_with_no_schema_has_nothing_to_pin(
 
     assert response.status_code == 404
     assert response.json()["code"] == "SCHEMA_NOT_FOUND"
-
-
-@pytest.mark.parametrize("action", ["approve", "start", "complete", "finish", "repin"])
-def test_a_lifecycle_move_on_an_unknown_batch_is_404(client: TestClient, action: str) -> None:
-    response = client.post(f"/batches/{uuid4()}/{action}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "BATCH_NOT_FOUND"
 
 
 # --- targeting an existing batch from an ingest --------------------------------
@@ -537,21 +443,7 @@ def test_a_second_ingest_can_be_pointed_at_the_first_ones_batch(
     assert client.get(f"/batches/{ingested}").json()["asset_count"] == 4
 
 
-def test_ingesting_into_an_unknown_batch_is_refused_before_any_job_row(
-    client: TestClient, tmp_path: Path, project: str
-) -> None:
-    source = client.post(
-        f"/projects/{project}/sources/images", files=[png_part(tmp_path, "a.png")]
-    ).json()["id"]
-
-    response = client.post(f"/sources/{source}/ingest-jobs", json={"batch_id": str(uuid4())})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "BATCH_NOT_FOUND"
-    assert client.get(f"/sources/{source}/ingest-jobs").json() == {"items": [], "total": 0}
-
-
-def test_ingesting_into_an_approved_batch_is_refused_before_any_job_row(
+def test_ingesting_into_an_unknown_or_approved_batch_is_refused_before_any_job_row(
     client: TestClient, tmp_path: Path, project: str, ingested: str
 ) -> None:
     client.post(f"/batches/{ingested}/approve")
@@ -559,10 +451,12 @@ def test_ingesting_into_an_approved_batch_is_refused_before_any_job_row(
         f"/projects/{project}/sources/images", files=[png_part(tmp_path, "b.png", seed=7)]
     ).json()["id"]
 
-    response = client.post(f"/sources/{source}/ingest-jobs", json={"batch_id": ingested})
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "BATCH_NOT_EDITABLE"
+    unknown = client.post(f"/sources/{source}/ingest-jobs", json={"batch_id": str(uuid4())})
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "BATCH_NOT_FOUND"
+    approved = client.post(f"/sources/{source}/ingest-jobs", json={"batch_id": ingested})
+    assert approved.status_code == 409
+    assert approved.json()["code"] == "BATCH_NOT_EDITABLE"
     assert client.get(f"/sources/{source}/ingest-jobs").json() == {"items": [], "total": 0}
 
 
@@ -600,53 +494,30 @@ def test_a_class_added_after_approval_reaches_the_batch_with_no_second_call(
     assert client.get(f"/batches/{ingested}").json()["schema_version"] == 2
 
 
-def test_a_narrowing_version_leaves_the_pin_and_repin_is_still_the_way_across(
+def test_a_narrowing_version_leaves_the_pin_until_a_repin_carries_the_flag(
     client: TestClient, project: str, ingested: str
 ) -> None:
-    """The route keeps the escape the automatic advance deliberately does not take."""
+    """The route keeps the escape the automatic advance deliberately does not take: the
+    same request plus one query parameter, the convention `docs/content/api.md` sets."""
     approved(client, ingested)
+    before = client.get(f"/batches/{ingested}").json()
+    same = client.post(f"/batches/{ingested}/repin")
+    assert same.status_code == 200
+    assert same.json() == before
 
     published = new_version(client, project, SIGN, allow_destructive=True)
-
     assert published.status_code == 201
     assert published.json()["advanced_batches"] == []
     assert client.get(f"/batches/{ingested}").json()["schema_version"] == 1
 
-    moved = client.post(f"/batches/{ingested}/repin", params={"allow_destructive": True})
-
-    assert moved.status_code == 200
-    assert moved.json()["schema_version"] == 2
-
-
-def test_repinning_onto_the_pinned_version_is_a_no_op(
-    client: TestClient, project: str, ingested: str
-) -> None:
-    approved(client, ingested)
-    before = client.get(f"/batches/{ingested}").json()
-
-    response = client.post(f"/batches/{ingested}/repin")
-
-    assert response.status_code == 200
-    assert response.json() == before
-
-
-def test_a_narrowing_repin_is_409_and_the_flag_is_the_retry(
-    client: TestClient, project: str, ingested: str
-) -> None:
-    """The same request plus one query parameter — the convention `docs/content/api.md` sets."""
-    approved(client, ingested)
-    new_version(client, project, SIGN, allow_destructive=True)
-
     refused = client.post(f"/batches/{ingested}/repin")
-
     assert refused.status_code == 409
     assert refused.json()["code"] == "DESTRUCTIVE_SCHEMA_CHANGE"
     assert client.get(f"/batches/{ingested}").json()["schema_version"] == 1
 
-    retried = client.post(f"/batches/{ingested}/repin", params={"allow_destructive": True})
-
-    assert retried.status_code == 200
-    assert retried.json()["schema_version"] == 2
+    moved = client.post(f"/batches/{ingested}/repin", params={"allow_destructive": True})
+    assert moved.status_code == 200
+    assert moved.json()["schema_version"] == 2
 
 
 def test_a_repin_that_would_orphan_this_batchs_labels_has_no_flag(
@@ -682,25 +553,6 @@ def test_a_repin_that_would_orphan_this_batchs_labels_has_no_flag(
     assert client.get(f"/batches/{batch_id}").json()["schema_version"] == 1
 
 
-def test_a_draft_has_no_pin_to_move(client: TestClient, project: str, ingested: str) -> None:
-    response = client.post(f"/batches/{ingested}/repin")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "INVALID_TRANSITION"
-
-
-def test_a_completed_batchs_pin_is_history(
-    client: TestClient, tmp_path: Path, runner: InlineDispatcher
-) -> None:
-    project, batch_id = annotated_batch(client, runner, tmp_path, images=2)
-    new_version(client, project, SIGN, LANE, {"name": "crossing", "geometries": ["bbox"]})
-
-    response = client.post(f"/batches/{batch_id}/repin")
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "INVALID_TRANSITION"
-
-
 # --- promotion, made observable (audit F5/F17) --------------------------------
 #
 # Promotion is not a transition: the batch stays `completed` and nothing else on
@@ -709,31 +561,31 @@ def test_a_completed_batchs_pin_is_history(
 # from "the press did nothing", and a working call read as a broken button.
 
 
-def test_a_batch_nobody_promoted_reports_nothing_in_the_dataset(
+def test_the_batch_counts_what_the_trunk_holds_of_it_now(
     client: TestClient, runner: InlineDispatcher, tmp_path: Path
 ) -> None:
-    _, batch_id = annotated_batch(client, runner, tmp_path)
+    """Current membership, never a promotion log, on the batch and in its listing.
 
-    body = client.get(f"/batches/{batch_id}").json()
+    The second press answers an empty page, and the count is what turns "nothing
+    happened" into "already done".
+    """
+    project_id, batch_id = annotated_batch(client, runner, tmp_path)
+    before = client.get(f"/batches/{batch_id}").json()
+    assert (before["promoted_asset_count"], before["asset_count"]) == (0, 3)
 
-    assert body["promoted_asset_count"] == 0
-    assert body["asset_count"] == 3
-
-
-def test_promoting_moves_the_count_on_the_batch_itself(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    # The half that survives a reload. The response says what *this press* did and
-    # cannot be recovered afterwards; this says what is in the trunk *now*, and is
-    # still right in a session that did not do the promoting.
-    _, batch_id = annotated_batch(client, runner, tmp_path)
     client.post(f"/batches/{batch_id}/promote")
-
     body = client.get(f"/batches/{batch_id}").json()
-
     assert body["promoted_asset_count"] == 3
-    # And the batch has not moved, which is exactly why it needed a number.
     assert body["state"] == "completed"
+    items = client.get(f"/projects/{project_id}/batches").json()["items"]
+    assert [one["promoted_asset_count"] for one in items] == [3]
+
+    assert client.post(f"/batches/{batch_id}/promote").json()["total"] == 0
+    assert client.get(f"/batches/{batch_id}").json()["promoted_asset_count"] == 3
+
+    removed = asset_ids(client, batch_id)[0]
+    client.delete(f"/datasets/{dataset_of(client, project_id)}/assets/{removed}")
+    assert client.get(f"/batches/{batch_id}").json()["promoted_asset_count"] == 2
 
 
 def test_the_count_leaves_out_a_frame_that_was_skipped(
@@ -759,47 +611,6 @@ def test_the_count_leaves_out_a_frame_that_was_skipped(
 
     assert body["asset_count"] == 3
     assert body["promoted_asset_count"] == 2
-
-
-def test_promoting_twice_leaves_the_count_where_it_was(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    # The idempotent no-op, which is the outcome that looked most like a failure.
-    # The second press answers an empty page — and the count says the work is
-    # there anyway, which is what turns "nothing happened" into "already done".
-    _, batch_id = annotated_batch(client, runner, tmp_path)
-    client.post(f"/batches/{batch_id}/promote")
-
-    again = client.post(f"/batches/{batch_id}/promote").json()
-
-    assert again["total"] == 0
-    assert client.get(f"/batches/{batch_id}").json()["promoted_asset_count"] == 3
-
-
-def test_the_listing_reports_it_too(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    # One read of the trunk covers every batch in the page — the reason `promoted`
-    # is passed into `BatchOut.of` rather than read inside it.
-    project_id, batch_id = annotated_batch(client, runner, tmp_path)
-    client.post(f"/batches/{batch_id}/promote")
-
-    items = client.get(f"/projects/{project_id}/batches").json()["items"]
-
-    assert [one["promoted_asset_count"] for one in items] == [3]
-
-
-def test_removing_an_asset_from_the_trunk_takes_it_off_the_count(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    # Current membership, never a promotion log.
-    project_id, batch_id = annotated_batch(client, runner, tmp_path)
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-    removed = asset_ids(client, batch_id)[0]
-    client.delete(f"/datasets/{dataset_id}/assets/{removed}")
-
-    assert client.get(f"/batches/{batch_id}").json()["promoted_asset_count"] == 2
 
 
 # --- creating a batch from a chosen asset set (audit G1) ----------------------
@@ -830,50 +641,21 @@ def test_a_batch_can_be_created_from_a_chosen_asset_set(
     assert "edit_membership" in body["allowed_actions"]
 
 
-def test_a_batch_may_start_empty(client: TestClient, project: str) -> None:
-    # An intermediate state rather than an error: `EmptyBatch` is what refuses
-    # *approving* one, which is a different moment.
-    answer = client.post(f"/projects/{project}/batches", json={"name": "empty"})
-
-    assert answer.status_code == 201
-    assert answer.json()["asset_count"] == 0
-
-
-def test_an_asset_outside_the_project_is_refused(client: TestClient, project: str) -> None:
-    answer = client.post(
-        f"/projects/{project}/batches", json={"name": "wrong", "asset_ids": [str(uuid4())]}
-    )
-
-    assert answer.status_code == 404
-    assert answer.json()["code"] == "ASSET_NOT_FOUND"
-
-
-def test_a_blank_name_is_refused_in_the_kernels_own_words(client: TestClient, project: str) -> None:
-    answer = client.post(f"/projects/{project}/batches", json={"name": "   "})
-
-    assert answer.status_code == 422
-    assert answer.json()["code"] == "INVALID_NAME"
-
-
 # --- corrections (audit G7) ---------------------------------------------------
-
-
-def test_a_completed_batch_declares_it_can_be_corrected(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    _, batch_id = annotated_batch(client, runner, tmp_path)
-
-    assert "create_correction" in client.get(f"/batches/{batch_id}").json()["allowed_actions"]
 
 
 def test_correcting_a_completed_batch_cuts_a_draft_that_points_back_at_it(
     client: TestClient, runner: InlineDispatcher, tmp_path: Path
 ) -> None:
-    """The forward-only answer: a new batch, not a reopened one."""
-    _, batch_id = annotated_batch(client, runner, tmp_path)
+    """The forward-only answer: a new batch, not a reopened one, and the pin is history."""
+    project, batch_id = annotated_batch(client, runner, tmp_path)
+    new_version(client, project, SIGN, LANE, {"name": "crossing", "geometries": ["bbox"]})
+    repin = client.post(f"/batches/{batch_id}/repin")
+    assert repin.status_code == 409
+    assert repin.json()["code"] == "INVALID_TRANSITION"
+    assert "create_correction" in client.get(f"/batches/{batch_id}").json()["allowed_actions"]
 
     answer = client.post(f"/batches/{batch_id}/corrections", json={"name": "round two"})
-
     assert answer.status_code == 201
     child = answer.json()
     assert child["id"] != batch_id
@@ -882,60 +664,20 @@ def test_correcting_a_completed_batch_cuts_a_draft_that_points_back_at_it(
     # The parent's whole membership by default: "correct this batch" is the
     # ordinary ask, and re-listing every id to say so is a worse API.
     assert child["asset_count"] == 3
-    # And the parent has not moved. That is the whole point.
     assert client.get(f"/batches/{batch_id}").json()["state"] == "completed"
 
-
-def test_a_correction_may_name_a_subset(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    # The other ordinary ask: the three frames somebody found wrong.
-    _, batch_id = annotated_batch(client, runner, tmp_path)
     one = asset_ids(client, batch_id)[:1]
-
-    answer = client.post(
+    subset = client.post(
         f"/batches/{batch_id}/corrections", json={"name": "one frame", "asset_ids": one}
     )
+    assert subset.status_code == 201
+    assert subset.json()["asset_count"] == 1
 
-    assert answer.status_code == 201
-    assert answer.json()["asset_count"] == 1
-
-
-def test_a_correction_cannot_admit_an_asset_the_parent_never_carried(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    """Lineage would otherwise be a claim about nothing."""
-    _, batch_id = annotated_batch(client, runner, tmp_path)
-
-    answer = client.post(
+    stranger = client.post(
         f"/batches/{batch_id}/corrections", json={"name": "wrong", "asset_ids": [str(uuid4())]}
     )
-
-    assert answer.status_code == 422
-    assert answer.json()["code"] == "ASSET_NOT_IN_BATCH"
-
-
-@pytest.mark.parametrize("stop_at", ["draft", "approved", "in_annotation"])
-def test_an_open_batch_refuses_to_be_corrected(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, stop_at: str
-) -> None:
-    """Correcting an open batch is not a correction — it is the work.
-
-    The declaration and the refusal agree, which is what the capability contract
-    is for: `create_correction` is absent from every one of these states.
-    """
-    project_id = project_with_schema(client)
-    batch_id = batch_from_ingest(client, runner, tmp_path, project_id, images=2)
-    if stop_at != "draft":
-        client.post(f"/batches/{batch_id}/approve")
-    if stop_at == "in_annotation":
-        client.post(f"/batches/{batch_id}/start")
-
-    answer = client.post(f"/batches/{batch_id}/corrections", json={"name": "too soon"})
-
-    assert answer.status_code == 409
-    assert answer.json()["code"] == "INVALID_TRANSITION"
-    assert "create_correction" not in client.get(f"/batches/{batch_id}").json()["allowed_actions"]
+    assert stranger.status_code == 422
+    assert stranger.json()["code"] == "ASSET_NOT_IN_BATCH"
 
 
 # --- membership editing -------------------------------------------------------
@@ -979,207 +721,98 @@ def spare(client: TestClient, tmp_path: Path, runner: InlineDispatcher, project:
     return asset_ids(client, other)[0]
 
 
-def test_adding_an_asset_to_a_draft_reports_what_it_wrote(
-    client: TestClient, ingested: str, spare: str
-) -> None:
-    answer = client.post(f"/batches/{ingested}/assets", json={"asset_ids": [spare]})
-
-    assert answer.status_code == 200
-    body = answer.json()
-    assert body["changed"] == [spare]
-    assert body["batch"]["asset_count"] == 4
-    assert spare in asset_ids(client, ingested)
-
-
-def test_removing_assets_from_a_draft_reports_what_it_removed(
-    client: TestClient, ingested: str
-) -> None:
-    held = asset_ids(client, ingested)
-
-    answer = client.request("DELETE", f"/batches/{ingested}/assets", params={"id": held[:2]})
-
-    assert answer.status_code == 200
-    body = answer.json()
-    assert body["changed"] == held[:2]
-    assert body["batch"]["asset_count"] == 1
-    assert asset_ids(client, ingested) == held[2:]
-
-
-def test_removing_membership_leaves_the_asset_in_its_project(
-    client: TestClient, ingested: str, project: str
-) -> None:
-    """The naming question, settled by the behaviour: this is membership, not deletion."""
-    gone = asset_ids(client, ingested)[0]
-
-    client.request("DELETE", f"/batches/{ingested}/assets", params={"id": [gone]})
-
-    listed = client.get(f"/projects/{project}/assets").json()["items"]
-    assert gone in [asset["id"] for asset in listed]
-
-
-def test_adding_an_asset_the_batch_already_holds_changes_nothing(
-    client: TestClient, ingested: str
+def test_a_membership_edit_reports_what_it_changed_and_never_deletes_the_asset(
+    client: TestClient, ingested: str, project: str, spare: str
 ) -> None:
     """Idempotent, and it says so: a no-op is `changed: []`, not a refusal."""
+    target = f"/batches/{ingested}/assets"
     held = asset_ids(client, ingested)
 
-    answer = client.post(f"/batches/{ingested}/assets", json={"asset_ids": [held[0]]})
+    for answer in (
+        client.post(target, json={"asset_ids": [held[0]]}),
+        client.request("DELETE", target, params={"id": [spare]}),
+    ):
+        assert answer.status_code == 200
+        assert answer.json()["changed"] == []
+        assert answer.json()["batch"]["asset_count"] == 3
 
-    assert answer.status_code == 200
-    assert answer.json()["changed"] == []
-    assert answer.json()["batch"]["asset_count"] == 3
-
-
-def test_removing_an_asset_the_batch_does_not_hold_changes_nothing(
-    client: TestClient, ingested: str, spare: str
-) -> None:
-    answer = client.request("DELETE", f"/batches/{ingested}/assets", params={"id": [spare]})
-
-    assert answer.status_code == 200
-    assert answer.json()["changed"] == []
-    assert answer.json()["batch"]["asset_count"] == 3
-
-
-def test_an_asset_outside_the_project_cannot_join_the_batch(
-    client: TestClient, ingested: str
-) -> None:
-    answer = client.post(f"/batches/{ingested}/assets", json={"asset_ids": [str(uuid4())]})
-
-    assert answer.status_code == 404
-    assert answer.json()["code"] == "ASSET_NOT_FOUND"
     # Refused whole: nothing was written before the stranger was found.
-    assert len(asset_ids(client, ingested)) == 3
+    stranger = client.post(target, json={"asset_ids": [str(uuid4())]})
+    assert stranger.status_code == 404
+    assert stranger.json()["code"] == "ASSET_NOT_FOUND"
+    assert client.post(target, json={"asset_ids": []}).status_code == 422
+    assert client.request("DELETE", target).status_code == 422
+    assert asset_ids(client, ingested) == held
 
+    added = client.post(target, json={"asset_ids": [spare]})
+    assert added.status_code == 200
+    assert added.json()["changed"] == [spare]
+    assert added.json()["batch"]["asset_count"] == 4
+    assert spare in asset_ids(client, ingested)
 
-def test_editing_the_membership_of_an_unknown_batch_is_a_404(client: TestClient) -> None:
-    missing = uuid4()
-    assert (
-        client.post(f"/batches/{missing}/assets", json={"asset_ids": [str(uuid4())]}).json()["code"]
-        == "BATCH_NOT_FOUND"
-    )
-    assert (
-        client.request(
-            "DELETE", f"/batches/{missing}/assets", params={"id": [str(uuid4())]}
-        ).json()["code"]
-        == "BATCH_NOT_FOUND"
-    )
-
-
-def test_an_edit_naming_no_asset_is_refused_by_both_halves(
-    client: TestClient, ingested: str
-) -> None:
-    """A membership edit about nothing would be a silent 200 that did nothing."""
-    assert client.post(f"/batches/{ingested}/assets", json={"asset_ids": []}).status_code == 422
-    assert client.request("DELETE", f"/batches/{ingested}/assets").status_code == 422
+    removed = client.request("DELETE", target, params={"id": held[:2]})
+    assert removed.status_code == 200
+    assert removed.json()["changed"] == held[:2]
+    assert removed.json()["batch"]["asset_count"] == 2
+    assert asset_ids(client, ingested) == [held[2], spare]
+    listed = client.get(f"/projects/{project}/assets").json()["items"]
+    assert set(held[:2]) <= {asset["id"] for asset in listed}
 
 
 @pytest.mark.parametrize("state", ["draft", "approved", "in_annotation", "completed"])
-def test_membership_routes_agree_with_what_the_batch_declares(
+def test_every_route_agrees_with_what_the_batch_declares(
     client: TestClient, ingested: str, spare: str, state: str
 ) -> None:
     """The contract, closed at the wire rather than only at the service.
 
-    `tests/kernel/test_capabilities.py` proves `edit_membership` declared ⇔
-    `BatchService.add_assets` succeeds, over the whole state square. It drives
-    services, so it cannot see whether a *route* exists in front of one — which
-    is exactly the gap to avoid: a capability declared on every draft, with
-    nothing on the wire to call.
-
-    So this closes the other half, in the only way that is honest without a new
-    framework: for every batch state, read what the batch declares and assert
-    both routes agree with it. It is not derived from the declaration the way the
-    kernel matrix is — a route cannot be enumerated from a `BatchAction` — but it
-    does fail if either side moves alone.
+    `tests/kernel/test_capabilities.py` proves each action declared ⇔ its service
+    call succeeds, over the whole state square. It drives services, so it cannot see
+    whether a *route* stands in front of one. This reads what the batch declares in
+    each state and asserts the membership, correction and delete routes agree.
     """
     _walk_to(client, ingested, state)
-    declared = "edit_membership" in client.get(f"/batches/{ingested}").json()["allowed_actions"]
-    assert declared is (state == "draft")
+    actions = client.get(f"/batches/{ingested}").json()["allowed_actions"]
+    assert ("edit_membership" in actions) is (state == "draft")
+    assert ("create_correction" in actions) is (state == "completed")
+    assert ("delete" in actions) is (state != "completed")
 
     added = client.post(f"/batches/{ingested}/assets", json={"asset_ids": [spare]})
     removed = client.request("DELETE", f"/batches/{ingested}/assets", params={"id": [spare]})
-
-    if declared:
+    if state == "draft":
         assert added.status_code == 200
         assert removed.status_code == 200
     else:
-        assert added.status_code == 409
-        assert added.json()["code"] == "BATCH_NOT_EDITABLE"
-        assert removed.status_code == 409
-        assert removed.json()["code"] == "BATCH_NOT_EDITABLE"
+        for refused in (added, removed):
+            assert refused.status_code == 409
+            assert refused.json()["code"] == "BATCH_NOT_EDITABLE"
         # The refusal names the remedy the kernel offers instead.
         assert "skipped" in added.json()["message"]
 
+    corrected = client.post(f"/batches/{ingested}/corrections", json={"name": "too soon"})
+    if state == "completed":
+        assert corrected.status_code == 201
+    else:
+        assert corrected.status_code == 409
+        assert corrected.json()["code"] == "INVALID_TRANSITION"
+
+    unconfirmed = client.delete(f"/batches/{ingested}")
+    assert unconfirmed.status_code == 409
+    assert client.get(f"/batches/{ingested}").json()["state"] == state
+    confirmed = client.delete(f"/batches/{ingested}", params={"confirm": True})
+    if state == "completed":
+        # The state check runs before the confirmation one, so neither refusal names a
+        # flag that would not work.
+        assert unconfirmed.json()["code"] == "BATCH_IMMUTABLE"
+        assert confirmed.status_code == 409
+        assert confirmed.json()["code"] == "BATCH_IMMUTABLE"
+        assert client.get(f"/batches/{ingested}").json()["state"] == "completed"
+    else:
+        assert unconfirmed.json()["code"] == "CONFIRMATION_REQUIRED"
+        assert confirmed.status_code == 204
+        assert client.get(f"/batches/{ingested}").status_code == 404
+
 
 # --- delete -------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("state", ["draft", "approved", "in_annotation"])
-def test_a_batch_that_has_not_finished_deletes_and_stops_answering(
-    client: TestClient, ingested: str, state: str
-) -> None:
-    """`DELETABLE_STATES` over the wire: everything short of completed goes."""
-    _walk_to(client, ingested, state)
-
-    assert client.delete(f"/batches/{ingested}", params={"confirm": True}).status_code == 204
-    assert client.get(f"/batches/{ingested}").status_code == 404
-
-
-def test_a_completed_batch_is_refused_and_the_flag_does_not_lift_it(
-    client: TestClient, ingested: str
-) -> None:
-    """The one state with no exit, and `confirm` is not a way round it.
-
-    Both spellings are asserted because the state check runs *before* the
-    confirmation one, deliberately: a refusal that named `confirm=true` as the
-    remedy would be naming a flag that does not work.
-    """
-    _walk_to(client, ingested, "completed")
-
-    for query in ({}, {"confirm": True}):
-        refused = client.delete(f"/batches/{ingested}", params=query)
-        assert refused.status_code == 409
-        assert refused.json()["code"] == "BATCH_IMMUTABLE"
-
-    assert client.get(f"/batches/{ingested}").json()["state"] == "completed"
-
-
-def test_deleting_without_confirming_changes_nothing(client: TestClient, ingested: str) -> None:
-    """The gate is a query parameter, so the retry is the identical request plus one."""
-    refused = client.delete(f"/batches/{ingested}")
-
-    assert refused.status_code == 409
-    assert refused.json()["code"] == "CONFIRMATION_REQUIRED"
-    assert client.get(f"/batches/{ingested}").status_code == 200
-
-
-def test_deleting_a_batch_nobody_has_is_a_404(client: TestClient) -> None:
-    missing = uuid4()
-
-    assert client.delete(f"/batches/{missing}", params={"confirm": True}).status_code == 404
-
-
-@pytest.mark.parametrize("state", ["draft", "approved", "in_annotation", "completed"])
-def test_the_delete_route_agrees_with_what_the_batch_declares(
-    client: TestClient, ingested: str, state: str
-) -> None:
-    """The contract closed at the wire, on `edit_membership`'s precedent.
-
-    `tests/kernel/test_capabilities.py` proves `delete` declared ⇔
-    `BatchService.delete` succeeds, over the whole state square, by driving the
-    service. It cannot see whether a *route* stands in front of one — which is
-    the orphan a withdrawn member avoids, in the opposite direction.
-    """
-    _walk_to(client, ingested, state)
-    declared = "delete" in client.get(f"/batches/{ingested}").json()["allowed_actions"]
-    assert declared is (state != "completed")
-
-    removed = client.delete(f"/batches/{ingested}", params={"confirm": True})
-
-    if declared:
-        assert removed.status_code == 204
-    else:
-        assert removed.status_code == 409
-        assert removed.json()["code"] == "BATCH_IMMUTABLE"
 
 
 def test_deleting_a_batch_takes_nothing_out_of_the_trunk(
@@ -1219,22 +852,6 @@ def test_deleting_a_batch_takes_nothing_out_of_the_trunk(
 
 def _model_box(asset_id: str, confidence: float | None) -> dict[str, object]:
     return a_box(asset_id, provenance="model", model_ref="stub@1", confidence=confidence)
-
-
-def test_every_listed_asset_carries_a_count_and_a_model_minimum(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path
-) -> None:
-    batch_id, job_id = open_job(client, runner, tmp_path, images=3)
-    a, b, _ = asset_ids(client, batch_id)
-    client.post(f"/jobs/{job_id}/annotations", json=[_model_box(a, 0.9), _model_box(a, 0.4)])
-    client.post(f"/jobs/{job_id}/annotations", json=[a_box(b)])
-
-    items = client.get(f"/batches/{batch_id}/assets").json()["items"]
-
-    by_id = {one["id"]: one for one in items}
-    assert (by_id[a]["annotation_count"], by_id[a]["min_confidence"]) == (2, 0.4)
-    assert (by_id[b]["annotation_count"], by_id[b]["min_confidence"]) == (1, None)
-    assert all("annotation_count" in one and "min_confidence" in one for one in items)
 
 
 def test_listed_assets_name_their_classes_and_the_ones_a_model_wrote(
@@ -1300,44 +917,29 @@ def test_progress_filters_the_listing_and_its_total(
     assert (two["total"], [x["id"] for x in two["items"]]) == (2, [a, c])
 
 
-def test_a_progress_filter_over_a_draft_is_an_empty_page(client: TestClient, ingested: str) -> None:
-    body = client.get(f"/batches/{ingested}/assets", params={"progress": "unannotated"}).json()
-    assert body == {"items": [], "total": 0}
-
-
-def test_a_job_filter_lists_only_that_jobs_assets(client: TestClient, ingested: str) -> None:
-    client.post(f"/batches/{ingested}/approve", json={"partition": {"kind": "by_size", "size": 2}})
-    first = client.get(f"/batches/{ingested}/jobs").json()["items"][0]["id"]
-
-    page = client.get(f"/batches/{ingested}/assets", params={"job": first}).json()
-
-    assert page["total"] == 2
-    assert {one["job_id"] for one in page["items"]} == {first}
-
-
-def test_a_job_of_another_batch_is_404(client: TestClient, ingested: str) -> None:
-    client.post(f"/batches/{ingested}/approve", json={"partition": {"kind": "by_size", "size": 2}})
-
-    response = client.get(f"/batches/{ingested}/assets", params={"job": str(uuid4())})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "JOB_NOT_FOUND"
-
-
-def test_sorting_by_confidence_puts_the_weakest_first_and_unscored_last(
+def test_listed_assets_carry_a_model_minimum_the_listing_sorts_by(
     client: TestClient, runner: InlineDispatcher, tmp_path: Path
 ) -> None:
+    """Weakest first, unscored last."""
     batch_id, job_id = open_job(client, runner, tmp_path, images=4)
     a, b, c, d = asset_ids(client, batch_id)
     client.post(
         f"/jobs/{job_id}/annotations",
-        json=[_model_box(a, 0.9), _model_box(b, 0.8), _model_box(b, 0.2), _model_box(d, 0.2)],
+        json=[
+            _model_box(a, 0.9),
+            _model_box(b, 0.8),
+            _model_box(b, 0.2),
+            a_box(c),
+            _model_box(d, 0.2),
+        ],
     )
 
     items = client.get(f"/batches/{batch_id}/assets", params={"sort": "confidence"}).json()["items"]
 
     assert [x["id"] for x in items] == [b, d, a, c]
-
-
-def test_an_unknown_sort_is_a_422(client: TestClient, ingested: str) -> None:
-    assert client.get(f"/batches/{ingested}/assets", params={"sort": "size"}).status_code == 422
+    assert [(x["annotation_count"], x["min_confidence"]) for x in items] == [
+        (2, 0.2),
+        (1, 0.2),
+        (1, 0.9),
+        (1, None),
+    ]

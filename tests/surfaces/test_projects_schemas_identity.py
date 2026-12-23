@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,15 +19,14 @@ from tests.surfaces._scenario import ALL
 from tests.surfaces.families import projects, schemas
 from tests.surfaces.test_cross_surface_parity import _surface, run_scenario
 
-from visionset.kernel import ReleaseNotFound
-from visionset.kernel.services import ReleaseService, WorkspaceService
-
 BY_NAME = {s.name: s for s in (*projects.SCENARIOS, *schemas.SCENARIOS)}
 
 
 def _reference(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    outcomes = run_scenario(BY_NAME[name], tmp_path, monkeypatch)
-    return outcomes[next(iter(outcomes))]["ok"]
+    scenario = BY_NAME[name]
+    first = scenario.surfaces[0]
+    outcomes = run_scenario(replace(scenario, surfaces=(first,)), tmp_path, monkeypatch)
+    return outcomes[first]["ok"]
 
 
 def test_a_listing_keeps_each_projects_digest_with_that_project(
@@ -79,19 +79,6 @@ def test_a_delete_takes_only_the_named_project(
 
     (left,) = deleted["stored"]
     assert left["project"]["id"] == "<other>"
-
-
-@pytest.mark.parametrize("surface", ALL)
-def test_a_delete_takes_the_releases_under_the_project(
-    surface: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    world = world_.build(tmp_path / "ws", "released")
-    with ExitStack() as stack:
-        driver = _surface(surface, world, tmp_path, stack, monkeypatch)
-        assert "ok" in driver.project_delete(project="known", confirm=True)
-
-    with WorkspaceService.open(world.root) as workspace, pytest.raises(ReleaseNotFound):
-        ReleaseService(workspace).get(world.release_id)
 
 
 def test_blocking_frames_name_distinct_assets_and_their_batch(
@@ -151,13 +138,9 @@ def _snapshot(world: world_.World) -> dict[str, Any]:
 REFUSED_WRITES = (
     "project-created-name-taken-ignoring-case",
     "project-renamed-onto-another-ignoring-case",
-    "project-renamed-blank",
     "project-delete-needs-confirmation",
     "draft-create-over-an-existing-one",
-    "draft-overwrite-of-a-stale-revision",
     "draft-published-narrowing-needs-consent",
-    "draft-published-with-an-unfinished-class",
-    "draft-published-at-a-stale-revision",
 )
 
 

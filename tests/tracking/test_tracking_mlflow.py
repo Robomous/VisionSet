@@ -482,23 +482,20 @@ def test_running_runs_finds_only_open_runs_carrying_every_tag(server: MlflowServ
     assert tracker.running_runs({"visionset.job_id": "j-3"}) == []
 
 
-@pytest.mark.parametrize(
-    "tags",
-    [
+def test_running_runs_refuses_a_value_it_would_have_to_quote() -> None:
+    for tags in [
         {},
         {"visionset.job_id": "x' or tags.k != '"},
         {"visionset.job_id": "/home/user/secret"},
         {"key with space": "v"},
         {"k": ""},
-    ],
-)
-def test_running_runs_refuses_a_value_it_would_have_to_quote(tags: dict[str, str]) -> None:
-    client = _FakeClient()
-    tracker = MlflowTracker(client, _ENTITIES, "visionset")
+    ]:
+        client = _FakeClient()
+        tracker = MlflowTracker(client, _ENTITIES, "visionset")
 
-    assert tracker.running_runs(tags) == []
-    assert client.calls == []
-    assert client.lookups == 0
+        assert tracker.running_runs(tags) == []
+        assert client.calls == []
+        assert client.lookups == 0
 
 
 def test_running_runs_filters_on_the_tags_and_the_running_status() -> None:

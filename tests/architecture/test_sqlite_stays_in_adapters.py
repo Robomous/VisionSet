@@ -8,6 +8,7 @@ new one fails here, and removing one fails here until the entry goes too.
 
 import ast
 import re
+from functools import cache
 from pathlib import Path
 
 import visionset
@@ -63,6 +64,11 @@ def _outside_adapters() -> list[Path]:
     return [path for path in sorted(SOURCE.rglob("*.py")) if ADAPTERS not in path.parents]
 
 
+@cache
+def _parsed() -> tuple[tuple[Path, ast.Module], ...]:
+    return tuple((path, ast.parse(path.read_text())) for path in _outside_adapters())
+
+
 def _relative(path: Path) -> str:
     return path.relative_to(SOURCE).as_posix()
 
@@ -92,8 +98,7 @@ def test_the_scan_covers_the_package_and_sees_what_it_excludes() -> None:
 
 def test_no_sqlite_sql_literal_is_spelled_outside_the_adapters() -> None:
     offenders = []
-    for path in _outside_adapters():
-        tree = ast.parse(path.read_text())
+    for path, tree in _parsed():
         prose = _prose(tree)
         for node in ast.walk(tree):
             if (
@@ -115,8 +120,8 @@ def test_the_sql_pattern_means_sql_and_not_the_words() -> None:
 
 def test_no_database_driver_is_imported_outside_the_adapters() -> None:
     offenders = []
-    for path in _outside_adapters():
-        for node in ast.walk(ast.parse(path.read_text())):
+    for path, tree in _parsed():
+        for node in ast.walk(tree):
             names = (
                 [alias.name for alias in node.names]
                 if isinstance(node, ast.Import)
@@ -140,8 +145,7 @@ def _named_in(tree: ast.AST) -> set[str]:
 def test_the_sqlite_names_that_leak_are_exactly_the_known_ones() -> None:
     seen: dict[str, set[str]] = {name: set() for name in KNOWN_LEAKS}
     literal: set[str] = set()
-    for path in _outside_adapters():
-        tree = ast.parse(path.read_text())
+    for path, tree in _parsed():
         for name in _named_in(tree) & KNOWN_LEAKS.keys():
             seen[name].add(_relative(path))
         if any(

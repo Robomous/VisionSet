@@ -6,6 +6,7 @@ whether the export, run without ``allow_lossy``, refuses - and a refusal writes 
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -75,17 +76,32 @@ def _release(tmp_path: Path, drawing: dict[int, list[Annotation]]) -> tuple[Fixt
     return fixture, fixture.publish()
 
 
-@pytest.mark.parametrize("release_name", RELEASES)
+@pytest.fixture(scope="module")
+def released(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, tuple[Fixture, UUID]]]:
+    """Each named release, published once: checking and exporting only read it."""
+    made = {
+        name: _release(tmp_path_factory.mktemp(name), drawing) for name, drawing in RELEASES.items()
+    }
+    yield made
+    for fixture, _ in made.values():
+        fixture.close()
+
+
 @pytest.mark.parametrize("format_name", sorted(exporters()))
 def test_the_check_and_the_gate_agree_for_every_format(
-    tmp_path: Path, format_name: str, release_name: str
+    tmp_path: Path, released: dict[str, tuple[Fixture, UUID]], format_name: str
 ) -> None:
-    fixture, release_id = _release(tmp_path, RELEASES[release_name])
+    for release_name, (fixture, release_id) in released.items():
+        _check_and_gate_agree(tmp_path / release_name, fixture, release_id, format_name)
+
+
+def _check_and_gate_agree(out: Path, fixture: Fixture, release_id: UUID, format_name: str) -> None:
+    out.mkdir()
     plugin = exporters()[format_name]
     report = fixture.releases.check_export(release_id, plugin)
-    refused_dest = tmp_path / "refused"
+    refused_dest = out / "refused"
 
-    refused_whole = format_name in WRITING_NO_LABEL[release_name]
+    refused_whole = format_name in WRITING_NO_LABEL[out.name]
     assert writes_no_label(report) is refused_whole
     if refused_whole:
         # No consent accepts an export of no labels: the gate refuses with or without it.
@@ -95,7 +111,6 @@ def test_the_check_and_the_gate_agree_for_every_format(
             assert str(refusal.value) == report.refusal
         assert not refused_dest.exists()
         assert not report.consent_required
-        fixture.close()
         return
     try:
         fixture.releases.export(release_id, plugin, refused_dest)
@@ -111,39 +126,30 @@ def test_the_check_and_the_gate_agree_for_every_format(
     blanket = plugin.lossy and getattr(plugin, "loses", None) is None
     assert report.consent_required == (blanket or bool(report.uncarried) or not report.compatible)
     if refused:
-        consented = tmp_path / "consented"
+        consented = out / "consented"
         fixture.releases.export(release_id, plugin, consented, allow_lossy=True)
         assert any(consented.iterdir())
-    fixture.close()
 
 
-def test_a_declared_lossy_format_over_a_clean_release_is_compatible_and_asks(
-    tmp_path: Path,
+def test_what_a_declared_lossy_and_a_lossless_format_ask_of_each_release(
+    released: dict[str, tuple[Fixture, UUID]],
 ) -> None:
-    fixture, release_id = _release(tmp_path, BOXES_ONLY)
-    report = fixture.releases.check_export(release_id, exporters()["cvat-images"])
-    fixture.close()
+    clean, clean_id = released["boxes-only"]
+    mixed, mixed_id = released["mixed"]
 
-    assert report.compatible
+    lossy = exporters()["cvat-images"]
+    report = clean.releases.check_export(clean_id, lossy)
+    assert getattr(lossy, "loses", None) is None
+    assert report.compatible and report.uncarried == ()
     assert report.excluded_annotations == 0 and report.degraded_annotations == 0
     assert report.format_is_lossy and report.consent_required
 
+    dropping = mixed.releases.check_export(mixed_id, exporters()["coco"])
+    assert not dropping.format_is_lossy
+    assert not dropping.compatible and dropping.consent_required
 
-def test_a_lossless_declared_format_that_drops_a_geometry_asks(tmp_path: Path) -> None:
-    fixture, release_id = _release(tmp_path, DRAWING)
-    report = fixture.releases.check_export(release_id, exporters()["coco"])
-    fixture.close()
-
-    assert not report.format_is_lossy
-    assert not report.compatible and report.consent_required
-
-
-def test_a_lossless_declared_format_over_a_clean_release_does_not_ask(tmp_path: Path) -> None:
-    fixture, release_id = _release(tmp_path, BOXES_ONLY)
-    report = fixture.releases.check_export(release_id, exporters()["coco"])
-    fixture.close()
-
-    assert report.compatible and not report.consent_required
+    whole = clean.releases.check_export(clean_id, exporters()["coco"])
+    assert whole.compatible and not whole.consent_required
 
 
 def test_the_check_names_the_refusal_an_obb_release_meets_at_a_detect_target(
@@ -266,16 +272,6 @@ def test_metadata_a_lossy_format_omits_is_reported_and_asks_nothing(
     assert report.compatible and not report.consent_required
     assert report.uncarried == uncarried
     assert result.compatibility.uncarried == uncarried
-
-
-def test_a_lossy_format_naming_nothing_it_loses_still_asks_every_time(tmp_path: Path) -> None:
-    fixture, release_id = _release(tmp_path, BOXES_ONLY)
-    plugin = exporters()["cvat-images"]
-    report = fixture.releases.check_export(release_id, plugin)
-    fixture.close()
-
-    assert getattr(plugin, "loses", None) is None
-    assert report.compatible and report.consent_required and report.uncarried == ()
 
 
 def test_a_class_tree_counts_the_untagged_pictures_it_leaves_out(tmp_path: Path) -> None:

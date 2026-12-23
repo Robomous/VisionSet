@@ -56,13 +56,9 @@ BUILDERS: dict[str, Build] = {
 }
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")], ids=str)
 @pytest.mark.parametrize("field", BUILDERS)
-def test_a_non_finite_number_is_refused(field: str, value: float) -> None:
-    with pytest.raises(ValidationError):
-        BUILDERS[field](value)
-
-
-@pytest.mark.parametrize("field", BUILDERS)
-def test_the_same_builder_accepts_a_finite_number(field: str) -> None:
+def test_a_non_finite_number_is_refused_where_a_finite_one_is_accepted(field: str) -> None:
     BUILDERS[field](0.5)
+    for value in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValidationError):
+            BUILDERS[field](value)

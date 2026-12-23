@@ -74,12 +74,6 @@ test("idle, the bar is one row at the minimum viewport and never widens the page
   await barFits(page);
 });
 
-test("with a proposal up, the bar is still one row at the minimum viewport", async ({ page }) => {
-  await page.setViewportSize(MINIMUM);
-  await showProposal(page);
-  await barFits(page);
-});
-
 test("words drop at a narrow bar, while every control keeps its name", async ({ page }) => {
   await showProposal(page);
   await page.setViewportSize(MINIMUM);
@@ -91,9 +85,10 @@ test("words drop at a narrow bar, while every control keeps its name", async ({ 
   await expect(page.getByTestId("active-tool").getByText("Suggest")).toHaveClass(/@max-\[48rem\]:sr-only/);
 });
 
-test("accept works from the proposal's bar at the minimum viewport", async ({ page }) => {
+test("with a proposal up, the bar is still one row at the minimum viewport, and accept works from the proposal's bar", async ({ page }) => {
   await page.setViewportSize(MINIMUM);
   await showProposal(page);
+  await barFits(page);
 
   await page.getByTestId("suggest-review-bar").getByTestId("suggest-accept").click();
 

@@ -210,24 +210,19 @@ def test_a_composite_record_keeps_its_stages_in_order() -> None:
     assert [one.role.value for one in record.components] == ["detector", "segmenter"]
 
 
-@pytest.mark.parametrize(
-    "stages",
-    [
+def test_a_composite_record_needs_two_distinct_roles_ending_at_the_producer() -> None:
+    for stages in (
         (_stage("segmenter", "acme/sam"),),
         (_stage("detector", "acme/dino"), _stage("detector", "acme/sam")),
         (_stage("segmenter", "acme/sam"), _stage("detector", "acme/dino")),
-    ],
-)
-def test_a_composite_record_needs_two_distinct_roles_ending_at_the_producer(
-    stages: tuple[dict[str, object], ...],
-) -> None:
-    with pytest.raises(ValidationError):
-        _composite(*stages)
+    ):
+        with pytest.raises(ValidationError):
+            _composite(*stages)
+            pytest.fail(f"{stages!r} was accepted")
 
 
-@pytest.mark.parametrize(
-    "parameters",
-    [
+def test_a_component_never_records_prompts_secrets_or_free_text() -> None:
+    for parameters in (
         {"prompt": "a red car"},
         {"api_key": "x"},
         {"label": "a red car on the left"},
@@ -235,16 +230,13 @@ def test_a_composite_record_needs_two_distinct_roles_ending_at_the_producer(
         {"box_threshold\n": 1},
         {"t": float("inf")},
         {"mode": "fp16\n"},
-    ],
-)
-def test_a_component_never_records_prompts_secrets_or_free_text(
-    parameters: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError):
-        _composite(
-            _stage("detector", "acme/dino", parameters=parameters),
-            _stage("segmenter", "acme/sam"),
-        )
+    ):
+        with pytest.raises(ValidationError):
+            _composite(
+                _stage("detector", "acme/dino", parameters=parameters),
+                _stage("segmenter", "acme/sam"),
+            )
+            pytest.fail(f"{parameters!r} was accepted")
 
 
 def test_a_single_model_record_has_no_components_and_keeps_its_stored_id() -> None:

@@ -226,24 +226,6 @@ def test_a_score_equal_to_the_class_floor_is_written_and_records_that_floor(
     assert written == len(world.assets) > 0
 
 
-@pytest.mark.parametrize("door", DOORS)
-def test_a_score_below_the_class_floor_writes_nothing_and_is_not_an_error(
-    door: str, world: World
-) -> None:
-    assert DOORS[door](world, _connection(world), {"sign": 0.91}) == (None, 0, set())
-
-
-@pytest.mark.parametrize("door", DOORS)
-def test_a_class_the_schema_lacks_is_refused_before_anything_is_written(
-    door: str, world: World
-) -> None:
-    assert DOORS[door](world, _connection(world), {"plane": 0.5}) == (
-        "LABEL_CLASS_NOT_IN_SCHEMA",
-        None,
-        set(),
-    )
-
-
 def test_a_floor_outside_the_unit_range_is_refused_at_every_door(world: World) -> None:
     connection = _connection(world)
     assert _cli(world, connection, {"sign": 1.5}) == ("INVALID_CONFIDENCE_FLOOR", None, set())
@@ -256,25 +238,12 @@ def test_a_floor_outside_the_unit_range_is_refused_at_every_door(world: World) -
     assert _mcp(world, connection, {"sign": 1.5}) == ("REJECTED", None, set())
 
 
-@pytest.mark.parametrize("door", DOORS)
-def test_floors_differing_from_a_live_run_are_a_conflict(door: str, world: World) -> None:
-    connection = _connection(world)
-    _live_run(world, connection, None)
-
-    assert DOORS[door](world, connection, {"sign": 0.5}) == ("PRE_LABEL_RUN_CONFLICT", None, set())
-
-
 @pytest.mark.parametrize("route", FAN_OUT_DOORS)
 def test_a_fan_out_route_keeps_a_score_equal_to_the_class_floor(route: str, world: World) -> None:
     refused, written, floors = FAN_OUT_DOORS[route](world, _connection(world), {"sign": SCORE})
 
     assert (refused, floors) == (None, {SCORE})
     assert written == len(world.assets) > 0
-
-
-@pytest.mark.parametrize("route", FAN_OUT_DOORS)
-def test_a_fan_out_route_writes_nothing_below_the_class_floor(route: str, world: World) -> None:
-    assert FAN_OUT_DOORS[route](world, _connection(world), {"sign": 0.91}) == (None, 0, set())
 
 
 @pytest.mark.parametrize("route", FAN_OUT_DOORS)

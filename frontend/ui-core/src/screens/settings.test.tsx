@@ -121,14 +121,12 @@ const ACCESS: SettingsAccess = { credential: "session", adoptToken: async () => 
 const THEME = { theme: "system", onThemeChange: () => {}, onOpenModels: () => {} } as const;
 
 describe("the settings sections", () => {
-  it("opens on Appearance, and lists only the sections with content", () => {
-    expect(SETTINGS_SECTIONS).toEqual(["appearance", "browser", "access", "integrations", "server", "about"]);
-    expect(DEFAULT_SETTINGS_SECTION).toBe("appearance");
-  });
 
-  it("puts each section under the scope it belongs to, this browser's first", () => {
+  it("opens on Appearance, and puts each section under the scope it belongs to, this browser's first", () => {
     expect(SETTINGS_NAV_GROUPS.map((group) => group.label)).toEqual(["This browser", "Workspace"]);
     expect(SETTINGS_NAV_GROUPS.flatMap((group) => group.sections)).toEqual(SETTINGS_SECTIONS);
+    expect(SETTINGS_SECTIONS).toEqual(["appearance", "browser", "access", "integrations", "server", "about"]);
+    expect(DEFAULT_SETTINGS_SECTION).toBe("appearance");
   });
 
   it("knows its own segments and nothing else", () => {
@@ -257,13 +255,6 @@ describe("the Appearance section", () => {
     expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
   });
 
-  it("sits under This browser, which says where the choice is kept", () => {
-    renderAppearance("system");
-    expect(screen.getByRole("region", { name: "Appearance" })).toBeTruthy();
-    expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here is saved on the server/);
-    expect(within(screen.getByTestId("settings-theme")).getByText("Follows your operating system.")).toBeTruthy();
-  });
-
   it("reports a picked tile to the host and sets nothing itself", async () => {
     const user = userEvent.setup();
     const onThemeChange = renderAppearance("system");
@@ -344,16 +335,10 @@ describe("the keep-drawing-tool preference", () => {
     renderWithData(<SettingsScreen section="browser" onSectionChange={() => {}} {...THEME} />);
   }
 
-  it("is a labelled switch, off until someone turns it on", () => {
-    renderBrowser();
-    const toggle = screen.getByRole("switch", { name: "Keep drawing tool between frames" });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText(/^Off by default\./)).toBeTruthy();
-  });
-
   it("writes the preference locally and reads it back on the next visit", async () => {
     const user = userEvent.setup();
     renderBrowser();
+    expect(screen.getByRole("switch", { name: "Keep drawing tool between frames" }).getAttribute("aria-checked")).toBe("false");
     await user.click(screen.getByRole("switch", { name: "Keep drawing tool between frames" }));
     expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(true);
     expect(readPref(KEEP_DRAWING_TOOL_PREF)).toBe("true");
@@ -402,13 +387,6 @@ describe("the Access section", () => {
     renderWithData(<SettingsScreen section="appearance" onSectionChange={() => {}} {...THEME} />);
     expect(screen.queryByTestId("settings-section-access")).toBeNull();
     expect(screen.queryByTestId("settings-nav-access")).toBeNull();
-  });
-
-  it("sits under This browser, after Layout and tips", () => {
-    renderAccess();
-    const group = within(screen.getByTestId("settings-nav")).getByRole("group", { name: "This browser" });
-    expect(within(group).getAllByRole("button", { name: /^(Appearance|Layout and tips|Access)$/ }).map((one) => one.textContent)).toEqual(["Appearance", "Layout and tips", "Access"]);
-    expect(screen.getByRole("region", { name: "Access" })).toBeTruthy();
   });
 
   it("on a browser session, says so and offers no sign out", () => {

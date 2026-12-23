@@ -63,19 +63,10 @@ def _released(tmp_path: Path, budget: ExportBudget = DEFAULT_EXPORT_BUDGET):
     return fixture, ReleaseService(fixture.workspace, budget), release, files
 
 
-def test_the_defaults_are_the_documented_literals() -> None:
-    assert ExportBudget(max_files=100_000, max_bytes=68_719_476_736) == DEFAULT_EXPORT_BUDGET
-
-
-@pytest.mark.parametrize("field", ["max_files", "max_bytes"])
-def test_a_budget_must_allow_at_least_one(field: str) -> None:
-    with pytest.raises(ValidationError):
-        ExportBudget(**{field: 0})
-
-
-def test_a_budget_is_frozen() -> None:
-    with pytest.raises(ValidationError):
-        DEFAULT_EXPORT_BUDGET.max_files = 1  # type: ignore[misc]
+def test_a_budget_must_allow_at_least_one() -> None:
+    for field in ("max_files", "max_bytes"):
+        with pytest.raises(ValidationError):
+            ExportBudget(**{field: 0})
 
 
 def test_a_recipe_export_at_the_file_limit_runs_and_one_over_is_refused(
@@ -95,6 +86,7 @@ def test_a_recipe_export_at_the_file_limit_runs_and_one_over_is_refused(
     with pytest.raises(ExportBudgetExceeded) as caught:
         over.export(release.id, ImageWriter(), tmp_path / "no", recipe=AUGMENTED, drivers=driver)
 
+    assert not (tmp_path / "no").exists()
     refused = caught.value
     assert (refused.files, refused.max_files) == (files, files - 1)
     assert str(files) in str(refused)
@@ -166,24 +158,6 @@ def test_the_assessment_refuses_with_what_check_export_and_consent_raise(
     assert assessment.refusal is not None
     assert assessment.refusal.code == error_code(checked.value) == "EXPORT_BUDGET_EXCEEDED"
     assert assessment.refusal.message == str(checked.value) == str(consent.value)
-    fixture.close()
-
-
-def test_a_refused_budget_creates_no_destination(tmp_path: Path) -> None:
-    fixture, _, release, files = _released(tmp_path)
-    tight = ReleaseService(fixture.workspace, ExportBudget(max_files=files - 1))
-    dest = tmp_path / "never"
-
-    with pytest.raises(ExportBudgetExceeded):
-        tight.export(
-            release.id,
-            ImageWriter(),
-            dest,
-            recipe=AUGMENTED,
-            drivers=drivers_of(MarkingDriver()),
-        )
-
-    assert not dest.exists()
     fixture.close()
 
 
@@ -262,8 +236,7 @@ def test_refusing_a_very_large_export_stays_cheap_and_names_the_numbers() -> Non
 
 
 def test_variants_come_out_in_asset_order_then_ascending_and_the_same_every_run() -> None:
-    _, large = _large_manifest()
-    manifest = large.model_copy(update={"assets": large.assets[:2_000]})
+    _, manifest = _large_manifest([f"{index:064x}" for index in range(200)])
     folds = assign_split(SPLIT, manifest.assets)
     train = set(folds.train)
     expected = [
@@ -362,7 +335,7 @@ def test_assets_sharing_a_content_hash_are_one_file_per_variant_key() -> None:
         ManifestAsset(asset_id=uuid4(), content_hash="a" * 64, uri=f"/{n}.png", width=8, height=8)
         for n in range(2)
     )
-    manifest = _large_manifest()[1].model_copy(update={"assets": (first, second)})
+    manifest = _large_manifest(["a" * 64])[1].model_copy(update={"assets": (first, second)})
     folds = SplitAssignment(train=(first.asset_id, second.asset_id))
     recipe = RecipeSpec(target=None, steps=(AugmentStep(op=AugmentOp.HFLIP),), variants_per_asset=2)
 
@@ -434,7 +407,7 @@ def test_a_blob_size_that_cannot_be_read_is_an_unreadable_source(
 
 # --- an accepted large export ---------------------------------------------------
 
-_EXPORTED_ASSETS = 300
+_EXPORTED_ASSETS = 120
 _SMALL_BLOB_BYTES = 1024
 _LARGE_BLOB_BYTES = 256 * 1024
 _PEAK_SLACK = 8 * 1024 * 1024

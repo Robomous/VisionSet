@@ -81,9 +81,11 @@ def test_an_address_with_no_scheme_or_a_bad_port_reports_no_server(
     assert tracking_status().server is None
 
 
-@pytest.mark.parametrize(
-    "uri",
-    [
+def test_a_uri_carrying_credentials_reports_no_server_and_the_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every spelling of userinfo, including the ones ``urlsplit`` reads as a scheme or host."""
+    for uri in [
         "https://someone:hunter2@tracking.example/path",
         "someone:hunter2@tracking.example:5000",
         "someone@tracking.example",
@@ -91,21 +93,17 @@ def test_an_address_with_no_scheme_or_a_bad_port_reports_no_server(
         "https://someone:hunter2/x@tracking.example",
         "https://someone:hunter2@x@tracking.example",
         "file://someone:hunter2@/var/mlruns",
-    ],
-)
-def test_a_uri_carrying_credentials_reports_no_server_and_the_refusal(
-    monkeypatch: pytest.MonkeyPatch, uri: str
-) -> None:
-    """Every spelling of userinfo, including the ones ``urlsplit`` reads as a scheme or host."""
-    _enable(monkeypatch, uri)
+    ]:
+        with monkeypatch.context() as patch:
+            _enable(patch, uri)
 
-    status = tracking_status()
+            status = tracking_status()
 
-    assert status.server is None
-    assert status.problem is not None
-    assert "carries credentials" in status.problem
-    assert "hunter2" not in status.model_dump_json()
-    assert "someone" not in status.model_dump_json()
+            assert status.server is None
+            assert status.problem is not None
+            assert "carries credentials" in status.problem
+            assert "hunter2" not in status.model_dump_json()
+            assert "someone" not in status.model_dump_json()
 
 
 @pytest.mark.parametrize("uri", ["someone:hunter2", "mlflow-store:relative/path"])
@@ -153,9 +151,8 @@ def test_a_missing_client_is_the_refusal_once_the_uri_is_good(
     assert 'pip install "visionset[mlflow]"' in status.problem
 
 
-@pytest.mark.parametrize(
-    ("variables", "auth"),
-    [
+def test_the_auth_mode_follows_mlflows_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
+    for variables, auth in [
         ({}, TrackingAuth.NONE),
         ({"MLFLOW_TRACKING_USERNAME": "u", "MLFLOW_TRACKING_PASSWORD": "p"}, TrackingAuth.BASIC),
         ({"MLFLOW_TRACKING_USERNAME": "u"}, TrackingAuth.NONE),
@@ -174,16 +171,13 @@ def test_a_missing_client_is_the_refusal_once_the_uri_is_good(
             {"MLFLOW_TRACKING_TOKEN": "t", CLIENT_CERTIFICATE_VARIABLE: "/c.pem"},
             TrackingAuth.TOKEN,
         ),
-    ],
-)
-def test_the_auth_mode_follows_mlflows_precedence(
-    monkeypatch: pytest.MonkeyPatch, variables: dict[str, str], auth: TrackingAuth
-) -> None:
-    _enable(monkeypatch)
-    for name, value in variables.items():
-        monkeypatch.setenv(name, value)
+    ]:
+        with monkeypatch.context() as patch:
+            _enable(patch)
+            for name, value in variables.items():
+                patch.setenv(name, value)
 
-    assert tracking_status().auth is auth
+            assert tracking_status().auth is auth
 
 
 def test_certificates_are_reported_as_configured_never_by_path(

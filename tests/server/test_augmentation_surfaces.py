@@ -180,51 +180,59 @@ def test_rest_stores_and_reads_back_a_version_and_its_params(client: TestClient)
 
 
 @pytest.mark.usefixtures("second_version")
-@pytest.mark.parametrize(
-    ("step", "reason"),
-    [
-        ({"version": 3}, "hflip has no version 3; registered versions: 1, 2"),
-        ({"version": 2, "params": {"sigma": 9.0}}, "must lie in (0.0, 3.0]"),
-        ({"version": 2, "params": {"other": 1}}, "hflip has no parameter 'other'"),
-        ({"params": {"sigma": 1.0}}, "hflip has no parameter 'sigma'"),
-        ({"version": "2"}, "version"),
-        ({"version": 2, "params": {"flag": "yes"}}, "params"),
-    ],
-)
-def test_rest_refuses_an_unregistered_version_or_a_bad_param_as_a_validation_error(
-    client: TestClient, step: dict[str, Any], reason: str
+def test_rest_refuses_a_spec_that_cannot_mean_anything_as_a_validation_error(
+    client: TestClient,
 ) -> None:
-    spec = {**VERSIONED, "steps": [{"kind": "augment", "op": "hflip", **step}]}
-
-    stored = client.post(
-        f"/projects/{_project(client)}/preprocessing-recipes", json={"name": "bad", "spec": spec}
-    )
-    assessed = client.post(
-        "/releases/00000000-0000-0000-0000-000000000000/recipe-assessment?format=coco", json=spec
-    )
-
-    for response in (stored, assessed):
-        assert response.status_code == 422, response.text
-        assert response.json()["code"] == "VALIDATION_ERROR"
-        assert reason in response.text
-
-
-@pytest.mark.parametrize("max_degrees", [5e-324, 0.0, 45.5])
-def test_rest_refuses_a_rotate_angle_bound_outside_its_range(
-    client: TestClient, max_degrees: float
-) -> None:
-    spec = {
-        "target": None,
-        "steps": [{"kind": "augment", "op": "rotate", "params": {"max_degrees": max_degrees}}],
-        "variants_per_asset": 1,
-    }
-
-    stored = client.post(
-        f"/projects/{_project(client)}/preprocessing-recipes", json={"name": "tilt", "spec": spec}
-    )
-
-    assert stored.status_code == 422, stored.text
-    assert "must lie in [0.01, 45.0]" in stored.text
+    """Refused where it is stored and where it is assessed, naming what is wrong."""
+    hflip = {"kind": "augment", "op": "hflip"}
+    sign = {"policy": "class_target", "targets": {"sign": 9}}
+    refusals: list[tuple[dict[str, Any], str]] = [
+        *(
+            ({**VERSIONED, "steps": [{**hflip, **step}]}, reason)
+            for step, reason in (
+                ({"version": 3}, "hflip has no version 3; registered versions: 1, 2"),
+                ({"version": 2, "params": {"sigma": 9.0}}, "must lie in (0.0, 3.0]"),
+                ({"version": 2, "params": {"other": 1}}, "hflip has no parameter 'other'"),
+                ({"params": {"sigma": 1.0}}, "hflip has no parameter 'sigma'"),
+                ({"version": "2"}, "version"),
+                ({"version": 2, "params": {"flag": "yes"}}, "params"),
+            )
+        ),
+        *(
+            (
+                {
+                    **VERSIONED,
+                    "steps": [
+                        {"kind": "augment", "op": "rotate", "params": {"max_degrees": degrees}}
+                    ],
+                },
+                "must lie in [0.01, 45.0]",
+            )
+            for degrees in (5e-324, 0.0, 45.5)
+        ),
+        *(
+            ({**BALANCED, "balance": balance}, reason)
+            for balance, reason in (
+                ({"policy": "uniform", "targets": {"sign": 2}}, "names no targets"),
+                ({"policy": "class_target"}, "at least one class"),
+                ({"policy": "most"}, "policy"),
+                # A count is a whole number, never coerced.
+                ({**sign, "targets": {"sign": True}}, ""),
+                ({**sign, "targets": {"sign": 2.0}}, ""),
+                ({"policy": "uniform", "max_variants": True}, ""),
+            )
+        ),
+    ]
+    recipes = f"/projects/{_project(client)}/preprocessing-recipes"
+    assessment = "/releases/00000000-0000-0000-0000-000000000000/recipe-assessment?format=coco"
+    for spec, reason in refusals:
+        for response in (
+            client.post(recipes, json={"name": "bad", "spec": spec}),
+            client.post(assessment, json=spec),
+        ):
+            assert response.status_code == 422, response.text
+            assert response.json()["code"] == "VALIDATION_ERROR"
+            assert reason in response.text
 
 
 @pytest.mark.usefixtures("second_version")
@@ -288,21 +296,20 @@ def test_the_cli_round_trips_a_version_and_its_params_through_show_json(
 ALL_V1_HASH = "019b471ca4aecfc06e63890f44f4e00b6bda0d862f2584af391add6641a7d7ce"
 
 
-@pytest.mark.parametrize("name", sorted(GOLDENS["recipes"]))
-def test_a_legacy_recipe_hashes_as_before_through_every_projection(name: str) -> None:
-    golden = GOLDENS["recipes"][name]
-    from_rest = RecipeSpecBody.model_validate(golden["document"]).to_domain()
-    read_back = RecipeSpecBody.model_validate(
-        RecipeSpecBody.of(from_rest).model_dump(mode="json")
-    ).to_domain()
-    from_wire = RecipeSpec.model_validate(wire.recipe_spec(from_rest))
+def test_a_legacy_recipe_hashes_as_before_through_every_projection() -> None:
+    assert GOLDENS["recipes"]
+    for name, golden in GOLDENS["recipes"].items():
+        from_rest = RecipeSpecBody.model_validate(golden["document"]).to_domain()
+        read_back = RecipeSpecBody.model_validate(
+            RecipeSpecBody.of(from_rest).model_dump(mode="json")
+        ).to_domain()
+        from_wire = RecipeSpec.model_validate(wire.recipe_spec(from_rest))
 
-    assert {recipe_hash(one) for one in (from_rest, read_back, from_wire)} == {golden["hash"]}
-    for draw in golden["draws"]:
-        assert (
-            variant_seed(recipe_hash(from_wire), draw["content_hash"], draw["k"]).hex()
-            == (draw["seed"])
-        )
+        hashes = {recipe_hash(one) for one in (from_rest, read_back, from_wire)}
+        assert hashes == {golden["hash"]}, name
+        for draw in golden["draws"]:
+            seed = variant_seed(recipe_hash(from_wire), draw["content_hash"], draw["k"])
+            assert seed.hex() == draw["seed"], name
 
 
 def test_the_legacy_hash_is_pinned_and_survives_rest_storage(client: TestClient) -> None:
@@ -365,44 +372,3 @@ def test_rest_and_mcp_store_a_balance_and_read_it_back(
     assert stored.status_code == 201, stored.text
     assert stored.json()["spec"]["balance"] == told["spec"]["balance"] == BALANCED_READ_BACK
     assert client.get(f"{base}/bal").json()["spec"] == stored.json()["spec"]
-
-
-@pytest.mark.parametrize(
-    ("balance", "reason"),
-    [
-        ({"policy": "uniform", "targets": {"sign": 2}}, "names no targets"),
-        ({"policy": "class_target"}, "at least one class"),
-        ({"policy": "most"}, "policy"),
-    ],
-)
-def test_rest_refuses_a_balance_that_cannot_mean_anything(
-    client: TestClient, balance: dict[str, Any], reason: str
-) -> None:
-    spec = {**BALANCED, "balance": balance}
-
-    stored = client.post(
-        f"/projects/{_project(client)}/preprocessing-recipes", json={"name": "bad", "spec": spec}
-    )
-
-    assert stored.status_code == 422, stored.text
-    assert stored.json()["code"] == "VALIDATION_ERROR"
-    assert reason in stored.text
-
-
-@pytest.mark.parametrize(
-    "balance",
-    [
-        {"policy": "class_target", "targets": {"sign": True}},
-        {"policy": "class_target", "targets": {"sign": 2.0}},
-        {"policy": "uniform", "max_variants": True},
-    ],
-)
-def test_rest_refuses_a_balance_count_that_is_not_a_whole_number(
-    client: TestClient, balance: dict[str, Any]
-) -> None:
-    stored = client.post(
-        f"/projects/{_project(client)}/preprocessing-recipes",
-        json={"name": "bad", "spec": {**BALANCED, "balance": balance}},
-    )
-
-    assert stored.status_code == 422, stored.text

@@ -91,9 +91,9 @@ def test_matched_pair_is_curated(browser_id: str) -> None:
     )
 
 
-@pytest.mark.parametrize("browser_id", sorted(DEFERRED))
-def test_deferred_reason_is_given(browser_id: str) -> None:
-    assert DEFERRED[browser_id].strip(), f"{browser_id!r} is deferred without a reason"
+def test_deferred_reason_is_given() -> None:
+    for browser_id in sorted(DEFERRED):
+        assert DEFERRED[browser_id].strip(), f"{browser_id!r} is deferred without a reason"
 
 
 def definition_ids() -> set[str]:

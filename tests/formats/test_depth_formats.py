@@ -781,22 +781,21 @@ def test_a_zero_or_negative_distance_is_refused(tmp_path: Path, bad: float) -> N
     target.close()
 
 
-@pytest.mark.parametrize(
-    ("change", "match"),
-    [
-        ({"axis": "ray"}, "along each pixel's ray"),
-        ({"unit": "mm"}, "not a valid descriptor"),
-        ({"encoding": "uint16", "invalid": "nan"}, "cannot be NaN"),
-        ({"scale": 0.001}, "take no scale"),
-    ],
-)
-def test_a_descriptor_that_is_not_metric_z_depth_is_refused(
-    tmp_path: Path, change: dict[str, object], match: str
-) -> None:
-    src = _depth_source(tmp_path, {**_FLOAT, **change}, _ones())
+def test_a_descriptor_that_is_not_metric_z_depth_is_refused(tmp_path: Path) -> None:
+    for case0, (change, match) in enumerate(
+        [
+            ({"axis": "ray"}, "along each pixel's ray"),
+            ({"unit": "mm"}, "not a valid descriptor"),
+            ({"encoding": "uint16", "invalid": "nan"}, "cannot be NaN"),
+            ({"scale": 0.001}, "take no scale"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _depth_source(case_dir, {**_FLOAT, **change}, _ones())
 
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        DepthTiffImporter().read(src)
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            DepthTiffImporter().read(src)
 
 
 def test_a_source_without_a_descriptor_is_refused(tmp_path: Path) -> None:

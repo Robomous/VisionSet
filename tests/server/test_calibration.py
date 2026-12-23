@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -68,23 +68,18 @@ def test_a_source_calibration_round_trips(rig: Rig) -> None:
 
 
 def test_omitted_defaults_are_filled_and_published(rig: Rig) -> None:
+    """A distortion without a model is plumb bob, as on every surface."""
     document = calibration_document(distortion=False)
     del document["intrinsics"]["skew"]
     del document["distortion"]
-
     stated = rig.client.put(rig.source_path, json=document).json()["calibration"]
-
     assert stated == calibration_document(distortion=False)
 
-
-def test_a_distortion_without_a_model_is_plumb_bob_as_on_every_surface(rig: Rig) -> None:
-    document = calibration_document()
-    del document["distortion"]["model"]
-
-    stated = rig.client.put(rig.source_path, json=document)
-
-    assert stated.status_code == 200, stated.text
-    assert stated.json()["calibration"] == calibration_document()
+    unnamed = calibration_document()
+    del unnamed["distortion"]["model"]
+    lens = rig.client.put(rig.source_path, json=unnamed)
+    assert lens.status_code == 200, lens.text
+    assert lens.json()["calibration"] == calibration_document()
 
 
 def test_clearing_onto_a_source_calibration_of_another_size_is_422_by_code(rig: Rig) -> None:
@@ -128,23 +123,20 @@ def test_a_calibration_measured_at_another_size_is_422_by_code(rig: Rig) -> None
         assert response.json()["code"] == "CALIBRATION_RESOLUTION_MISMATCH"
 
 
-@pytest.mark.parametrize(
-    "spoil",
-    [
-        lambda d: d["extrinsics"].update(rotation=[[1, 0, 0], [0, 1, 0], [0, 0, -1]]),
-        lambda d: d["intrinsics"].update(fx=0),
-        lambda d: d.pop("extrinsics"),
-        lambda d: d["distortion"].update(model="fisheye"),
-        lambda d: d.update(sensor="lidar"),
-    ],
-    ids=["reflection", "zero-focal", "no-extrinsics", "unknown-model", "extra-key"],
-)
-def test_a_malformed_calibration_is_a_validation_error(rig: Rig, spoil: Any) -> None:
-    document = calibration_document()
-    spoil(document)
-    response = rig.client.put(rig.source_path, json=document)
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
+def test_a_malformed_calibration_is_a_validation_error(rig: Rig) -> None:
+    spoilers: dict[str, Callable[[dict[str, Any]], Any]] = {
+        "reflection": lambda d: d["extrinsics"].update(rotation=[[1, 0, 0], [0, 1, 0], [0, 0, -1]]),
+        "zero-focal": lambda d: d["intrinsics"].update(fx=0),
+        "no-extrinsics": lambda d: d.pop("extrinsics"),
+        "unknown-model": lambda d: d["distortion"].update(model="fisheye"),
+        "extra-key": lambda d: d.update(sensor="lidar"),
+    }
+    for fault, spoil in spoilers.items():
+        document = calibration_document()
+        spoil(document)
+        response = rig.client.put(rig.source_path, json=document)
+        assert response.status_code == 422, fault
+        assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_clearing_a_calibration_3d_labels_need_is_409_by_code(rig: Rig) -> None:
@@ -213,8 +205,8 @@ def test_unknown_targets_are_404_by_code(rig: Rig) -> None:
     assert rig.client.delete(unknown_project).json()["code"] == "PROJECT_NOT_FOUND"
 
 
-@pytest.mark.parametrize("method", ["GET", "PUT", "DELETE"])
-def test_every_calibration_route_refuses_a_request_with_no_token(rig: Rig, method: str) -> None:
-    for path in (rig.source_path, rig.asset_path):
-        response = rig.client.request(method, path, headers={"Authorization": ""})
-        assert response.status_code == 401
+def test_every_calibration_route_refuses_a_request_with_no_token(rig: Rig) -> None:
+    for method in ("GET", "PUT", "DELETE"):
+        for path in (rig.source_path, rig.asset_path):
+            response = rig.client.request(method, path, headers={"Authorization": ""})
+            assert response.status_code == 401

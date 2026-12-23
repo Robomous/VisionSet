@@ -76,47 +76,45 @@ def test_a_one_based_inclusive_box_reads_back_as_the_domain_s_box(tmp_path: Path
     assert dataset.losses == ()
 
 
-@pytest.mark.parametrize(
-    ("element", "kind"),
-    [
-        (_object(extra="<occluded>1</occluded>"), ImportLossKind.ATTRIBUTE),
-        (_object().replace("<difficult>0", "<difficult>1"), ImportLossKind.ATTRIBUTE),
-        (_object().replace("<truncated>0", "<truncated>1"), ImportLossKind.ATTRIBUTE),
-        (_object().replace("Unspecified", "Left"), ImportLossKind.ATTRIBUTE),
-        (_object(extra="<attributes><a>x</a></attributes>"), ImportLossKind.ATTRIBUTE),
-        (
-            _object(extra="<part><name>head</name><bndbox><xmin>1</xmin></bndbox></part>"),
-            ImportLossKind.GEOMETRY,
-        ),
-    ],
-)
-def test_what_rides_beside_a_box_is_reported_and_the_box_is_kept(
-    tmp_path: Path, element: str, kind: ImportLossKind
-) -> None:
-    src = _write(tmp_path, [element])
+def test_what_rides_beside_a_box_is_reported_and_the_box_is_kept(tmp_path: Path) -> None:
+    for case0, (element, kind) in enumerate(
+        [
+            (_object(extra="<occluded>1</occluded>"), ImportLossKind.ATTRIBUTE),
+            (_object().replace("<difficult>0", "<difficult>1"), ImportLossKind.ATTRIBUTE),
+            (_object().replace("<truncated>0", "<truncated>1"), ImportLossKind.ATTRIBUTE),
+            (_object().replace("Unspecified", "Left"), ImportLossKind.ATTRIBUTE),
+            (_object(extra="<attributes><a>x</a></attributes>"), ImportLossKind.ATTRIBUTE),
+            (
+                _object(extra="<part><name>head</name><bndbox><xmin>1</xmin></bndbox></part>"),
+                ImportLossKind.GEOMETRY,
+            ),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir, [element])
 
-    assert _losses(src) == [(kind, 1)]
-    assert len(VocImporter().read(src).images[0].labels) == 1
+        assert _losses(src) == [(kind, 1)]
+        assert len(VocImporter().read(src).images[0].labels) == 1
 
 
-@pytest.mark.parametrize(
-    "element",
-    [
-        _object(name=" "),
-        "<object><name>car</name></object>",
-        _object(box=(9, 5, "x", 16)),
-        _object(box=(9, 5, "1e999", 16)),
-        _object(box=(24, 5, 9, 16)),
-        _object(box=(500, 500, 510, 510)),
-    ],
-)
-def test_an_object_the_kernel_cannot_represent_is_a_label_loss(
-    tmp_path: Path, element: str
-) -> None:
-    src = _write(tmp_path, [element, _object()])
+def test_an_object_the_kernel_cannot_represent_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, element in enumerate(
+        [
+            _object(name=" "),
+            "<object><name>car</name></object>",
+            _object(box=(9, 5, "x", 16)),
+            _object(box=(9, 5, "1e999", 16)),
+            _object(box=(24, 5, 9, 16)),
+            _object(box=(500, 500, 510, 510)),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir, [element, _object()])
 
-    assert _losses(src) == [(ImportLossKind.LABEL, 1)]
-    assert len(VocImporter().read(src).images[0].labels) == 1
+        assert _losses(src) == [(ImportLossKind.LABEL, 1)]
+        assert len(VocImporter().read(src).images[0].labels) == 1
 
 
 def test_a_segmented_picture_s_masks_are_a_geometry_loss(tmp_path: Path) -> None:
@@ -130,21 +128,22 @@ def test_a_segmented_picture_s_masks_are_a_geometry_loss(tmp_path: Path) -> None
 _BILLION_LAUGHS = '<!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;">]>'
 
 
-@pytest.mark.parametrize(
-    ("build", "match"),
-    [
-        (lambda src: _write(src, [_object()], head=_BILLION_LAUGHS), "DOCTYPE"),
-        (lambda src: _write(src, [_object()], head='<!entity x "y">'), "not readable XML"),
-        (lambda src: _write(src, ["<object>"]), "not readable XML"),
-        (lambda src: _write(src, [_object()], filename=""), "no filename"),
-        (lambda src: _write(src, [_object(box=("nan", 1, 2, 3))]), "non-finite"),
-        (lambda src: src, "no Annotations/"),
-        (lambda src: (src / "Annotations").mkdir() or src, "no XML"),
-    ],
-)
-def test_an_unreadable_source_is_refused(tmp_path: Path, build: Any, match: str) -> None:
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        VocImporter().read(build(tmp_path))
+def test_an_unreadable_source_is_refused(tmp_path: Path) -> None:
+    for case0, (build, match) in enumerate(
+        [
+            (lambda src: _write(src, [_object()], head=_BILLION_LAUGHS), "DOCTYPE"),
+            (lambda src: _write(src, [_object()], head='<!entity x "y">'), "not readable XML"),
+            (lambda src: _write(src, ["<object>"]), "not readable XML"),
+            (lambda src: _write(src, [_object()], filename=""), "no filename"),
+            (lambda src: _write(src, [_object(box=("nan", 1, 2, 3))]), "non-finite"),
+            (lambda src: src, "no Annotations/"),
+            (lambda src: (src / "Annotations").mkdir() or src, "no XML"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            VocImporter().read(build(case_dir))
 
 
 def test_a_document_that_is_not_an_annotation_is_refused(tmp_path: Path) -> None:
@@ -198,12 +197,19 @@ def test_a_picture_no_document_names_is_imported_unlabelled(tmp_path: Path) -> N
     }
 
 
-@pytest.mark.parametrize("filename", ["../escape.png", "/etc/passwd", "a/../../b.png", "C:/x.png"])
-def test_a_filename_leaving_the_source_refuses_the_whole_import(
-    tmp_path: Path, filename: str
-) -> None:
-    with pytest.raises(ImportSourceUnreadable):
-        VocImporter().read(_write(tmp_path, [], filename=filename))
+def test_a_filename_leaving_the_source_refuses_the_whole_import(tmp_path: Path) -> None:
+    for case0, filename in enumerate(
+        [
+            "../escape.png",
+            "/etc/passwd",
+            "a/../../b.png",
+            "C:/x.png",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable):
+            VocImporter().read(_write(case_dir, [], filename=filename))
 
 
 def test_two_documents_naming_one_picture_are_refused(tmp_path: Path) -> None:

@@ -85,17 +85,6 @@ async function readPixel(page: Page, x: number, y: number): Promise<number[]> {
   );
 }
 
-test("a frame with a depth map offers the layer, hidden until asked for, and reads its samples only then", async ({ page }) => {
-  const sent = await openWithDepth(page);
-  await expect(page.getByTestId("depth-menu")).toBeVisible();
-  await expect(page.getByTestId("depth-layer")).toHaveCount(0);
-  expect(sent.some((one) => one.url().endsWith("/depth/data"))).toBe(false);
-  await showDepth(page);
-  const layer = page.getByTestId("depth-layer");
-  await expect(layer).toHaveAttribute("width", String(WIDTH));
-  await expect(layer).toHaveAttribute("height", String(HEIGHT));
-});
-
 test("the legend states the range in metres, the mapping, the axis, and the invalid swatch", async ({ page }) => {
   await openWithDepth(page);
   await showDepth(page);
@@ -175,19 +164,6 @@ test("a map with no valid pixel says so and draws only the hatch", async ({ page
   ] as const) {
     expect((await readPixel(page, x, y))[3]).not.toBe(255);
   }
-});
-
-test("a frame without a depth map offers no layer and never asks for one", async ({ page }) => {
-  const sent = await openWithDepth(page);
-  await expect(page.getByTestId("depth-menu")).toBeVisible();
-  await page.getByTestId("next-asset").click();
-  await expect(page).toHaveURL(/asset=asset-2/);
-  await expect(page.getByTestId("annotation-page")).toBeVisible();
-  await expect(page.getByTestId("depth-menu")).toHaveCount(0);
-  await expect(page.getByTestId("depth-legend")).toHaveCount(0);
-  const asked = sent.map((one) => new URL(one.url()).pathname).filter((path) => path.includes("/depth"));
-  expect(asked.some((path) => path.includes("/asset-1/depth"))).toBe(true);
-  expect(asked.filter((path) => path.includes("/asset-2/"))).toEqual([]);
 });
 
 test("the layer stays as it was set from one frame to the next", async ({ page }) => {

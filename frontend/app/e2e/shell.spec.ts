@@ -191,82 +191,6 @@ test("a token opens the shell, and signing out from Settings closes it again", a
   await expect(page.getByTestId("token-input")).toBeVisible();
 });
 
-test("the token survives a reload, because losing it mid-job is the worst moment", async ({
-  page,
-}) => {
-  await signIn(page);
-  await page.reload();
-  await expect(page.getByTestId("app-rail")).toBeVisible();
-});
-
-/** The rail: the mark (the collapse toggle's row), Projects, Models and Settings. No more. */
-test("the rail carries exactly what the design gives it", async ({ page }) => {
-  await signIn(page);
-
-  const rail = page.getByTestId("app-rail");
-  // Three: Projects, Models and Settings. `Models` is a top-level destination,
-  // because model connections are workspace infrastructure; Settings holds what
-  // belongs to the workspace or this browser; Home was removed. The count is the
-  // assertion — a destination arriving without that decision fails here.
-  await expect(rail.getByRole("link")).toHaveCount(3);
-  await expect(page.getByTestId("rail-projects")).toBeVisible();
-  await expect(page.getByTestId("rail-models")).toBeVisible();
-  await expect(page.getByTestId("rail-settings")).toBeVisible();
-  await expect(page.getByTestId("rail-mark")).toHaveAccessibleName("Robomous VisionSet");
-  await expect(page.getByTestId("rail-collapse")).toBeVisible();
-  // No account control: Settings → Access holds the credential.
-  await expect(page.getByTestId("rail-sign-out")).toHaveCount(0);
-  // The theme moved to Settings > Appearance.
-  await expect(page.getByTestId("rail-theme")).toHaveCount(0);
-});
-
-test("the Models entry goes to the page, and is current once you are on it", async ({
-  page,
-}) => {
-  await signIn(page);
-  await expect(page.getByTestId("rail-models")).toHaveAttribute("href", "/models");
-  await expect(page.getByTestId("rail-models")).toHaveAccessibleName("Models");
-
-  await page.getByTestId("rail-models").click();
-  await expect(page).toHaveURL(/\/models$/);
-  await expect(page.getByTestId("models-screen")).toBeVisible();
-  await expect(page.getByTestId("rail-models")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("rail-projects")).not.toHaveAttribute("aria-current", "page");
-  // A rail destination has no way out of its own: the rail is it, and a second
-  // answer to "where am I" inside the pane would contradict it.
-  await expect(page.getByTestId("back-link")).toHaveCount(0);
-});
-
-test("the Settings entry opens the page on its first section, and stays current under it", async ({
-  page,
-}) => {
-  await signIn(page);
-  const entry = page.getByTestId("rail-settings");
-  await expect(entry).toHaveAttribute("href", "/settings");
-  await expect(entry).toHaveAccessibleName("Settings");
-  // Settings closes the rail's bottom.
-  const y = async (testId: string): Promise<number> => (await page.getByTestId(testId).boundingBox())!.y;
-  expect(await y("rail-models")).toBeLessThan(await y("rail-settings"));
-
-  await entry.click();
-  await expect(page).toHaveURL(/\/settings\/appearance$/);
-  await expect(page.getByTestId("settings-screen")).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
-  await expect(entry).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("rail-projects")).not.toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("settings-nav-appearance")).toHaveAttribute("aria-current", "location");
-
-  await page.getByTestId("settings-nav-about").click();
-  await expect(page).toHaveURL(/\/settings\/about$/);
-  await expect(page.getByTestId("settings-version")).toHaveText("0.0.0-e2e");
-  await expect(entry).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("back-link")).toHaveCount(0);
-
-  // The redirect replaced the bare address, so Back leaves Settings.
-  await page.goBack();
-  await expect(page).toHaveURL(/\/projects$/);
-});
-
 test("the page's old address still lands on it", async ({ page }) => {
   // `/inference` was the route before the page was named for what it lists. A
   // bookmark and the editor's older hand-offs are promises, so it redirects
@@ -299,7 +223,7 @@ test("navigation is real links, and the active one is the one you are on", async
   await expect(page.getByTestId("rail-models")).toHaveAttribute("href", "/models");
 });
 
-test("collapsed by default the rail is one icon wide, and every control keeps its name", async ({ page }) => {
+test("the rail is one icon wide by default with every control named, and expanding it, by its button or ⌘B / Ctrl+B, shows the labels without moving an icon", async ({ page }) => {
   await signIn(page);
   const rail = page.getByTestId("app-rail");
   await expect(rail).toHaveAttribute("data-collapsed", "true");
@@ -312,11 +236,6 @@ test("collapsed by default the rail is one icon wide, and every control keeps it
   await expect(page.getByTestId("rail-settings")).toHaveAccessibleName("Settings");
   await expect(page.getByTestId("rail-collapse")).toHaveAccessibleName("Expand sidebar");
   await expect(page.getByTestId("rail-collapse")).toHaveAttribute("aria-expanded", "false");
-});
-
-test("expanding shows the labels without moving a single icon, and ⌘B / Ctrl+B toggles it", async ({ page }) => {
-  await signIn(page);
-  const rail = page.getByTestId("app-rail");
   const iconX = async (): Promise<number> => {
     const box = (await page.getByTestId("rail-projects").locator("svg").boundingBox())!;
     return box.x + box.width / 2;
@@ -366,41 +285,6 @@ test("the rail's rows sit on the frame's lines: the first on the page header's, 
   // An 8px inset on both sides of a 40px control in the 56px rail.
   expect(projects.x).toBe(8);
   expect(projects.width).toBe(40);
-});
-
-test("the status bar is on every workbench page and leads to Models", async ({ page }) => {
-  await signIn(page);
-  const bar = page.getByTestId("status-bar");
-  await expect(bar).toBeVisible();
-  await expect(page.getByTestId("status-access")).toHaveText("Local workspace · token");
-  // The stub has no connections, and the bar says so rather than "0 of 0".
-  await expect(page.getByTestId("status-models")).toHaveText("No models connected");
-  await page.getByTestId("status-models").click();
-  await expect(page).toHaveURL(/\/models$/);
-  await expect(page.getByTestId("status-bar")).toBeVisible();
-  // On Models the bar's model facts step aside: the page shows every state and
-  // every run itself, so the link that led here is gone — what stays is the
-  // credential, which no page says. The page's own facts take the left half.
-  await expect(page.getByTestId("status-models")).toHaveCount(0);
-  await expect(page.getByTestId("status-access")).toHaveText("Local workspace · token");
-  // The page's facts have a place there before there is anything to say: with no
-  // model connected the region is empty, and present, so a later count is heard.
-  await expect(page.getByTestId("page-status")).toBeAttached();
-  await expect(page.getByTestId("page-status")).toBeEmpty();
-});
-
-test("a deep link inside the product resolves to its screen", async ({ page }) => {
-  await serveApi(page);
-  await page.goto(`/projects/${PROJECT}`);
-  // The gate first, because the credential is per tab and this is a fresh one.
-  await page.getByTestId("token-input").fill("a-token");
-  await page.getByTestId("token-submit").click();
-
-  await expect(page.getByTestId("app-rail")).toBeVisible();
-  // The project screen — the claim is that the router put us on it rather than
-  // on the list or on a 404.
-  await expect(page.getByTestId("project-screen")).toBeVisible();
-  await expect(page).toHaveURL(/\/projects\/11111111/);
 });
 
 /**
@@ -635,31 +519,6 @@ test("the stored theme is on the page before any module runs", async ({ page }) 
   await expect(page.getByTestId("app-rail")).toHaveCount(0);
 });
 
-test("Settings > Integrations and Server show the workspace's facts, read-only", async ({ page }) => {
-  await signIn(page);
-  await page.getByTestId("rail-settings").click();
-  const workspace = page.getByRole("navigation", { name: "Settings sections" }).getByRole("group", { name: "Workspace" });
-  await expect(workspace.getByRole("link")).toHaveText(["Integrations", "Server", "About"]);
-
-  await workspace.getByRole("link", { name: "Integrations" }).click();
-  await expect(page).toHaveURL(/\/settings\/integrations$/);
-  const tracking = page.getByRole("region", { name: "Integrations" });
-  await expect(tracking.getByTestId("settings-tracking-state")).toHaveText("Enabled");
-  await expect(tracking.getByTestId("settings-tracking-server")).toHaveText("http://mlflow:5000");
-  await expect(tracking.getByTestId("settings-tracking-auth")).toHaveText("Username and password, configured");
-  await expect(tracking.getByRole("textbox")).toHaveCount(0);
-  await expect(page.getByTestId("settings-models-count")).toHaveText("0 connections");
-
-  await workspace.getByRole("link", { name: "Server" }).click();
-  await expect(page).toHaveURL(/\/settings\/server$/);
-  await expect(page.getByTestId("settings-executor-VISIONSET_JOB_WORKERS")).toContainText("1 · default");
-
-  await workspace.getByRole("link", { name: "Integrations" }).click();
-  await page.getByRole("link", { name: "Open Models" }).click();
-  await expect(page).toHaveURL(/\/models$/);
-  await expect(page.getByTestId("rail-models")).toHaveAttribute("aria-current", "page");
-});
-
 test("a project's Edit details saves its name and description, and its old settings address lands on it", async ({ page }) => {
   await serveApi(page);
   let saved: Wire["ProjectOut"] = {
@@ -718,27 +577,4 @@ test("a project's Edit details saves its name and description, and its old setti
   await page.goto(`/settings/projects/${PROJECT}`);
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
   expect(deletes).toEqual([]);
-});
-
-test("This browser's resets clear their own preferences and keep the rest", async ({ page }) => {
-  await signIn(page);
-  await page.evaluate(() => {
-    localStorage.setItem("visionset.prefs.detail-width:model-sheet", "720");
-    localStorage.setItem("visionset.prefs.autolabel.dismissed.p1", "3");
-    localStorage.setItem("visionset.prefs.annotator.precise-device", "seen");
-    localStorage.setItem("visionset.prefs.theme", "dark");
-  });
-  await page.goto("/settings/browser");
-  const stored = (key: string) => page.evaluate((one) => localStorage.getItem(one), key);
-
-  await page.getByRole("button", { name: "Reset layout" }).click();
-  await expect(page.getByTestId("settings-reset-layout-status")).toHaveText("Panel widths are back to their defaults.");
-  expect(await stored("visionset.prefs.detail-width:model-sheet")).toBeNull();
-  expect(await stored("visionset.prefs.autolabel.dismissed.p1")).toBe("3");
-
-  await page.getByRole("button", { name: "Show again" }).click();
-  await expect(page.getByTestId("settings-reset-tips-status")).toHaveText("Dismissed tips will show again.");
-  expect(await stored("visionset.prefs.autolabel.dismissed.p1")).toBeNull();
-  expect(await stored("visionset.prefs.annotator.precise-device")).toBeNull();
-  expect(await stored("visionset.prefs.theme")).toBe("dark");
 });

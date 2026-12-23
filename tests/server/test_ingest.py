@@ -192,18 +192,7 @@ def test_a_launch_answers_before_the_worker_has_picked_the_job_up(
         assert client.get(f"/ingest-jobs/{job['id']}").json()["state"] == "completed"
 
 
-def test_a_launch_names_the_batch_it_was_asked_to(
-    client: TestClient, project: str, tmp_path: Path, runner: InlineDispatcher
-) -> None:
-    source = registered_images(client, project, png_part(tmp_path))
-
-    job = launch(client, source, batch_name="monday").json()
-    runner.wait()
-
-    assert client.get(f"/ingest-jobs/{job['id']}").json()["batch_name"] == "monday"
-
-
-def test_a_blank_batch_name_is_the_domains_own_422_not_a_500(
+def test_a_launch_names_the_batch_it_was_asked_to_or_refuses_the_name(
     client: TestClient, project: str, tmp_path: Path, runner: InlineDispatcher
 ) -> None:
     """`InvalidName` is a mapped domain error, so no wire-model validator restates it.
@@ -215,34 +204,30 @@ def test_a_blank_batch_name_is_the_domains_own_422_not_a_500(
     """
     source = registered_images(client, project, png_part(tmp_path))
 
-    response = launch(client, source, batch_name="   ")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "INVALID_NAME"
+    blank = launch(client, source, batch_name="   ")
+    over = launch(client, source, batch_name="x" * (WIRE_TEXT_MAX_LENGTH + 1))
+    assert (blank.status_code, blank.json()["code"]) == (422, "INVALID_NAME")
+    assert (over.status_code, over.json()["code"]) == (422, "VALIDATION_ERROR")
     assert queued_jobs(client) == 0
 
-
-def test_a_batch_name_is_bounded_at_the_wire(
-    client: TestClient, project: str, tmp_path: Path, runner: InlineDispatcher
-) -> None:
-    source = registered_images(client, project, png_part(tmp_path))
-
+    job = launch(client, source, batch_name="monday").json()
+    runner.wait()
+    assert client.get(f"/ingest-jobs/{job['id']}").json()["batch_name"] == "monday"
     at_limit = launch(client, source, batch_name="x" * WIRE_TEXT_MAX_LENGTH)
-    over = launch(client, source, batch_name="x" * (WIRE_TEXT_MAX_LENGTH + 1))
-
     assert at_limit.status_code == 202, at_limit.text
-    assert over.status_code == 422, over.text
-    assert over.json()["code"] == "VALIDATION_ERROR"
 
 
-def test_launching_over_an_unknown_source_is_404_and_starts_nothing(
+def test_an_unknown_source_or_run_is_404_and_starts_nothing(
     client: TestClient, runner: InlineDispatcher
 ) -> None:
     """Refused on the calling thread, so a 202 never points at a job row nobody wrote."""
-    response = launch(client, str(uuid4()))
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "SOURCE_NOT_FOUND"
+    for response, code in (
+        (launch(client, str(uuid4())), "SOURCE_NOT_FOUND"),
+        (client.get(f"/ingest-jobs/{uuid4()}"), "INGEST_JOB_NOT_FOUND"),
+        (client.post(f"/ingest-jobs/{uuid4()}/resume"), "INGEST_JOB_NOT_FOUND"),
+    ):
+        assert response.status_code == 404
+        assert response.json()["code"] == code
     assert queued_jobs(client) == 0
 
 
@@ -278,22 +263,7 @@ def test_an_unreadable_item_is_reported_and_does_not_fail_the_run(
     assert assets["total"] == 1
 
 
-def test_listing_the_runs_of_a_source(
-    client: TestClient, project: str, tmp_path: Path, runner: InlineDispatcher
-) -> None:
-    source = registered_images(client, project, png_part(tmp_path))
-    first = launch(client, source).json()
-    runner.wait()
-    second = launch(client, source).json()
-    runner.wait()
-
-    body = client.get(f"/sources/{source}/ingest-jobs").json()
-
-    assert body["total"] == 2
-    assert {job["id"] for job in body["items"]} == {first["id"], second["id"]}
-
-
-def test_re_ingesting_a_source_creates_nothing(
+def test_re_ingesting_a_source_creates_nothing_and_both_runs_are_listed(
     client: TestClient, project: str, tmp_path: Path, runner: InlineDispatcher
 ) -> None:
     """Content is addressed by hash, so a second run finds nothing new and makes no batch."""
@@ -310,16 +280,12 @@ def test_re_ingesting_a_source_creates_nothing(
     assert second_job["state"] == "completed"
     assert second_job["batch_id"] is None
     assert client.get(f"/projects/{project}/batches").json()["total"] == 1
+    listed = client.get(f"/sources/{source}/ingest-jobs").json()
+    assert listed["total"] == 2
+    assert {job["id"] for job in listed["items"]} == {first["id"], second["id"]}
 
 
 # --- polling and resuming ----------------------------------------------------
-
-
-def test_reading_an_unknown_job_is_404(client: TestClient) -> None:
-    response = client.get(f"/ingest-jobs/{uuid4()}")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "INGEST_JOB_NOT_FOUND"
 
 
 def test_resuming_a_completed_run_is_409_rather_than_a_silent_no_op(
@@ -337,13 +303,6 @@ def test_resuming_a_completed_run_is_409_rather_than_a_silent_no_op(
     assert response.status_code == 409
     assert response.json()["code"] == "INVALID_TRANSITION"
     assert queued_jobs(client) == before
-
-
-def test_resuming_an_unknown_job_is_404(client: TestClient) -> None:
-    response = client.post(f"/ingest-jobs/{uuid4()}/resume")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "INGEST_JOB_NOT_FOUND"
 
 
 def test_a_resume_that_is_allowed_answers_202_and_says_where_to_poll(
@@ -479,17 +438,9 @@ def test_polling_is_answered_while_another_writer_holds_the_workspace(
 # --- the guard ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("GET", "/ingest-jobs/00000000-0000-0000-0000-000000000000"),
-        ("POST", "/ingest-jobs/00000000-0000-0000-0000-000000000000/resume"),
-    ],
-)
-def test_every_ingest_route_refuses_a_request_with_no_token(
-    client: TestClient, method: str, path: str
-) -> None:
-    response = client.request(method, path, headers={"Authorization": ""})
-
-    assert response.status_code == 401
-    assert response.json()["code"] == "UNAUTHORIZED"
+def test_every_ingest_route_refuses_a_request_with_no_token(client: TestClient) -> None:
+    one = "/ingest-jobs/00000000-0000-0000-0000-000000000000"
+    for method, path in (("GET", one), ("POST", f"{one}/resume")):
+        response = client.request(method, path, headers={"Authorization": ""})
+        assert response.status_code == 401
+        assert response.json()["code"] == "UNAUTHORIZED"

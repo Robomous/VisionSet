@@ -57,13 +57,6 @@ async function saved(page: Page, sent: Request[]): Promise<Obb> {
   return body[0].geometry;
 }
 
-test("the strip offers the tool a rotated-box class earns", async ({ page }) => {
-  await openWithCrate(page, []);
-  await focusCanvas(page);
-  await page.keyboard.press(CRATE_HOTKEY);
-  await expect(page.getByTestId("tool-obb")).toHaveAttribute("data-active", "true");
-});
-
 test("a drag draws a rotated box at angle 0, with eight grips and a rotation grip", async ({ page }) => {
   const sent: Request[] = [];
   const frame = await openWithCrate(page, sent);

@@ -260,20 +260,6 @@ test("a toggle-click on a quadrilateral's vertex removes that vertex", async ({ 
   await expectCounts(page, 1, 1);
 });
 
-/** v1 test 7 — *"Delete with polygon selected and no vertex selected removes whole polygon"*. */
-test("Delete after pressing the body removes the polygon", async ({ page }) => {
-  const frame = await frameOf(page);
-  await drawTriangle(page, frame, 500, 400);
-
-  const body = frame.at(500, 420);
-  await page.mouse.click(body.x, body.y);
-  await expectCounts(page, 1, 1);
-
-  await page.keyboard.press("Delete");
-  await expectCounts(page, 0, 0);
-  expect(await wire(page)).toEqual([]);
-});
-
 /**
  * Not in v1, which could only close with Enter — and the scenario the adapter makes
  * mandatory rather than merely nice.

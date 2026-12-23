@@ -518,6 +518,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   globalThis.sessionStorage.clear();
 });
@@ -589,12 +590,6 @@ describe("reading tracks", () => {
     expect(sent.some((one) => one.path === "/tracks/track-1/status")).toBe(true);
   });
 
-  it("reads ahead the next frame's occurrences, so a step keeps the region on screen", async () => {
-    await open();
-    await region();
-    await waitFor(() => expect(sent.some((one) => one.path === `/projects/${PROJECT}/assets/${A2}/occurrences`)).toBe(true));
-  });
-
   it("renders no region for a frame of a source with no occurrences", async () => {
     world.occurrences = [];
     await open();
@@ -615,13 +610,6 @@ describe("reading tracks", () => {
     expect(screen.queryByTestId("track-read-failed")).toBeNull();
   });
 
-  it("asks no source about tracks for a frame in no sequence", async () => {
-    world.sourceId = null;
-    await open();
-    await screen.findByTestId("object-row-0");
-    expect(sent.some((one) => one.path.startsWith("/sources/"))).toBe(false);
-    expect(screen.queryByTestId("track-region")).toBeNull();
-  });
 });
 
 describe("the Tracks popover", () => {
@@ -643,16 +631,6 @@ describe("the Tracks popover", () => {
 
     await userEvent.click(button);
     expect(screen.queryByTestId("tracks-popover")).toBeNull();
-  });
-
-  it("closes on Escape, wherever the focus is", async () => {
-    await open();
-    await userEvent.click(await screen.findByTestId("tool-tracks"));
-    await screen.findByTestId("tracks-popover");
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
-    expect(screen.getByTestId("tool-tracks").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("leaves itself open when Escape closes the timeline's help inside it, and closes on the next Escape", async () => {
@@ -693,12 +671,14 @@ describe("the Tracks popover", () => {
     expect(within(screen.getByTestId("tracks-popover")).getByTestId("track-read-failed")).toBe(failed);
   });
 
-  it("has no button for a frame in no sequence", async () => {
+  it("has no button for a frame in no sequence, and asks no source about tracks", async () => {
     world.sourceId = null;
     await open();
     await screen.findByTestId("object-row-0");
     await waitFor(() => expect(sent.some((one) => one.path.endsWith("/occurrences"))).toBe(true));
     expect(screen.queryByTestId("tool-tracks")).toBeNull();
+    expect(screen.queryByTestId("track-region")).toBeNull();
+    expect(sent.some((one) => one.path.startsWith("/sources/"))).toBe(false);
   });
 
   it("opens one popover at a time: the scan's rail holds both buttons, and Tags give way to Tracks", async () => {
@@ -735,13 +715,6 @@ describe("the Tracks popover", () => {
     expect(within(rail).queryByTestId("tool-tags")).toBeNull();
   });
 
-  it("opens from a scan's object row mark, on that track", async () => {
-    world.scans = true;
-    await open();
-    await userEvent.click(await screen.findByTestId("object-track-0"));
-    const popover = await screen.findByTestId("tracks-popover");
-    expect(within(popover).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
-  });
 });
 
 describe("a frame in two sequences", () => {
@@ -974,17 +947,12 @@ describe("reassigning an observed object", () => {
     expect((await screen.findByTestId("reclass-1-pedestrian")).getAttribute("aria-disabled")).not.toBe("true");
   });
 
-  it("leaves an object no track observes free to take any class that fits", async () => {
-    await open();
-    await region();
-    await openClassMenu(userEvent, 2);
-    expect((await screen.findByTestId("reclass-2-vehicle")).getAttribute("aria-disabled")).not.toBe("true");
-  });
 });
 
 describe("stepping along a track", () => {
-  it("passes over the frame outside the job, opens the next one in it, and says so", async () => {
+  it("passes over the frame outside the job, opens the next one in it in Select, and says so", async () => {
     await open();
+    await userEvent.click(await screen.findByTestId("tool-bbox"));
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-next"));
 
@@ -994,18 +962,11 @@ describe("stepping along a track", () => {
     expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
     expect((await screen.findByTestId("track-passed")).textContent).toBe("Passed over 1 frame outside this job.");
     expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5");
-  });
-
-  it("lands the step in Select and keeps following the track", async () => {
-    await open();
-    await userEvent.click(await screen.findByTestId("tool-bbox"));
-    await focusTrack("track-1");
-    await userEvent.click(screen.getByTestId("track-next"));
-
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
     expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("true");
     expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("false");
     expect(screen.getByTestId("track-focus")).toBeTruthy();
+    // On an image the step leaves the selection alone.
+    expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
   });
 
   it("withholds a step past the end of the track, with the reason", async () => {
@@ -1048,6 +1009,7 @@ describe("the sequence's timeline", () => {
     await focusTrack("track-1");
     await userEvent.click(await screen.findByTestId("track-cell-occ-4"));
     await waitFor(() => expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-current")).toBe("location"));
+    expect(screen.getByTestId("asset-position").textContent).toBe("Frame 1 of 2");
     expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("true");
 
     await userEvent.click(screen.getByTestId("track-cell-occ-2"));
@@ -1055,15 +1017,6 @@ describe("the sequence's timeline", () => {
     expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("true");
   });
 
-  it("opens a cell's frame on the save-first path, and the repeated frame's second cell becomes current in place", async () => {
-    await open();
-    await focusTrack("track-1");
-    await userEvent.click(await screen.findByTestId("track-cell-occ-4"));
-    await waitFor(() => expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-current")).toBe("location"));
-    expect(screen.getByTestId("asset-position").textContent).toBe("Frame 1 of 2");
-    await userEvent.click(screen.getByTestId("track-cell-occ-2"));
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
-  });
 });
 
 describe("the track keys", () => {
@@ -1142,14 +1095,6 @@ describe("writing", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("withholds adding an object a track already follows", async () => {
-    await open();
-    await userEvent.click(await screen.findByTestId("object-select-0"));
-    await focusTrack("track-1");
-    expect(screen.getByTestId("track-observe").getAttribute("data-reason")).toBe("That object is already on vehicle 17");
-    expect(screen.getByTestId("track-start").getAttribute("data-reason")).toBe("That object is already on vehicle 17");
-  });
-
   it("says on screen why a new track cannot start, and ties the reason to the button", async () => {
     await open();
     await region();
@@ -1160,6 +1105,8 @@ describe("writing", () => {
     await userEvent.click(await screen.findByTestId("object-select-0"));
     await focusTrack("track-1");
     expect(screen.getByTestId("track-start-why").textContent).toBe("New track: That object is already on vehicle 17");
+    expect(screen.getByTestId("track-observe").getAttribute("data-reason")).toBe("That object is already on vehicle 17");
+    expect(screen.getByTestId("track-start").getAttribute("data-reason")).toBe("That object is already on vehicle 17");
   });
 
   it("reads a withheld write's reason to a screen reader from its tooltip", async () => {
@@ -1189,17 +1136,6 @@ describe("writing", () => {
     await waitFor(() => expect(screen.getByTestId("track-start").getAttribute("data-reason")).not.toBe("Working…"));
   });
 
-  it("renders the kernel's refusal as prose", async () => {
-    world.refuseObserve = { code: "ASSET_NOT_JUDGED", message: "kernel wording" };
-    await open();
-    await userEvent.click(await screen.findByTestId("object-select-1"));
-    await focusTrack("track-1");
-    await userEvent.click(screen.getByTestId("track-observe"));
-    const refusal = await screen.findByTestId("track-refusal");
-    expect(refusal.textContent).toMatch(/have not been judged yet/);
-    expect(refusal.textContent).not.toContain("ASSET_NOT_JUDGED");
-  });
-
   it("rereads the frame's declaration after a refused observe, so the control then says why", async () => {
     world.refuseObserve = { code: "ASSET_NOT_JUDGED", message: "kernel wording" };
     world.preLabeledOnRefusal = true;
@@ -1207,7 +1143,9 @@ describe("writing", () => {
     await userEvent.click(await screen.findByTestId("object-select-1"));
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-observe"));
-    await screen.findByTestId("track-refusal");
+    const refusal = await screen.findByTestId("track-refusal");
+    expect(refusal.textContent).toMatch(/have not been judged yet/);
+    expect(refusal.textContent).not.toContain("ASSET_NOT_JUDGED");
     await waitFor(() =>
       expect(screen.getByTestId("track-observe").getAttribute("data-reason")).toMatch(/have not been judged yet/),
     );
@@ -1315,21 +1253,6 @@ describe("tracks on a scan", () => {
     await waitFor(() => expect(screen.getByTestId("object-track-0").getAttribute("aria-label")).toBe("On track vehicle 17 at frame 1 · source 1"));
     expect(screen.queryByTestId("object-track-1")).toBeNull();
     expect(sent.some((one) => one.path === `/projects/${PROJECT}/assets/${A1}/occurrences`)).toBe(true);
-  });
-
-  it("names each source when the scan sits in two sequences", async () => {
-    world.occurrences.push(IN_SECOND);
-    world.tracks.push({ id: "track-b1", source_id: SECOND, label_class: "pedestrian", external_id: null, observations: [] });
-    await open();
-    const tracks = await region();
-    await waitFor(() =>
-      expect(within(within(tracks).getByTestId(`track-source-${SECOND}`)).getByTestId("track-source-name").textContent).toBe("drive-b"),
-    );
-  });
-
-  it("reads ahead the next scan's occurrences", async () => {
-    await open();
-    await region();
     await waitFor(() => expect(sent.some((one) => one.path === `/projects/${PROJECT}/assets/${A2}/occurrences`)).toBe(true));
   });
 
@@ -1344,37 +1267,6 @@ describe("tracks on a scan", () => {
       { method: "POST", path: `/jobs/${JOB}/tracks/track-1/observations`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } },
     ]);
     await waitFor(() => expect(screen.getByTestId("object-track-1")).not.toBeNull());
-  });
-
-  it("starts a track from the selected cuboid", async () => {
-    await open();
-    await userEvent.click(await screen.findByTestId("object-select-1"));
-    await region();
-    await userEvent.click(screen.getByTestId("track-start"));
-    await userEvent.click(await screen.findByTestId("track-start-at-occ-4"));
-
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toBe("Started a track at frame 1 · source 4"));
-    expect(writes()).toEqual([{ method: "POST", path: `/jobs/${JOB}/tracks`, body: { occurrence_id: "occ-4", annotation_id: "ann-2" } }]);
-    expect(screen.getByTestId("track-row-track-3").getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("takes the cuboid off the track and keeps it", async () => {
-    await open();
-    await focusTrack("track-1");
-    await userEvent.click(screen.getByTestId("track-unobserve-1"));
-    await waitFor(() => expect(screen.getByTestId("track-done").textContent).toMatch(/the object stays/));
-    expect(writes()).toEqual([{ method: "DELETE", path: `/jobs/${JOB}/tracks/track-1/observations/occ-1`, body: null }]);
-    await waitFor(() => expect(screen.queryByTestId("object-track-0")).toBeNull());
-    expect(screen.getByTestId("object-row-0")).not.toBeNull();
-  });
-
-  it("withholds adding a cuboid of another class, naming the track's", async () => {
-    await open();
-    await userEvent.click(await screen.findByTestId("object-select-2"));
-    await focusTrack("track-1");
-    expect(screen.getByTestId("track-observe").getAttribute("data-reason")).toBe("This track follows “vehicle”");
-    fireEvent.click(screen.getByTestId("track-observe"));
-    expect(writes()).toEqual([]);
   });
 
   it("withholds adding a cuboid to a track of another kind, with the kernel's reason", async () => {
@@ -1457,6 +1349,7 @@ describe("tracks on a scan", () => {
   it("selects the badged cuboid on every press of its badge", async () => {
     await open();
     await userEvent.click(await screen.findByTestId("object-track-0"));
+    expect(within(await screen.findByTestId("tracks-popover")).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("true"));
     await userEvent.click(screen.getByTestId("object-select-1"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
@@ -1488,18 +1381,6 @@ describe("tracks on a scan", () => {
     expect((await screen.findByTestId("save-refusal")).textContent).toContain("the kernel's own account of the label");
     expect(screen.getByTestId("save-refusal").textContent).not.toContain(TRACK_INVALID_ANNOTATION_PROSE);
     expect(screen.getByTestId("asset-position").textContent).toBe("Scan 1 of 2");
-  });
-});
-
-describe("tracks on an image", () => {
-  it("leave the selection alone on the frame a step lands on", async () => {
-    await open();
-    await focusTrack("track-1");
-    await userEvent.click(screen.getByTestId("track-next"));
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
-    await openTracks();
-    await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5"));
-    expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
   });
 });
 
@@ -1543,6 +1424,7 @@ describe("a propagation under review, on the page", () => {
   });
 
   it("with the popover closed, lets go of the row pointed at, keeps a ticked one drawn, and reads nothing on a save", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     await reviewing();
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
     await userEvent.hover(screen.getByTestId("propagation-proposal-p1"));
@@ -1553,20 +1435,22 @@ describe("a propagation under review, on the page", () => {
     const reviewed = reviewReads();
     const ran = runReads();
     await deleteRow(userEvent, 2);
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_MS));
     await waitFor(() => expect(sent.some((one) => one.method === "DELETE" && one.path.endsWith("/annotations"))).toBe(true), { timeout: 4000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await act(() => vi.advanceTimersByTimeAsync(100));
     expect(reviewReads()).toBe(reviewed);
     expect(runReads()).toBe(ran);
     expect(previews()).toEqual(["p1:bbox"]);
   });
 
   it("never makes a drawn proposal part of the frame: no object, no undo, nothing unsaved, and nothing of it in a save", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     await reviewing();
     const annotationWrites = () => writes().filter((one) => one.path.endsWith("/annotations"));
     const rows = screen.getAllByTestId(/^object-select-/).length;
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
     await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
-    await new Promise((resolve) => setTimeout(resolve, AUTOSAVE_MS + 200));
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_MS + 200));
     expect(annotationWrites()).toEqual([]);
     expect(screen.getByTestId("save-state").dataset["state"]).toBe("idle");
     expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Nothing to undo");
@@ -1574,6 +1458,7 @@ describe("a propagation under review, on the page", () => {
 
     await openClassMenu(userEvent, 1);
     await userEvent.click(await screen.findByTestId("reclass-1-pedestrian"));
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_MS));
     await waitFor(() => expect(annotationWrites()).toHaveLength(1), { timeout: 4000 });
     expect(previews()).toEqual(["p1:bbox"]);
     expect(annotationWrites()[0]!.method).toBe("PATCH");

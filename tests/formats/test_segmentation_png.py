@@ -131,25 +131,29 @@ def test_both_plugins_are_discovered_and_declare_what_they_write() -> None:
 # --- import ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("document", "mode"),
-    [(INDEX, "L"), (INDEX, "I;16"), (PALETTE, "P"), (PALETTE, "RGB")],
-)
-def test_each_class_present_is_one_mask_and_ignore_is_a_label_loss(
-    tmp_path: Path, document: dict[str, Any], mode: str
-) -> None:
-    src = _source(tmp_path, document, mode=mode)
-    dataset = SegmentationPngImporter().read(src)
-    labels, losses = _read(src)
+def test_each_class_present_is_one_mask_and_ignore_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, (document, mode) in enumerate(
+        [
+            (INDEX, "L"),
+            (INDEX, "I;16"),
+            (PALETTE, "P"),
+            (PALETTE, "RGB"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _source(case_dir, document, mode=mode)
+        dataset = SegmentationPngImporter().read(src)
+        labels, losses = _read(src)
 
-    assert labels == _expected()
-    assert [(one.name, one.geometries) for one in dataset.classes] == [
-        ("road", (GeometryType.MASK,)),
-        ("car", (GeometryType.MASK,)),
-    ]
-    assert losses == [(ImportLossKind.LABEL, "ignore", 1)]
-    (image,) = dataset.images
-    assert (str(image.path), image.width, image.height) == ("images/a.jpg", WIDTH, HEIGHT)
+        assert labels == _expected()
+        assert [(one.name, one.geometries) for one in dataset.classes] == [
+            ("road", (GeometryType.MASK,)),
+            ("car", (GeometryType.MASK,)),
+        ]
+        assert losses == [(ImportLossKind.LABEL, "ignore", 1)]
+        (image,) = dataset.images
+        assert (str(image.path), image.width, image.height) == ("images/a.jpg", WIDTH, HEIGHT)
 
 
 def test_background_is_a_class_only_when_the_descriptor_says_so(tmp_path: Path) -> None:
@@ -181,20 +185,19 @@ def test_a_class_nobody_used_is_still_declared(tmp_path: Path) -> None:
     assert [one.name for one in dataset.classes] == ["road", "rail", "car"]
 
 
-@pytest.mark.parametrize(
-    ("document", "mode", "message"),
-    [
-        (INDEX, "P", "is a P PNG"),
-        (INDEX, "RGB", "is a RGB PNG"),
-        (PALETTE, "L", "is a L PNG"),
-        (PALETTE, "RGBA", "is a RGBA PNG"),
-    ],
-)
-def test_a_png_mode_the_encoding_does_not_read_is_refused(
-    tmp_path: Path, document: dict[str, Any], mode: str, message: str
-) -> None:
-    with pytest.raises(ImportSourceUnreadable, match=message):
-        SegmentationPngImporter().read(_source(tmp_path, document, mode=mode))
+def test_a_png_mode_the_encoding_does_not_read_is_refused(tmp_path: Path) -> None:
+    for case0, (document, mode, message) in enumerate(
+        [
+            (INDEX, "P", "is a P PNG"),
+            (INDEX, "RGB", "is a RGB PNG"),
+            (PALETTE, "L", "is a L PNG"),
+            (PALETTE, "RGBA", "is a RGBA PNG"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match=message):
+            SegmentationPngImporter().read(_source(case_dir, document, mode=mode))
 
 
 def test_an_undeclared_id_is_refused(tmp_path: Path) -> None:
@@ -223,33 +226,32 @@ def test_no_descriptor_is_refused_with_how_to_write_one(tmp_path: Path) -> None:
     assert '"encoding": "index"' in message and '"ignore": [255]' in message
 
 
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        ({"background": [3]}, "more than one of classes"),
-        ({"encoding": "palette"}, "palette is given exactly"),
-        ({"palette": PALETTE["palette"]}, "palette is given exactly"),
-        ({"classes": {"3": "road", "4": "Road"}}, "share a name"),
-        ({"classes": {"3": " "}}, "needs a name"),
-        ({"classes": {"70000": "road"}}, "classes"),
-        ({"masks": "images"}, "different directories"),
-        ({"masks": "images/masks"}, "neither inside the other"),
-        ({"classes": {"03": "road"}}, "plain decimal"),
-        ({"classes": {"+3": "road"}}, "plain decimal"),
-        ({"palette": {"1_0": [1, 2, 3]}, "encoding": "palette"}, "plain decimal"),
-        ({"images": "../out"}, "leaves the source"),
-        ({"splits": ["train/a"]}, "single directory"),
-        ({"version": 2}, "version"),
-        ({"layout": "voc"}, "layout"),
-        ({"ignore": ["255"]}, "ignore"),
-    ],
-)
-def test_an_invalid_descriptor_is_refused_by_field(
-    tmp_path: Path, change: dict[str, Any], message: str
-) -> None:
-    with pytest.raises(ImportSourceUnreadable, match="not a valid descriptor") as refusal:
-        SegmentationPngImporter().read(_source(tmp_path, {**INDEX, **change}))
-    assert message in str(refusal.value)
+def test_an_invalid_descriptor_is_refused_by_field(tmp_path: Path) -> None:
+    for case0, (change, message) in enumerate(
+        [
+            ({"background": [3]}, "more than one of classes"),
+            ({"encoding": "palette"}, "palette is given exactly"),
+            ({"palette": PALETTE["palette"]}, "palette is given exactly"),
+            ({"classes": {"3": "road", "4": "Road"}}, "share a name"),
+            ({"classes": {"3": " "}}, "needs a name"),
+            ({"classes": {"70000": "road"}}, "classes"),
+            ({"masks": "images"}, "different directories"),
+            ({"masks": "images/masks"}, "neither inside the other"),
+            ({"classes": {"03": "road"}}, "plain decimal"),
+            ({"classes": {"+3": "road"}}, "plain decimal"),
+            ({"palette": {"1_0": [1, 2, 3]}, "encoding": "palette"}, "plain decimal"),
+            ({"images": "../out"}, "leaves the source"),
+            ({"splits": ["train/a"]}, "single directory"),
+            ({"version": 2}, "version"),
+            ({"layout": "voc"}, "layout"),
+            ({"ignore": ["255"]}, "ignore"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match="not a valid descriptor") as refusal:
+            SegmentationPngImporter().read(_source(case_dir, {**INDEX, **change}))
+        assert message in str(refusal.value)
 
 
 def test_unmatched_pictures_and_masks_and_a_size_mismatch_are_reported(tmp_path: Path) -> None:

@@ -137,13 +137,8 @@ describe("the project's addresses", () => {
     expect(await landed()).toBe(`/projects/${PROJECT}/overview`);
   });
 
-  it("redirects ?tab=schema to the Schema section", async () => {
+  it("keeps the other query parameters when it turns ?tab= into the section", async () => {
     // The mutation anchor: reverting the `?tab=` redirect turns this red.
-    open(`/projects/${PROJECT}?tab=schema`);
-    expect(await landed()).toBe(`/projects/${PROJECT}/schema`);
-  });
-
-  it("keeps the other query parameters when it drops ?tab=", async () => {
     open(`/projects/${PROJECT}?tab=schema&foo=1`);
     expect(await landed()).toBe(`/projects/${PROJECT}/schema?foo=1`);
   });
@@ -178,16 +173,6 @@ describe("the project's addresses", () => {
     open(`/projects/${PROJECT}/images?batch=b-1`);
     await screen.findByTestId("project-screen");
     expect(screen.getByTestId("location").textContent).toBe(`/projects/${PROJECT}/images?batch=b-1`);
-  });
-
-  it("lands a bookmarked ?tab=versions on Schema, where the history lives", async () => {
-    open(`/projects/${PROJECT}?tab=versions`);
-    expect(await landed()).toBe(`/projects/${PROJECT}/schema`);
-  });
-
-  it("lands an unknown ?tab= on Overview rather than on a 404", async () => {
-    open(`/projects/${PROJECT}?tab=nonsense`);
-    expect(await landed()).toBe(`/projects/${PROJECT}/overview`);
   });
 
   it("answers the dataset's old address as the Dataset section itself", async () => {

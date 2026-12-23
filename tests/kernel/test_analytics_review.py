@@ -393,35 +393,36 @@ def test_the_new_metrics_keep_datasets_apart(tmp_path: Path) -> None:
         world.service.resolve_selection(encode_token({**document, "id": str(other)}))
 
 
-@pytest.mark.parametrize("metric", ["confidence_distribution", "review_queue"])
-def test_an_ungrouped_metric_asked_for_a_grouping_is_unavailable(
-    tmp_path: Path, metric: str
-) -> None:
+def test_an_ungrouped_metric_asked_for_a_grouping_is_unavailable(tmp_path: Path) -> None:
     world = _reviewed_world(tmp_path)
+    for metric in (
+        "confidence_distribution",
+        "review_queue",
+    ):
+        result = world.query(metric, group_by="class")
 
-    result = world.query(metric, group_by="class")
-
-    assert result.status is AnalyticsStatus.UNAVAILABLE
-    assert result.reason == f"{metric} cannot be grouped by class"
-    assert world.query("label_verification", group_by="split").status is (
-        AnalyticsStatus.UNAVAILABLE
-    )
+        assert result.status is AnalyticsStatus.UNAVAILABLE, metric
+        assert result.reason == f"{metric} cannot be grouped by class", metric
+        assert world.query("label_verification", group_by="split").status is (
+            AnalyticsStatus.UNAVAILABLE
+        ), metric
 
 
-@pytest.mark.parametrize("metric", ["disagreement", "class_confusion", "precision_recall"])
-def test_metrics_that_need_predictions_are_unavailable_and_say_why(
-    tmp_path: Path, metric: str
-) -> None:
+def test_metrics_that_need_predictions_are_unavailable_and_say_why(tmp_path: Path) -> None:
     world = _reviewed_world(tmp_path)
+    for metric in (
+        "disagreement",
+        "class_confusion",
+        "precision_recall",
+    ):
+        result = world.query(metric)
 
-    result = world.query(metric)
-
-    assert result.status is AnalyticsStatus.UNAVAILABLE
-    assert result.reason == PREDICTIONS
-    catalogue = {info.name: info for info in world.service.list_metrics(result.scope)}
-    assert catalogue[AnalyticsMetric(metric)].reason == PREDICTIONS
-    for served in ("label_verification", "confidence_distribution", "review_queue"):
-        assert catalogue[AnalyticsMetric(served)].available
+        assert result.status is AnalyticsStatus.UNAVAILABLE, metric
+        assert result.reason == PREDICTIONS, metric
+        catalogue = {info.name: info for info in world.service.list_metrics(result.scope)}
+        assert catalogue[AnalyticsMetric(metric)].reason == PREDICTIONS, metric
+        for served in ("label_verification", "confidence_distribution", "review_queue"):
+            assert catalogue[AnalyticsMetric(served)].available
 
 
 def test_the_review_metrics_write_nothing_and_reach_no_inference_port(

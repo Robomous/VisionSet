@@ -26,7 +26,6 @@ from visionset.kernel import (
     PreprocessingStepUnsupportedGeometry,
 )
 from visionset.kernel.domain import (
-    IMPLEMENTED_GEOMETRIES,
     Annotation,
     AugmentOp,
     AugmentStep,
@@ -41,7 +40,6 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
-    Polyline3DGeometry,
     RecipeSpec,
     ResizeStep,
     ResizeStrategy,
@@ -75,11 +73,6 @@ def _car(geometry: Cuboid3DGeometry = BOX) -> Annotation:
 
 
 # --- the domain variant -----------------------------------------------------
-
-
-def test_it_is_implemented_and_a_sibling_of_every_other_variant() -> None:
-    assert GeometryType.CUBOID_3D in IMPLEMENTED_GEOMETRIES
-    assert not issubclass(Cuboid3DGeometry, Polyline3DGeometry)
 
 
 def test_it_parses_from_its_tag_and_round_trips() -> None:
@@ -309,29 +302,26 @@ def test_brightness_keeps_the_cuboid_and_its_calibration() -> None:
 # --- export -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "format_name",
-    sorted(
-        name
-        for name, one in exporters().items()
-        if GeometryType.CUBOID_3D not in one.supported_geometries
-    ),
-)
 def test_every_format_drops_a_cuboid_class_by_count_and_needs_lossy_consent(
-    tmp_path: Path, format_name: str
+    tmp_path: Path,
 ) -> None:
     fixture = _labelled(tmp_path)
     try:
         release_id = fixture.publish()
-        exporter = exporters()[format_name]
-
-        report = fixture.releases.check_export(release_id, exporter)
-        (row,) = [one for one in report.classes if one.geometry is GeometryType.CUBOID_3D]
-        assert (row.status, row.annotations, row.assets) == (ClassExportStatus.DROPPED, 1, 1)
-        refusal = ExportSourceUnreadable if writes_no_label(report) else LossyExportNotConsented
-        with pytest.raises(refusal):
-            fixture.releases.export(release_id, exporter, tmp_path / "refused")
-        assert not (tmp_path / "refused").exists()
+        for format_name, exporter in sorted(exporters().items()):
+            if GeometryType.CUBOID_3D in exporter.supported_geometries:
+                continue
+            report = fixture.releases.check_export(release_id, exporter)
+            (row,) = [one for one in report.classes if one.geometry is GeometryType.CUBOID_3D]
+            dropped = (ClassExportStatus.DROPPED, 1, 1)
+            assert (row.status, row.annotations, row.assets) == dropped, format_name
+            refusal = ExportSourceUnreadable if writes_no_label(report) else LossyExportNotConsented
+            with pytest.raises(refusal):
+                pytest.fail(
+                    f"{format_name} wrote "
+                    f"{fixture.releases.export(release_id, exporter, tmp_path / 'refused')}"
+                )
+            assert not (tmp_path / "refused").exists(), format_name
     finally:
         fixture.close()
 

@@ -193,10 +193,18 @@ def test_the_same_evidence_under_the_platform_licence_is_not_admitted() -> None:
         ArtifactManifest.model_validate({**raw, "model_id": model_id, "evidence": swapped})
 
 
-@pytest.mark.parametrize("size", ["XLarge", "2XLarge", "Atto", "Femto", "Pico", "Base", "nano"])
-def test_the_evidence_builder_refuses_a_size_outside_the_apache_four(size: str) -> None:
-    with pytest.raises(ValueError, match="not an Apache-2.0"):
-        evidence.rf_detr("Roboflow/rf-detr-x", "0" * 40, size)
+def test_the_evidence_builder_refuses_a_size_outside_the_apache_four() -> None:
+    for size in [
+        "XLarge",
+        "2XLarge",
+        "Atto",
+        "Femto",
+        "Pico",
+        "Base",
+        "nano",
+    ]:
+        with pytest.raises(ValueError, match="not an Apache-2.0"):
+            evidence.rf_detr("Roboflow/rf-detr-x", "0" * 40, size)
 
 
 # --- the class mapping ---------------------------------------------------------
@@ -217,12 +225,17 @@ def test_a_schema_class_maps_by_its_normalised_name_and_keeps_its_spelling() -> 
     assert wanted == {10: "Traffic_Light", 32: "Tie", 3: "car"}
 
 
-@pytest.mark.parametrize("classes", [("rectangle",), ("N/A",), ("cats",), ("motorbike",)])
-def test_a_class_list_naming_no_category_is_refused(classes: tuple[str, ...]) -> None:
-    with pytest.raises(UnsupportedPrompt, match="5 categories its checkpoint names") as raised:
-        asked_categories(classes, vocabulary(COCO_HEAD), model_ref="m@r")
-    assert "COCO" not in str(raised.value)
-    assert "'person', 'car', 'traffic light'" in str(raised.value)
+def test_a_class_list_naming_no_category_is_refused() -> None:
+    for classes in [
+        ("rectangle",),
+        ("N/A",),
+        ("cats",),
+        ("motorbike",),
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="5 categories its checkpoint names") as raised:
+            asked_categories(classes, vocabulary(COCO_HEAD), model_ref="m@r")
+        assert "COCO" not in str(raised.value)
+        assert "'person', 'car', 'traffic light'" in str(raised.value)
 
 
 def test_a_custom_head_is_refused_in_its_own_labels() -> None:
@@ -325,14 +338,14 @@ def a_detector() -> RfDetrDetector:
     return _Unloadable("Roboflow/rf-detr-nano", "a" * 40, device="cpu", precision="fp32")
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [TextPrompt(phrases=("cat",)), PointPrompt(positive=((1.0, 1.0),)), NoPrompt()],
-    ids=["text", "points", "none"],
-)
-def test_every_other_prompt_kind_is_refused_naming_the_class_list(prompt: Prompt) -> None:
-    with pytest.raises(UnsupportedPrompt, match="a class list"):
-        list(a_detector().predict(a_request(prompt)))
+def test_every_other_prompt_kind_is_refused_naming_the_class_list() -> None:
+    for prompt in [
+        TextPrompt(phrases=("cat",)),
+        PointPrompt(positive=((1.0, 1.0),)),
+        NoPrompt(),
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="a class list"):
+            list(a_detector().predict(a_request(prompt)))
 
 
 def test_another_task_is_refused() -> None:

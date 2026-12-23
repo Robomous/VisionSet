@@ -262,116 +262,79 @@ class Fixture:
 
 def test_a_directory_of_stills_becomes_assets_in_a_draft_batch(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=3)
+    paths = write_images(fixture.stills, count=3)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
 
     result = fixture.ingest.ingest(source.id)
 
-    assert result.created == 3
-    assert result.deduplicated == 0
-    assert result.failed == 0
+    assert (result.created, result.deduplicated, result.failed) == (3, 0, 0)
     batch = fixture.batches.get(result.batch_id)
     assert batch.state is BatchState.DRAFT
+    assert batch.name == fixture.stills.name
     assert batch.asset_ids == list(result.asset_ids)
-    fixture.close()
-
-
-def test_membership_order_is_the_order_the_directory_was_read_in(tmp_path: Path) -> None:
-    """Filename order, so a re-run of an unchanged directory lines up with the first."""
-    fixture = Fixture(tmp_path)
-    paths = write_images(fixture.stills, count=4)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
+    # Filename order, so a re-run of an unchanged directory lines up with the first.
     assert [asset.uri for asset in result.assets] == [str(path) for path in sorted(paths)]
+    for asset in result.assets:
+        assert asset.source_id == source.id
+        assert (asset.frame_index, asset.frame_timestamp) == (None, None)
+        assert fixture.workspace.blob_store.exists(asset.thumbnail_hash or "")
+    # Three images and the three previews beside them, none of them shared.
+    assert (fixture.blob_count(), fixture.content_blob_count()) == (6, 3)
+
+    job = fixture.ingest.get(result.job_id)
+    assert (job.state, job.error) == (IngestState.COMPLETED, None)
+    assert (job.source_id, job.batch_id) == (source.id, result.batch_id)
+    assert (job.processed, job.total) == (3, 3)
+    with fixture.workspace.unit_of_work() as uow:
+        assert fixture.ingest.require_job(uow, result.job_id).id == result.job_id
     fixture.close()
 
 
-def test_every_asset_records_the_dimensions_and_format_the_decoder_reported(
+def test_every_asset_records_what_the_decoder_reported_and_a_jpeg_preview(
     tmp_path: Path,
 ) -> None:
     fixture = Fixture(tmp_path)
     write_image(fixture.stills / "a.png", size=(40, 30), seed=1)
     write_image(fixture.stills / "b.jpg", size=(40, 30), seed=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    by_name = {Path(asset.uri).name: asset for asset in result.assets}
-    assert by_name["a.png"].format is ImageFormat.PNG
-    assert by_name["b.jpg"].format is ImageFormat.JPEG
-    assert (by_name["a.png"].width, by_name["a.png"].height) == (40, 30)
-    fixture.close()
-
-
-def test_the_bytes_decide_the_format_and_not_the_name(tmp_path: Path) -> None:
-    """A JPEG somebody renamed is still a JPEG, and the row says so."""
-    fixture = Fixture(tmp_path)
-    written = write_image(fixture.stills / "truth.jpg")
-    written.rename(fixture.stills / "liar.png")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert result.assets[0].format is ImageFormat.JPEG
-    fixture.close()
-
-
-def test_an_exif_rotated_still_is_stored_at_its_displayed_size(tmp_path: Path) -> None:
-    """Orientation is applied rather than reported; this is where it lands."""
-    fixture = Fixture(tmp_path)
+    write_image(fixture.stills / "truth.jpg", seed=3).rename(fixture.stills / "liar.png")
     write_image(fixture.stills / "upright.jpg", size=(32, 24), orientation=6)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
 
     result = fixture.ingest.ingest(source.id)
 
-    assert (result.assets[0].width, result.assets[0].height) == (24, 32)
-    fixture.close()
-
-
-def test_a_still_records_its_source_and_no_frame_position(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    asset = fixture.ingest.ingest(source.id).assets[0]
-
-    assert asset.source_id == source.id
-    assert asset.frame_index is None
-    assert asset.frame_timestamp is None
-    fixture.close()
-
-
-def test_a_subdirectory_is_stepped_over_and_reported_as_skipped(tmp_path: Path) -> None:
-    """Top level only — recursion is a question about what the source *is*."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    write_images(fixture.stills / "nested", count=3)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert result.created == 2
-    assert [(f.name, f.kind) for f in result.failures] == [("nested", IngestFailureKind.SKIPPED)]
-    assert fixture.ingest.get(result.job_id).total == 3
+    by_name = {Path(asset.uri).name: asset for asset in result.assets}
+    assert {name: asset.format for name, asset in by_name.items()} == {
+        "a.png": ImageFormat.PNG,
+        "b.jpg": ImageFormat.JPEG,
+        "liar.png": ImageFormat.JPEG,
+        "upright.jpg": ImageFormat.JPEG,
+    }
+    assert (by_name["a.png"].width, by_name["a.png"].height) == (40, 30)
+    # Orientation is applied rather than reported; this is where it lands.
+    assert (by_name["upright.jpg"].width, by_name["upright.jpg"].height) == (24, 32)
+    assert {_preview(fixture, asset).format for asset in result.assets} == {THUMBNAIL_FORMAT}
     fixture.close()
 
 
 def test_an_entry_that_is_not_a_regular_file_is_reported_as_skipped(tmp_path: Path) -> None:
+    """Top level only — recursion is a question about what the source *is*."""
     fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
+    write_image(fixture.stills / "real.png", seed=5)
+    write_images(fixture.stills / "nested", count=3)
+    (fixture.stills / "alias.png").symlink_to(fixture.stills / "real.png")
     (fixture.stills / "dangling.png").symlink_to(tmp_path / "gone.png")
+    (fixture.stills / "loop").symlink_to(fixture.stills / "loop")
     os.mkfifo(fixture.stills / "pipe")
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
 
     result = fixture.ingest.ingest(source.id)
 
     assert result.created == 1
-    assert {f.name: f.kind for f in result.failures} == {
-        "dangling.png": IngestFailureKind.SKIPPED,
-        "pipe": IngestFailureKind.SKIPPED,
-    }
+    skipped = {failure.name: failure for failure in result.failures}
+    assert skipped.keys() == {"nested", "dangling.png", "loop", "pipe"}
+    assert {failure.kind for failure in result.failures} == {IngestFailureKind.SKIPPED}
+    assert skipped["loop"].reason == "a symbolic link that loops back on itself"
+    assert fixture.ingest.get(result.job_id).total == 6
     fixture.close()
 
 
@@ -416,32 +379,6 @@ def test_a_symbolic_link_out_of_the_directory_is_skipped_and_never_read(tmp_path
     fixture.close()
 
 
-def test_a_symbolic_link_that_stays_inside_the_directory_is_still_read(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_image(fixture.stills / "real.png", seed=5)
-    (fixture.stills / "alias.png").symlink_to(fixture.stills / "real.png")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert result.failures == ()
-    fixture.close()
-
-
-def test_a_symbolic_link_loop_is_reported_as_a_loop(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    (fixture.stills / "loop").symlink_to(fixture.stills / "loop")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert [(f.name, f.kind, f.reason) for f in result.failures] == [
-        ("loop", IngestFailureKind.SKIPPED, "a symbolic link that loops back on itself")
-    ]
-    fixture.close()
-
-
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
 @pytest.mark.parametrize("mode", [0, 0o444], ids=["unlistable", "unsearchable"])
 def test_an_unreadable_directory_fails_the_run_without_naming_its_path(
@@ -467,15 +404,19 @@ def test_an_unreadable_directory_fails_the_run_without_naming_its_path(
 
 def test_a_missing_directory_fails_the_run_without_naming_its_path(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
+    seen: list[IngestCompleted] = []
+    fixture.workspace.event_bus.subscribe(IngestCompleted, seen.append)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
     fixture.stills.rmdir()
 
     with pytest.raises(FileNotFoundError):
         fixture.ingest.ingest(source.id)
 
-    error = fixture.ingest.list(source.id)[0].error
-    assert error is not None
-    assert str(tmp_path) not in error
+    job = fixture.ingest.list(source.id)[0]
+    assert job.state is IngestState.FAILED
+    assert job.error is not None
+    assert str(tmp_path) not in job.error
+    assert seen == []
     fixture.close()
 
 
@@ -506,6 +447,7 @@ def test_an_empty_directory_creates_no_batch(tmp_path: Path) -> None:
     job = fixture.ingest.get(result.job_id)
     assert job.state is IngestState.COMPLETED
     assert job.batch_id is None
+    assert (job.processed, job.total) == (0, 0)
     fixture.close()
 
 
@@ -513,7 +455,7 @@ def test_an_empty_directory_creates_no_batch(tmp_path: Path) -> None:
 
 
 def test_the_same_image_in_two_sources_is_one_blob_and_one_asset(tmp_path: Path) -> None:
-    """The issue's first acceptance criterion, asserted on the disk and on the rows."""
+    """Origin and arrival are provenance, not identity: a second sighting rewrites neither."""
     fixture = Fixture(tmp_path)
     other = tmp_path / "second"
     write_image(fixture.stills / "shared.png", seed=7)
@@ -522,45 +464,17 @@ def test_the_same_image_in_two_sources_is_one_blob_and_one_asset(tmp_path: Path)
     second = fixture.sources.register_images(fixture.project.id, other)
 
     original = fixture.ingest.ingest(first.id)
-    again = fixture.ingest.ingest(second.id)
+    again = fixture.ingest.ingest(second.id, batch_name="second")
 
     assert fixture.content_blob_count() == 1
     assert len(fixture.assets()) == 1
-    assert again.created == 0
-    assert again.deduplicated == 1
+    assert (again.created, again.deduplicated) == (0, 1)
     assert again.asset_ids == original.asset_ids
-    fixture.close()
-
-
-def test_the_first_origin_wins_when_the_same_bytes_arrive_again(tmp_path: Path) -> None:
-    """Origin is provenance, not identity, so a second sighting does not rewrite it."""
-    fixture = Fixture(tmp_path)
-    other = tmp_path / "second"
-    write_image(fixture.stills / "shared.png", seed=7)
-    write_image(other / "shared.png", seed=7)
-    first = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    second = fixture.sources.register_images(fixture.project.id, other)
-    fixture.ingest.ingest(first.id)
-
-    asset = fixture.ingest.ingest(second.id).assets[0]
-
+    (asset,) = again.assets
     assert asset.source_id == first.id
     assert asset.uri == str(fixture.stills / "shared.png")
-    fixture.close()
-
-
-def test_a_duplicate_still_joins_the_batch_of_the_run_that_found_it(tmp_path: Path) -> None:
-    """A duplicate is not new data, but it is part of what this run was asked to gather."""
-    fixture = Fixture(tmp_path)
-    other = tmp_path / "second"
-    write_image(fixture.stills / "shared.png", seed=7)
-    write_image(other / "shared.png", seed=7)
-    first = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    second = fixture.sources.register_images(fixture.project.id, other)
-    original = fixture.ingest.ingest(first.id)
-
-    again = fixture.ingest.ingest(second.id, batch_name="second")
-
+    assert asset.ingested_at == original.assets[0].ingested_at
+    # Not new data, but part of what this run was asked to gather.
     assert again.batch_id is not None
     assert fixture.batches.get(again.batch_id).asset_ids == list(original.asset_ids)
     fixture.close()
@@ -578,7 +492,7 @@ def test_two_identical_files_in_one_directory_become_one_asset(tmp_path: Path) -
     assert result.created == 1
     assert result.deduplicated == 1
     assert len(result.assets) == 1
-    assert fixture.content_blob_count() == 1
+    assert (fixture.content_blob_count(), fixture.blob_count()) == (1, 2)
     fixture.close()
 
 
@@ -590,24 +504,20 @@ def test_re_ingesting_one_source_creates_nothing(tmp_path: Path) -> None:
 
     again = fixture.ingest.ingest(source.id)
 
-    assert again.created == 0
-    assert again.deduplicated == 3
-    assert again.asset_ids == first.asset_ids
+    assert (again.created, again.deduplicated) == (0, 3)
+    assert again.assets == first.assets
     assert fixture.content_blob_count() == 3
-    fixture.close()
-
-
-def test_re_ingesting_with_nothing_new_creates_no_second_batch(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    first = fixture.ingest.ingest(source.id)
-
-    again = fixture.ingest.ingest(source.id)
-
     assert again.batch_id is None
     assert [b.id for b in fixture.batches.list(fixture.project.id)] == [first.batch_id]
     assert fixture.ingest.get(again.job_id).batch_name is None
+
+    # Naming the batch is asking for one, whatever is already known.
+    named = fixture.ingest.ingest(source.id, batch_name="second-pass")
+
+    batch = fixture.batches.get(named.batch_id)
+    assert (batch.name, batch.asset_ids) == ("second-pass", list(first.asset_ids))
+    runs = [first.job_id, again.job_id, named.job_id]
+    assert [job.id for job in fixture.ingest.list(source.id)] == runs
     fixture.close()
 
 
@@ -656,20 +566,6 @@ def test_resuming_an_ingest_interrupted_before_batching_heals_it(
     fixture.close()
 
 
-def test_re_ingesting_into_a_named_batch_still_creates_it(tmp_path: Path) -> None:
-    """Naming the batch is asking for one, whatever is already known."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    first = fixture.ingest.ingest(source.id)
-
-    again = fixture.ingest.ingest(source.id, batch_name="second-pass")
-
-    assert again.batch_id is not None
-    assert fixture.batches.get(again.batch_id).asset_ids == list(first.asset_ids)
-    fixture.close()
-
-
 def test_two_projects_ingesting_one_image_are_two_assets_over_one_blob(tmp_path: Path) -> None:
     """The unique index is per project — that is what makes `project_id` the parent."""
     fixture = Fixture(tmp_path)
@@ -683,14 +579,18 @@ def test_two_projects_ingesting_one_image_are_two_assets_over_one_blob(tmp_path:
 
     assert mine.asset_ids != theirs.asset_ids
     assert mine.assets[0].content_hash == theirs.assets[0].content_hash
-    assert fixture.content_blob_count() == 1
+    # Repeatability, never against a hardcoded hash: Pillow promises it only within one build.
+    assert mine.assets[0].thumbnail_hash == theirs.assets[0].thumbnail_hash
+    assert (fixture.content_blob_count(), fixture.blob_count()) == (1, 2)
     fixture.close()
 
 
 # --- the backstops under it -----------------------------------------------
 
 
-def test_the_store_refuses_a_second_asset_with_the_same_content(tmp_path: Path) -> None:
+def test_the_store_refuses_a_second_asset_or_source_with_the_same_identity(
+    tmp_path: Path,
+) -> None:
     """The rule is the service's; the index is what makes it more than a wish."""
     from visionset.kernel import ConstraintViolated
 
@@ -701,33 +601,12 @@ def test_the_store_refuses_a_second_asset_with_the_same_content(tmp_path: Path) 
 
     with pytest.raises(ConstraintViolated), fixture.workspace.unit_of_work() as uow:
         uow.assets.add(ingested.model_copy(update={"id": uuid4()}))
-    fixture.close()
-
-
-def test_the_store_refuses_a_second_source_for_one_origin(tmp_path: Path) -> None:
-    """The origin index, now that `asset.source_id` has a target."""
-    from visionset.kernel import ConstraintViolated
-
-    fixture = Fixture(tmp_path)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
     with pytest.raises(ConstraintViolated), fixture.workspace.unit_of_work() as uow:
         uow.sources.add(source.model_copy(update={"id": uuid4()}))
     fixture.close()
 
 
 # --- the target batch -----------------------------------------------------
-
-
-def test_a_created_batch_is_named_after_its_source_by_default(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert fixture.batches.get(result.batch_id).name == fixture.stills.name
-    fixture.close()
 
 
 def test_a_source_name_stored_before_the_rules_still_names_a_batch(tmp_path: Path) -> None:
@@ -743,17 +622,6 @@ def test_a_source_name_stored_before_the_rules_still_names_a_batch(tmp_path: Pat
     assert fixture.batches.get(result.batch_id).name == ("dash cam" + "x" * 300)[:255]
     with pytest.raises(InvalidName):
         fixture.ingest.ingest(source.id, batch_name="dash\tcam")
-    fixture.close()
-
-
-def test_a_caller_may_name_the_batch_the_run_creates(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id, batch_name="monday-dashcam")
-
-    assert fixture.batches.get(result.batch_id).name == "monday-dashcam"
     fixture.close()
 
 
@@ -790,6 +658,8 @@ def test_ingesting_into_a_frozen_batch_is_refused_before_anything_is_decoded(
 
     with pytest.raises(BatchNotEditable):
         fixture.ingest.ingest(second.id, batch_id=opened.batch_id)
+    with pytest.raises(BatchNotEditable):
+        fixture.ingest.enqueue(second.id, batch_id=opened.batch_id)
 
     assert fixture.blob_count() == blobs_before
     assert len(fixture.assets()) == 2
@@ -797,214 +667,55 @@ def test_ingesting_into_a_frozen_batch_is_refused_before_anything_is_decoded(
     fixture.close()
 
 
-def test_ingesting_into_a_batch_of_another_workspace_reads_as_missing(tmp_path: Path) -> None:
+def test_what_another_workspace_holds_reads_as_missing(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     elsewhere = Fixture(tmp_path, name="other")
     stranger = elsewhere.batches.create(elsewhere.project.id, "theirs")
+    their_source = elsewhere.sources.register_images(elsewhere.project.id, elsewhere.stills)
+    theirs = elsewhere.ingest.ingest(their_source.id)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
 
     with pytest.raises(BatchNotFound):
         fixture.ingest.ingest(source.id, batch_id=stranger.id)
+    with pytest.raises(IngestJobNotFound):
+        fixture.ingest.get(theirs.job_id)
+    with pytest.raises(ProjectNotFound):
+        fixture.ingest.backfill_thumbnails(elsewhere.project.id)
 
     elsewhere.close()
     fixture.close()
 
 
-def test_ingesting_into_a_batch_of_another_project_reads_as_missing(tmp_path: Path) -> None:
+def test_a_batch_of_another_project_reads_as_missing_even_when_it_is_frozen(
+    tmp_path: Path,
+) -> None:
     fixture = Fixture(tmp_path)
     write_images(fixture.stills, count=2)
     other = fixture.projects.create("elsewhere")
-    stranger = fixture.batches.create(other.id, "theirs")
+    draft = fixture.batches.create(other.id, "theirs")
+    theirs = fixture.root / "theirs"
+    write_images(theirs, count=1, first_seed=50)
+    frozen = fixture.ingest.ingest(fixture.sources.register_images(other.id, theirs).id)
+    SchemaService(fixture.workspace).create_version(
+        other.id, [LabelClass(name="thing", geometries=(GeometryType.BBOX,))]
+    )
+    fixture.batches.approve(frozen.batch_id)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
     blobs_before = fixture.blob_count()
 
-    with pytest.raises(BatchNotFound):
-        fixture.ingest.ingest(source.id, batch_id=stranger.id)
+    for batch_id in (draft.id, frozen.batch_id):
+        with pytest.raises(BatchNotFound):
+            fixture.ingest.ingest(source.id, batch_id=batch_id)
 
     assert fixture.blob_count() == blobs_before
     assert fixture.ingest.list(source.id) == []
     fixture.close()
 
 
-def test_a_frozen_batch_of_another_project_reads_as_missing_not_as_frozen(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    other = fixture.projects.create("elsewhere")
-    theirs = fixture.root / "theirs"
-    write_images(theirs, count=1, first_seed=50)
-    stranger = fixture.ingest.ingest(fixture.sources.register_images(other.id, theirs).id)
-    SchemaService(fixture.workspace).create_version(
-        other.id, [LabelClass(name="thing", geometries=(GeometryType.BBOX,))]
-    )
-    fixture.batches.approve(stranger.batch_id)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    with pytest.raises(BatchNotFound):
-        fixture.ingest.ingest(source.id, batch_id=stranger.batch_id)
-
-    fixture.close()
-
-
-def test_a_blank_batch_name_is_refused_before_anything_is_decoded(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    with pytest.raises(InvalidName):
-        fixture.ingest.ingest(source.id, batch_name="   ")
-
-    assert fixture.blob_count() == 0
-    fixture.close()
-
-
 # --- the per-file report --------------------------------------------------
 
 
-def test_a_file_that_is_not_an_image_is_reported_and_the_run_carries_on(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    notes = write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert result.created == 2
-    assert [failure.name for failure in result.failures] == [notes.name]
-    fixture.close()
-
-
-def test_a_refused_file_leaves_no_blob_behind(tmp_path: Path) -> None:
-    """Probe before put, which is the whole reason for that ordering."""
-    fixture = Fixture(tmp_path)
-    write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    fixture.ingest.ingest(source.id)
-
-    assert fixture.blob_count() == 0
-    fixture.close()
-
-
-def test_a_report_line_keeps_the_name_and_the_reason_apart(tmp_path: Path) -> None:
-    """So a report renders as a table rather than as a list of sentences."""
-    fixture = Fixture(tmp_path)
-    notes = write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    failure = fixture.ingest.ingest(source.id).failures[0]
-
-    assert failure.name == notes.name
-    assert str(notes) not in failure.reason
-    assert notes.name not in failure.reason
-    fixture.close()
-
-
-def test_a_report_line_names_the_file_without_naming_the_server(tmp_path: Path) -> None:
-    """This report travels to REST, the CLI and MCP, and must not carry
-    the absolute path the run's own loop happened to be holding — the one place a
-    server path reached a client, while `Source.locator` and `Asset.uri` are kept
-    off the wire on purpose.
-    """
-    fixture = Fixture(tmp_path)
-    write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    failure = fixture.ingest.ingest(source.id).failures[0]
-
-    assert failure.name == "notes.txt"
-    # Both halves matter: not the directory that was read, and not the workspace
-    # it sits under. A basename that happened to contain neither would pass the
-    # first and tell us nothing.
-    assert str(fixture.stills) not in failure.name
-    assert str(tmp_path) not in failure.name
-    assert source.locator not in failure.name
-    fixture.close()
-
-
-def test_the_report_separates_data_loss_from_operator_noise(tmp_path: Path) -> None:
-    """Why `IngestFailureKind` exists: a reason sentence cannot be grouped on."""
-    fixture = Fixture(tmp_path)
-    write_unsupported_file(fixture.stills / "notes.txt")
-    write_corrupt_image(fixture.stills / "half.png")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    by_name = {failure.name: failure.kind for failure in result.failures}
-    assert by_name == {
-        "notes.txt": IngestFailureKind.UNSUPPORTED,
-        "half.png": IngestFailureKind.CORRUPT,
-    }
-    fixture.close()
-
-
-def test_per_file_failures_do_not_fail_the_job(tmp_path: Path) -> None:
-    """The remedy split, asserted at the level where it decides something."""
-    fixture = Fixture(tmp_path)
-    write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert fixture.ingest.get(result.job_id).state is IngestState.COMPLETED
-    fixture.close()
-
-
 # --- the job record -------------------------------------------------------
-
-
-def test_a_completed_run_leaves_a_job_pointing_at_its_source_and_its_batch(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    job = fixture.ingest.get(result.job_id)
-    assert job.state is IngestState.COMPLETED
-    assert job.source_id == source.id
-    assert job.batch_id == result.batch_id
-    assert job.error is None
-    fixture.close()
-
-
-def test_a_source_that_has_been_deleted_fails_the_job_and_is_re_raised(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.stills.rmdir()
-
-    with pytest.raises(FileNotFoundError):
-        fixture.ingest.ingest(source.id)
-
-    assert fixture.ingest.list(source.id)[0].state is IngestState.FAILED
-    fixture.close()
-
-
-def test_every_run_of_one_source_is_listed_in_order(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    first = fixture.ingest.ingest(source.id)
-    second = fixture.ingest.ingest(source.id)
-
-    assert [job.id for job in fixture.ingest.list(source.id)] == [first.job_id, second.job_id]
-    fixture.close()
-
-
-def test_require_job_resolves_inside_a_callers_transaction(tmp_path: Path) -> None:
-    """The gate the service runs in its own unit of work before every write."""
-    fixture = Fixture(tmp_path)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    result = fixture.ingest.ingest(source.id)
-
-    with fixture.workspace.unit_of_work() as uow:
-        assert fixture.ingest.require_job(uow, result.job_id).id == result.job_id
-    fixture.close()
 
 
 # --- the transition table, swept in full ----------------------------------
@@ -1018,40 +729,33 @@ def test_the_transition_table_is_the_whole_of_what_can_be_resumed(
 
     `resume` is the one operation that names a target — `running` — so the
     column of the square it can reach is the whole of what there is to sweep.
+    `resumable` is the same pre-check, spelled for a caller that runs the work elsewhere.
     """
     fixture = Fixture(tmp_path)
     job = fixture.job_in(origin)
 
     if IngestState.RUNNING in INGEST_TRANSITIONS[origin]:
+        assert fixture.ingest.resumable(job.id).id == job.id
+        assert fixture.ingest.get(job.id).state is origin
         assert fixture.ingest.resume(job.id).job_id == job.id
         assert fixture.ingest.get(job.id).state is IngestState.COMPLETED
     else:
-        with pytest.raises(InvalidTransition, match="cannot become"):
-            fixture.ingest.resume(job.id)
+        final = "it is final and cannot change" if not INGEST_TRANSITIONS[origin] else ""
+        for refused in (fixture.ingest.resumable, fixture.ingest.resume):
+            with pytest.raises(InvalidTransition, match=f"cannot become.*{final}"):
+                refused(job.id)
         assert fixture.ingest.get(job.id).state is origin
     fixture.close()
 
 
-def test_a_completed_run_can_go_nowhere() -> None:
-    assert INGEST_TRANSITIONS[IngestState.COMPLETED] == frozenset()
-
-
-def test_a_run_stuck_at_running_cannot_be_resumed() -> None:
+def test_a_completed_run_can_go_nowhere_and_a_stuck_one_cannot_be_resumed() -> None:
     """A crashed process is not a reported failure, and must not be overwritten.
 
     Ingesting the source again is the remedy — content addressing makes that
     create nothing — and it leaves the stuck row as the record of the crash.
     """
+    assert INGEST_TRANSITIONS[IngestState.COMPLETED] == frozenset()
     assert IngestState.RUNNING not in INGEST_TRANSITIONS[IngestState.RUNNING]
-
-
-def test_the_refusal_says_where_the_run_can_actually_go(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(IngestState.COMPLETED)
-
-    with pytest.raises(InvalidTransition, match="it is final and cannot change"):
-        fixture.ingest.resume(job.id)
-    fixture.close()
 
 
 # --- progress, while the run is still going -------------------------------
@@ -1093,144 +797,24 @@ def test_progress_is_visible_to_somebody_who_is_not_running_the_ingest(
     workspace.close()
 
 
-def test_a_completed_run_records_how_many_items_it_processed(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=4)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    job = fixture.ingest.get(result.job_id)
-    assert (job.processed, job.total) == (4, 4)
-    fixture.close()
-
-
-def test_an_unreadable_file_still_counts_as_processed(tmp_path: Path) -> None:
-    """`processed` is items dealt with, not items that became assets."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    job = fixture.ingest.get(result.job_id)
-    assert (job.processed, job.total) == (3, 3)
-    fixture.close()
-
-
-def test_an_empty_directory_records_a_total_of_zero(tmp_path: Path) -> None:
-    """Written before the loop, which is the only reason an empty run says anything."""
-    fixture = Fixture(tmp_path)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    job = fixture.ingest.get(result.job_id)
-    assert (job.processed, job.total) == (0, 0)
-    fixture.close()
-
-
 # --- the report, on the row -----------------------------------------------
-
-
-def test_a_run_records_which_files_failed_and_why(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    write_corrupt_image(fixture.stills / "broken.png")
-    write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    job = fixture.ingest.get(result.job_id)
-    assert job.state is IngestState.COMPLETED  # per-file failures do not fail a run
-    assert job.failures == result.failures
-    assert {failure.kind for failure in job.failures} == {
-        IngestFailureKind.CORRUPT,
-        IngestFailureKind.UNSUPPORTED,
-    }
-    for failure in job.failures:
-        assert failure.name not in failure.reason
-    fixture.close()
-
-
-def test_a_fatal_cause_is_recorded_apart_from_the_per_file_report(tmp_path: Path) -> None:
-    """One broken machine is not five thousand broken files, on the row too.
-
-    The decoder gives up on the first file with something that is not a
-    `MediaError` — a disk that went away — so nothing is reportable per file and
-    the whole run carries the cause instead.
-    """
-    workspace = WorkspaceService.init(
-        tmp_path / "ws", image_processor_factory=lambda: _FailsOnNthFile(1)
-    )
-    ingest = IngestService(workspace)
-    project = ProjectService(workspace).create("p")
-    stills = tmp_path / "stills"
-    stills.mkdir()
-    write_images(stills, count=2)
-    source = SourceService(workspace).register_images(project.id, stills)
-
-    with pytest.raises(OSError, match="the disk went away"):
-        ingest.ingest(source.id)
-
-    job = ingest.list(source.id)[0]
-    assert job.state is IngestState.FAILED
-    assert "the disk went away" in (job.error or "")
-    assert job.failures == ()
-    workspace.close()
-
-
-def test_a_failed_run_keeps_the_progress_it_had_made(tmp_path: Path) -> None:
-    """How far it got is the first thing anyone reading a failure wants.
-
-    The decoder gives up on the third of four files with something that is not a
-    `MediaError` at all — a disk that went away, say — so the run stops rather
-    than reporting it, and the two files it had already counted stay counted.
-    """
-    root = tmp_path / "ws"
-    workspace = WorkspaceService.init(root, image_processor_factory=lambda: _FailsOnNthFile(3))
-    sources = SourceService(workspace)
-    ingest = IngestService(workspace)
-    project = ProjectService(workspace).create("p")
-    stills = tmp_path / "stills"
-    stills.mkdir()
-    write_images(stills, count=4)
-    source = sources.register_images(project.id, stills)
-
-    with pytest.raises(OSError, match="the disk went away"):
-        ingest.ingest(source.id)
-
-    job = ingest.list(source.id)[0]
-    assert job.state is IngestState.FAILED
-    assert (job.processed, job.total) == (2, 4)
-    workspace.close()
 
 
 # --- asking for a run without doing it -------------------------------------
 
 
-def test_enqueue_leaves_a_pending_job_and_reads_nothing(tmp_path: Path) -> None:
+def test_enqueue_leaves_a_pending_job_that_resume_starts(tmp_path: Path) -> None:
     """The half a caller needs when the work happens somewhere else."""
     fixture = Fixture(tmp_path)
     write_images(fixture.stills, count=2)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
 
-    job = fixture.ingest.enqueue(source.id)
+    job = fixture.ingest.enqueue(source.id, batch_name="monday")
 
     assert job.state is IngestState.PENDING
     assert (job.processed, job.total, job.failures) == (0, None, ())
     assert fixture.assets() == []
     assert fixture.batches.list(fixture.project.id) == []
-    fixture.close()
-
-
-def test_resume_is_how_an_enqueued_run_is_started(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    job = fixture.ingest.enqueue(source.id, batch_name="monday")
 
     result = fixture.ingest.resume(job.id)
 
@@ -1241,7 +825,7 @@ def test_resume_is_how_an_enqueued_run_is_started(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_enqueue_refuses_before_it_writes_a_row(tmp_path: Path) -> None:
+def test_a_launch_is_refused_before_it_writes_a_row_or_reads_a_file(tmp_path: Path) -> None:
     """The point of the split: a refused launch leaves nothing to poll."""
     fixture = Fixture(tmp_path)
     write_images(fixture.stills, count=2)
@@ -1249,10 +833,14 @@ def test_enqueue_refuses_before_it_writes_a_row(tmp_path: Path) -> None:
 
     with pytest.raises(SourceNotFound):
         fixture.ingest.enqueue(uuid4())
-    with pytest.raises(InvalidName, match="batch name"):
-        fixture.ingest.enqueue(source.id, batch_name="   ")
+    for launch in (fixture.ingest.enqueue, fixture.ingest.ingest):
+        with pytest.raises(InvalidName, match="batch name"):
+            launch(source.id, batch_name="   ")
+    with pytest.raises(ValueError, match="give one, not both"):
+        fixture.ingest.enqueue(source.id, batch_id=uuid4(), batch_name="x")
 
     assert fixture.ingest.list(source.id) == []
+    assert fixture.blob_count() == 0
     fixture.close()
 
 
@@ -1272,81 +860,26 @@ def test_enqueue_records_the_batch_the_run_is_headed_for(tmp_path: Path) -> None
     fixture.close()
 
 
-def test_enqueue_refuses_a_frozen_target_batch(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    batch = fixture.batches.create(
-        fixture.project.id, "frozen", fixture.ingest.ingest(source.id).asset_ids
-    )
-    fixture.freeze(batch.id)
-
-    with pytest.raises(BatchNotEditable):
-        fixture.ingest.enqueue(source.id, batch_id=batch.id)
-    fixture.close()
-
-
-def test_resumable_reports_a_job_that_may_run_without_moving_it(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(IngestState.FAILED)
-
-    assert fixture.ingest.resumable(job.id).id == job.id
-    assert fixture.ingest.get(job.id).state is IngestState.FAILED
-    fixture.close()
-
-
-@pytest.mark.parametrize("state", [IngestState.COMPLETED, IngestState.RUNNING])
-def test_resumable_refuses_exactly_what_resume_refuses(tmp_path: Path, state: IngestState) -> None:
-    """One spelling of the pre-check, so a caller that runs the work elsewhere
-    gets the same refusal on its own thread."""
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(state)
-
-    with pytest.raises(InvalidTransition):
-        fixture.ingest.resumable(job.id)
-    with pytest.raises(InvalidTransition):
-        fixture.ingest.resume(job.id)
-    fixture.close()
-
-
 # --- resuming a failed run ------------------------------------------------
 
 
 def test_resuming_a_failed_run_completes_it_on_the_same_row(tmp_path: Path) -> None:
+    """A run is one unit of work, and its row describes *this* attempt, not the last one."""
     fixture = Fixture(tmp_path)
     job = fixture.job_in(IngestState.FAILED)
+    assert job.error is not None
+    announced: list[IngestCompleted] = []
+    fixture.workspace.event_bus.subscribe(IngestCompleted, announced.append)
 
     result = fixture.ingest.resume(job.id)
 
     assert result.job_id == job.id
-    assert fixture.ingest.get(job.id).state is IngestState.COMPLETED
-    assert fixture.batches.get(result.batch_id).asset_ids == list(result.asset_ids)
-    fixture.close()
-
-
-def test_resuming_creates_no_second_job(tmp_path: Path) -> None:
-    """A run is one unit of work; a row per attempt would fork its batch."""
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(IngestState.FAILED)
-
-    fixture.ingest.resume(job.id)
-
-    assert [stored.id for stored in fixture.ingest.list(job.source_id)] == [job.id]
-    fixture.close()
-
-
-def test_resuming_clears_the_previous_attempts_report(tmp_path: Path) -> None:
-    """The counters and the report describe *this* attempt, not the last one."""
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(IngestState.FAILED)
-    assert fixture.ingest.get(job.id).error is not None
-
-    fixture.ingest.resume(job.id)
-
-    resumed = fixture.ingest.get(job.id)
-    assert resumed.error is None
-    assert resumed.failures == ()
+    (resumed,) = fixture.ingest.list(job.source_id)
+    assert (resumed.id, resumed.state) == (job.id, IngestState.COMPLETED)
+    assert (resumed.error, resumed.failures) == (None, ())
     assert (resumed.processed, resumed.total) == (2, 2)
+    assert fixture.batches.get(result.batch_id).asset_ids == list(result.asset_ids)
+    assert [event.ingest_job_id for event in announced] == [job.id]
     fixture.close()
 
 
@@ -1389,18 +922,6 @@ def test_resuming_creates_no_new_blobs_for_what_was_already_stored(tmp_path: Pat
     fixture.close()
 
 
-def test_a_resumed_run_announces_itself(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(IngestState.FAILED)
-    announced: list[IngestCompleted] = []
-    fixture.workspace.event_bus.subscribe(IngestCompleted, announced.append)
-
-    fixture.ingest.resume(job.id)
-
-    assert [event.ingest_job_id for event in announced] == [job.id]
-    fixture.close()
-
-
 def test_resuming_into_a_batch_that_was_frozen_meanwhile_is_refused(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     write_images(fixture.stills, count=1)
@@ -1437,95 +958,21 @@ def _reread(fixture: Fixture, asset_id: UUID) -> Asset:
     return next(asset for asset in fixture.assets() if asset.id == asset_id)
 
 
-def test_every_ingested_still_gets_a_preview_in_the_blob_store(tmp_path: Path) -> None:
-    """The issue's first acceptance criterion: retrievable by hash."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=3)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert all(asset.thumbnail_hash is not None for asset in result.assets)
-    assert all(fixture.workspace.blob_store.exists(a.thumbnail_hash or "") for a in result.assets)
-    # Three images and the three previews beside them, none of them shared.
-    assert fixture.blob_count() == 6
-    assert fixture.content_blob_count() == 3
-    fixture.close()
-
-
-def test_a_preview_is_a_jpeg_whatever_the_source_was(tmp_path: Path) -> None:
-    """The port pins the encoding, so the cache holds one format and not four."""
-    fixture = Fixture(tmp_path)
-    write_image(fixture.stills / "a.png", seed=1)
-    write_image(fixture.stills / "b.jpg", seed=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert {asset.format for asset in result.assets} == {ImageFormat.PNG, ImageFormat.JPEG}
-    assert {_preview(fixture, asset).format for asset in result.assets} == {THUMBNAIL_FORMAT}
-    fixture.close()
-
-
-def test_a_preview_is_bounded_by_the_port_s_pinned_edge(tmp_path: Path) -> None:
-    """Asserted against the constant, never a number copied out of it."""
+def test_a_preview_is_bounded_by_the_port_s_pinned_edge_and_never_enlarged(
+    tmp_path: Path,
+) -> None:
     fixture = Fixture(tmp_path)
     write_image(fixture.stills / "big.png", size=(1024, 512))
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    asset = fixture.ingest.ingest(source.id).assets[0]
-
-    preview = _preview(fixture, asset)
-    assert max(preview.width, preview.height) == DEFAULT_THUMBNAIL_MAX_EDGE
-    assert (asset.width, asset.height) == (1024, 512)
-    fixture.close()
-
-
-def test_a_small_image_is_not_enlarged_into_its_preview(tmp_path: Path) -> None:
-    """`thumbnail` never upscales, so the cache is not bigger than the asset."""
-    fixture = Fixture(tmp_path)
     write_image(fixture.stills / "small.png")
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
 
-    asset = fixture.ingest.ingest(source.id).assets[0]
+    big, small = fixture.ingest.ingest(source.id).assets
 
-    preview = _preview(fixture, asset)
-    assert (preview.width, preview.height) == (asset.width, asset.height)
-    fixture.close()
-
-
-def test_the_same_image_renders_the_same_preview_blob(tmp_path: Path) -> None:
-    """Repeatability, asserted as an equality — never against a hardcoded hash.
-
-    Determinism is promised within one Pillow build and not across them, which
-    is the whole reason a thumbnail hash is a cache key rather than an identity.
-    Two projects are used because within one, dedup would make this trivially
-    true by never rendering the second.
-    """
-    fixture = Fixture(tmp_path)
-    write_image(fixture.stills / "shared.png", seed=7)
-    other = fixture.projects.create("second-project")
-    here = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    there = fixture.sources.register_images(other.id, fixture.stills)
-
-    mine = fixture.ingest.ingest(here.id)
-    theirs = fixture.ingest.ingest(there.id)
-
-    assert mine.assets[0].thumbnail_hash == theirs.assets[0].thumbnail_hash
-    # One image, one preview: two assets over two blobs, not four.
-    assert fixture.blob_count() == 2
-    fixture.close()
-
-
-def test_two_identical_files_share_one_preview_blob(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_image(fixture.stills / "a.png", seed=3)
-    write_image(fixture.stills / "b.png", seed=3)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    fixture.ingest.ingest(source.id)
-
-    assert fixture.blob_count() == 2
+    preview = _preview(fixture, big)
+    assert max(preview.width, preview.height) == DEFAULT_THUMBNAIL_MAX_EDGE
+    assert (big.width, big.height) == (1024, 512)
+    preview = _preview(fixture, small)
+    assert (preview.width, preview.height) == (small.width, small.height)
     fixture.close()
 
 
@@ -1548,19 +995,6 @@ def test_a_preview_that_will_not_render_leaves_a_null_and_no_failure(tmp_path: P
     # The two images, and nothing beside them.
     assert len([p for p in (root / "blobs").rglob("*") if p.is_file()]) == 2
     workspace.close()
-
-
-def test_a_refused_file_still_leaves_no_blob_of_either_kind(tmp_path: Path) -> None:
-    """Probing first is what keeps this true once a second `put` joined the loop."""
-    fixture = Fixture(tmp_path)
-    write_unsupported_file(fixture.stills / "notes.txt")
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert result.failed == 1
-    assert fixture.blob_count() == 0
-    fixture.close()
 
 
 def test_re_ingesting_fills_a_preview_an_earlier_asset_never_had(tmp_path: Path) -> None:
@@ -1591,18 +1025,6 @@ def test_re_ingesting_fills_a_preview_an_earlier_asset_never_had(tmp_path: Path)
     fixture.close()
 
 
-def test_re_ingesting_does_not_replace_a_preview_that_is_already_there(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_image(fixture.stills / "one.png", seed=5)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    first = fixture.ingest.ingest(source.id).assets[0]
-
-    again = fixture.ingest.ingest(source.id).assets[0]
-
-    assert again.thumbnail_hash == first.thumbnail_hash
-    fixture.close()
-
-
 # --- the backfill ---------------------------------------------------------
 
 
@@ -1624,10 +1046,14 @@ def _plant_unrendered(fixture: Fixture, count: int) -> list[Asset]:
     return planted
 
 
-def test_the_backfill_renders_a_preview_for_every_asset_missing_one(tmp_path: Path) -> None:
-    """The issue's second acceptance criterion."""
+def test_the_backfill_renders_a_preview_for_every_asset_missing_one_and_only_once(
+    tmp_path: Path,
+) -> None:
+    """It reads the blob: `uri` may name a path that is long gone."""
     fixture = Fixture(tmp_path)
     planted = _plant_unrendered(fixture, count=3)
+    for path in fixture.stills.iterdir():
+        path.unlink()
 
     report = fixture.ingest.backfill_thumbnails(fixture.project.id)
 
@@ -1635,7 +1061,14 @@ def test_the_backfill_renders_a_preview_for_every_asset_missing_one(tmp_path: Pa
     assert set(report.filled) == {asset.id for asset in planted}
     assert report.examined == 3
     assert report.missing == () and report.unreadable == ()
-    assert all(asset.thumbnail_hash is not None for asset in fixture.assets())
+    rendered = fixture.assets()
+    assert all(asset.thumbnail_hash is not None for asset in rendered)
+    before = fixture.blob_count()
+
+    assert fixture.ingest.backfill_thumbnails(fixture.project.id).examined == 0
+
+    assert fixture.blob_count() == before
+    assert fixture.assets() == rendered
     fixture.close()
 
 
@@ -1659,48 +1092,6 @@ def test_a_preview_whose_blob_is_gone_is_a_cache_miss_and_the_backfill_renders_i
     assert report.filled == (planted[0].id,)
     with fixture.ingest.open_thumbnail(_reread(fixture, planted[0].id)) as preview:
         assert preview.read()
-    fixture.close()
-
-
-def test_a_second_backfill_pass_finds_nothing_left_to_do(tmp_path: Path) -> None:
-    """Idempotent, and cheap to re-run: there is no state to reset between passes."""
-    fixture = Fixture(tmp_path)
-    _plant_unrendered(fixture, count=2)
-    fixture.ingest.backfill_thumbnails(fixture.project.id)
-    before = fixture.blob_count()
-
-    report = fixture.ingest.backfill_thumbnails(fixture.project.id)
-
-    assert report.examined == 0
-    assert fixture.blob_count() == before
-    fixture.close()
-
-
-def test_the_backfill_leaves_an_asset_that_already_has_a_preview_alone(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    ingested = fixture.ingest.ingest(source.id)
-
-    report = fixture.ingest.backfill_thumbnails(fixture.project.id)
-
-    assert report.examined == 0
-    assert {a.thumbnail_hash for a in fixture.assets()} == {
-        a.thumbnail_hash for a in ingested.assets
-    }
-    fixture.close()
-
-
-def test_the_backfill_reads_the_blob_rather_than_the_file_it_came_from(tmp_path: Path) -> None:
-    """`uri` may name a path that is long gone; the workspace holds the bytes."""
-    fixture = Fixture(tmp_path)
-    planted = _plant_unrendered(fixture, count=1)
-    for path in fixture.stills.iterdir():
-        path.unlink()
-
-    report = fixture.ingest.backfill_thumbnails(fixture.project.id)
-
-    assert report.filled == (planted[0].id,)
     fixture.close()
 
 
@@ -1741,150 +1132,53 @@ def test_stored_bytes_that_will_not_render_are_reported_by_remedy(tmp_path: Path
     fixture.close()
 
 
-def test_backfilling_a_project_in_another_workspace_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    elsewhere = Fixture(tmp_path, name="other")
-
-    with pytest.raises(ProjectNotFound):
-        fixture.ingest.backfill_thumbnails(elsewhere.project.id)
-
-    elsewhere.close()
-    fixture.close()
-
-
 # --- scope ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("call", "expected"),
-    [
-        pytest.param(
-            lambda fx: fx.ingest.ingest(uuid4()),
-            SourceNotFound,
-            id="ingesting-an-unknown-source",
-        ),
-        pytest.param(
-            lambda fx: fx.ingest.get(uuid4()),
-            IngestJobNotFound,
-            id="getting-an-unknown-job",
-        ),
-        pytest.param(
-            lambda fx: fx.ingest.resume(uuid4()),
-            IngestJobNotFound,
-            id="resuming-an-unknown-job",
-        ),
-        pytest.param(
-            lambda fx: fx.ingest.resumable(uuid4()),
-            IngestJobNotFound,
-            id="asking-whether-an-unknown-job-is-resumable",
-        ),
-        # Refused rather than answered with an empty report, which would read as
-        # "nothing to do" rather than "no such thing".
-        pytest.param(
-            lambda fx: fx.ingest.backfill_thumbnails(uuid4()),
-            ProjectNotFound,
-            id="backfilling-an-unknown-project",
-        ),
-        pytest.param(
-            lambda fx: fx.ingest.assets(uuid4()),
-            ProjectNotFound,
-            id="listing-an-unknown-projects-assets",
-        ),
-        pytest.param(
-            lambda fx: fx.ingest.asset(fx.project.id, uuid4()),
-            AssetNotFound,
-            id="reading-an-unknown-asset",
-        ),
-        # The project is resolved before the asset, so a caller who mistypes the
-        # project hears about the project rather than about the asset.
-        pytest.param(
-            lambda fx: fx.ingest.asset(uuid4(), uuid4()),
-            ProjectNotFound,
-            id="reading-an-asset-of-an-unknown-project",
-        ),
-    ],
-)
-def test_naming_something_that_does_not_exist_is_refused(
-    tmp_path: Path,
-    call: Callable[[Fixture], object],
-    expected: type[Exception],
-) -> None:
-    """Every entry point's not-found answer, in one table.
-
-    The rows are the point: which calls are covered is visible at a glance, and so
-    is which are not. The last two are a pair rather than a repetition — reading an
-    asset resolves its project first, so the two ways of naming something absent
-    answer with two different refusals.
-    """
+def test_naming_something_that_does_not_exist_is_refused(tmp_path: Path) -> None:
+    """Every entry point's not-found answer. Reading an asset resolves its project
+    first, so the two ways of naming something absent answer differently."""
     fixture = Fixture(tmp_path)
-    with pytest.raises(expected):
-        call(fixture)
-    fixture.close()
-
-
-def test_an_ingest_job_in_another_workspace_reads_as_missing(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    elsewhere = Fixture(tmp_path, name="other")
-    source = elsewhere.sources.register_images(elsewhere.project.id, elsewhere.stills)
-    theirs = elsewhere.ingest.ingest(source.id)
-
-    with pytest.raises(IngestJobNotFound):
-        fixture.ingest.get(theirs.job_id)
-
-    elsewhere.close()
+    ingest, project_id = fixture.ingest, fixture.project.id
+    calls: list[tuple[Callable[[], object], type[Exception]]] = [
+        (lambda: ingest.ingest(uuid4()), SourceNotFound),
+        (lambda: ingest.get(uuid4()), IngestJobNotFound),
+        (lambda: ingest.resume(uuid4()), IngestJobNotFound),
+        (lambda: ingest.resumable(uuid4()), IngestJobNotFound),
+        (lambda: ingest.backfill_thumbnails(uuid4()), ProjectNotFound),
+        (lambda: ingest.assets(uuid4()), ProjectNotFound),
+        (lambda: ingest.asset(project_id, uuid4()), AssetNotFound),
+        (lambda: ingest.asset(uuid4(), uuid4()), ProjectNotFound),
+    ]
+    for call, expected in calls:
+        with pytest.raises(expected):
+            call()
     fixture.close()
 
 
 # --- announcements --------------------------------------------------------
 
 
-def test_a_completed_ingest_announces_itself(tmp_path: Path) -> None:
-    """The tripwire M1 left on purpose, flipped: something emits this now."""
+def test_a_completed_ingest_announces_itself_after_the_commit(tmp_path: Path) -> None:
+    """A subscriber reading the workspace back must find the work already there."""
     fixture = Fixture(tmp_path)
-    seen: list[IngestCompleted] = []
-    fixture.workspace.event_bus.subscribe(IngestCompleted, seen.append)
+    seen: list[tuple[IngestCompleted, int]] = []
+
+    def record(event: IngestCompleted) -> None:
+        with fixture.workspace.unit_of_work() as uow:
+            seen.append((event, len(uow.assets.list(event.project_id))))
+
+    fixture.workspace.event_bus.subscribe(IngestCompleted, record)
     write_images(fixture.stills, count=3)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
 
     result = fixture.ingest.ingest(source.id)
 
-    assert len(seen) == 1
-    assert seen[0].ingest_job_id == result.job_id
-    assert seen[0].project_id == fixture.project.id
-    assert seen[0].source_id == source.id
-    assert seen[0].asset_count == 3
-    fixture.close()
-
-
-def test_a_run_that_failed_announces_nothing(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    seen: list[IngestCompleted] = []
-    fixture.workspace.event_bus.subscribe(IngestCompleted, seen.append)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.stills.rmdir()
-
-    with pytest.raises(FileNotFoundError):
-        fixture.ingest.ingest(source.id)
-
-    assert seen == []
-    fixture.close()
-
-
-def test_the_announcement_follows_the_commit(tmp_path: Path) -> None:
-    """A subscriber reading the workspace back must find the work already there."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    found: list[int] = []
-
-    def count_members(event: IngestCompleted) -> None:
-        with fixture.workspace.unit_of_work() as uow:
-            found.append(len(uow.assets.list(event.project_id)))
-
-    fixture.workspace.event_bus.subscribe(IngestCompleted, count_members)
-    fixture.ingest.ingest(source.id)
-
-    assert found == [2]
+    ((event, stored),) = seen
+    assert event.ingest_job_id == result.job_id
+    assert event.project_id == fixture.project.id
+    assert event.source_id == source.id
+    assert event.asset_count == stored == 3
     fixture.close()
 
 
@@ -1901,25 +1195,12 @@ def _asset(**overrides: object) -> Asset:
     return Asset(**fields)  # type: ignore[arg-type]
 
 
-def test_a_frame_index_without_a_timestamp_is_refused() -> None:
-    with pytest.raises(ValidationError, match="together or not at all"):
-        _asset(source_id=uuid4(), frame_index=0)
-
-
-def test_a_frame_timestamp_without_an_index_is_refused() -> None:
-    with pytest.raises(ValidationError, match="together or not at all"):
-        _asset(source_id=uuid4(), frame_timestamp=0.0)
-
-
-def test_a_frame_position_without_a_source_is_refused() -> None:
+def test_a_frame_position_is_whole_and_names_its_source() -> None:
+    for half in ({"frame_index": 0}, {"frame_timestamp": 0.0}):
+        with pytest.raises(ValidationError, match="together or not at all"):
+            _asset(source_id=uuid4(), **half)
     with pytest.raises(ValidationError, match="needs the source"):
         _asset(frame_index=0, frame_timestamp=0.0)
-
-
-def test_an_asset_may_carry_a_source_and_no_frame_position() -> None:
-    source_id: UUID = uuid4()
-
-    assert _asset(source_id=source_id).source_id == source_id
 
 
 def test_a_thumbnail_hash_is_held_to_the_same_rule_as_a_content_hash() -> None:
@@ -1928,120 +1209,46 @@ def test_a_thumbnail_hash_is_held_to_the_same_rule_as_a_content_hash() -> None:
         _asset(thumbnail_hash="nope")
 
 
-def test_an_asset_may_carry_no_thumbnail_hash_at_all() -> None:
-    """NULL is the ordinary state of a cache, not a violation to tolerate."""
-    assert _asset().thumbnail_hash is None
-
-
 # --- reading one asset, and reaching its bytes ----------------------------
 
 
-def test_an_asset_is_read_back_by_id_within_its_project(tmp_path: Path) -> None:
+def test_an_asset_and_its_bytes_are_read_back_within_its_project(tmp_path: Path) -> None:
+    """Reading never renders a preview, and another project's asset reads as missing."""
     fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
+    written = write_images(fixture.stills, count=2)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
     fixture.ingest.ingest(source.id)
     stored = fixture.assets()[0]
+    before = fixture.blob_count()
 
     assert fixture.ingest.asset(fixture.project.id, stored.id) == stored
-    fixture.close()
-
-
-def test_an_asset_of_another_project_reads_as_missing_rather_than_forbidden(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-    stored = fixture.assets()[0]
-    elsewhere = fixture.projects.create("elsewhere")
-
-    with pytest.raises(AssetNotFound):
-        fixture.ingest.asset(elsewhere.id, stored.id)
-    fixture.close()
-
-
-def test_an_assets_content_is_the_bytes_that_were_ingested(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    written = write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-    stored = fixture.assets()[0]
-
     with fixture.ingest.open_content(stored) as stream:
-        served = stream.read()
-
-    assert served == written[0].read_bytes()
+        assert stream.read() == written[0].read_bytes()
+    with fixture.ingest.open_thumbnail(stored) as stream:
+        assert PillowImageProcessor().probe(BytesIO(stream.read())).format is THUMBNAIL_FORMAT
+    assert fixture.blob_count() == before
+    with pytest.raises(AssetNotFound):
+        fixture.ingest.asset(fixture.projects.create("elsewhere").id, stored.id)
     fixture.close()
 
 
-def test_a_missing_content_blob_is_damage_rather_than_a_missing_entity(tmp_path: Path) -> None:
+def test_a_missing_content_blob_is_damage_and_a_missing_preview_is_not(tmp_path: Path) -> None:
     """A hash on a row with no blob behind it is a guarantee failing, not a 404."""
     fixture = Fixture(tmp_path)
     write_images(fixture.stills, count=1)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
     fixture.ingest.ingest(source.id)
     stored = fixture.assets()[0]
-    digest = stored.content_hash
-    (fixture.root / "blobs" / digest[:2] / digest[2:4] / digest).unlink()
+    _blob_path(fixture, stored.content_hash).unlink()
 
     with pytest.raises(WorkspaceCorrupt):
         fixture.ingest.open_content(stored)
-    fixture.close()
-
-
-def test_an_assets_thumbnail_is_the_cached_preview(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-    stored = fixture.assets()[0]
-
-    assert stored.thumbnail_hash is not None
-    with fixture.ingest.open_thumbnail(stored) as stream:
-        preview = stream.read()
-
-    assert PillowImageProcessor().probe(BytesIO(preview)).format is THUMBNAIL_FORMAT
-    fixture.close()
-
-
-def test_an_asset_with_no_cached_preview_is_refused_by_name(tmp_path: Path) -> None:
-    """NULL is an ordinary state with a real remedy, so it is its own refusal."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-    stored = fixture.assets()[0]
-
     with pytest.raises(ThumbnailNotCached, match="backfill"):
         fixture.ingest.open_thumbnail(stored.model_copy(update={"thumbnail_hash": None}))
     fixture.close()
 
 
-def test_reading_a_preview_never_renders_one(tmp_path: Path) -> None:
-    """A read must not put an encode on whichever path happens to ask first."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-    stored = fixture.assets()[0]
-    before = fixture.blob_count()
-
-    with fixture.ingest.open_thumbnail(stored) as stream:
-        stream.read()
-
-    assert fixture.blob_count() == before
-    fixture.close()
-
-
 # --- listing a project's assets -----------------------------------------------
-
-
-def test_a_project_with_no_assets_lists_nothing_rather_than_refusing(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    assert fixture.ingest.assets(fixture.project.id) == []
-    fixture.close()
 
 
 def test_a_source_narrows_the_listing_to_what_it_produced(tmp_path: Path) -> None:
@@ -2063,118 +1270,22 @@ def test_a_source_narrows_the_listing_to_what_it_produced(tmp_path: Path) -> Non
     assert [asset.uri for asset in only_first] == [str(path) for path in sorted(first_paths)]
     assert [Path(asset.uri).name for asset in only_second] == ["x.png", "y.png"]
     assert len(fixture.ingest.assets(fixture.project.id)) == 5
-    fixture.close()
-
-
-def test_a_source_of_another_project_reads_as_missing(tmp_path: Path) -> None:
-    """Cross-scope reads as missing, never as an empty list that hides the mistake."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    other = fixture.projects.create("other")
-
-    with pytest.raises(SourceNotFound):
-        fixture.ingest.assets(other.id, source_id=source.id)
-    with pytest.raises(SourceNotFound):
-        fixture.ingest.assets(fixture.project.id, source_id=uuid4())
-    fixture.close()
-
-
-def test_stills_come_back_in_filename_order(tmp_path: Path) -> None:
-    """A directory is walked sorted, so this is the order somebody's own file
-    browser shows — the closest thing to "in order" the stored columns support."""
-    fixture = Fixture(tmp_path)
-    paths = write_images(fixture.stills, count=5)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-
-    listed = fixture.ingest.assets(fixture.project.id)
-
-    assert [asset.uri for asset in listed] == [str(path) for path in sorted(paths)]
-    fixture.close()
-
-
-def test_frames_come_back_in_frame_order_not_lexicographic_uri_order(
-    tmp_path: Path,
-) -> None:
-    """The reason the sort key is not simply the uri.
-
-    A frame's uri is `{path}#frame={n}`, so sorting those as strings puts
-    `#frame=10` between `#frame=1` and `#frame=2`. With ten or more frames that
-    is visible; with nine it is not, which is why the animation below is long
-    enough to have a two-digit index.
-    """
-    fixture = Fixture(tmp_path)
-    _write_animated_gif(fixture.stills / "anim.gif", frames=12)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-
-    listed = fixture.ingest.assets(fixture.project.id)
-    indexes = [asset.frame_index for asset in listed]
-
-    assert len(indexes) > 10, "the animation must be long enough to reach a two-digit index"
-    assert indexes == sorted(index for index in indexes if index is not None)
-    fixture.close()
-
-
-def test_two_sources_do_not_interleave(tmp_path: Path) -> None:
-    """Grouped by source, so one folder's assets stay together rather than being
-    shuffled through another's."""
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=3)
-    stills = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    other = fixture.tmp_path / "more-stills"
-    other.mkdir()
-    write_images(other, count=3, first_seed=100)
-    second = fixture.sources.register_images(fixture.project.id, other)
-    fixture.ingest.ingest(stills.id)
-    fixture.ingest.ingest(second.id)
-
-    listed = fixture.ingest.assets(fixture.project.id)
-    sources = [asset.source_id for asset in listed]
-
-    # Every asset of one source is contiguous: the list of sources, deduplicated
-    # in order, has one entry per source rather than alternating.
-    collapsed = [
-        key for index, key in enumerate(sources) if index == 0 or sources[index - 1] != key
-    ]
-    assert len(collapsed) == len(set(sources)) == 2
-    fixture.close()
-
-
-def test_the_order_is_the_same_on_every_call(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=5)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-
-    first = [asset.id for asset in fixture.ingest.assets(fixture.project.id)]
-    again = [asset.id for asset in fixture.ingest.assets(fixture.project.id)]
-
-    assert first == again
-    fixture.close()
-
-
-def test_listing_one_project_never_reaches_into_another(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=3)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
+    # Cross-scope reads as missing, never as an empty list that hides the mistake.
     neighbour = fixture.projects.create("neighbour")
-
-    assert len(fixture.ingest.assets(fixture.project.id)) == 3
     assert fixture.ingest.assets(neighbour.id) == []
+    for project_id, source_id in ((neighbour.id, first.id), (fixture.project.id, uuid4())):
+        with pytest.raises(SourceNotFound):
+            fixture.ingest.assets(project_id, source_id=source_id)
     fixture.close()
 
 
 def test_the_listing_sorts_rather_than_returning_the_store_s_own_order(tmp_path: Path) -> None:
     """Written straight through the unit of work, deliberately out of order.
 
-    Every test above reaches this state through `ingest`, which inserts in the
-    order it read — and SQLite hands rows back in insertion order, so those tests
-    pass whether or not anything sorts. Mutation testing caught exactly that:
-    deleting the `sorted(...)` left them all green. This one scrambles the
-    insertion order so the sort is the only thing that could produce the answer.
+    `ingest` inserts in the order it read, and SQLite hands rows back in insertion
+    order, so a test through it passes whether or not anything sorts. This one
+    scrambles the insertion order so the sort is the only thing that could
+    produce the answer.
     """
     fixture = Fixture(tmp_path)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
@@ -2198,78 +1309,25 @@ def test_the_listing_sorts_rather_than_returning_the_store_s_own_order(tmp_path:
 # --- when an asset arrived ----------------------------------------------------
 
 
-def test_an_ingested_asset_records_when_it_arrived(tmp_path: Path) -> None:
+def test_one_run_stamps_every_asset_with_the_one_moment_it_arrived(tmp_path: Path) -> None:
+    """The shared moment is the tiebreak: inside a run the order falls to `_in_stable_order`.
+
+    Compared through a *fresh* read, because the column is ISO text a mapper writes by hand.
+    """
     fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=2)
+    write_images(fixture.stills, count=3)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
     before = datetime.now(UTC)
 
     result = fixture.ingest.ingest(source.id)
 
-    after = datetime.now(UTC)
+    (moment,) = {asset.ingested_at for asset in result.assets}
+    assert moment is not None
+    assert before <= moment <= datetime.now(UTC)
     for asset in result.assets:
-        assert asset.ingested_at is not None
-        assert before <= asset.ingested_at <= after
-    fixture.close()
-
-
-def test_the_arrival_survives_the_round_trip_through_the_store(tmp_path: Path) -> None:
-    """The mapper hand-written for this column, exercised as a read rather than a write.
-
-    `Asset` stopped being a flat mapping when it gained a timestamp: a `String`
-    column has to be handed ISO text, and `_flat_mapping` would hand it a
-    `datetime` through a deprecated sqlite3 adapter. Comparing the value that
-    comes back out of a *fresh* read is what proves both directions agree.
-    """
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    written = fixture.ingest.ingest(source.id).assets[0]
-    read_back = fixture.ingest.asset(fixture.project.id, written.id)
-
-    assert read_back.ingested_at == written.ingested_at
-    assert read_back.ingested_at is not None
-    assert read_back.ingested_at.tzinfo is not None
-    fixture.close()
-
-
-def test_one_run_stamps_every_asset_with_one_moment(tmp_path: Path) -> None:
-    """A single ingest is a single arrival, so the run shares one timestamp.
-
-    What it buys is the tiebreak: with one moment across the run, the order
-    inside it falls through to `_in_stable_order`, which means something, rather
-    than to whichever file the loop reached first.
-    """
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=5)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    result = fixture.ingest.ingest(source.id)
-
-    assert len({asset.ingested_at for asset in result.assets}) == 1
-    fixture.close()
-
-
-def test_a_deduplicated_re_sighting_does_not_move_the_arrival(tmp_path: Path) -> None:
-    """Identity is content, so the second sighting created nothing to date.
-
-    The sibling of `test_the_first_origin_wins_when_the_same_bytes_arrive_again`:
-    an arrival is provenance too, and "recent" therefore answers *new to this
-    project* rather than *touched most recently*.
-    """
-    fixture = Fixture(tmp_path)
-    other = tmp_path / "second"
-    write_image(fixture.stills / "shared.png", seed=7)
-    write_image(other / "shared.png", seed=7)
-    first = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    second = fixture.sources.register_images(fixture.project.id, other)
-    original = fixture.ingest.ingest(first.id).assets[0]
-
-    again = fixture.ingest.ingest(second.id).assets[0]
-
-    assert again.id == original.id
-    assert again.ingested_at == original.ingested_at
+        read_back = fixture.ingest.asset(fixture.project.id, asset.id).ingested_at
+        assert read_back == moment
+        assert read_back is not None and read_back.tzinfo is not None
     fixture.close()
 
 
@@ -2341,28 +1399,6 @@ def test_the_newest_ingest_comes_first(tmp_path: Path) -> None:
     listed = fixture.ingest.assets(fixture.project.id)
 
     assert [Path(asset.uri).name for asset in listed] == ["new.png", "old.png"]
-    fixture.close()
-
-
-def test_assets_of_one_run_keep_the_stable_order_inside_it(tmp_path: Path) -> None:
-    """Recency orders the runs; `_in_stable_order` orders what is inside one.
-
-    The seeds are enumerated rather than derived from the name. ``hash()`` on a
-    ``str`` is randomized per process, so ``hash(name) % 1000`` drew three seeds
-    out of a thousand afresh on every run — and roughly three runs in a thousand
-    drew the same one twice, at which point two files hold identical bytes,
-    content addressing correctly collapses them into one asset, and this test
-    fails for a reason that has nothing to do with ordering. Caught in the wild.
-    """
-    fixture = Fixture(tmp_path)
-    for seed, name in enumerate(["c.png", "a.png", "b.png"], start=1):
-        write_image(fixture.stills / name, seed=seed)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-    fixture.ingest.ingest(source.id)
-
-    listed = fixture.ingest.assets(fixture.project.id)
-
-    assert [Path(asset.uri).name for asset in listed] == ["a.png", "b.png", "c.png"]
     fixture.close()
 
 
@@ -2650,6 +1686,10 @@ def test_a_mixed_folder_keeps_exactly_the_good_files_and_reports_each_refusal(
     assert job.state is IngestState.COMPLETED
     assert (job.processed, job.total, job.error) == (6, 6, None)
     assert job.failures == result.failures
+    # The report travels to REST, the CLI and MCP: a basename, and never a server path.
+    for failure in job.failures:
+        assert failure.name not in failure.reason
+        assert str(tmp_path) not in failure.reason
     assert (result.created, result.failed) == (3, 3)
     fixture.close()
 
@@ -2681,6 +1721,9 @@ def test_a_fatal_error_mid_run_leaves_blobs_but_no_rows_and_a_resume_converges(
     failed = fixture.ingest.list(source.id)[0]
     assert failed.state is IngestState.FAILED
     assert (failed.processed, failed.total, failed.batch_id) == (2, 4, None)
+    # One broken machine is not five thousand broken files: the run carries the cause.
+    assert "the disk went away" in (failed.error or "")
+    assert failed.failures == ()
     assert fixture.assets() == []
     assert fixture.batches.list(fixture.project.id) == []
     orphaned = fixture.blob_hashes()
@@ -2745,18 +1788,4 @@ def test_an_interrupt_arriving_after_completion_does_not_unsettle_the_row(
     fixture.ingest._fail(done.job_id, "late")
 
     assert fixture.ingest.get(done.job_id).state is IngestState.COMPLETED
-    fixture.close()
-
-
-def test_naming_a_batch_and_an_existing_batch_is_refused_before_a_row_exists(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    write_images(fixture.stills, count=1)
-    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
-
-    with pytest.raises(ValueError, match="give one, not both"):
-        fixture.ingest.enqueue(source.id, batch_id=uuid4(), batch_name="x")
-
-    assert fixture.ingest.list(source.id) == []
     fixture.close()

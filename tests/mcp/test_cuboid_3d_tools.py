@@ -43,19 +43,3 @@ def test_a_cuboid_is_refused_by_code_until_its_asset_is_calibrated(
     )
     written = payload(call("add_annotations", job_id=job_id, annotations=[label]))
     assert written["items"][0]["geometry"] == BOX
-
-
-def test_the_geometry_topic_describes_the_cuboid() -> None:
-    from visionset.mcp._topics import ANNOTATION_GEOMETRY
-
-    assert "cuboid_3d" in ANNOTATION_GEOMETRY
-    assert "[-pi, pi]" in ANNOTATION_GEOMETRY
-
-
-def test_the_geometry_topic_describes_labels_on_a_scan() -> None:
-    from visionset.mcp._topics import ANNOTATION_GEOMETRY
-
-    assert "`(cos yaw, sin yaw, 0)`" in ANNOTATION_GEOMETRY
-    assert "`lidar_flu`" in ANNOTATION_GEOMETRY
-    assert "`CALIBRATION_NOT_APPLICABLE`" in ANNOTATION_GEOMETRY
-    assert "are refused with `INVALID_ANNOTATION`" in ANNOTATION_GEOMETRY

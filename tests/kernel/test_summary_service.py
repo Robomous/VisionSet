@@ -186,7 +186,7 @@ def test_an_empty_workspace_counts_zero_and_offers_nothing(tmp_path: Path) -> No
         fixture.close()
 
 
-def test_a_project_with_nothing_in_it_is_not_the_first_run_state(tmp_path: Path) -> None:
+def test_an_empty_project_has_a_zero_share_and_is_not_the_first_run_state(tmp_path: Path) -> None:
     """The count is what a caller reads, so it has to move on the first project."""
     fixture = Fixture(tmp_path)
     try:
@@ -197,6 +197,7 @@ def test_a_project_with_nothing_in_it_is_not_the_first_run_state(tmp_path: Path)
         assert summary.totals.projects == 1
         assert summary.totals.assets == 0
         assert summary.resume is None
+        assert summary.projects[0].annotated_fraction == 0.0
     finally:
         fixture.close()
 
@@ -261,16 +262,6 @@ def test_a_projects_labeled_share_counts_assets_not_annotations(tmp_path: Path) 
         fixture.close()
 
 
-def test_an_empty_project_has_a_zero_share_rather_than_a_division(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        fixture.project("p")
-
-        assert fixture.summary().projects[0].annotated_fraction == 0.0
-    finally:
-        fixture.close()
-
-
 def test_the_project_shortcut_is_capped(tmp_path: Path) -> None:
     """It is a shortcut to the project list, not a second copy of it."""
     fixture = Fixture(tmp_path)
@@ -309,8 +300,9 @@ def test_one_open_batch_is_offered_whatever_its_progress(tmp_path: Path) -> None
         assets = fixture.assets(project, 3)
         batch, job = fixture.open_batch(project, "only", assets)
 
-        resume = fixture.summary().resume
+        summary = fixture.summary()
 
+        resume = summary.resume
         assert resume is not None
         assert resume.batch_id == batch
         assert resume.job_id == job
@@ -318,23 +310,9 @@ def test_one_open_batch_is_offered_whatever_its_progress(tmp_path: Path) -> None
         assert resume.project_name == "p"
         assert resume.next_asset_id == assets[0]
         assert (resume.annotated, resume.total) == (0, 3)
-    finally:
-        fixture.close()
-
-
-def test_the_landing_asset_is_the_first_unannotated_one_in_batch_order(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        assets = fixture.assets(project, 4)
-        _, job = fixture.open_batch(project, "b", assets)
-        fixture.annotate(job, [assets[0], assets[1]])
-
-        resume = fixture.summary().resume
-
-        assert resume is not None
-        assert resume.next_asset_id == assets[2]
-        assert resume.annotated == 2
+        assert resume.thumbnail_asset_id == assets[0]
+        assert resume.thumbnail_hash is None
+        assert summary.attention == ()
     finally:
         fixture.close()
 
@@ -549,7 +527,8 @@ def test_a_batch_with_labeling_left_beats_a_finished_one_however_far_ahead(
 def test_a_batch_with_nothing_left_is_still_offered_as_somewhere_to_open(
     tmp_path: Path,
 ) -> None:
-    """The last kind: nothing to label, nothing to review, so the card opens a gallery."""
+    """The last kind: nothing to label, nothing to review, so the card opens a gallery
+    and shows the batch's first frame."""
     fixture = Fixture(tmp_path)
     try:
         project = fixture.project("p")
@@ -563,6 +542,7 @@ def test_a_batch_with_nothing_left_is_still_offered_as_somewhere_to_open(
         assert resume.kind is ResumeKind.OPEN
         assert resume.batch_id == batch
         assert resume.next_asset_id is None
+        assert resume.thumbnail_asset_id == assets[0]
         assert (resume.annotated, resume.total) == (3, 3)
     finally:
         fixture.close()
@@ -742,25 +722,8 @@ def test_the_card_shows_the_frame_it_would_open(tmp_path: Path) -> None:
         resume = fixture.summary().resume
 
         assert resume is not None
+        assert resume.annotated == 1
         assert resume.thumbnail_asset_id == assets[1] == resume.next_asset_id
-    finally:
-        fixture.close()
-
-
-def test_a_finished_batch_still_shows_a_picture(tmp_path: Path) -> None:
-    """With no next frame the batch's first is the card's picture."""
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        assets = fixture.assets(project, 3)
-        _, job = fixture.open_batch(project, "b", assets)
-        fixture.annotate(job, assets)
-
-        resume = fixture.summary().resume
-
-        assert resume is not None
-        assert resume.next_asset_id is None
-        assert resume.thumbnail_asset_id == assets[0]
     finally:
         fixture.close()
 
@@ -782,80 +745,7 @@ def test_the_cards_picture_carries_its_own_cached_preview(tmp_path: Path) -> Non
         fixture.close()
 
 
-def test_an_uncached_cards_picture_has_no_hash(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        assets = fixture.assets(project, 2)
-        fixture.open_batch(project, "b", assets)
-
-        resume = fixture.summary().resume
-
-        assert resume is not None
-        assert resume.thumbnail_asset_id == assets[0]
-        assert resume.thumbnail_hash is None
-    finally:
-        fixture.close()
-
-
 # --- attention -------------------------------------------------------------
-
-
-def test_nothing_waiting_means_no_attention_rows(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        assets = fixture.assets(project, 2)
-        fixture.open_batch(project, "b", assets)
-
-        assert fixture.summary().attention == ()
-    finally:
-        fixture.close()
-
-
-def test_a_batch_holding_frames_for_review_asks_for_attention(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        assets = fixture.assets(project, 3)
-        batch, job = fixture.open_batch(project, "needs-review", assets)
-        fixture.annotate(job, assets[:2])
-        for asset_id in assets[:2]:
-            fixture.jobs.mark(job, asset_id, AssetProgress.REVIEW_PENDING)
-
-        rows = [
-            row for row in fixture.summary().attention if row.kind is AttentionKind.REVIEW_PENDING
-        ]
-
-        assert len(rows) == 1
-        assert rows[0].subject_id == batch
-        assert rows[0].count == 2
-        assert rows[0].label == "needs-review"
-        assert rows[0].project_name == "p"
-    finally:
-        fixture.close()
-
-
-def test_a_batch_a_model_labeled_and_nobody_has_read_asks_for_an_annotator(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        assets = fixture.assets(project, 3)
-        batch, job = fixture.open_batch(project, "pre-labeled", assets)
-        for asset_id in assets[:2]:
-            fixture.pre_label(job, asset_id)
-
-        rows = [row for row in fixture.summary().attention if row.kind is AttentionKind.PRE_LABELED]
-
-        assert len(rows) == 1
-        assert rows[0].subject_id == batch
-        assert rows[0].count == 2
-        assert rows[0].label == "pre-labeled"
-        assert rows[0].project_name == "p"
-    finally:
-        fixture.close()
 
 
 def test_a_batch_waiting_on_both_gets_a_row_for_each(tmp_path: Path) -> None:
@@ -863,18 +753,23 @@ def test_a_batch_waiting_on_both_gets_a_row_for_each(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     try:
         project = fixture.project("p")
-        assets = fixture.assets(project, 3)
+        assets = fixture.assets(project, 6)
         batch, job = fixture.open_batch(project, "both", assets)
-        fixture.annotate(job, assets[:1])
-        fixture.jobs.mark(job, assets[0], AssetProgress.REVIEW_PENDING)
-        fixture.pre_label(job, assets[1])
+        fixture.annotate(job, assets[:2])
+        for asset_id in assets[:2]:
+            fixture.jobs.mark(job, asset_id, AssetProgress.REVIEW_PENDING)
+        for asset_id in assets[2:5]:
+            fixture.pre_label(job, asset_id)
 
-        rows = [row for row in fixture.summary().attention if row.subject_id == batch]
+        rows = fixture.summary().attention
 
         assert [(row.kind, row.count) for row in rows] == [
-            (AttentionKind.REVIEW_PENDING, 1),
-            (AttentionKind.PRE_LABELED, 1),
+            (AttentionKind.REVIEW_PENDING, 2),
+            (AttentionKind.PRE_LABELED, 3),
         ]
+        assert {(row.subject_id, row.label, row.project_name) for row in rows} == {
+            (batch, "both", "p")
+        }
     finally:
         fixture.close()
 
@@ -925,26 +820,18 @@ def test_a_running_background_job_carries_its_progress(tmp_path: Path) -> None:
         fixture.close()
 
 
-def test_a_queued_job_is_not_news(tmp_path: Path) -> None:
+def test_a_queued_or_settled_job_is_not_news(tmp_path: Path) -> None:
     """It becomes ``running`` on its own, so interrupting somebody about it is noise."""
     fixture = Fixture(tmp_path)
     try:
-        with fixture.workspace.unit_of_work() as uow:
-            uow.jobs.add(BackgroundJob(type="export.release", state=BackgroundJobState.QUEUED))
-
-        assert fixture.summary().attention == ()
-    finally:
-        fixture.close()
-
-
-def test_a_settled_job_is_not_news_either(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        with fixture.workspace.unit_of_work() as uow:
-            uow.jobs.add(BackgroundJob(type="export.release", state=BackgroundJobState.SUCCEEDED))
-            uow.jobs.add(BackgroundJob(type="export.release", state=BackgroundJobState.CANCELLED))
-
-        assert fixture.summary().attention == ()
+        for state in (
+            BackgroundJobState.QUEUED,
+            BackgroundJobState.SUCCEEDED,
+            BackgroundJobState.CANCELLED,
+        ):
+            with fixture.workspace.unit_of_work() as uow:
+                uow.jobs.add(BackgroundJob(type="export.release", state=state))
+            assert fixture.summary().attention == ()
     finally:
         fixture.close()
 
@@ -952,34 +839,19 @@ def test_a_settled_job_is_not_news_either(tmp_path: Path) -> None:
 # --- activity --------------------------------------------------------------
 
 
-def test_a_schema_version_is_activity(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        fixture.project("p")
-
-        rows = [
-            row for row in fixture.summary().activity if row.kind is ActivityKind.SCHEMA_VERSION
-        ]
-
-        assert len(rows) == 1
-        assert rows[0].label == "v1"
-        assert rows[0].project_name == "p"
-    finally:
-        fixture.close()
-
-
-def test_arriving_data_is_one_row_per_project(tmp_path: Path) -> None:
+def test_a_schema_version_and_arriving_data_are_activity(tmp_path: Path) -> None:
     """``IngestJob`` records no times, so the feed reports arrival, not runs."""
     fixture = Fixture(tmp_path)
     try:
         project = fixture.project("p")
         fixture.assets(project, 4)
 
-        rows = [row for row in fixture.summary().activity if row.kind is ActivityKind.INGEST]
+        activity = fixture.summary().activity
 
-        assert len(rows) == 1
-        assert rows[0].count == 4
-        assert rows[0].subject_id == project
+        (version,) = [row for row in activity if row.kind is ActivityKind.SCHEMA_VERSION]
+        assert (version.label, version.project_name) == ("v1", "p")
+        (arrival,) = [row for row in activity if row.kind is ActivityKind.INGEST]
+        assert (arrival.count, arrival.subject_id) == (4, project)
     finally:
         fixture.close()
 
@@ -1000,9 +872,7 @@ def test_an_asset_with_no_recorded_arrival_produces_no_row(tmp_path: Path) -> No
         fixture.close()
 
 
-def test_a_promotion_names_the_batch_and_counts_what_it_contributed(
-    tmp_path: Path,
-) -> None:
+def test_a_promotion_and_a_release_are_activity(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     try:
         project = fixture.project("p")
@@ -1012,38 +882,15 @@ def test_a_promotion_names_the_batch_and_counts_what_it_contributed(
         fixture.jobs.complete(job)
         fixture.batches.complete(batch)
         DatasetService(fixture.workspace).promote(batch)
-
-        rows = [
-            row for row in fixture.summary().activity if row.kind is ActivityKind.BATCH_PROMOTED
-        ]
-
-        assert len(rows) == 1
-        assert rows[0].subject_id == batch
-        assert rows[0].label == "round-one"
-        assert rows[0].count == 3
-    finally:
-        fixture.close()
-
-
-def test_a_published_release_is_activity_and_is_counted(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        assets = fixture.assets(project, 2)
-        batch, job = fixture.open_batch(project, "b", assets)
-        fixture.annotate(job, assets)
-        fixture.jobs.complete(job)
-        fixture.batches.complete(batch)
-        datasets = DatasetService(fixture.workspace)
-        datasets.promote(batch)
         dataset = ProjectService(fixture.workspace).get_dataset(project)
         ReleaseService(fixture.workspace).publish(dataset.id, "v1")
 
         summary = fixture.summary()
-        rows = [row for row in summary.activity if row.kind is ActivityKind.RELEASE_PUBLISHED]
 
-        assert len(rows) == 1
-        assert rows[0].label == "v1"
+        (promoted,) = [r for r in summary.activity if r.kind is ActivityKind.BATCH_PROMOTED]
+        assert (promoted.subject_id, promoted.label, promoted.count) == (batch, "round-one", 3)
+        (released,) = [r for r in summary.activity if r.kind is ActivityKind.RELEASE_PUBLISHED]
+        assert released.label == "v1"
         assert summary.totals.releases == 1
     finally:
         fixture.close()
@@ -1067,30 +914,18 @@ def test_activity_is_newest_first_and_capped(tmp_path: Path) -> None:
 # --- the port method this service exists beside ----------------------------
 
 
-def test_annotation_totals_answers_zero_for_a_project_with_no_labels(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        project = fixture.project("p")
-        fixture.assets(project, 3)
-
-        with fixture.workspace.unit_of_work() as uow:
-            totals = uow.annotation_totals(project)
-
-        assert (totals.annotations, totals.annotated_assets) == (0, 0)
-    finally:
-        fixture.close()
-
-
 def test_annotation_totals_does_not_count_another_projects_labels(tmp_path: Path) -> None:
-    """The join is scoped through the asset, which is the only thing that scopes it."""
+    """The join is scoped through the asset, which is the only thing that scopes it.
+
+    A project with no labels and an unknown one both answer zero, not a refusal."""
     fixture = Fixture(tmp_path)
     try:
         mine = fixture.project("mine")
         theirs = fixture.project("theirs")
+        unlabelled = fixture.project("unlabelled")
         here = fixture.assets(mine, 1)
         there = fixture.assets(theirs, 1)
+        fixture.assets(unlabelled, 3)
         _, job = fixture.open_batch(mine, "b", here)
         with fixture.workspace.unit_of_work() as uow:
             for asset_id in (here[0], there[0]):
@@ -1105,23 +940,10 @@ def test_annotation_totals_does_not_count_another_projects_labels(tmp_path: Path
                     )
                 )
 
-        with fixture.workspace.unit_of_work() as uow:
-            totals = uow.annotation_totals(mine)
-
-        assert (totals.annotations, totals.annotated_assets) == (1, 1)
-    finally:
-        fixture.close()
-
-
-def test_annotation_totals_of_an_unknown_project_is_zero_rather_than_a_refusal(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    try:
-        with fixture.workspace.unit_of_work() as uow:
-            totals = uow.annotation_totals(uuid4())
-
-        assert (totals.annotations, totals.annotated_assets) == (0, 0)
+        for project_id, expected in ((mine, (1, 1)), (unlabelled, (0, 0)), (uuid4(), (0, 0))):
+            with fixture.workspace.unit_of_work() as uow:
+                totals = uow.annotation_totals(project_id)
+            assert (totals.annotations, totals.annotated_assets) == expected
     finally:
         fixture.close()
 

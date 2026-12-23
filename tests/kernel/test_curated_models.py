@@ -37,31 +37,38 @@ def test_a_whole_entry_is_accepted() -> None:
     assert model.access_note is None
 
 
-@pytest.mark.parametrize("field", ["model_id", "family", "hint"])
-@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
-def test_a_field_that_says_nothing_is_refused(field: str, blank: str) -> None:
-    with pytest.raises(ValidationError, match="non-blank"):
-        entry(**{field: blank})
+def test_a_field_that_says_nothing_is_refused() -> None:
+    for field in (
+        "model_id",
+        "family",
+        "hint",
+    ):
+        for blank in (
+            "",
+            "   ",
+            "\t\n",
+        ):
+            with pytest.raises(ValidationError, match="non-blank"):
+                entry(**{field: blank})
+                pytest.fail(f"{(field, blank)!r} was accepted")
 
 
-@pytest.mark.parametrize(
-    "revision",
-    [
-        pytest.param("main", id="a branch"),
-        pytest.param("v1.0", id="a tag"),
-        pytest.param(COMMIT[:7], id="an abbreviated hash"),
-        pytest.param(COMMIT.upper(), id="upper-case hex"),
-        pytest.param("g" * 40, id="forty characters that are not hex"),
-        pytest.param(COMMIT + "0", id="forty-one characters"),
-        pytest.param(COMMIT + "\n", id="a trailing newline"),
-        pytest.param("", id="nothing at all"),
-    ],
-)
-def test_a_revision_that_is_not_a_commit_is_refused(revision: str) -> None:
+def test_a_revision_that_is_not_a_commit_is_refused() -> None:
     """The abbreviated hash is the one worth spelling out: it is a real commit and
     still refused, because two revisions can share a prefix."""
-    with pytest.raises(ValidationError, match="40-character commit"):
-        entry(model_revision=revision)
+    for revision in (
+        "main",
+        "v1.0",
+        COMMIT[:7],
+        COMMIT.upper(),
+        "g" * 40,
+        COMMIT + "0",
+        COMMIT + "\n",
+        "",
+    ):
+        with pytest.raises(ValidationError, match="40-character commit"):
+            entry(model_revision=revision)
+            pytest.fail(f"{revision!r} was accepted")
 
 
 def test_the_refusal_says_what_a_moving_pointer_costs() -> None:

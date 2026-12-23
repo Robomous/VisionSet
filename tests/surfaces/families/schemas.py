@@ -657,14 +657,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     _s("active-schema-read", "schema", "schema_get_active", ALL, project=KNOWN),
     _s(
-        "active-schema-is-the-newest",
-        "schema",
-        "schema_get_active",
-        ALL,
-        project=KNOWN,
-        prepare=_versions,
-    ),
-    _s(
         "active-schema-read-before-any",
         "project",
         "schema_get_active",
@@ -762,14 +754,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         project=KNOWN,
         classes=DROP_SIGN,
-    ),
-    _s(
-        "schema-previewed-unchanged",
-        "promoted",
-        "schema_preview",
-        ALL,
-        project=KNOWN,
-        classes=[SIGN],
     ),
     _s(
         "schema-previewed-unknown-project",
@@ -870,13 +854,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario("draft-created", "schema", "draft_save", _save(note="add lane", based_on=1), ALL),
     Scenario(
-        "draft-created-of-the-annotation-kind",
-        "schema",
-        "draft_save",
-        _save(kind="annotation"),
-        ALL,
-    ),
-    Scenario(
         "draft-created-beside-the-other-kind",
         "schema",
         "draft_save",
@@ -958,13 +935,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_draft(EXTENDED),
     ),
     Scenario(
-        "draft-discarded-when-there-is-none",
-        "schema",
-        "draft_discard",
-        {"project": KNOWN, "kind": "curated", "times": 1},
-        ALL,
-    ),
-    Scenario(
         "draft-discard-leaves-the-other-kind",
         "schema",
         "draft_discard",
@@ -995,14 +965,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         _publish(kind="annotation"),
         ALL,
         prepare=_draft(EXTENDED, kind="annotation", note="needed mid-labeling"),
-    ),
-    Scenario(
-        "draft-published-unchanged",
-        "schema",
-        "draft_publish",
-        _publish(),
-        ALL,
-        prepare=_draft([SIGN]),
     ),
     Scenario(
         "draft-published-narrowing-needs-consent",

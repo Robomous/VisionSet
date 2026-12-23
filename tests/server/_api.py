@@ -13,18 +13,52 @@ sequence `test_auth.py::test_a_persisted_token_authenticates` uses, and it is
 what makes these tests exercise real authentication rather than an override.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.datastructures import State
 from tests.server._jobs import ManualDispatcher
 from tests.server._probe import handle_for
 
 from visionset.kernel.services import TokenService, WorkspaceService
+from visionset.server.dependencies import DispatcherHandle, WorkspaceHandle
 from visionset.server.main import create_app
 
 TOKEN_NAME: Final = "api-tests"
+
+#: Applications whose lifespan has ended, ready to serve another test. Building one
+#: re-analyses every route, which cost more than most tests that asked for it.
+#: Each is held with the state ``create_app`` left on it.
+_idle: Final[dict[FastAPI, dict[str, Any]]] = {}
+
+
+def _application() -> FastAPI:
+    """The shipped application with nothing left over: an idle one reset, or a new one."""
+    if _idle:
+        app, built = _idle.popitem()
+        app.state = State(dict(built))
+        # As ``create_app`` leaves it: on a handle of its own, so it finds no job to run.
+        app.state.job_runner = DispatcherHandle(WorkspaceHandle())
+        app.dependency_overrides.clear()
+        return app
+
+    app = create_app()
+    built = dict(app.state._state)
+    lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def returned_when_over(served: Any) -> AsyncIterator[Any]:
+        _idle.pop(app, None)
+        async with lifespan(served) as state:
+            yield state
+        _idle[app] = built
+
+    app.router.lifespan_context = returned_when_over
+    return app
 
 
 def served_app(root: Path, *, dispatcher: ManualDispatcher | None = None) -> FastAPI:
@@ -42,7 +76,7 @@ def served_app(root: Path, *, dispatcher: ManualDispatcher | None = None) -> Fas
     ``InlineDispatcher``; one that wants to watch a launch *before* the work
     passes a ``ManualDispatcher``.
     """
-    app = create_app()
+    app = _application()
     app.state.workspace_handle = handle_for(root)
     if dispatcher is not None:
         dispatcher.bind(app.state.workspace_handle)

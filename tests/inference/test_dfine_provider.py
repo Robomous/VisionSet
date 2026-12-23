@@ -148,20 +148,15 @@ def test_a_moving_pointer_cannot_be_curated() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    ("model_id", "size"),
-    [
+def test_the_evidence_builder_refuses_objects365_lineage_and_unreviewed_sizes() -> None:
+    for model_id, size in [
         ("ustc-community/dfine-small-obj365", "Small"),
         ("ustc-community/dfine-large-obj2coco-e25", "Large"),
         ("ustc-community/dfine-nano-coco", "Nano"),
         ("ustc-community/dfine-small-coco", "small"),
-    ],
-)
-def test_the_evidence_builder_refuses_objects365_lineage_and_unreviewed_sizes(
-    model_id: str, size: str
-) -> None:
-    with pytest.raises(ValueError, match="not a COCO-only D-FINE checkpoint"):
-        evidence.d_fine(model_id, "0" * 40, size)
+    ]:
+        with pytest.raises(ValueError, match="not a COCO-only D-FINE checkpoint"):
+            evidence.d_fine(model_id, "0" * 40, size)
 
 
 def test_weights_evidence_read_at_another_revision_leaves_the_entry_pending() -> None:
@@ -228,14 +223,14 @@ def a_detector() -> DFineDetector:
     return _Unloadable("ustc-community/dfine-small-coco", "a" * 40, device="cpu", precision="fp32")
 
 
-@pytest.mark.parametrize(
-    "prompt",
-    [TextPrompt(phrases=("cat",)), PointPrompt(positive=((1.0, 1.0),)), NoPrompt()],
-    ids=["text", "points", "none"],
-)
-def test_every_other_prompt_kind_is_refused_naming_the_class_list(prompt: Prompt) -> None:
-    with pytest.raises(UnsupportedPrompt, match="a class list"):
-        list(a_detector().predict(a_request(prompt)))
+def test_every_other_prompt_kind_is_refused_naming_the_class_list() -> None:
+    for prompt in [
+        TextPrompt(phrases=("cat",)),
+        PointPrompt(positive=((1.0, 1.0),)),
+        NoPrompt(),
+    ]:
+        with pytest.raises(UnsupportedPrompt, match="a class list"):
+            list(a_detector().predict(a_request(prompt)))
 
 
 @pytest.mark.parametrize("task", [Task.SEGMENT, Task.CLASSIFY])
@@ -244,11 +239,15 @@ def test_another_task_is_refused(task: Task) -> None:
         list(a_detector().predict(a_request(ClassListPrompt(classes=("cat",)), task=task)))
 
 
-@pytest.mark.parametrize("shape", [GeometryType.POLYGON, GeometryType.MASK, GeometryType.OBB])
-def test_a_selection_without_boxes_is_refused(shape: GeometryType) -> None:
-    request = a_request(ClassListPrompt(classes=("cat",)), geometries=frozenset({shape}))
-    with pytest.raises(GeometryNotProduced, match="boxes only"):
-        list(a_detector().predict(request))
+def test_a_selection_without_boxes_is_refused() -> None:
+    for shape in [
+        GeometryType.POLYGON,
+        GeometryType.MASK,
+        GeometryType.OBB,
+    ]:
+        request = a_request(ClassListPrompt(classes=("cat",)), geometries=frozenset({shape}))
+        with pytest.raises(GeometryNotProduced, match="boxes only"):
+            list(a_detector().predict(request))
 
 
 def test_the_gate_runs_only_the_dfine_detection_architecture() -> None:

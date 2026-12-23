@@ -520,31 +520,27 @@ def test_the_preview_cap_leaves_a_3d_label_in_metres(tmp_path: Path) -> None:
 # The test plugin claims every geometry, so it is the one format a 3D label reaches.
 # A format that writes no images never sees this label, which is on an image;
 # kitti's own drop of a scan's polyline_3d is in tests/formats/test_kitti_export.py.
-@pytest.mark.parametrize(
-    "format_name",
-    sorted(
-        name
+def test_every_format_drops_a_3d_class_by_count_and_needs_lossy_consent(tmp_path: Path) -> None:
+    formats = {
+        name: one
         for name, one in exporters().items()
         if GeometryType.POLYLINE_3D not in one.supported_geometries
         and "image" in supported_modalities_of(one)
-    ),
-)
-def test_every_format_drops_a_3d_class_by_count_and_needs_lossy_consent(
-    tmp_path: Path, format_name: str
-) -> None:
+    }
+    assert formats
     fixture = _labelled(tmp_path)
     try:
         release_id = fixture.publish()
-        exporter = exporters()[format_name]
-
-        report = fixture.releases.check_export(release_id, exporter)
-        (row,) = [one for one in report.classes if one.geometry is GeometryType.POLYLINE_3D]
-        assert (row.status, row.annotations, row.assets) == (ClassExportStatus.DROPPED, 1, 1)
-        assert report.excluded_annotations >= 1
-        refusal = ExportSourceUnreadable if writes_no_label(report) else LossyExportNotConsented
-        with pytest.raises(refusal):
-            fixture.releases.export(release_id, exporter, tmp_path / "refused")
-        assert not (tmp_path / "refused").exists()
+        for name, exporter in formats.items():
+            report = fixture.releases.check_export(release_id, exporter)
+            (row,) = [one for one in report.classes if one.geometry is GeometryType.POLYLINE_3D]
+            dropped = (ClassExportStatus.DROPPED, 1, 1)
+            assert (row.status, row.annotations, row.assets) == dropped, name
+            assert report.excluded_annotations >= 1, name
+            refusal = ExportSourceUnreadable if writes_no_label(report) else LossyExportNotConsented
+            with pytest.raises(refusal):
+                fixture.releases.export(release_id, exporter, tmp_path / "refused")
+            assert not (tmp_path / "refused").exists(), name
     finally:
         fixture.close()
 

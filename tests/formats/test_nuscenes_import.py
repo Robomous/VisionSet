@@ -120,22 +120,30 @@ def test_keyframes_read_as_scans_in_the_lidar_rfu_frame(tmp_path: Path) -> None:
     assert dataset.scans[1].labels == ()
 
 
-@pytest.mark.parametrize("ego_yaw", [0.0, 2.31, -math.pi / 2, math.pi - 0.01, -2.7])
-def test_a_sensor_frame_box_survives_the_trip_through_global(
-    tmp_path: Path, ego_yaw: float
-) -> None:
-    ego = axis_angle((0.3, -0.2, 1.0), ego_yaw)
-    edge = SensorBox("vehicle.truck", (-14.0, -2.5, 0.4), (9.1, 2.6, 3.4), math.pi - 1e-4)
-    boxes = (CAR, PEDESTRIAN, edge)
-    src = build(
-        tmp_path / "src",
-        [Keyframe("k", boxes, ego_rotation=ego, ego_translation=(-602.5, 1611.0, 3.2))],
-    ).write(tmp_path / "src")
+def test_a_sensor_frame_box_survives_the_trip_through_global(tmp_path: Path) -> None:
+    for case0, ego_yaw in enumerate(
+        [
+            0.0,
+            2.31,
+            -math.pi / 2,
+            math.pi - 0.01,
+            -2.7,
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        ego = axis_angle((0.3, -0.2, 1.0), ego_yaw)
+        edge = SensorBox("vehicle.truck", (-14.0, -2.5, 0.4), (9.1, 2.6, 3.4), math.pi - 1e-4)
+        boxes = (CAR, PEDESTRIAN, edge)
+        src = build(
+            case_dir / "src",
+            [Keyframe("k", boxes, ego_rotation=ego, ego_translation=(-602.5, 1611.0, 3.2))],
+        ).write(case_dir / "src")
 
-    found = dict(_boxes(src))
+        found = dict(_boxes(src))
 
-    for box in boxes:
-        _assert_box(found[box.category], box)
+        for box in boxes:
+            _assert_box(found[box.category], box)
 
 
 def test_a_box_straight_ahead_has_yaw_zero_and_its_length_along_y() -> None:
@@ -373,54 +381,56 @@ def test_a_root_with_no_lidar_top_sensor_is_refused(tmp_path: Path) -> None:
         NuScenesImporter().read(src)
 
 
-@pytest.mark.parametrize(
-    ("table", "content", "match"),
-    [
-        ("ego_pose", None, "ego_pose.json is missing"),
-        ("scene", None, "scene.json is missing"),
-        ("sample_annotation", "[{", "not readable JSON"),
-        ("category", '{"token": "x"}', "a JSON list of objects"),
-        ("ego_pose", '[{"token": "e", "translation": [NaN, 0, 0]}]', "non-finite"),
-        ("instance", '[{"category_token": "x"}]', "has no token"),
-    ],
-)
-def test_a_missing_or_corrupt_table_is_refused(
-    tmp_path: Path, table: str, content: str | None, match: str
-) -> None:
-    src = write_nuscenes_source(tmp_path / "src")
-    path = src / VERSION / f"{table}.json"
-    if content is None:
-        path.unlink()
-    else:
-        path.write_text(content)
+def test_a_missing_or_corrupt_table_is_refused(tmp_path: Path) -> None:
+    for case0, (table, content, match) in enumerate(
+        [
+            ("ego_pose", None, "ego_pose.json is missing"),
+            ("scene", None, "scene.json is missing"),
+            ("sample_annotation", "[{", "not readable JSON"),
+            ("category", '{"token": "x"}', "a JSON list of objects"),
+            ("ego_pose", '[{"token": "e", "translation": [NaN, 0, 0]}]', "non-finite"),
+            ("instance", '[{"category_token": "x"}]', "has no token"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = write_nuscenes_source(case_dir / "src")
+        path = src / VERSION / f"{table}.json"
+        if content is None:
+            path.unlink()
+        else:
+            path.write_text(content)
 
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        NuScenesImporter().read(src)
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            NuScenesImporter().read(src)
 
 
-@pytest.mark.parametrize(
-    ("table", "change", "match"),
-    [
-        ("sample_data", lambda row: row.update(ego_pose_token="gone"), "ego_pose gone"),
-        ("sample_data", lambda row: row.update(calibrated_sensor_token="gone"), "calibrated"),
-        ("calibrated_sensor", lambda row: row.update(sensor_token="gone"), "sensor gone"),
-        ("calibrated_sensor", lambda row: row.update(rotation=[2, 0, 0, 0]), "unit quaternion"),
-        ("ego_pose", lambda row: row.update(translation=[0, 0]), "translation of three"),
-        ("instance", lambda row: row.update(category_token="gone"), "category is named"),
-        ("sample", lambda row: row.update(token=f"{row['token']}-gone"), "sample.json does not"),
-        ("sample", lambda row: row.update(scene_token="gone"), "scene gone"),
-        ("sample", lambda row: row.pop("scene_token"), "has no scene_token"),
-        ("scene", lambda row: row.update(name="  "), "blank name"),
-    ],
-)
-def test_a_dangling_or_malformed_reference_is_refused(
-    tmp_path: Path, table: str, change: Callable[[dict[str, Any]], object], match: str
-) -> None:
-    src = write_nuscenes_source(tmp_path / "src")
-    _edit(src, table, change)
+def test_a_dangling_or_malformed_reference_is_refused(tmp_path: Path) -> None:
+    for case0, (table, change, match) in enumerate(
+        [
+            ("sample_data", lambda row: row.update(ego_pose_token="gone"), "ego_pose gone"),
+            ("sample_data", lambda row: row.update(calibrated_sensor_token="gone"), "calibrated"),
+            ("calibrated_sensor", lambda row: row.update(sensor_token="gone"), "sensor gone"),
+            ("calibrated_sensor", lambda row: row.update(rotation=[2, 0, 0, 0]), "unit quaternion"),
+            ("ego_pose", lambda row: row.update(translation=[0, 0]), "translation of three"),
+            ("instance", lambda row: row.update(category_token="gone"), "category is named"),
+            (
+                "sample",
+                lambda row: row.update(token=f"{row['token']}-gone"),
+                "sample.json does not",
+            ),
+            ("sample", lambda row: row.update(scene_token="gone"), "scene gone"),
+            ("sample", lambda row: row.pop("scene_token"), "has no scene_token"),
+            ("scene", lambda row: row.update(name="  "), "blank name"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = write_nuscenes_source(case_dir / "src")
+        _edit(src, table, change)
 
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        NuScenesImporter().read(src)
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            NuScenesImporter().read(src)
 
 
 def test_a_scan_that_is_not_whole_points_is_refused(tmp_path: Path) -> None:

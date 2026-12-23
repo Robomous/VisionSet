@@ -49,19 +49,15 @@ def test_pointer_offsets_are_scaled_by_the_clip_length_up_to_sixteen() -> None:
     assert offsets[-1] == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize(
-    "arguments",
-    [
+def test_a_seed_that_names_no_single_object_is_refused() -> None:
+    for arguments in [
         {},
         {"mask": np.zeros((1024, 1024), dtype=bool)},
         {"points": ((1.0, 2.0),), "labels": (1, 0)},
         {"mask": np.ones((1024, 1024), dtype=bool), "points": ((1.0, 2.0),), "labels": (1,)},
-    ],
-    ids=["nothing", "empty mask", "label count", "both kinds"],
-)
-def test_a_seed_that_names_no_single_object_is_refused(arguments: dict[str, Any]) -> None:
-    with pytest.raises(ValueError):
-        host_loop.Seed(**arguments)
+    ]:
+        with pytest.raises(ValueError):
+            host_loop.Seed(**arguments)
 
 
 def _passing_comparison() -> dict[str, Any]:

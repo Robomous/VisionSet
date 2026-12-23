@@ -86,24 +86,24 @@ def _classed(sizes: dict[str, int], seed: int = 0) -> list[GroupedSubject]:
 REGION = EmbeddingSubjectKind.REGION
 
 
-@pytest.mark.parametrize("method", list(SubsetMethod))
-def test_a_budget_of_four_reaches_each_of_four_scenes(method: SubsetMethod) -> None:
-    subjects = _blobs((10, 10, 10, 10))
+def test_a_budget_of_four_reaches_each_of_four_scenes() -> None:
+    for method in list(SubsetMethod):
+        subjects = _blobs((10, 10, 10, 10))
 
-    report = _preview(subjects, SubsetParameters(budget=4, method=method))
+        report = _preview(subjects, SubsetParameters(budget=4, method=method))
 
-    assert report.status is SubsetStatus.JUDGED and report.selected == 4
-    assert sorted(at // 10 for at in _scene(report, subjects)) == [0, 1, 2, 3]
-    assert report.quality is not None and report.quality.coverage_radius < 0.1
+        assert report.status is SubsetStatus.JUDGED and report.selected == 4, method
+        assert sorted(at // 10 for at in _scene(report, subjects)) == [0, 1, 2, 3], method
+        assert report.quality is not None and report.quality.coverage_radius < 0.1, method
 
 
-@pytest.mark.parametrize("seed", range(6))
-def test_kcenter_reaches_a_tiny_scene_whatever_the_seed(seed: int) -> None:
-    subjects = _blobs((30, 30, 30, 2))
+def test_kcenter_reaches_a_tiny_scene_whatever_the_seed() -> None:
+    for seed in range(6):
+        subjects = _blobs((30, 30, 30, 2))
 
-    report = _preview(subjects, SubsetParameters(budget=4, seed=seed))
+        report = _preview(subjects, SubsetParameters(budget=4, seed=seed))
 
-    assert sorted(min(at // 30, 3) for at in _scene(report, subjects)) == [0, 1, 2, 3]
+        assert sorted(min(at // 30, 3) for at in _scene(report, subjects)) == [0, 1, 2, 3], seed
 
 
 def test_every_pick_is_ranked_and_kcenter_distances_never_grow() -> None:
@@ -193,14 +193,18 @@ def _naive_facility(subjects: list[GroupedSubject], budget: int) -> list[UUID]:
     return [ordered[at].subject.asset_id for at in chosen]
 
 
-@pytest.mark.parametrize("seed", [1, 2, 3])
-def test_lazy_facility_location_chooses_what_the_exhaustive_greedy_chooses(seed: int) -> None:
-    rng = random.Random(seed)
-    subjects = [_subject(at, [rng.gauss(0, 1) for _ in range(5)], None) for at in range(45)]
+def test_lazy_facility_location_chooses_what_the_exhaustive_greedy_chooses() -> None:
+    for seed in (
+        1,
+        2,
+        3,
+    ):
+        rng = random.Random(seed)
+        subjects = [_subject(at, [rng.gauss(0, 1) for _ in range(5)], None) for at in range(45)]
 
-    report = _preview(subjects, SubsetParameters(budget=14, method=SubsetMethod.FACILITY))
+        report = _preview(subjects, SubsetParameters(budget=14, method=SubsetMethod.FACILITY))
 
-    assert [p.asset_id for p in report.picks] == _naive_facility(subjects, 14)
+        assert [p.asset_id for p in report.picks] == _naive_facility(subjects, 14), seed
 
 
 def test_lazy_facility_location_matches_the_exhaustive_greedy_on_antipodal_vectors() -> None:
@@ -265,9 +269,8 @@ def test_a_class_with_fewer_members_than_the_minimum_is_short_and_listed_first()
     assert [one.label for one in rest] == ["a", "b"]
 
 
-@pytest.mark.parametrize(
-    ("given", "needle"),
-    [
+def test_constraints_that_cannot_be_met_are_refused_naming_the_numbers() -> None:
+    for given, needle in (
         (
             {"budget": 3, "min_per_class": 2},
             "min_per_class=2 over 3 class(es) needs 6 picks, more than budget=3",
@@ -277,22 +280,18 @@ def test_a_class_with_fewer_members_than_the_minimum_is_short_and_listed_first()
             {"budget": 8, "max_per_class": 2},
             "max_per_class=2 over 3 class(es) allows 6 picks, fewer than budget=8",
         ),
-    ],
-)
-def test_constraints_that_cannot_be_met_are_refused_naming_the_numbers(
-    given: dict[str, int], needle: str
-) -> None:
-    subjects = _classed({"a": 4, "b": 3, "c": 2})
+    ):
+        subjects = _classed({"a": 4, "b": 3, "c": 2})
 
-    with pytest.raises(InvalidSubsetParameters) as caught:
-        _preview(subjects, SubsetParameters(**given), REGION)
+        with pytest.raises(InvalidSubsetParameters) as caught:
+            _preview(subjects, SubsetParameters(**given), REGION)
+            pytest.fail(f"{(given, needle)!r} was accepted")
 
-    assert needle in str(caught.value)
+        assert needle in str(caught.value), (given, needle)
 
 
-@pytest.mark.parametrize(
-    "given",
-    [
+def test_parameters_out_of_range_or_contradicting_each_other_are_refused() -> None:
+    for given in (
         {"budget": 0},
         {"budget": 501},
         {"budget": 3, "seed": -1},
@@ -300,13 +299,10 @@ def test_constraints_that_cannot_be_met_are_refused_naming_the_numbers(
         {"budget": 3, "min_per_class": -1},
         {"budget": 3, "max_per_class": 0},
         {"budget": 3, "min_per_class": 4, "max_per_class": 2},
-    ],
-)
-def test_parameters_out_of_range_or_contradicting_each_other_are_refused(
-    given: dict[str, int],
-) -> None:
-    with pytest.raises(InvalidSubsetParameters):
-        SubsetParameters(**given)
+    ):
+        with pytest.raises(InvalidSubsetParameters):
+            SubsetParameters(**given)
+            pytest.fail(f"{given!r} was accepted")
 
 
 def test_the_error_is_a_coded_422_family_error() -> None:

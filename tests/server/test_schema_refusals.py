@@ -111,77 +111,60 @@ def test_a_narrowing_refusal_names_the_classes_it_would_remove(
     assert body["detail"] == {"classes": ["lane"]}
 
 
-def test_an_orphan_refusal_carries_a_count_per_class(client: TestClient, labeled: str) -> None:
-    """Both numbers, because "12 labels" and "12 labels across 2 images" differ."""
-    response = post_version(client, labeled, a_class("lane"), allow_destructive=True)
-
-    assert response.status_code == 409
-    body = response.json()
-    assert body["code"] == "SCHEMA_CHANGE_WOULD_ORPHAN"
-    assert body["detail"] == {"blockers": [{"label_class": "sign", "annotations": 3, "assets": 2}]}
-
-
-def test_the_orphan_refusal_does_not_put_the_project_id_in_its_sentence(
+def test_an_orphan_refusal_carries_a_count_per_class_whatever_the_flag(
     client: TestClient, labeled: str
 ) -> None:
-    """It was there, and a UUID in prose is unreadable at a terminal and in a dialog.
+    """Both numbers, because "12 labels" and "12 labels across 2 images" differ.
 
-    The caller already holds the id — it is in the URL it just called — so the
-    message spends its length on what is wrong instead.
+    With or without the flag the refusal is the orphan one: asking for a flag that cannot
+    help would be a retry doomed before it is sent (#963). Neither publishes anything.
+
+    The project id stays out of the sentence: a UUID in prose is unreadable at a terminal
+    and in a dialog, and the caller already holds it.
     """
-    response = post_version(client, labeled, a_class("lane"), allow_destructive=True)
-
-    assert labeled not in response.json()["message"]
-
-
-@pytest.mark.parametrize("allow_destructive", [True, False])
-def test_the_flag_never_gets_a_labeled_class_removed(
-    client: TestClient, labeled: str, allow_destructive: bool
-) -> None:
-    """Pinning the audit's Q2 finding as a contract rather than an observation.
-
-    With or without the flag the refusal is the orphan one: asking for a flag
-    that cannot help would be a retry doomed before it is sent (#963). Neither
-    publishes anything.
-    """
-    response = post_version(client, labeled, a_class("lane"), allow_destructive=allow_destructive)
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "SCHEMA_CHANGE_WOULD_ORPHAN"
+    for allow_destructive in (True, False):
+        response = post_version(
+            client, labeled, a_class("lane"), allow_destructive=allow_destructive
+        )
+        assert response.status_code == 409
+        body = response.json()
+        assert body["code"] == "SCHEMA_CHANGE_WOULD_ORPHAN"
+        assert body["detail"] == {
+            "blockers": [{"label_class": "sign", "annotations": 3, "assets": 2}]
+        }
+        assert labeled not in body["message"]
     assert client.get(f"/projects/{labeled}/schema").json()["version"] == 1
 
 
 # --- the preview says it first ------------------------------------------------
 
 
-def test_a_preview_writes_nothing(client: TestClient, project: str) -> None:
-    response = preview(client, project, SIGN)
-
-    assert response.status_code == 200
-    assert client.get(f"/projects/{project}/schema").json()["version"] == 1
-    assert client.get(f"/projects/{project}/schema/versions").json()["total"] == 1
-
-
-def test_a_preview_separates_needs_a_flag_from_no_flag_will_help(
+def test_a_preview_separates_needs_a_flag_from_no_flag_will_help_and_writes_nothing(
     client: TestClient, project: str
 ) -> None:
     """Destructive and publishable — the case `is_destructive` alone cannot name."""
-    body = preview(client, project, SIGN).json()
+    response = preview(client, project, SIGN)
 
+    assert response.status_code == 200
+    body = response.json()
     assert body["diff"]["is_destructive"] is True
     assert body["diff"]["destructive_classes"] == ["lane"]
     assert body["is_refused"] is False
     assert body["blockers"] == []
+    assert client.get(f"/projects/{project}/schema").json()["version"] == 1
+    assert client.get(f"/projects/{project}/schema/versions").json()["total"] == 1
 
 
-def test_a_preview_of_an_additive_change_is_refused_by_nothing(
+def test_an_additive_change_is_refused_by_nothing_and_blocks_on_nothing(
     client: TestClient, labeled: str
 ) -> None:
-    body = preview(client, labeled, SIGN, a_class("lane"), a_class("pole")).json()
+    proposed = (SIGN, a_class("lane"), a_class("pole"))
+    body = preview(client, labeled, *proposed).json()
 
     assert body["diff"]["is_destructive"] is False
     assert body["is_refused"] is False
     assert body["blockers"] == []
+    assert blocking_assets(client, labeled, *proposed).json() == {"items": [], "total": 0}
 
 
 def test_a_preview_and_the_refusal_report_the_same_blockers(
@@ -202,11 +185,11 @@ def test_a_preview_and_the_refusal_report_the_same_blockers(
     assert previewed["blockers"] == refused["detail"]["blockers"]
 
 
-def test_a_preview_of_an_unknown_project_is_404(client: TestClient) -> None:
-    response = preview(client, "0f4f0f8e-0000-4000-8000-000000000000", a_class("sign"))
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
+def test_a_preview_or_a_listing_for_an_unknown_project_is_404(client: TestClient) -> None:
+    for asked in (preview, blocking_assets):
+        response = asked(client, "0f4f0f8e-0000-4000-8000-000000000000", a_class("sign"))
+        assert response.status_code == 404
+        assert response.json()["code"] == "PROJECT_NOT_FOUND"
 
 
 # --- the listing behind the counts --------------------------------------------
@@ -242,12 +225,17 @@ def test_the_listing_and_the_preview_count_the_same_frames(
     )
 
 
-def test_a_blocking_frame_names_the_batches_holding_it(client: TestClient, labeled: str) -> None:
+def test_a_blocking_frame_names_the_batches_holding_it_and_never_its_path(
+    client: TestClient, labeled: str
+) -> None:
     """Keyed by asset rather than by position: which row lands where is not the claim.
 
     The listing *does* promise an order - insertion order, which the route states -
     so asserting through position here would make this a second, weaker test of that
     promise instead of a test of what a row carries.
+
+    `AssetOut` withholds `uri`, and a listing is how that has leaked before — so the whole
+    item is searched: a `uri` hung on `BlockingAssetOut` would be the same leak one level up.
     """
     batch_id = client.get(f"/projects/{labeled}/batches").json()["items"][0]["id"]
     doubled, single = asset_ids(client, batch_id)
@@ -261,35 +249,8 @@ def test_a_blocking_frame_names_the_batches_holding_it(client: TestClient, label
     # Two here and one there is what tells those three numbers apart.
     assert by_asset[doubled]["annotations"] == 2
     assert by_asset[single]["annotations"] == 1
+    assert "uri" not in str(listed["items"])
 
-
-def test_a_blocking_frame_does_not_publish_its_path(client: TestClient, labeled: str) -> None:
-    """`AssetOut` withholds `uri`, and a listing is how that has leaked before.
-
-    The whole item, not only its `asset`: a `uri` hung on `BlockingAssetOut`
-    itself would be the same leak one level up.
-    """
-    listed = blocking_assets(client, labeled, a_class("lane")).json()
-
-    assert "uri" not in str(listed["items"][0])
-
-
-def test_an_additive_change_blocks_on_nothing(client: TestClient, labeled: str) -> None:
-    listed = blocking_assets(client, labeled, SIGN, a_class("lane"), a_class("pole")).json()
-
-    assert listed == {"items": [], "total": 0}
-
-
-def test_the_listing_windows_without_moving_its_total(client: TestClient, labeled: str) -> None:
-    """`total` is what matched, never the page."""
-    listed = blocking_assets(client, labeled, a_class("lane"), limit=1, offset=0).json()
-
-    assert len(listed["items"]) == 1
-    assert listed["total"] == 2
-
-
-def test_a_listing_for_an_unknown_project_is_404(client: TestClient) -> None:
-    response = blocking_assets(client, "0f4f0f8e-0000-4000-8000-000000000000", a_class("sign"))
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
+    # `total` is what matched, never the page.
+    window = blocking_assets(client, labeled, a_class("lane"), limit=1, offset=0).json()
+    assert (len(window["items"]), window["total"]) == (1, 2)

@@ -45,20 +45,31 @@ def _cut(*counts: CountedRange, metadata: VideoMetadata = METADATA) -> VideoProv
 # --- the request ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("count", [0, -1, 2.5, 2.0, True, "3"])
-def test_a_count_is_a_positive_integer(count: object) -> None:
-    with pytest.raises(ValidationError):
-        CountedRange(count=count)  # type: ignore[arg-type]
+def test_a_count_is_a_positive_integer() -> None:
+    for count in (
+        0,
+        -1,
+        2.5,
+        2.0,
+        True,
+        "3",
+    ):
+        with pytest.raises(ValidationError):
+            CountedRange(count=count)  # type: ignore[arg-type]
+            pytest.fail(f"{count!r} was accepted")
 
 
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [(2.0, 1.0), (1.0, 1.0), (-1.0, 2.0), (float("nan"), 2.0), (0.0, float("inf"))],
-    ids=["reversed", "empty", "negative", "nan", "infinite"],
-)
-def test_a_counted_range_has_finite_ordered_bounds(start: float, end: float) -> None:
-    with pytest.raises(ValidationError):
-        _c(start, end, 3)
+def test_a_counted_range_has_finite_ordered_bounds() -> None:
+    for start, end in (
+        (2.0, 1.0),
+        (1.0, 1.0),
+        (-1.0, 2.0),
+        (float("nan"), 2.0),
+        (0.0, float("inf")),
+    ):
+        with pytest.raises(ValidationError):
+            _c(start, end, 3)
+            pytest.fail(f"{(start, end)!r} was accepted")
 
 
 def test_ranges_are_stored_in_time_order_with_their_own_counts() -> None:
@@ -79,14 +90,15 @@ def test_overlapping_counted_ranges_are_refused_never_merged() -> None:
         counted_selection([_c(0, 20, 4), _c(19.5, 30, 2)], duration_seconds=47.68)
 
 
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [(47.68, None), (50.0, 60.0), (40.0, 48.0)],
-    ids=["starts-at-the-end", "starts-past-the-end", "ends-past-the-end"],
-)
-def test_a_range_outside_the_clip_is_refused_never_clamped(start: float, end: float | None) -> None:
-    with pytest.raises(ValueError, match="clip's end"):
-        counted_selection([_c(start, end, 2)], duration_seconds=47.68)
+def test_a_range_outside_the_clip_is_refused_never_clamped() -> None:
+    for start, end in (
+        (47.68, None),
+        (50.0, 60.0),
+        (40.0, 48.0),
+    ):
+        with pytest.raises(ValueError, match="clip's end"):
+            counted_selection([_c(start, end, 2)], duration_seconds=47.68)
+            pytest.fail(f"{(start, end)!r} was accepted")
 
 
 def test_the_whole_clip_has_one_spelling() -> None:
@@ -170,9 +182,8 @@ def test_a_rate_and_counts_are_mutually_exclusive() -> None:
         VideoProvenance(metadata=METADATA, extraction_fps=None)
 
 
-@pytest.mark.parametrize(
-    ("ranges", "counts"),
-    [
+def test_a_counted_cut_is_only_stored_in_its_one_spelling() -> None:
+    for ranges, counts in (
         (
             (
                 TimeRange(start_seconds=30, end_seconds=40),
@@ -182,14 +193,12 @@ def test_a_rate_and_counts_are_mutually_exclusive() -> None:
         ),
         ((TimeRange(start_seconds=0, end_seconds=47.68),), (5,)),
         ((TimeRange(start_seconds=0, end_seconds=20),), (5, 6)),
-    ],
-    ids=["unsorted", "whole-clip-as-a-range", "count-per-range-mismatch"],
-)
-def test_a_counted_cut_is_only_stored_in_its_one_spelling(
-    ranges: tuple[TimeRange, ...], counts: tuple[int, ...]
-) -> None:
-    with pytest.raises(ValidationError):
-        VideoProvenance(metadata=METADATA, extraction_fps=None, ranges=ranges, sample_counts=counts)
+    ):
+        with pytest.raises(ValidationError):
+            VideoProvenance(
+                metadata=METADATA, extraction_fps=None, ranges=ranges, sample_counts=counts
+            )
+            pytest.fail(f"{(ranges, counts)!r} was accepted")
 
 
 def test_a_counted_cut_round_trips_through_its_stored_blob() -> None:
@@ -220,19 +229,21 @@ def test_a_rate_cut_stores_the_blob_it_always_did() -> None:
     assert loaded.position_bounds() == ((0, 96),)
 
 
-@pytest.mark.parametrize("end", [None, 60.0], ids=["open-ended", "explicit-end"])
-def test_a_rate_range_starting_past_the_clip_is_refused_with_or_without_an_end(
-    end: float | None,
-) -> None:
-    sampling = video_sampling(
-        [
-            SampleRange(start_seconds=2.0, end_seconds=4.0),
-            SampleRange(start_seconds=50.0, end_seconds=end),
-        ],
-        extraction_fps=1.0,
-    )
-    with pytest.raises(ValueError, match="entirely outside the clip"):
-        sampling.time_ranges(duration_seconds=47.68)
+def test_a_rate_range_starting_past_the_clip_is_refused_with_or_without_an_end() -> None:
+    for end in (
+        None,
+        60.0,
+    ):
+        sampling = video_sampling(
+            [
+                SampleRange(start_seconds=2.0, end_seconds=4.0),
+                SampleRange(start_seconds=50.0, end_seconds=end),
+            ],
+            extraction_fps=1.0,
+        )
+        with pytest.raises(ValueError, match="entirely outside the clip"):
+            sampling.time_ranges(duration_seconds=47.68)
+            pytest.fail(f"{end!r} was accepted")
 
 
 def test_a_rate_range_ending_past_the_clip_is_closed_and_left_to_clamp() -> None:
@@ -252,9 +263,8 @@ def test_more_ranges_than_the_bound_are_refused_in_either_mode() -> None:
     assert len(counted_selection(counted[:-1], duration_seconds=47.68)[1]) == MAX_SAMPLE_RANGES
 
 
-@pytest.mark.parametrize(
-    ("bounds", "message"),
-    [
+def test_a_bound_every_surface_refuses_is_refused_by_the_kernel() -> None:
+    for bounds, message in (
         ({"extraction_fps": 0}, "extraction rate"),
         ({"extraction_fps": -2.0}, "extraction rate"),
         ({"extraction_fps": float("nan")}, "extraction rate"),
@@ -263,13 +273,10 @@ def test_more_ranges_than_the_bound_are_refused_in_either_mode() -> None:
         ({"start_seconds": -0.5}, "start time"),
         ({"end_seconds": 0}, "end time"),
         ({"end_seconds": -1}, "end time"),
-    ],
-)
-def test_a_bound_every_surface_refuses_is_refused_by_the_kernel(
-    bounds: dict[str, float], message: str
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        video_sampling(**bounds)  # type: ignore[arg-type]
+    ):
+        with pytest.raises(ValueError, match=message):
+            video_sampling(**bounds)  # type: ignore[arg-type]
+            pytest.fail(f"{(bounds, message)!r} was accepted")
 
 
 def test_a_position_is_found_in_its_range_and_nowhere_else() -> None:

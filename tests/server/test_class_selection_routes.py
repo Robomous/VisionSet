@@ -7,6 +7,7 @@ import json
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -107,32 +108,24 @@ def test_an_export_of_every_class_queues_the_payload_it_always_did(
     assert "class_selection" not in _payload(tmp_path, launched.json()["id"])
 
 
-@pytest.mark.parametrize(
-    "params",
-    [
+def test_a_selection_the_release_cannot_take_is_422_before_any_job_exists(
+    client: TestClient, release: str, tmp_path: Path
+) -> None:
+    refusals: list[dict[str, Any]] = [
         {"include_class": "sign", "exclude_class": "lane"},
         {"exclude_class": "no-such-class"},
         {"exclude_class": ["sign", "lane"]},
         {"include_class": " "},
-    ],
-    ids=["both", "not-frozen", "none-left", "blank"],
-)
-def test_a_selection_the_release_cannot_take_is_422_before_any_job_exists(
-    client: TestClient, release: str, tmp_path: Path, params: dict
-) -> None:
-    exported = client.post(f"/releases/{release}/export", params={"format": "coco", **params})
-    checked = client.get(
-        f"/releases/{release}/export-compatibility", params={"format": "coco", **params}
-    )
-    assessed = client.post(
-        f"/releases/{release}/recipe-assessment",
-        params={"format": "coco", **params},
-        json=LETTERBOX,
-    )
-
-    for response in (exported, checked, assessed):
-        assert response.status_code == 422, response.text
-        assert response.json()["code"] == "INVALID_CLASS_SELECTION"
+    ]
+    for selection in refusals:
+        params = {"format": "coco", **selection}
+        for response in (
+            client.post(f"/releases/{release}/export", params=params),
+            client.get(f"/releases/{release}/export-compatibility", params=params),
+            client.post(f"/releases/{release}/recipe-assessment", params=params, json=LETTERBOX),
+        ):
+            assert response.status_code == 422, response.text
+            assert response.json()["code"] == "INVALID_CLASS_SELECTION"
     assert _export_jobs(client) == []
     assert not (tmp_path / "ws" / "exports").exists()
 

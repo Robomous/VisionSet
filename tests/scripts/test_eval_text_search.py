@@ -138,7 +138,10 @@ class ColourEmbedder:
     def embed(self, request: Any) -> Iterator[EmbeddingResult]:
         for target in request.assets:
             body = self.read(target.content_hash)
-            shares = [colour_share(body, value) + 1e-3 for value in COLOURS.values()]
+            with Image.open(BytesIO(body)) as opened:
+                image = opened.convert("RGB")
+            pixels = {colour: count for count, colour in image.getcolors(65536) or ()}
+            shares = [pixels.get(value, 0) + 1.0 for value in COLOURS.values()]
             yield EmbeddingResult(target.asset_key, EmbeddingVector.of(shares))
 
 

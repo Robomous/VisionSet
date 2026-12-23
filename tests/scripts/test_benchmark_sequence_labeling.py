@@ -310,20 +310,21 @@ def _write(path: Path, value: Any) -> Path:
     return path
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["run", "--arms", "", *FLAGS],
-        ["run", "--arms", "detector,tracker", *FLAGS],
-        ["run", "--frames", "2"],
-        ["run", "--evaluation", "0"],
-        ["run", "--tolerance", "1.5", *FLAGS],
-        ["run", "--baseline", "missing.json", *FLAGS],
-    ],
-)
-def test_bad_run_input_exits_2(tmp_path: Path, argv: list[str]) -> None:
-    assert main([*argv, "--out", str(tmp_path / "r")]) == 2
-    assert not (tmp_path / "r.json").exists()
+def test_bad_run_input_exits_2(tmp_path: Path) -> None:
+    for case0, argv in enumerate(
+        [
+            ["run", "--arms", "", *FLAGS],
+            ["run", "--arms", "detector,tracker", *FLAGS],
+            ["run", "--frames", "2"],
+            ["run", "--evaluation", "0"],
+            ["run", "--tolerance", "1.5", *FLAGS],
+            ["run", "--baseline", "missing.json", *FLAGS],
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        assert main([*argv, "--out", str(case_dir / "r")]) == 2
+        assert not (case_dir / "r.json").exists()
 
 
 def test_bad_baselines_exit_2(tmp_path: Path) -> None:

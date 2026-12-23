@@ -21,7 +21,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
 from scripts.export_simplification_fixtures import OUTPUT_PATH, TOLERANCES, build_fixture
 
 from visionset.kernel.domain import DEFAULT_TOLERANCE, MAXIMUM_TOLERANCE, MINIMUM_TOLERANCE
@@ -86,8 +85,8 @@ def test_a_case_exists_that_cannot_be_a_polygon_at_all() -> None:
     assert refused, "no case is below what a polygon can be"
 
 
-@pytest.mark.parametrize("case", committed()["cases"], ids=lambda c: str(c["name"]))
-def test_a_contour_is_points_in_the_assets_own_pixels(case: dict[str, Any]) -> None:
-    for point in case["contour"]:
-        assert len(point) == 2
-        assert all(isinstance(value, (int, float)) for value in point)
+def test_a_contour_is_points_in_the_assets_own_pixels() -> None:
+    for case in committed()["cases"]:
+        for point in case["contour"]:
+            assert len(point) == 2
+            assert all(isinstance(value, (int, float)) for value in point)

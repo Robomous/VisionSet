@@ -50,7 +50,7 @@ def finished(client: TestClient, tmp_path: Path, runner: InlineDispatcher) -> tu
 # --- finding the dataset ------------------------------------------------------
 
 
-def test_a_project_has_exactly_one_dataset_and_it_is_reachable_from_the_project(
+def test_a_projects_one_dataset_starts_empty_and_is_addressable_on_its_own(
     client: TestClient,
 ) -> None:
     project_id = project_with_schema(client)
@@ -61,103 +61,82 @@ def test_a_project_has_exactly_one_dataset_and_it_is_reachable_from_the_project(
     body = response.json()
     assert body["project_id"] == project_id
     assert body["name"]
-
-
-def test_the_dataset_is_also_addressable_on_its_own(client: TestClient) -> None:
-    project_id = project_with_schema(client)
-    dataset_id = dataset_of(client, project_id)
-
+    dataset_id = body["id"]
     assert client.get(f"/datasets/{dataset_id}").json()["id"] == dataset_id
+    empty = {"items": [], "total": 0}
+    held = client.get(f"/datasets/{dataset_id}/assets")
+    assert held.status_code == 200
+    assert held.json() == empty
+    assert client.get(f"/datasets/{dataset_id}/changes").json() == empty
+    stats = client.get(f"/datasets/{dataset_id}/stats").json()
+    assert (stats["asset_count"], stats["annotation_count"], stats["classes"]) == (0, 0, [])
 
 
-def test_an_unknown_project_has_no_dataset(client: TestClient) -> None:
-    response = client.get(f"/projects/{uuid4()}/dataset")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        pytest.param("get", "/datasets/{id}", id="the-dataset"),
-        pytest.param("get", "/datasets/{id}/stats", id="its-stats"),
-        pytest.param("get", "/datasets/{id}/changes", id="its-log"),
-        pytest.param("delete", "/datasets/{id}/assets/{other}", id="removing-from-it"),
-    ],
-)
-def test_an_unknown_dataset_is_404_with_its_own_code(
-    client: TestClient, method: str, path: str
-) -> None:
-    """Every route that takes a dataset id refuses with the dataset's own code.
-
-    The removal row is a ``delete`` rather than a ``get`` on purpose: a write that
-    answered 404 under some other code would be the same bug wearing a different
-    verb, and only a row that writes can see it.
-    """
-    url = path.format(id=uuid4(), other=uuid4())
-
-    response = getattr(client, method)(url)
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "DATASET_NOT_FOUND"
-
-
-def test_a_malformed_dataset_id_is_422_rather_than_404(client: TestClient) -> None:
-    """The convention: a path that is not a UUID never reaches a service."""
-    response = client.get("/datasets/not-a-uuid")
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
+def test_an_unknown_dataset_is_404_with_its_own_code(client: TestClient) -> None:
+    """Every route that takes a dataset id refuses with the dataset's own code,
+    the one that writes included."""
+    unknown = f"/datasets/{uuid4()}"
+    for method, path in (
+        ("get", unknown),
+        ("get", f"{unknown}/stats"),
+        ("get", f"{unknown}/changes"),
+        ("get", f"{unknown}/assets/{uuid4()}/annotations"),
+        ("delete", f"{unknown}/assets/{uuid4()}"),
+    ):
+        response = getattr(client, method)(path)
+        assert response.status_code == 404, path
+        assert response.json()["code"] == "DATASET_NOT_FOUND"
+    for path, code in (
+        (f"/projects/{uuid4()}/dataset", "PROJECT_NOT_FOUND"),
+        ("/datasets/not-a-uuid", "VALIDATION_ERROR"),
+    ):
+        response = client.get(path)
+        assert response.json()["code"] == code
+        assert response.status_code == (404 if code == "PROJECT_NOT_FOUND" else 422)
 
 
 # --- the one gate in ----------------------------------------------------------
 
 
-def test_a_completed_batch_promotes_its_labeled_assets(
+def test_a_completed_batch_promotes_its_labeled_assets_once(
     client: TestClient, finished: tuple[str, str]
 ) -> None:
+    """Idempotent, and the empty answer is how a caller sees that nothing happened."""
     project_id, batch_id = finished
+    dataset_id = dataset_of(client, project_id)
+    # Out is what the caller asked for, and it is: a 404 would make a retry look failed.
+    assert client.delete(f"/datasets/{dataset_id}/assets/{uuid4()}").status_code == 204
+    assert client.get(f"/datasets/{dataset_id}/changes").json()["total"] == 0
 
     response = client.post(f"/batches/{batch_id}/promote")
-
     assert response.status_code == 200
     assert response.json()["total"] == 3
-    dataset_id = dataset_of(client, project_id)
     assert client.get(f"/datasets/{dataset_id}/assets").json()["total"] == 3
 
+    again = client.post(f"/batches/{batch_id}/promote")
+    assert again.status_code == 200
+    assert again.json() == {"items": [], "total": 0}
+    assert client.get(f"/datasets/{dataset_id}/assets").json()["total"] == 3
+    (entry,) = client.get(f"/datasets/{dataset_id}/changes").json()["items"]
+    assert entry["operation"] == "promote"
+    assert entry["actor"] == "rest"
+    assert entry["subject_ids"][0] == batch_id
+    assert len(entry["subject_ids"]) == 4
+    assert entry["occurred_at"]
 
-def test_promoting_a_batch_that_is_not_complete_is_refused(
+
+def test_promoting_a_batch_that_is_unknown_or_not_complete_is_refused(
     client: TestClient, tmp_path: Path, runner: InlineDispatcher
 ) -> None:
     batch_id, _ = open_job(client, runner, tmp_path)
 
     response = client.post(f"/batches/{batch_id}/promote")
+    unknown = client.post(f"/batches/{uuid4()}/promote")
 
     assert response.status_code == 409
     assert response.json()["code"] == "BATCH_NOT_COMPLETE"
-
-
-def test_promoting_twice_adds_nothing_the_second_time(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """Idempotent, and the empty answer is how a caller sees that nothing happened."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-
-    again = client.post(f"/batches/{batch_id}/promote")
-
-    assert again.status_code == 200
-    assert again.json() == {"items": [], "total": 0}
-    dataset_id = dataset_of(client, project_id)
-    assert client.get(f"/datasets/{dataset_id}/assets").json()["total"] == 3
-
-
-def test_promoting_an_unknown_batch_is_404(client: TestClient) -> None:
-    response = client.post(f"/batches/{uuid4()}/promote")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "BATCH_NOT_FOUND"
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "BATCH_NOT_FOUND"
 
 
 def test_a_skipped_asset_stays_out_of_the_trunk(
@@ -180,105 +159,43 @@ def test_a_skipped_asset_stays_out_of_the_trunk(
 # --- what the trunk holds -----------------------------------------------------
 
 
-def test_an_empty_trunk_answers_with_an_envelope_and_not_a_404(client: TestClient) -> None:
-    dataset_id = dataset_of(client, project_with_schema(client))
-
-    response = client.get(f"/datasets/{dataset_id}/assets")
-
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
-
-
-def test_the_trunk_lists_its_assets_with_their_hashes(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    items = client.get(f"/datasets/{dataset_id}/assets").json()["items"]
-
-    assert len(items) == 3
-    assert all(len(asset["content_hash"]) == 64 for asset in items)
-    assert all(asset["thumbnail_hash"] is not None for asset in items)
-
-
 def test_the_trunk_listing_pages_and_total_stays_the_whole_collection(
     client: TestClient, finished: tuple[str, str]
 ) -> None:
     """`total` is the size of the trunk, never of the page — a client pages until
     it has seen `total` items, not until `total` moves."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    page = client.get(f"/datasets/{dataset_id}/assets", params={"limit": 2}).json()
-
-    assert page["total"] == 3
-    assert len(page["items"]) == 2
-
-
-def test_an_offset_past_the_end_of_the_trunk_is_an_empty_200(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    response = client.get(f"/datasets/{dataset_id}/assets", params={"offset": 99})
-
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 3}
-
-
-def test_paging_the_trunk_walks_it_without_repeating_or_dropping(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
+    target = f"/datasets/{promoted(client, finished)}/assets"
+    items = client.get(target).json()["items"]
+    assert len(items) == 3
+    assert all(len(asset["content_hash"]) == 64 for asset in items)
+    assert all(asset["thumbnail_hash"] is not None for asset in items)
+    assert {"id", "content_hash", "thumbnail_hash", "ingested_at"} <= set(items[0])
+    assert [(asset["annotation_count"], asset["label_classes"]) for asset in items] == [
+        (1, ["sign"])
+    ] * 3
 
     walked = []
-    for offset in (0, 1, 2):
-        page = client.get(
-            f"/datasets/{dataset_id}/assets", params={"limit": 1, "offset": offset}
-        ).json()
-        walked += [asset["id"] for asset in page["items"]]
+    for offset in (0, 2):
+        page = client.get(target, params={"limit": 2, "offset": offset}).json()
+        assert page["total"] == 3
+        walked.append([asset["id"] for asset in page["items"]])
+    assert [len(page) for page in walked] == [2, 1]
+    assert sum(walked, []) == [asset["id"] for asset in items]
 
-    everything = client.get(f"/datasets/{dataset_id}/assets").json()["items"]
-    assert walked == [asset["id"] for asset in everything]
-
-
-def test_a_zero_limit_is_refused_by_the_bound_rather_than_returning_nothing(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    project_id, _ = finished
-    dataset_id = dataset_of(client, project_id)
-
-    response = client.get(f"/datasets/{dataset_id}/assets", params={"limit": 0})
-
-    assert response.status_code == 422
+    past = client.get(target, params={"offset": 99})
+    assert past.status_code == 200
+    assert past.json() == {"items": [], "total": 3}
+    assert client.get(target, params={"limit": 0}).status_code == 422
 
 
 # --- the counts ---------------------------------------------------------------
 
 
-def test_stats_of_an_empty_trunk_are_zeros_rather_than_a_404(client: TestClient) -> None:
-    dataset_id = dataset_of(client, project_with_schema(client))
-
-    body = client.get(f"/datasets/{dataset_id}/stats").json()
-
-    assert body["asset_count"] == 0
-    assert body["annotation_count"] == 0
-    assert body["classes"] == []
-
-
-def test_stats_count_assets_labels_and_classes(
+def test_stats_count_assets_labels_and_only_the_classes_in_use(
     client: TestClient, finished: tuple[str, str]
 ) -> None:
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
+    """`lane` exists in the schema throughout; which classes exist is the schema's answer."""
+    dataset_id = promoted(client, finished)
 
     body = client.get(f"/datasets/{dataset_id}/stats").json()
 
@@ -287,49 +204,6 @@ def test_stats_count_assets_labels_and_classes(
     assert body["annotated_asset_count"] == 3
     assert body["annotation_count"] == 3
     assert body["classes"] == [{"label_class": "sign", "annotations": 3, "assets": 3}]
-
-
-def test_the_class_counts_are_a_list_of_rows_rather_than_an_open_object(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """A `Record<string, number>` would tell a generated client nothing about its keys."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    classes = client.get(f"/datasets/{dataset_id}/stats").json()["classes"]
-
-    assert isinstance(classes, list)
-    assert set(classes[0]) == {"label_class", "annotations", "assets"}
-
-
-def test_a_class_the_schema_declares_but_nobody_used_is_absent(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """`lane` exists in the schema throughout; which classes exist is the schema's answer."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    classes = client.get(f"/datasets/{dataset_id}/stats").json()["classes"]
-
-    assert [row["label_class"] for row in classes] == ["sign"]
-
-
-def test_each_member_says_how_many_labels_it_carries_and_of_which_classes(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """The fields a tile renders on first sight, without a second request per frame."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    items = client.get(f"/datasets/{dataset_id}/assets").json()["items"]
-
-    assert [(asset["annotation_count"], asset["label_classes"]) for asset in items] == [
-        (1, ["sign"])
-    ] * 3
-    assert {"id", "content_hash", "thumbnail_hash", "ingested_at"} <= set(items[0])
 
 
 def test_a_member_without_labels_counts_zero_of_no_class(
@@ -354,14 +228,12 @@ def test_a_member_without_labels_counts_zero_of_no_class(
 # --- one member's labels ------------------------------------------------------
 
 
-def test_a_members_annotations_are_readable_from_the_dataset(
+def test_a_members_annotations_are_readable_until_it_leaves_the_dataset(
     client: TestClient, finished: tuple[str, str]
 ) -> None:
-    """Without naming a job: the trunk member carries no `job_id`, and a label
-    outlives the work that produced it."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
+    """Without naming a job: the trunk member carries no `job_id`, and a label outlives
+    the work that produced it. A removed member is still an asset of the project."""
+    dataset_id = promoted(client, finished)
     asset_id = client.get(f"/datasets/{dataset_id}/assets").json()["items"][0]["id"]
 
     response = client.get(f"/datasets/{dataset_id}/assets/{asset_id}/annotations")
@@ -375,39 +247,22 @@ def test_a_members_annotations_are_readable_from_the_dataset(
     assert annotation["geometry"]["type"] == "bbox"
     assert annotation["provenance"] == "human"
 
-
-def test_the_annotations_of_an_asset_outside_the_trunk_are_404_with_their_own_code(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """A removed member is still an asset of the project; what it is not is in the dataset."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-    asset_id = client.get(f"/datasets/{dataset_id}/assets").json()["items"][0]["id"]
     client.delete(f"/datasets/{dataset_id}/assets/{asset_id}")
-
-    response = client.get(f"/datasets/{dataset_id}/assets/{asset_id}/annotations")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "ASSET_NOT_IN_DATASET"
-
-
-def test_the_annotations_of_an_unknown_dataset_are_404(client: TestClient) -> None:
-    response = client.get(f"/datasets/{uuid4()}/assets/{uuid4()}/annotations")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "DATASET_NOT_FOUND"
+    gone = client.get(f"/datasets/{dataset_id}/assets/{asset_id}/annotations")
+    assert gone.status_code == 404
+    assert gone.json()["code"] == "ASSET_NOT_IN_DATASET"
 
 
 # --- curating -----------------------------------------------------------------
 
 
-def test_removing_an_asset_takes_it_out_of_the_trunk(
+def test_removing_an_asset_takes_only_its_membership_until_it_is_promoted_again(
     client: TestClient, finished: tuple[str, str]
 ) -> None:
+    """Curation, which is why there is no `confirm` gate: the bytes and labels stay, and
+    the trunk keeps no memory of removals, so the batch is still the source of truth."""
     project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
+    dataset_id = promoted(client, finished)
     removed = client.get(f"/datasets/{dataset_id}/assets").json()["items"][0]["id"]
 
     response = client.delete(f"/datasets/{dataset_id}/assets/{removed}")
@@ -422,112 +277,17 @@ def test_removing_an_asset_takes_it_out_of_the_trunk(
         ("promote", "rest"),
         ("remove_asset", "rest"),
     ]
-
-
-def test_removing_an_asset_that_was_never_a_member_is_still_a_204(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """The caller asked for it to be out, and it is. A 404 would make a retry look failed."""
-    project_id, _ = finished
-    dataset_id = dataset_of(client, project_id)
-
-    assert client.delete(f"/datasets/{dataset_id}/assets/{uuid4()}").status_code == 204
-
-
-def test_removal_destroys_nothing_but_the_membership(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """Curation, which is why there is no `confirm` gate: the bytes and labels stay."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-    removed = client.get(f"/datasets/{dataset_id}/assets").json()["items"][0]["id"]
-
-    client.delete(f"/datasets/{dataset_id}/assets/{removed}")
-
-    still_there = client.get(f"/projects/{project_id}/assets/{removed}")
-    assert still_there.status_code == 200
+    assert entries[1]["subject_ids"] == [removed]
+    assert client.get(f"/projects/{project_id}/assets/{removed}").status_code == 200
     assert client.get(f"/projects/{project_id}/assets/{removed}/content").status_code == 200
 
-
-def test_re_promoting_puts_a_removed_asset_back(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """The trunk keeps no memory of removals, so the batch is still the source of truth."""
-    project_id, batch_id = finished
     client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-    removed = client.get(f"/datasets/{dataset_id}/assets").json()["items"][0]["id"]
-    client.delete(f"/datasets/{dataset_id}/assets/{removed}")
-
-    client.post(f"/batches/{batch_id}/promote")
-
     assert removed in {
         asset["id"] for asset in client.get(f"/datasets/{dataset_id}/assets").json()["items"]
     }
 
 
 # --- the log ------------------------------------------------------------------
-
-
-def test_a_fresh_dataset_has_an_empty_log(client: TestClient) -> None:
-    dataset_id = dataset_of(client, project_with_schema(client))
-
-    assert client.get(f"/datasets/{dataset_id}/changes").json() == {"items": [], "total": 0}
-
-
-def test_promoting_writes_one_entry_naming_the_batch_and_the_assets(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    (entry,) = client.get(f"/datasets/{dataset_id}/changes").json()["items"]
-
-    assert entry["operation"] == "promote"
-    assert entry["actor"] == "rest"
-    assert entry["subject_ids"][0] == batch_id
-    assert len(entry["subject_ids"]) == 4
-    assert entry["occurred_at"]
-
-
-def test_a_promote_that_changed_nothing_writes_no_entry(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    """Every line in the log is a change somebody can point at."""
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-
-    assert client.get(f"/datasets/{dataset_id}/changes").json()["total"] == 1
-
-
-def test_removing_an_asset_appends_its_own_entry(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    project_id, batch_id = finished
-    client.post(f"/batches/{batch_id}/promote")
-    dataset_id = dataset_of(client, project_id)
-    removed = client.get(f"/datasets/{dataset_id}/assets").json()["items"][0]["id"]
-    client.delete(f"/datasets/{dataset_id}/assets/{removed}")
-
-    entries = client.get(f"/datasets/{dataset_id}/changes").json()["items"]
-
-    assert [entry["operation"] for entry in entries] == ["promote", "remove_asset"]
-    assert entries[1]["subject_ids"] == [removed]
-
-
-def test_a_removal_that_changed_nothing_writes_no_entry(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    project_id, _ = finished
-    dataset_id = dataset_of(client, project_id)
-
-    client.delete(f"/datasets/{dataset_id}/assets/{uuid4()}")
-
-    assert client.get(f"/datasets/{dataset_id}/changes").json()["total"] == 0
 
 
 # --- narrowing the trunk listing ---------------------------------------------
@@ -539,75 +299,35 @@ def promoted(client: TestClient, finished: tuple[str, str]) -> str:
     return dataset_of(client, project_id)
 
 
-def test_q_keeps_members_whose_file_name_contains_it_and_total_follows(
+def test_filters_narrow_the_listing_and_its_total_and_compose_with_paging(
     client: TestClient, finished: tuple[str, str]
 ) -> None:
-    dataset_id = promoted(client, finished)
+    target = f"/datasets/{promoted(client, finished)}/assets"
 
-    page = client.get(f"/datasets/{dataset_id}/assets", params={"q": "1.PNG"}).json()
-
-    assert page["total"] == 1
-    assert len(page["items"]) == 1
-
-
-def test_q_matching_nothing_is_an_empty_200(client: TestClient, finished: tuple[str, str]) -> None:
-    dataset_id = promoted(client, finished)
-
-    response = client.get(f"/datasets/{dataset_id}/assets", params={"q": "no-such-file"})
-
-    assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
-
-
-def test_label_class_keeps_members_carrying_any_class_named(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    dataset_id = promoted(client, finished)
-
-    hit = client.get(
-        f"/datasets/{dataset_id}/assets", params=[("label_class", "nope"), ("label_class", "sign")]
-    ).json()
-    miss = client.get(f"/datasets/{dataset_id}/assets", params={"label_class": "nope"}).json()
-
-    assert hit["total"] == 3
-    assert miss == {"items": [], "total": 0}
-
-
-def test_filters_compose_with_paging_and_total_counts_the_narrowed_set(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    dataset_id = promoted(client, finished)
-
-    page = client.get(
-        f"/datasets/{dataset_id}/assets", params={"label_class": "sign", "limit": 2, "offset": 2}
-    ).json()
-
-    assert page["total"] == 3
-    assert len(page["items"]) == 1
-
-
-def test_release_id_keeps_the_members_that_release_names(
-    client: TestClient, finished: tuple[str, str]
-) -> None:
-    dataset_id = promoted(client, finished)
-    release_id = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "v1"}).json()["id"]
-
-    page = client.get(f"/datasets/{dataset_id}/assets", params={"release_id": release_id}).json()
-
-    assert page["total"] == 3
+    named = client.get(target, params={"q": "1.PNG"}).json()
+    assert (named["total"], len(named["items"])) == (1, 1)
+    any_of = client.get(target, params=[("label_class", "nope"), ("label_class", "sign")]).json()
+    assert any_of["total"] == 3
+    paged = client.get(target, params={"label_class": "sign", "limit": 2, "offset": 2}).json()
+    assert (paged["total"], len(paged["items"])) == (3, 1)
+    for params in ({"q": "no-such-file"}, {"label_class": "nope"}):
+        missed = client.get(target, params=params)
+        assert missed.status_code == 200
+        assert missed.json() == {"items": [], "total": 0}
 
 
 def test_members_carry_class_counts_promotion_and_release_tags(
     client: TestClient, finished: tuple[str, str]
 ) -> None:
     dataset_id = promoted(client, finished)
-    before = client.get(f"/datasets/{dataset_id}/assets").json()["items"]
-    client.post(f"/datasets/{dataset_id}/releases", json={"tag": "v1"})
+    target = f"/datasets/{dataset_id}/assets"
+    before = client.get(target).json()["items"]
+    release = client.post(f"/datasets/{dataset_id}/releases", json={"tag": "v1"}).json()["id"]
     client.post(f"/datasets/{dataset_id}/releases", json={"tag": "v2"})
     log = client.get(f"/datasets/{dataset_id}/changes").json()["items"]
     (entry,) = [one for one in log if one["operation"] == "promote"]
 
-    after = client.get(f"/datasets/{dataset_id}/assets").json()["items"]
+    after = client.get(target).json()["items"]
 
     assert [one["release_tags"] for one in before] == [[], [], []]
     assert [one["release_tags"] for one in after] == [["v1", "v2"]] * 3
@@ -616,15 +336,10 @@ def test_members_carry_class_counts_promotion_and_release_tags(
     assert [one["class_counts"] for one in after] == [
         [{"label_class": "sign", "annotations": 1}]
     ] * 3
-
-
-def test_an_unknown_release_is_a_404(client: TestClient, finished: tuple[str, str]) -> None:
-    dataset_id = promoted(client, finished)
-
-    response = client.get(f"/datasets/{dataset_id}/assets", params={"release_id": str(uuid4())})
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "RELEASE_NOT_FOUND"
+    assert client.get(target, params={"release_id": release}).json()["total"] == 3
+    unknown = client.get(target, params={"release_id": str(uuid4())})
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "RELEASE_NOT_FOUND"
 
 
 def test_another_datasets_release_is_a_404(

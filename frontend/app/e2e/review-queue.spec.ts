@@ -1,7 +1,6 @@
 /**
- * The classification review queue, in a real browser: the next-to-review
- * keys on the save-first path, the gallery's class and provenance filters,
- * per-tag accept and reject, and a frame where the model predicted nothing.
+ * The classification review queue's gallery at tablet width, which needs a browser's
+ * layout. The keys, filters and per-tag review are `ui-core`'s `reviewNavigation.test.tsx`.
  *
  * `_wireApiStub.ts` serves the editor; this spec layers the job's frames on top —
  * a tag-only schema, four frames with the summary fields the wire now carries,
@@ -144,78 +143,6 @@ async function pressOnCanvas(page: Page, key: string): Promise<void> {
   await page.getByTestId("annotator-root").focus();
   await page.keyboard.press(key);
 }
-
-function progressWrites(sent: Request[]): Request[] {
-  return sent.filter((one) => one.method() === "PUT" && new URL(one.url()).pathname.endsWith("/progress"));
-}
-
-test("U walks the frames still needing review, L finds a low score, and the gallery filters narrow both", async ({ page }) => {
-  const sent: Request[] = [];
-  await openReviewJob(page, sent);
-  const position = page.getByTestId("asset-position");
-
-  await pressOnCanvas(page, "u");
-  await expect(position).toHaveText("Frame 3 of 4");
-  await pressOnCanvas(page, "u");
-  await expect(position).toHaveText("Frame 4 of 4");
-  await pressOnCanvas(page, "u");
-  await expect(position).toHaveText("Frame 1 of 4");
-
-  // Frame 1 is the only one under 0.50, so there is nowhere else to go: a sentence, no move.
-  await pressOnCanvas(page, "l");
-  await expect(page.getByTestId("review-nav-none")).toHaveText("No other frame has a model score below 0.50 in this job.");
-  await expect(position).toHaveText("Frame 1 of 4");
-
-  await pressOnCanvas(page, "g");
-  const gallery = page.getByTestId("frame-gallery");
-  await expect(gallery.getByTestId("review-count-need")).toHaveText("3 need review");
-  await gallery.getByTestId("frame-filter-threshold").fill("0.9");
-  await expect(gallery.getByTestId("review-count-low")).toHaveText("2 low score");
-  await gallery.getByTestId("review-next-low-score").click();
-  await expect(position).toHaveText("Frame 3 of 4");
-
-  await pressOnCanvas(page, "g");
-  await gallery.getByTestId("frame-filter-class").selectOption("dog");
-  await gallery.getByTestId("frame-filter-provenance").selectOption("model");
-  await expect(gallery.locator("[data-frame]")).toHaveCount(1);
-  await expect(gallery.getByTestId("frame-filter-chips")).toContainText("Class: dog");
-  await expect(gallery.getByTestId("frame-asset-3")).toContainText("Model-labeled, not yet reviewed");
-  // The filter outlives the frame: U now has nowhere else to go inside it.
-  await page.keyboard.press("Escape");
-  await pressOnCanvas(page, "u");
-  await expect(page.getByTestId("review-nav-none")).toHaveText("No other frame needs review within the gallery's filters.");
-  await expect(position).toHaveText("Frame 3 of 4");
-  expect(progressWrites(sent)).toEqual([]);
-});
-
-test("rejecting a model tag keeps the person's, and an empty prediction never settles the frame", async ({ page }) => {
-  const sent: Request[] = [];
-  await openReviewJob(page, sent);
-
-  await page.getByTestId("frame-tags").click();
-  const popover = page.getByTestId("tags-popover");
-  await expect(popover.getByTestId("tag-score-cat")).toHaveText("score 0.31");
-  await expect(popover.getByTestId("tag-review-indoor")).toContainText("Person");
-
-  await popover.getByTestId("tag-reject-cat").click();
-  await expect(popover.getByTestId("tag-review-cat")).toHaveCount(0);
-  await expect(page.getByTestId("frame-tags").getByTestId("frame-tag-chip-indoor")).toBeVisible();
-  await expect(page.getByTestId("frame-tags").getByTestId("frame-tag-chip-cat")).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
-  // Saved on the way out, and only the model's tag went.
-  await pressOnCanvas(page, "End");
-  await expect(page.getByTestId("asset-position")).toHaveText("Frame 4 of 4");
-  const deletes = sent.filter((one) => one.method() === "DELETE" && new URL(one.url()).pathname.endsWith("/annotations"));
-  expect(deletes.flatMap((one) => new URL(one.url()).searchParams.getAll("id"))).toEqual(["asset-1-cat"]);
-
-  await page.getByTestId("frame-tags").click();
-  await expect(page.getByTestId("tags-popover").getByTestId("tag-predicted-nothing")).toContainText("That is not a review");
-  await page.keyboard.press("Escape");
-  await pressOnCanvas(page, "g");
-  await expect(page.getByTestId("frame-gallery").getByTestId("frame-asset-4")).toContainText("Model predicted nothing");
-  expect(progressWrites(sent).filter((one) => new URL(one.url()).pathname.includes("asset-4"))).toEqual([]);
-});
 
 test("the gallery's review controls fit an 820px tablet without overflowing", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });

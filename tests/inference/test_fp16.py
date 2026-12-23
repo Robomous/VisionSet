@@ -202,16 +202,27 @@ def test_a_forward_that_raises_still_restores_grid_sample() -> None:
 # --- which precisions mean half ----------------------------------------------
 
 
-@pytest.mark.parametrize("spelling", ["fp16", "FP16", " float16 ", "half"])
-def test_the_spellings_a_person_might_write_all_mean_half(spelling: str) -> None:
+def test_the_spellings_a_person_might_write_all_mean_half() -> None:
     """`precision` is free text by design, and refusing `float16` from somebody
     who wrote what torch calls it would be a trap rather than a rule."""
-    assert wants_half(spelling)
+    for spelling in [
+        "fp16",
+        "FP16",
+        " float16 ",
+        "half",
+    ]:
+        assert wants_half(spelling)
 
 
-@pytest.mark.parametrize("spelling", [None, "fp32", "float32", "bf16", ""])
-def test_everything_else_is_full_precision(spelling: str | None) -> None:
-    assert not wants_half(spelling)
+def test_everything_else_is_full_precision() -> None:
+    for spelling in [
+        None,
+        "fp32",
+        "float32",
+        "bf16",
+        "",
+    ]:
+        assert not wants_half(spelling)
 
 
 # --- the reproduction, on real hardware ---------------------------------------

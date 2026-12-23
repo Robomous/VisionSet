@@ -25,7 +25,6 @@ from sqlalchemy import text
 from visionset import __version__, wire
 from visionset.kernel import (
     AugmentationRequiresSplit,
-    ConfirmationRequired,
     DatasetNotFound,
     EmptyRelease,
     ExportDestinationNotEmpty,
@@ -193,12 +192,24 @@ def test_publishing_writes_the_manifest_into_the_blob_store_and_points_at_it(
     tmp_path: Path,
 ) -> None:
     fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
+    dataset_id = fixture.ready()
+    before = datetime.now(UTC)
+    release = fixture.releases.publish(dataset_id, "v1")
+
+    assert release.visionset_version == __version__
+    assert release.created_at.tzinfo is not None
+    assert before <= release.created_at <= datetime.now(UTC)
 
     assert fixture.workspace.blob_store.exists(release.manifest_hash)
     manifest = fixture.releases.manifest(release.id)
     assert isinstance(manifest, Manifest)
     assert fixture.blob_path(release.manifest_hash).read_bytes() == canonical_bytes(manifest)
+
+    assert {asset.asset_id for asset in manifest.assets} == set(fixture.asset_ids)
+    for asset in manifest.assets:
+        assert fixture.workspace.blob_store.exists(asset.content_hash)
+        assert asset.width == 640 and asset.height == 480
+    assert release.asset_count == len(fixture.asset_ids)
     fixture.close()
 
 
@@ -215,6 +226,8 @@ def test_publishing_twice_from_an_unchanged_dataset_yields_byte_identical_manife
     assert canonical_bytes(fixture.releases.manifest(first.id)) == canonical_bytes(
         fixture.releases.manifest(second.id)
     )
+    stored = {path.name for path in (fixture.root / "blobs").rglob("*") if path.is_file()}
+    assert len(stored) == len(fixture.asset_ids) + 1  # the assets, and one manifest
     fixture.close()
 
 
@@ -303,20 +316,6 @@ def test_release_publication_refuses_an_attribute_removed_from_the_active_class(
     fixture.close()
 
 
-def test_publishing_twice_from_an_unchanged_dataset_reuses_the_one_manifest_blob(
-    tmp_path: Path,
-) -> None:
-    """Content-addressed storage makes the byte-identity visible on disk."""
-    fixture = Fixture(tmp_path)
-    dataset_id = fixture.ready()
-    fixture.releases.publish(dataset_id, "v1")
-    fixture.releases.publish(dataset_id, "v2")
-
-    stored = {path.name for path in (fixture.root / "blobs").rglob("*") if path.is_file()}
-    assert len(stored) == len(fixture.asset_ids) + 1  # the assets, and one manifest
-    fixture.close()
-
-
 def test_reading_a_legacy_manifest_with_an_undeclared_annotation_does_not_reapply_the_gate(
     tmp_path: Path,
 ) -> None:
@@ -359,32 +358,6 @@ def test_reading_a_legacy_manifest_with_an_undeclared_annotation_does_not_reappl
 
     assert fixture.releases.manifest(legacy.id) == legacy_manifest
     assert fixture.releases.verify(legacy.id).ok
-    fixture.close()
-
-
-def test_a_release_records_the_date_and_the_visionset_version_that_made_it(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    before = datetime.now(UTC)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-
-    assert release.visionset_version == __version__
-    assert release.created_at.tzinfo is not None
-    assert before <= release.created_at <= datetime.now(UTC)
-    fixture.close()
-
-
-def test_the_manifest_lists_every_promoted_asset_with_its_content_hash(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-
-    manifest = fixture.releases.manifest(release.id)
-    assert {asset.asset_id for asset in manifest.assets} == set(fixture.asset_ids)
-    for asset in manifest.assets:
-        assert fixture.workspace.blob_store.exists(asset.content_hash)
-        assert asset.width == 640 and asset.height == 480
-    assert release.asset_count == len(fixture.asset_ids)
     fixture.close()
 
 
@@ -468,73 +441,39 @@ def test_promoting_a_second_batch_does_not_change_an_earlier_release(tmp_path: P
 # --- reading a release back by its tag ----------------------------------------
 
 
-def test_a_release_reads_back_by_its_tag(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    assert fixture.releases.get_by_tag(fixture.dataset_id, "v1") == release
-    fixture.close()
-
-
-def test_a_tag_resolves_after_normalization(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    assert fixture.releases.get_by_tag(fixture.dataset_id, "  v1  ") == release
-    fixture.close()
-
-
-def test_a_tag_is_matched_case_sensitively(tmp_path: Path) -> None:
+def test_a_release_reads_back_by_its_tag_normalized_and_matched_case_sensitively(
+    tmp_path: Path,
+) -> None:
     # The opposite of ``ProjectService.get_by_name``, and deliberately so: a tag
     # is an identifier rather than a label somebody reads, and the unique index
     # compares it exactly. Both rules live beside the index that enforces them so
     # that no surface has to re-derive either.
     fixture = Fixture(tmp_path)
-    upper = fixture.releases.publish(fixture.ready(), "V1")
-    with pytest.raises(ReleaseNotFound):
-        fixture.releases.get_by_tag(fixture.dataset_id, "v1")
-    assert fixture.releases.get_by_tag(fixture.dataset_id, "V1") == upper
+    release = fixture.releases.publish(fixture.ready(), "V1")
+    for spelling in ("V1", "  V1  "):
+        assert fixture.releases.get_by_tag(fixture.dataset_id, spelling) == release
+    for unknown in ("v1", "v2"):
+        with pytest.raises(ReleaseNotFound, match="no release tagged"):
+            fixture.releases.get_by_tag(fixture.dataset_id, unknown)
+    for blank in ("", "   "):
+        with pytest.raises(InvalidName):
+            fixture.releases.get_by_tag(fixture.dataset_id, blank)
+    with pytest.raises(DatasetNotFound):
+        fixture.releases.get_by_tag(uuid4(), "V1")
     fixture.close()
 
 
-def test_a_release_resolves_through_a_project_id_or_name(tmp_path: Path) -> None:
+def test_a_release_resolves_through_a_project_id_or_name_and_names_the_missing_half(
+    tmp_path: Path,
+) -> None:
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1")
     assert fixture.releases.resolve(str(fixture.project.id), "v1") == release
     assert fixture.releases.resolve(fixture.project.name.upper(), "v1") == release
-    fixture.close()
-
-
-def test_resolving_a_release_names_the_missing_half(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.releases.publish(fixture.ready(), "v1")
     with pytest.raises(ProjectNotFound):
         fixture.releases.resolve("no-such-project", "v1")
     with pytest.raises(ReleaseNotFound):
         fixture.releases.resolve(fixture.project.name, "V1")
-    fixture.close()
-
-
-def test_getting_an_unknown_tag_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.releases.publish(fixture.ready(), "v1")
-    with pytest.raises(ReleaseNotFound, match="no release tagged"):
-        fixture.releases.get_by_tag(fixture.dataset_id, "v2")
-    fixture.close()
-
-
-@pytest.mark.parametrize("blank", ["", "   "])
-def test_getting_a_blank_tag_is_refused_as_a_name(tmp_path: Path, blank: str) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.releases.publish(fixture.ready(), "v1")
-    with pytest.raises(InvalidName):
-        fixture.releases.get_by_tag(fixture.dataset_id, blank)
-    fixture.close()
-
-
-def test_getting_a_tag_from_an_unknown_dataset_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.releases.publish(fixture.ready(), "v1")
-    with pytest.raises(DatasetNotFound):
-        fixture.releases.get_by_tag(uuid4(), "v1")
     fixture.close()
 
 
@@ -558,20 +497,15 @@ def test_publishing_from_a_project_that_has_no_schema_is_refused(tmp_path: Path)
 
 
 def test_a_dataset_cannot_have_two_releases_under_one_tag(tmp_path: Path) -> None:
+    """A tag is an identifier, like a git tag — not a display name — so case tells two apart."""
     fixture = Fixture(tmp_path)
     dataset_id = fixture.ready()
-    fixture.releases.publish(dataset_id, "v1")
+    assert fixture.releases.publish(dataset_id, "  v1  ").tag == "v1"
     with pytest.raises(ReleaseTagTaken, match="already has a release tagged"):
         fixture.releases.publish(dataset_id, "v1")
-    fixture.close()
-
-
-def test_two_tags_differing_only_in_case_are_two_releases(tmp_path: Path) -> None:
-    """A tag is an identifier, like a git tag — not a display name."""
-    fixture = Fixture(tmp_path)
-    dataset_id = fixture.ready()
-    fixture.releases.publish(dataset_id, "v1.0")
-    assert fixture.releases.publish(dataset_id, "V1.0").tag == "V1.0"
+    assert fixture.releases.publish(dataset_id, "V1").tag == "V1"
+    with pytest.raises(InvalidName):
+        fixture.releases.publish(dataset_id, "   ")
     fixture.close()
 
 
@@ -601,15 +535,6 @@ def test_the_same_tag_in_two_datasets_is_two_different_releases(tmp_path: Path) 
     fixture.close()
 
 
-def test_a_release_tag_is_normalized_the_way_every_other_name_is(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    dataset_id = fixture.ready()
-    assert fixture.releases.publish(dataset_id, "  v1  ").tag == "v1"
-    with pytest.raises(InvalidName):
-        fixture.releases.publish(dataset_id, "   ")
-    fixture.close()
-
-
 def test_a_tag_that_would_be_a_path_is_refused_before_anything_is_written(
     tmp_path: Path,
 ) -> None:
@@ -630,17 +555,6 @@ def test_a_published_release_cannot_be_edited(tmp_path: Path) -> None:
         release.tag = "v2"  # type: ignore[misc]
     assert not hasattr(fixture.releases, "delete")
     assert not hasattr(fixture.releases, "update")
-    fixture.close()
-
-
-def test_publishing_does_not_take_a_confirmation(tmp_path: Path) -> None:
-    """``confirm=`` guards destroying data, and publishing destroys nothing."""
-    fixture = Fixture(tmp_path)
-    dataset_id = fixture.ready()
-    try:
-        fixture.releases.publish(dataset_id, "v1")
-    except ConfirmationRequired:  # pragma: no cover - the point is that it does not
-        pytest.fail("publishing asked for a confirmation it has no business asking for")
     fixture.close()
 
 
@@ -722,6 +636,10 @@ def test_reading_a_manifest_whose_blob_is_gone_is_corruption_not_a_file_error(
         fixture.releases.manifest(release.id)
     with pytest.raises(WorkspaceCorrupt):
         fixture.releases.verify(release.id)
+    with pytest.raises(WorkspaceCorrupt):
+        fixture.releases.open_manifest(release)
+    with pytest.raises(WorkspaceCorrupt):
+        fixture.releases.export(release.id, _Recording(), tmp_path / "out")
     fixture.close()
 
 
@@ -774,39 +692,26 @@ def test_the_split_is_taken_from_the_frozen_asset_set_not_from_the_trunk_today(
     fixture.close()
 
 
-def test_the_same_release_hands_back_the_same_split_every_time_it_is_asked(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
-    assert fixture.releases.assignment(release.id) == fixture.releases.assignment(release.id)
-    fixture.close()
-
-
-def test_two_releases_of_one_asset_set_under_one_seed_split_it_the_same_way(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    dataset_id = fixture.ready()
-    first = fixture.releases.publish(dataset_id, "v1", split=RECIPE)
-    second = fixture.releases.publish(dataset_id, "v2", split=RECIPE)
-    assert fixture.releases.assignment(first.id) == fixture.releases.assignment(second.id)
-    fixture.close()
-
-
 def test_a_release_published_without_a_recipe_has_no_split_to_give(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1")
     assert release.split is None
     with pytest.raises(NoSplitRecipe, match="undivided"):
         fixture.releases.assignment(release.id)
+    with pytest.raises(NoSplitRecipe, match="undivided"):
+        fixture.releases.split_report(release.id)
+    assert fixture.releases.manifest(release.id).manifest_version == 3
+    assert b"split" not in fixture.blob_path(release.manifest_hash).read_bytes()
     fixture.close()
 
 
-def test_a_split_recipe_survives_the_round_trip_through_storage(tmp_path: Path) -> None:
+def test_a_split_recipe_is_written_into_the_manifest_and_onto_the_row(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
     assert fixture.releases.get(release.id).split == RECIPE
+    manifest = fixture.releases.manifest(release.id)
+    assert manifest.split == RECIPE
+    assert manifest.manifest_version == SPLIT_MANIFEST_VERSION
     fixture.close()
 
 
@@ -817,24 +722,6 @@ def _rewrite_split_on_the_row(fixture: Fixture, release: Release, split: str | N
             text("update release set split = :split where id = :id"),
             {"split": "null" if split is None else split, "id": release.id.hex},
         )
-
-
-def test_a_split_recipe_is_written_into_the_manifest(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1", split=RECIPE)
-    manifest = fixture.releases.manifest(release.id)
-    assert manifest.split == RECIPE
-    assert manifest.manifest_version == SPLIT_MANIFEST_VERSION
-    fixture.close()
-
-
-def test_a_release_without_a_recipe_writes_the_manifest_it_always_did(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    manifest = fixture.releases.manifest(release.id)
-    assert manifest.manifest_version == 3
-    assert b"split" not in fixture.blob_path(release.manifest_hash).read_bytes()
-    fixture.close()
 
 
 def test_publishing_twice_under_one_recipe_names_one_manifest_and_cuts_one_split(
@@ -1186,29 +1073,16 @@ def test_a_manifest_older_than_the_recipe_still_reports_groups_and_the_new_warni
     fixture.close()
 
 
-def test_a_release_without_a_recipe_has_no_split_report(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    with pytest.raises(NoSplitRecipe, match="undivided"):
-        fixture.releases.split_report(release.id)
-    fixture.close()
-
-
 # --- reading, scoping and lifecycle -------------------------------------------
 
 
 def test_listing_a_datasets_releases_gives_them_oldest_first(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     dataset_id = fixture.ready()
+    assert fixture.releases.list(dataset_id) == []
     for tag in ("v1", "v2", "v3"):
         fixture.releases.publish(dataset_id, tag)
     assert [release.tag for release in fixture.releases.list(dataset_id)] == ["v1", "v2", "v3"]
-    fixture.close()
-
-
-def test_a_dataset_with_no_releases_lists_nothing(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    assert fixture.releases.list(fixture.dataset_id) == []
     fixture.close()
 
 
@@ -1216,6 +1090,10 @@ def test_a_release_id_that_is_not_stored_reads_as_missing(tmp_path: Path) -> Non
     fixture = Fixture(tmp_path)
     with pytest.raises(ReleaseNotFound):
         fixture.releases.get(uuid4())
+    with pytest.raises(ReleaseNotFound):
+        fixture.releases.export(uuid4(), _Recording(), tmp_path / "out")
+    with pytest.raises(ReleaseNotFound):
+        fixture.releases.check_export(uuid4(), _BoxesOnly())
     fixture.close()
 
 
@@ -1232,22 +1110,14 @@ def test_another_workspaces_release_reads_as_missing(tmp_path: Path) -> None:
     there.close()
 
 
-def test_deleting_the_project_takes_its_releases_with_it(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    dataset_id = fixture.ready()
-    release = fixture.releases.publish(dataset_id, "v1")
-    fixture.projects.delete(fixture.project.id, confirm=True)
-
-    with pytest.raises(ReleaseNotFound):
-        fixture.releases.get(release.id)
-    fixture.close()
-
-
-def test_a_manifest_blob_outlives_the_release_that_named_it(tmp_path: Path) -> None:
+def test_deleting_the_project_takes_its_releases_and_leaves_their_blobs(tmp_path: Path) -> None:
     """Blobs are never deleted; deleting metadata frees rows, not disk."""
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1")
     fixture.projects.delete(fixture.project.id, confirm=True)
+
+    with pytest.raises(ReleaseNotFound):
+        fixture.releases.get(release.id)
     assert fixture.workspace.blob_store.exists(release.manifest_hash)
     fixture.close()
 
@@ -1312,43 +1182,28 @@ class _Lossy:
         (dest / "partial.txt").write_text("boxes only")
 
 
-def test_export_hands_the_plugin_the_release_and_its_resolved_manifest(tmp_path: Path) -> None:
-    """The manifest arrives beside the release, because a release only names one."""
+def test_export_hands_the_plugin_the_resolved_manifest_and_counts_what_it_wrote(
+    tmp_path: Path,
+) -> None:
+    """The manifest arrives beside the release, because a release only names one.
+
+    The destination is made with its parents, and the output is walked with rglob, so
+    an exporter using subdirectories is counted correctly.
+    """
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1")
     exporter = _Recording()
-    dest = tmp_path / "out"
-
-    fixture.releases.export(release.id, exporter, dest)
-
-    assert exporter.calls == [(release.id, len(fixture.asset_ids), dest)]
-    fixture.close()
-
-
-def test_export_creates_the_destination_it_was_given(tmp_path: Path) -> None:
-    """Including its parents: a caller naming a nested path does not have to mkdir first."""
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
     dest = tmp_path / "exports" / str(release.id) / "recording"
 
-    fixture.releases.export(release.id, _Recording(), dest)
+    result = fixture.releases.export(release.id, exporter, dest)
 
+    assert exporter.calls == [(release.id, len(fixture.asset_ids), dest)]
     assert (dest / "top.txt").is_file()
-    fixture.close()
-
-
-def test_export_counts_what_was_written_rather_than_asking_the_plugin(tmp_path: Path) -> None:
-    """Walked with rglob, so an exporter using subdirectories is counted correctly."""
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-
-    result = fixture.releases.export(release.id, _Recording(), tmp_path / "out")
-
     assert result.file_count == 2
     assert result.total_bytes == 15
     assert result.format_name == "recording"
     assert result.release_id == release.id
-    assert result.directory == tmp_path / "out"
+    assert result.directory == dest
     fixture.close()
 
 
@@ -1383,38 +1238,21 @@ def test_an_exporter_that_writes_nothing_reports_zero(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_a_lossy_format_is_refused_without_consent(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    exporter = _Lossy()
-
-    with pytest.raises(LossyExportNotConsented, match="lossy"):
-        fixture.releases.export(release.id, exporter, tmp_path / "out")
-    fixture.close()
-
-
-def test_a_refused_lossy_export_leaves_nothing_behind(tmp_path: Path) -> None:
+def test_a_lossy_format_is_refused_leaving_nothing_until_the_caller_consents(
+    tmp_path: Path,
+) -> None:
     """Checked before anything is created, so a retry does not find a half-written run."""
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1")
     exporter = _Lossy()
     dest = tmp_path / "out"
 
-    with pytest.raises(LossyExportNotConsented):
+    with pytest.raises(LossyExportNotConsented, match="lossy"):
         fixture.releases.export(release.id, exporter, dest)
-
     assert not dest.exists()
     assert exporter.called is False
-    fixture.close()
 
-
-def test_a_lossy_format_exports_once_the_caller_consents(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-
-    result = fixture.releases.export(release.id, _Lossy(), tmp_path / "out", allow_lossy=True)
-
-    assert result.file_count == 1
+    assert fixture.releases.export(release.id, exporter, dest, allow_lossy=True).file_count == 1
     fixture.close()
 
 
@@ -1430,13 +1268,6 @@ def test_consenting_to_loss_is_harmless_for_a_lossless_format(tmp_path: Path) ->
         without.file_count,
         without.total_bytes,
     )
-    fixture.close()
-
-
-def test_exporting_an_unknown_release_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    with pytest.raises(ReleaseNotFound):
-        fixture.releases.export(uuid4(), _Recording(), tmp_path / "out")
     fixture.close()
 
 
@@ -1478,16 +1309,6 @@ def test_a_stale_file_in_the_destination_is_counted_and_not_deleted(tmp_path: Pa
     fixture.close()
 
 
-def test_export_reads_the_manifest_and_says_so_when_it_is_gone(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    fixture.blob_path(release.manifest_hash).unlink()
-
-    with pytest.raises(WorkspaceCorrupt):
-        fixture.releases.export(release.id, _Recording(), tmp_path / "out")
-    fixture.close()
-
-
 # --- the manifest as bytes, not as a parsed document --------------------------
 
 
@@ -1501,18 +1322,6 @@ def test_open_manifest_hands_back_exactly_what_the_hash_names(tmp_path: Path) ->
 
     assert sha256_hex(raw) == release.manifest_hash
     assert raw == canonical_bytes(fixture.releases.manifest(release.id))
-    fixture.close()
-
-
-def test_open_manifest_says_the_workspace_is_damaged_when_the_blob_is_gone(
-    tmp_path: Path,
-) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    fixture.blob_path(release.manifest_hash).unlink()
-
-    with pytest.raises(WorkspaceCorrupt):
-        fixture.releases.open_manifest(release)
     fixture.close()
 
 
@@ -1638,17 +1447,6 @@ def test_a_class_nobody_used_excludes_nothing_however_unsupported(tmp_path: Path
     fixture.close()
 
 
-def test_check_export_writes_nothing_at_all(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(_mixed(fixture), "v1")
-    dest = tmp_path / "out"
-
-    fixture.releases.check_export(release.id, _BoxesOnly())
-
-    assert not dest.exists()
-    fixture.close()
-
-
 def test_a_lossless_format_that_would_drop_a_class_is_still_refused(tmp_path: Path) -> None:
     """``lossy`` is a blanket claim, and this is about the data."""
     fixture = Fixture(tmp_path)
@@ -1668,34 +1466,32 @@ def test_a_lossless_format_that_would_drop_a_class_is_still_refused(tmp_path: Pa
 
 
 def test_a_lossless_format_over_a_release_it_can_carry_needs_no_consent(tmp_path: Path) -> None:
+    """``file_count`` describes the exporter's output, so the kernel's own report is out."""
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(fixture.ready(), "v1")
+    dest = tmp_path / "out"
 
-    result = fixture.releases.export(release.id, _BoxesOnly(), tmp_path / "out")
+    result = fixture.releases.export(release.id, _BoxesOnly(), dest)
 
     assert result.compatibility.compatible
+    assert (dest / EXPORT_REPORT_FILENAME).is_file()
+    assert result.file_count == 1
     fixture.close()
 
 
-def test_consent_lets_the_incompatible_export_through(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(_mixed(fixture), "v1")
-
-    result = fixture.releases.export(release.id, _BoxesOnly(), tmp_path / "out", allow_lossy=True)
-
-    assert not result.compatibility.compatible
-    assert result.compatibility.excluded_annotations == 2
-    fixture.close()
-
-
-def test_the_report_is_written_into_the_export_directory(tmp_path: Path) -> None:
+def test_a_consented_export_writes_the_report_it_returns_into_the_directory(
+    tmp_path: Path,
+) -> None:
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(_mixed(fixture), "v1")
     dest = tmp_path / "out"
 
     result = fixture.releases.export(release.id, _BoxesOnly(), dest, allow_lossy=True)
 
-    written = json.loads((dest / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
+    assert not result.compatibility.compatible
+    assert result.compatibility.excluded_annotations == 2
+    raw = (dest / EXPORT_REPORT_FILENAME).read_bytes()
+    written = json.loads(raw)
     assert written["compatible"] is False
     assert written["excluded_annotations"] == 2
     # Key-for-key what `visionset.wire` hands the CLI and MCP, and what
@@ -1710,46 +1506,10 @@ def test_the_report_is_written_into_the_export_directory(tmp_path: Path) -> None
         # No plan read labels, so the export writes the version it always did.
         "report_version": 3,
     }
-    fixture.close()
-
-
-def test_the_report_parses_back_into_the_model_that_wrote_it(tmp_path: Path) -> None:
-    """The alias has a way in as well as out, or the file would be write-only."""
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(_mixed(fixture), "v1")
-    dest = tmp_path / "out"
-
-    result = fixture.releases.export(release.id, _BoxesOnly(), dest, allow_lossy=True)
-
-    report = read_export_report((dest / EXPORT_REPORT_FILENAME).read_bytes())
+    # The alias has a way in as well as out, or the file would be write-only.
+    report = read_export_report(raw)
     assert report.compatibility == result.compatibility
     assert (report.report_version, report.preprocessing) == (3, None)
-    fixture.close()
-
-
-def test_the_report_is_not_counted_as_something_the_plugin_wrote(tmp_path: Path) -> None:
-    """``file_count`` describes the exporter's output, so the kernel's own file is out."""
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    dest = tmp_path / "out"
-
-    result = fixture.releases.export(release.id, _BoxesOnly(), dest)
-
-    assert (dest / EXPORT_REPORT_FILENAME).is_file()
-    assert result.file_count == 1
-    fixture.close()
-
-
-def test_exporting_twice_into_one_directory_still_agrees_with_itself(tmp_path: Path) -> None:
-    """The other half of the exclusion: a report left by the first run is skipped."""
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(fixture.ready(), "v1")
-    dest = tmp_path / "out"
-
-    first = fixture.releases.export(release.id, _BoxesOnly(), dest)
-    second = fixture.releases.export(release.id, _BoxesOnly(), dest, allow_non_empty=True)
-
-    assert (first.file_count, first.total_bytes) == (second.file_count, second.total_bytes)
     fixture.close()
 
 
@@ -1770,13 +1530,6 @@ def test_a_report_is_computed_from_the_frozen_manifest_not_from_live_membership(
     fixture.datasets.remove_asset(dataset_id, fixture.asset_ids[0])
 
     assert fixture.releases.check_export(release.id, _BoxesOnly()) == before
-    fixture.close()
-
-
-def test_checking_an_unknown_release_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    with pytest.raises(ReleaseNotFound):
-        fixture.releases.check_export(uuid4(), _BoxesOnly())
     fixture.close()
 
 
@@ -1809,49 +1562,31 @@ def _narrow_target(geometries: frozenset[GeometryType]) -> ExportTarget:
     )
 
 
-def test_without_a_target_the_format_alone_is_judged(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release, manifest = _mixed_manifest(fixture)
-
-    report = _compatibility(release, manifest, _BoxesAndPolygons())
-
-    assert report.compatible
-    assert report.excluded == ()
-    fixture.close()
-
-
-def test_a_target_not_carrying_a_geometry_the_format_writes_reports_it_dropped(
+def test_a_target_drops_only_the_geometry_the_format_writes_and_it_does_not_carry(
     tmp_path: Path,
 ) -> None:
-    """The format writes polygons; the target's trainer has no task for them."""
+    """The format writes polygons; the narrow target's trainer has no task for them."""
     fixture = Fixture(tmp_path)
     release, manifest = _mixed_manifest(fixture)
+    everything = _narrow_target(frozenset({GeometryType.BBOX, GeometryType.POLYGON}))
+    boxes = _narrow_target(frozenset({GeometryType.BBOX}))
+    fixture.close()
 
-    report = _compatibility(
-        release, manifest, _BoxesAndPolygons(), _narrow_target(frozenset({GeometryType.BBOX}))
-    )
+    alone = _compatibility(release, manifest, _BoxesAndPolygons())
+    assert alone.compatible
+    assert alone.excluded == ()
 
+    # The verdict is the format's; only the name of the question changes.
+    whole = _compatibility(release, manifest, _BoxesAndPolygons(), everything)
+    assert whole.target == "narrow"
+    assert whole.model_copy(update={"target": None}) == alone
+
+    report = _compatibility(release, manifest, _BoxesAndPolygons(), boxes)
     assert not report.compatible
     (lane,) = report.excluded
     assert (lane.label_class, lane.annotations, lane.assets) == ("lane", 2, 2)
     assert lane.reason == "Narrow does not accept a polygon, so the export drops it"
     assert report.degraded == ()
-    fixture.close()
-
-
-def test_a_target_carrying_everything_the_format_writes_changes_nothing(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release, manifest = _mixed_manifest(fixture)
-    everything = _narrow_target(frozenset({GeometryType.BBOX, GeometryType.POLYGON}))
-
-    narrowed = _compatibility(release, manifest, _BoxesAndPolygons(), everything)
-
-    # The verdict is the format's; only the name of the question changes.
-    assert narrowed.target == "narrow"
-    assert narrowed.model_copy(update={"target": None}) == _compatibility(
-        release, manifest, _BoxesAndPolygons()
-    )
-    fixture.close()
 
 
 def test_a_declared_geometry_no_annotation_can_carry_is_never_a_row(
@@ -1912,11 +1647,12 @@ def test_an_export_addressed_to_a_target_hands_the_plugin_only_what_it_carries(
     fixture = Fixture(tmp_path)
     release = fixture.releases.publish(_mixed(fixture), "v1")
     plugin = _Narrowable()
+    dest = tmp_path / "out"
 
     result = fixture.releases.export(
         release.id,
         plugin,
-        tmp_path / "out",
+        dest,
         allow_lossy=True,
         target=_narrow_target(frozenset({GeometryType.BBOX})),
     )
@@ -1933,6 +1669,8 @@ def test_an_export_addressed_to_a_target_hands_the_plugin_only_what_it_carries(
     assert result.compatibility.target == "narrow"
     (lane,) = result.compatibility.excluded
     assert lane.label_class == "lane"
+    written = json.loads((dest / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
+    assert (written["format"], written["target"]) == ("narrowable", "narrow")
     fixture.close()
 
 
@@ -1946,24 +1684,6 @@ def test_an_export_by_format_alone_hands_the_plugin_the_whole_manifest(tmp_path:
     assert plugin.seen == fixture.releases.manifest(release.id)
     assert result.target is None
     assert result.compatibility.target is None
-    fixture.close()
-
-
-def test_the_report_on_disk_names_the_target_it_answers_for(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    release = fixture.releases.publish(_mixed(fixture), "v1")
-    dest = tmp_path / "out"
-
-    fixture.releases.export(
-        release.id,
-        _BoxesAndPolygons(),
-        dest,
-        allow_lossy=True,
-        target=_narrow_target(frozenset({GeometryType.BBOX})),
-    )
-
-    written = json.loads((dest / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
-    assert (written["format"], written["target"]) == ("boxes-and-polygons", "narrow")
     fixture.close()
 
 

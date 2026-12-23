@@ -32,15 +32,6 @@ test.beforeEach(async ({ page }) => {
   await page.goto(SHOWCASE);
 });
 
-test("a drag with a bbox class draws one box, already selected", async ({ page }) => {
-  const frame = await frameOf(page);
-  await drawBbox(page, frame, { x: 400, y: 240 }, { x: 800, y: 480 });
-
-  await expectCounts(page, 1, 1);
-  await expect(page.getByTestId("annotation-layer").locator("[data-handle]")).toHaveCount(8);
-  await expect(page.getByTestId("undo")).toHaveText(/Undo add vehicle/);
-});
-
 /**
  * The scenario this file exists for.
  *
@@ -49,13 +40,17 @@ test("a drag with a bbox class draws one box, already selected", async ({ page }
  * A box drawn between (400,240) and (800,480) must read back as exactly that, at a
  * zoom that is neither 1 nor a round number.
  */
-test("the drawn box reads back in the asset's own pixels", async ({ page }) => {
+test("a drag draws one box, already selected, that reads back in the asset's own pixels", async ({ page }) => {
   const frame = await frameOf(page);
   // Not 1: if the fit ever became native scale this check would stop proving the
   // conversion and nobody would notice.
   expect(frame.zoom).toBeLessThan(1);
 
   await drawBbox(page, frame, { x: 400, y: 240 }, { x: 800, y: 480 });
+
+  await expectCounts(page, 1, 1);
+  await expect(page.getByTestId("annotation-layer").locator("[data-handle]")).toHaveCount(8);
+  await expect(page.getByTestId("undo")).toHaveText(/Undo add vehicle/);
 
   const payload = await wire(page);
   expect(payload).toHaveLength(1);

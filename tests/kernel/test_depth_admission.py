@@ -6,7 +6,6 @@ metric claim that is missing, unread or read elsewhere leaves the entry pending.
 
 from __future__ import annotations
 
-import pytest
 from tests.kernel.test_admission import REVISION, evidence, item
 
 from visionset.kernel.domain import (
@@ -52,14 +51,15 @@ def test_a_metric_output_read_at_the_revision_is_admitted() -> None:
     assert entry(declared()).admission.state is AdmissionState.ADMITTED
 
 
-@pytest.mark.parametrize("semantics", [DepthSemantics.RELATIVE, DepthSemantics.INVERSE])
-def test_a_relative_or_inverse_output_is_denied_whatever_the_evidence(
-    semantics: DepthSemantics,
-) -> None:
-    verdict = depth_admission(declared(semantics), revision=REVISION)
-    assert verdict.state is AdmissionState.DENIED
-    assert "never a depth label" in (verdict.reason or "")
-    assert entry(declared(semantics)).admission.state is AdmissionState.DENIED
+def test_a_relative_or_inverse_output_is_denied_whatever_the_evidence() -> None:
+    for semantics in (
+        DepthSemantics.RELATIVE,
+        DepthSemantics.INVERSE,
+    ):
+        verdict = depth_admission(declared(semantics), revision=REVISION)
+        assert verdict.state is AdmissionState.DENIED, semantics
+        assert "never a depth label" in (verdict.reason or ""), semantics
+        assert entry(declared(semantics)).admission.state is AdmissionState.DENIED, semantics
 
 
 def test_no_declaration_leaves_depth_pending() -> None:
@@ -75,14 +75,14 @@ def test_a_metric_claim_read_at_another_revision_is_pending() -> None:
     assert entry(stale).admission.state is AdmissionState.PENDING
 
 
-@pytest.mark.parametrize(
-    ("verdict", "expected"),
-    [("unknown", AdmissionState.PENDING), ("restricted", AdmissionState.DENIED)],
-)
-def test_a_metric_claim_not_found_permitted_is_not_admitted(
-    verdict: str, expected: AdmissionState
-) -> None:
-    assert depth_admission(declared(verdict=verdict), revision=REVISION).state is expected
+def test_a_metric_claim_not_found_permitted_is_not_admitted() -> None:
+    for verdict, expected in (
+        ("unknown", AdmissionState.PENDING),
+        ("restricted", AdmissionState.DENIED),
+    ):
+        assert depth_admission(declared(verdict=verdict), revision=REVISION).state is expected, (
+            verdict
+        )
 
 
 def test_a_metric_checkpoint_is_still_judged_on_its_licence() -> None:

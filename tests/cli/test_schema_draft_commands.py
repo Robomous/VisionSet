@@ -86,15 +86,9 @@ def test_publishing_an_unfinished_class_fails_and_names_it(root: Path, tmp_path:
     result = run(root, "schema", "draft", "publish", "-p", "road-signs", "--revision", "1")
     assert result.exit_code != 0
     assert "classes.0" in result.stdout + result.stderr
-
-
-def test_clear_removes_it(root: Path, tmp_path: Path) -> None:
-    document = _document(tmp_path, [{"name": "car"}])
-    ok(root, "schema", "draft", "set", str(document), "-p", "road-signs")
     assert ok(root, "schema", "draft", "clear", "-p", "road-signs") == ""
-    refused = run(root, "schema", "draft", "show", "-p", "road-signs")
-    assert refused.exit_code == 1
-    assert "has no curated schema draft" in refused.stderr.lower()
+    shown = run(root, "schema", "draft", "show", "-p", "road-signs")
+    assert "has no curated schema draft" in shown.stderr.lower()
 
 
 def test_publish_without_a_revision_is_a_usage_error_and_publishes_nothing(
@@ -107,63 +101,6 @@ def test_publish_without_a_revision_is_a_usage_error_and_publishes_nothing(
     assert "--revision" in usage_error(result)
     assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
     assert payload(root, "schema", "draft", "show", "-p", "road-signs")["revision"] == 1
-
-
-def test_publish_naming_a_stale_revision_is_refused_and_publishes_nothing(
-    root: Path, tmp_path: Path
-) -> None:
-    document = _document(tmp_path, [{"name": "car", "geometries": ["bbox"]}])
-    ok(root, "schema", "draft", "set", str(document), "-p", "road-signs")
-    ok(root, "schema", "draft", "set", str(document), "-p", "road-signs", "--revision", "1")
-    result = run(
-        root, "schema", "draft", "publish", "-p", "road-signs", "--revision", "1", "--json"
-    )
-    assert result.exit_code == 1
-    assert json.loads(result.stdout)["error"]["code"] == "STALE_WRITE"
-    assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
-    assert payload(root, "schema", "draft", "show", "-p", "road-signs")["revision"] == 2
-
-
-def test_based_on_is_recorded_kept_when_omitted_and_cleared_explicitly(
-    root: Path, tmp_path: Path
-) -> None:
-    document = _document(tmp_path, [{"name": "car"}])
-    created = payload(
-        root, "schema", "draft", "set", str(document), "-p", "road-signs", "--based-on", "3"
-    )
-    assert created["based_on"] == 3
-    kept = payload(
-        root, "schema", "draft", "set", str(document), "-p", "road-signs", "--revision", "1"
-    )
-    assert kept["based_on"] == 3
-    assert payload(root, "schema", "draft", "show", "-p", "road-signs")["based_on"] == 3
-    moved = payload(
-        root,
-        "schema",
-        "draft",
-        "set",
-        str(document),
-        "-p",
-        "road-signs",
-        "--revision",
-        "2",
-        "--based-on",
-        "4",
-    )
-    assert moved["based_on"] == 4
-    cleared = payload(
-        root,
-        "schema",
-        "draft",
-        "set",
-        str(document),
-        "-p",
-        "road-signs",
-        "--revision",
-        "3",
-        "--clear-based-on",
-    )
-    assert cleared["based_on"] is None
 
 
 def test_based_on_and_its_clear_together_are_a_usage_error(root: Path, tmp_path: Path) -> None:

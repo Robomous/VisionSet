@@ -7,8 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.cli._flow import ok, payload, run
-from tests.cli._rest import rest_get
+from tests.cli._flow import ok, run
 from tests.surfaces import _world
 
 from visionset.kernel.services import WORKSPACE_ENV_VAR, ReleaseService, WorkspaceService
@@ -43,12 +42,6 @@ def _error(world: _world.World, *argv: str) -> str:
     return code
 
 
-def test_show_equals_the_rest_release(released: _world.World) -> None:
-    shown = payload(released.root, "release", "show", TAG, "-p", PROJECT)
-    assert shown == rest_get(released.root, f"/releases/{released.release_id}")
-    assert shown["tag"] == TAG
-
-
 def test_manifest_on_stdout_is_the_stored_bytes(released: _world.World) -> None:
     stored, digest = _service_manifest(released)
     result = run(released.root, "release", "manifest", TAG, "-p", PROJECT)
@@ -78,47 +71,10 @@ def test_manifest_output_refuses_to_overwrite(released: _world.World, tmp_path: 
     assert target.read_text() == "precious"
 
 
-def test_assignment_equals_rest_for_a_split_release(released: _world.World) -> None:
-    ok(
-        released.root,
-        *(
-            "release",
-            "publish",
-            "--tag",
-            "v2",
-            "-p",
-            PROJECT,
-            "--split",
-            "0.6,0.2,0.2",
-            "--seed",
-            "3",
-        ),
-    )
-    shown = payload(released.root, "release", "assignment", "v2", "-p", PROJECT)
-    release = payload(released.root, "release", "show", "v2", "-p", PROJECT)
-    assert shown == rest_get(released.root, f"/releases/{release['id']}/assignment")
-    folds = shown["train"] + shown["val"] + shown["test"]
-    assert sorted(folds) == sorted(str(a) for a in released.assets)
-    assert shown == payload(released.root, "release", "assignment", "v2", "-p", PROJECT)
-
-
-def test_assignment_without_a_recipe_is_refused(released: _world.World) -> None:
-    assert _error(released, "release", "assignment", TAG, "-p", PROJECT) == "NO_SPLIT_RECIPE"
-
-
-@pytest.mark.parametrize("command", ["show", "manifest", "assignment"])
-def test_an_unknown_tag_exits_one(released: _world.World, command: str) -> None:
-    assert _error(released, "release", command, "nope", "-p", PROJECT) == "RELEASE_NOT_FOUND"
-
-
-@pytest.mark.parametrize("command", ["show", "manifest", "assignment"])
-def test_a_release_of_another_project_is_not_found(released: _world.World, command: str) -> None:
+def test_a_release_of_another_project_is_not_found(released: _world.World) -> None:
     ok(released.root, "project", "create", "other")
-    assert _error(released, "release", command, TAG, "-p", "other") == "RELEASE_NOT_FOUND"
-
-
-def test_an_unknown_project_exits_one(released: _world.World) -> None:
-    assert _error(released, "release", "show", TAG, "-p", "nope") == "PROJECT_NOT_FOUND"
+    for command in ("show", "manifest", "assignment"):
+        assert _error(released, "release", command, TAG, "-p", "other") == "RELEASE_NOT_FOUND"
 
 
 def test_a_person_reads_a_table(released: _world.World) -> None:

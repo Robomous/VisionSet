@@ -97,17 +97,9 @@ def test_create_from_a_spec_file_reads_the_shape_show_json_prints(
     assert [row["name"] for row in listed["items"]] == ["a", "b"]
     assert listed["total"] == 2
 
-
-def test_create_from_the_whole_show_json_document_works_too(root: Path, tmp_path: Path) -> None:
-    name = project(root)
-    ok(root, "recipe", "create", "a", "-p", name, "--resize", "stretch:320x240")
-    shown = payload(root, "recipe", "show", "a", "-p", name)
-    spec_file = tmp_path / "whole.json"
     spec_file.write_text(json.dumps(shown), encoding="utf-8")
-
-    ok(root, "recipe", "create", "b", "-p", name, "--spec", str(spec_file))
-
-    assert payload(root, "recipe", "show", "b", "-p", name)["spec"] == shown["spec"]
+    ok(root, "recipe", "create", "c", "-p", name, "--spec", str(spec_file))
+    assert payload(root, "recipe", "show", "c", "-p", name)["spec"] == shown["spec"]
 
 
 def test_a_refusal_names_the_field_and_never_pydantics_own_rendering(
@@ -131,46 +123,45 @@ def test_a_refusal_names_the_field_and_never_pydantics_own_rendering(
     assert "--variants" in usage_error(too_many)
 
 
-def test_the_spec_file_and_the_flag_form_are_one_choice_at_exit_two(
-    root: Path, tmp_path: Path
-) -> None:
+def test_flags_the_line_cannot_be_read_as_are_usage_errors(root: Path, tmp_path: Path) -> None:
     name = project(root)
     spec_file = tmp_path / "spec.json"
     spec_file.write_text("{}", encoding="utf-8")
+    flip = ("--augment", "hflip", "--variants", "1")
 
-    both = run(
-        root, "recipe", "create", "x", "-p", name, "--spec", str(spec_file), "--variants", "1"
-    )
-    neither = run(root, "recipe", "create", "x", "-p", name)
+    for argv, message in (
+        (("--spec", str(spec_file), "--variants", "1"), "either --spec or the flag form"),
+        ((), "Say what the recipe does"),
+        (("--resize", "letterbox"), "STRATEGY:WxH"),
+        (("--preset", "detection", "--augment", "hflip"), "drop --augment"),
+        ((*flip, "--max-variants", "2"), "give --balance"),
+        ((*flip, "--balance", "class_target:car"), "CLASS=N"),
+        ((*flip, "--balance", "class_target:car=1,car=2"), "twice"),
+    ):
+        result = run(root, "recipe", "create", "x", "-p", name, *argv)
+        assert result.exit_code == 2, argv
+        assert message in usage_error(result)
 
-    assert both.exit_code == 2
-    assert "either --spec or the flag form" in usage_error(both)
-    assert neither.exit_code == 2
-    assert "Say what the recipe does" in usage_error(neither)
 
-
-def test_a_spec_that_breaks_the_grammar_is_refused_with_the_rule_at_exit_one(root: Path) -> None:
+def test_a_recipe_the_domain_refuses_is_a_validation_error_naming_the_rule_at_exit_one(
+    root: Path,
+) -> None:
     name = project(root)
 
-    result = run(root, "recipe", "create", "x", "-p", name, "--augment", "hflip")
-
-    assert result.exit_code == 1
-    assert "at least one variant" in result.stderr
-    bad_resize = run(root, "recipe", "create", "x", "-p", name, "--resize", "crop:640x640")
-    assert bad_resize.exit_code == 1
-    assert "stretch, letterbox" in bad_resize.stderr
-    bad_op = run(root, "recipe", "create", "x", "-p", name, "--augment", "blur", "--variants", "1")
-    assert bad_op.exit_code == 1
-    assert "blur" in bad_op.stderr
-
-
-def test_a_resize_that_is_not_strategy_and_size_is_a_usage_error(root: Path) -> None:
-    name = project(root)
-
-    result = run(root, "recipe", "create", "x", "-p", name, "--resize", "letterbox")
-
-    assert result.exit_code == 2
-    assert "STRATEGY:WxH" in usage_error(result)
+    for argv, message in (
+        (("--augment", "hflip"), "at least one variant"),
+        (("--resize", "crop:640x640"), "stretch, letterbox"),
+        (("--augment", "blur", "--variants", "1"), "blur"),
+        (("--augment", "hflip", "--variants", "1", "--balance", "most"), "policy must be"),
+        (("--augment", "hflip", "--balance", "uniform"), "variants_per_asset 0"),
+        (("--preset", "nope"), "no recipe preset is named"),
+    ):
+        result = run(root, "recipe", "create", "x", "-p", name, *argv, "--json")
+        assert result.exit_code == 1, argv
+        assert message in result.stderr
+        refused = json.loads(result.stdout)["error"]
+        assert refused["code"] == "VALIDATION_ERROR"
+        assert message in refused["message"]
 
 
 def test_a_taken_name_and_an_unknown_name_exit_one(root: Path) -> None:
@@ -289,51 +280,46 @@ def test_export_with_a_recipe_writes_variants_and_records_the_recipe(
     assert "EXPORT_REPORT_UNREADABLE" in unreadable.output
 
 
-def test_an_augmenting_recipe_over_an_unsplit_release_exits_one_on_check_and_export(
-    root: Path, tmp_path: Path
+def test_assess_and_export_give_the_same_refusal_before_writing_anything(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name, out = _labeled_release(root, tmp_path)
-    ok(root, "recipe", "create", "flip", "-p", name, "--augment", "hflip", "--variants", "1")
+    release = ("-p", name, "--release", "v1.0")
+    augment = ("--augment", "hflip", "--variants", "1")
+    ok(root, "recipe", "create", "flip", "-p", name, *augment)
 
+    assessed = run(root, "recipe", "assess", *release, "-f", "dummy", *augment, "--json")
+    assert assessed.exit_code == 1, assessed.output
+    body = json.loads(assessed.stdout)
+    assert body["counts"] is None
+    assert body["refusal"]["code"] == "AUGMENTATION_REQUIRES_SPLIT"
     for extra in (["--check"], ["--out", str(out)]):
-        result = run(
-            root,
-            "export",
-            "-p",
-            name,
-            "--release",
-            "v1.0",
-            "-f",
-            "dummy",
-            "--recipe",
-            "flip",
-            *extra,
-        )
+        result = run(root, "export", *release, "-f", "dummy", "--recipe", "flip", *extra)
         assert result.exit_code == 1, result.output
         assert "no split recipe" in result.output
+        assert body["refusal"]["message"] in " ".join(plain(result.output).split())
+
+    unknown = run(
+        root, "export", *release, "-f", "ultralytics", "--recipe", "nope", "--out", str(out)
+    )
+    assert unknown.exit_code == 1
+    assert "no pre-processing recipe named 'nope'" in unknown.output
     assert not out.exists()
 
+    resize = ("--resize", "stretch:64x64")
+    neither = run(root, "recipe", "assess", *release, *resize)
+    assert neither.exit_code == 2, neither.output
+    assert "exactly one of --target and --format" in usage_error(neither)
 
-def test_an_unknown_recipe_exits_one_naming_it(root: Path, tmp_path: Path) -> None:
-    name, out = _labeled_release(root, tmp_path)
+    estimate = ("recipe", "assess", *release, "-f", "ultralytics", *resize)
+    size = payload(root, *estimate)["counts"]["estimated_bytes"]
+    assert isinstance(size, int)
+    assert f"{size:,} byte(s), not exact" in run(root, *estimate).stderr
 
-    result = run(
-        root,
-        "export",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "-f",
-        "ultralytics",
-        "--recipe",
-        "nope",
-        "--out",
-        str(out),
-    )
-
-    assert result.exit_code == 1
-    assert "no pre-processing recipe named 'nope'" in result.output
+    monkeypatch.setattr("visionset.cli.preprocessing.preprocessing_registry.drivers", dict)
+    undriven = run(root, "recipe", "assess", *release, "-f", "dummy", *resize, "--json")
+    assert undriven.exit_code == 1, undriven.output
+    assert json.loads(undriven.stdout)["refusal"]["code"] == "PREPROCESSING_DRIVER_NOT_FOUND"
 
 
 def test_a_crop_loss_is_named_as_the_resize_not_the_format(root: Path, tmp_path: Path) -> None:
@@ -349,37 +335,6 @@ def test_a_crop_loss_is_named_as_the_resize_not_the_format(root: Path, tmp_path:
     assert written.exit_code == 0, written.output
     assert "Cut away by the fill resize: sign" in written.stderr
     assert "Not carried by ultralytics" not in written.stderr
-
-
-def test_assess_counts_a_draft_recipe_and_saves_nothing(root: Path, tmp_path: Path) -> None:
-    name, out = _labeled_release(root, tmp_path)
-    ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
-    argv = ("-p", name, "--release", "split", "-f", "ultralytics")
-    flags = ("--resize", "letterbox:64x64", "--augment", "hflip", "--variants", "1")
-
-    assessed = payload(root, "recipe", "assess", *argv, *flags)
-    exported = payload(
-        root,
-        "export",
-        *argv,
-        "--out",
-        str(out),
-        "--allow-lossy",
-        "--recipe",
-        _saved(root, name, flags),
-    )
-
-    assert assessed["refusal"] is None
-    assert assessed["counts"]["source_files"] == exported["source_file_count"]
-    assert assessed["counts"]["augmented_files"] == exported["augmented_file_count"]
-    human = run(root, "recipe", "assess", *argv, *flags)
-    assert human.exit_code == 0, human.output
-    assert plain(human.stdout).splitlines()[0].split()[:4] == [
-        "STEP",
-        "CLASS",
-        "GEOMETRY",
-        "VERDICT",
-    ]
 
 
 def test_assess_says_fog_hazes_tags_rather_than_cutting_them(root: Path, tmp_path: Path) -> None:
@@ -401,88 +356,6 @@ def test_assess_says_fog_hazes_tags_rather_than_cutting_them(root: Path, tmp_pat
     assert "lossy augmentation" not in plain(human.output)
 
 
-def _saved(root: Path, project_name: str, flags: tuple[str, ...]) -> str:
-    ok(root, "recipe", "create", "saved", "-p", project_name, *flags)
-    return "saved"
-
-
-def test_assess_exits_one_with_the_refusal_the_export_check_gives(
-    root: Path, tmp_path: Path
-) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-    ok(root, "recipe", "create", "flip", "-p", name, "--augment", "hflip", "--variants", "1")
-    argv = ("-p", name, "--release", "v1.0", "-f", "dummy")
-
-    assessed = run(
-        root, "recipe", "assess", *argv, "--augment", "hflip", "--variants", "1", "--json"
-    )
-    checked = run(root, "export", *argv, "--check", "--recipe", "flip")
-
-    assert assessed.exit_code == 1, assessed.output
-    assert checked.exit_code == 1, checked.output
-    body = json.loads(assessed.stdout)
-    assert body["counts"] is None
-    assert body["refusal"]["code"] == "AUGMENTATION_REQUIRES_SPLIT"
-    assert body["refusal"]["message"] in " ".join(plain(checked.output).split())
-
-
-def test_assess_takes_exactly_one_of_target_and_format(root: Path, tmp_path: Path) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-
-    neither = run(
-        root, "recipe", "assess", "-p", name, "--release", "v1.0", "--resize", "stretch:64x64"
-    )
-
-    assert neither.exit_code == 2, neither.output
-    assert "exactly one of --target and --format" in usage_error(neither)
-
-
-def test_assess_by_target_answers_for_that_target(root: Path, tmp_path: Path) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-
-    assessed = payload(
-        root,
-        "recipe",
-        "assess",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "--target",
-        "yolo11",
-        "--resize",
-        "letterbox:64x64",
-    )
-
-    assert (assessed["target"], assessed["format"]) == ("yolo11", "ultralytics")
-    assert assessed["refusal"] is None
-
-
-def test_assess_judges_drivers_by_what_is_installed(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-    monkeypatch.setattr("visionset.cli.preprocessing.preprocessing_registry.drivers", dict)
-
-    result = run(
-        root,
-        "recipe",
-        "assess",
-        "-p",
-        name,
-        "--release",
-        "v1.0",
-        "-f",
-        "dummy",
-        "--resize",
-        "letterbox:64x64",
-        "--json",
-    )
-
-    assert result.exit_code == 1, result.output
-    assert json.loads(result.stdout)["refusal"]["code"] == "PREPROCESSING_DRIVER_NOT_FOUND"
-
-
 def test_assess_and_export_refuse_a_recipe_over_the_budget_and_write_nothing(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -496,6 +369,9 @@ def test_assess_and_export_refuse_a_recipe_over_the_budget_and_write_nothing(
     try:
         assessed = run(root, "recipe", "assess", *argv, "--resize", "stretch:64x64", "--json")
         written = run(root, "export", *argv, "--recipe", "lb", "--allow-lossy", "--out", str(out))
+        monkeypatch.setenv("VISIONSET_EXPORT_MAX_BYTES", "lots")
+        export_budget.cache_clear()
+        invalid = run(root, "recipe", "assess", *argv, "--resize", "stretch:64x64", "--json")
     finally:
         export_budget.cache_clear()
 
@@ -506,48 +382,9 @@ def test_assess_and_export_refuse_a_recipe_over_the_budget_and_write_nothing(
     assert written.exit_code == 1, written.output
     assert "VISIONSET_EXPORT_MAX_FILES" in written.output
     assert not out.exists()
-
-
-def test_assess_prints_and_serializes_the_estimated_size(root: Path, tmp_path: Path) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-    argv = ("-p", name, "--release", "v1.0", "-f", "ultralytics", "--resize", "stretch:64x64")
-
-    body = payload(root, "recipe", "assess", *argv)
-    human = run(root, "recipe", "assess", *argv)
-
-    assert isinstance(body["counts"]["estimated_bytes"], int)
-    assert f"{body['counts']['estimated_bytes']:,} byte(s), not exact" in human.stderr
-
-
-def test_an_invalid_budget_variable_is_a_clean_refusal_not_a_traceback(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from visionset.jobs.settings import export_budget
-
-    name, _ = _labeled_release(root, tmp_path)
-    monkeypatch.setenv("VISIONSET_EXPORT_MAX_BYTES", "lots")
-    export_budget.cache_clear()
-    try:
-        assessed = run(
-            root,
-            "recipe",
-            "assess",
-            "-p",
-            name,
-            "--release",
-            "v1.0",
-            "-f",
-            "ultralytics",
-            "--resize",
-            "stretch:64x64",
-            "--json",
-        )
-    finally:
-        export_budget.cache_clear()
-
-    assert assessed.exit_code == 1, assessed.output
-    assert "VISIONSET_EXPORT_MAX_BYTES must be a positive integer" in assessed.output
-    assert "Traceback" not in assessed.output
+    assert invalid.exit_code == 1, invalid.output
+    assert "VISIONSET_EXPORT_MAX_BYTES must be a positive integer" in invalid.output
+    assert "Traceback" not in invalid.output
 
 
 def test_a_preset_starts_a_recipe_that_flags_adjust_and_a_balance_is_stored(root: Path) -> None:
@@ -584,72 +421,6 @@ def test_a_preset_starts_a_recipe_that_flags_adjust_and_a_balance_is_stored(root
     }
 
 
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
-        (("--preset", "detection", "--augment", "hflip"), "drop --augment"),
-        (("--augment", "hflip", "--variants", "1", "--max-variants", "2"), "give --balance"),
-        (("--augment", "hflip", "--variants", "1", "--balance", "class_target:car"), "CLASS=N"),
-        (
-            ("--augment", "hflip", "--variants", "1", "--balance", "class_target:car=1,car=2"),
-            "twice",
-        ),
-    ],
-)
-def test_a_balance_the_line_cannot_be_read_as_is_a_usage_error(
-    root: Path, argv: tuple[str, ...], message: str
-) -> None:
-    name = project(root)
-
-    result = run(root, "recipe", "create", "x", "-p", name, *argv)
-
-    assert result.exit_code == 2
-    assert message in usage_error(result)
-
-
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
-        (("--augment", "hflip", "--variants", "1", "--balance", "most"), "policy must be"),
-        (("--augment", "hflip", "--balance", "uniform"), "variants_per_asset 0"),
-        (("--preset", "nope"), "no recipe preset is named"),
-    ],
-)
-def test_a_preset_or_balance_the_domain_refuses_is_a_validation_error_at_exit_one(
-    root: Path, argv: tuple[str, ...], message: str
-) -> None:
-    name = project(root)
-
-    result = run(root, "recipe", "create", "x", "-p", name, *argv, "--json")
-
-    assert result.exit_code == 1
-    refused = json.loads(result.stdout)["error"]
-    assert refused["code"] == "VALIDATION_ERROR"
-    assert message in refused["message"]
-
-
-def test_assess_prints_each_class_before_and_after_a_balance(root: Path, tmp_path: Path) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-    ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
-    argv = ("-p", name, "--release", "split", "-f", "ultralytics")
-    flags = ("--augment", "hflip", "--variants", "2", "--balance", "class_target:sign=1000,bus=5")
-
-    assessed = payload(root, "recipe", "assess", *argv, *flags)
-    human = run(root, "recipe", "assess", *argv, *flags)
-
-    balance = assessed["balance"]
-    sign = next(one for one in balance["classes"] if one["label_class"] == "sign")
-    assert sign["after"] == sign["before"] * 3
-    assert balance["variants"] == assessed["counts"]["augmented_files"]
-    bus = next(one for one in balance["classes"] if one["label_class"] == "bus")
-    assert (bus["before"], bus["after"], bus["target"]) == (0, 0, 5)
-    assert human.exit_code == 0, human.output
-    text = " ".join(plain(human.output).split())
-    assert "CLASS BEFORE AFTER TARGET sign 4 12 1000 bus 0 0 5" in text
-    assert "Balance (class_target)" in text
-    assert "No train label to copy for: bus." in text
-
-
 def test_create_says_variants_are_train_fold_only(root: Path) -> None:
     name = project(root)
 
@@ -683,18 +454,27 @@ def test_operations_marks_an_unread_parameter_without_calling_the_operation_inac
     assert {p["name"]: p["inert"] for p in rotate["parameters"]}["max_degrees"] is False
 
 
-def test_assess_and_export_split_source_images_from_train_variants(
-    root: Path, tmp_path: Path
-) -> None:
+def test_assess_counts_a_draft_recipe_as_the_export_writes_it(root: Path, tmp_path: Path) -> None:
     name, out = _labeled_release(root, tmp_path)
     ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
     argv = ("-p", name, "--release", "split", "-f", "ultralytics")
-    flags = ("--augment", "hflip", "--variants", "1")
+    flags = ("--resize", "letterbox:64x64", "--augment", "hflip", "--variants", "1")
 
     assessed = payload(root, "recipe", "assess", *argv, *flags)
     counts = assessed["counts"]
-    human = run(root, "recipe", "assess", *argv, *flags).output
-    exported = run(root, "export", *argv, "--out", str(out), "--recipe", _saved(root, name, flags))
+    assert assessed["refusal"] is None
+    printed = run(root, "recipe", "assess", *argv, *flags)
+    assert printed.exit_code == 0, printed.output
+    human = printed.output
+    heading = plain(printed.stdout).splitlines()[0].split()[:4]
+    assert heading == ["STEP", "CLASS", "GEOMETRY", "VERDICT"]
+    assert payload(root, "recipe", "list", "-p", name)["total"] == 0
+    ok(root, "recipe", "create", "saved", "-p", name, *flags)
+    export = ("export", *argv, "--allow-lossy", "--recipe", "saved")
+    exported = run(root, *export, "--out", str(out))
+    written = payload(root, *export, "--out", str(tmp_path / "again"))
+    assert counts["source_files"] == written["source_file_count"]
+    assert counts["augmented_files"] == written["augmented_file_count"]
 
     base_train = counts["train_images"] - counts["augmented_files"]
     assert counts["augmented_files"] == base_train
@@ -711,15 +491,22 @@ def test_assess_and_export_split_source_images_from_train_variants(
     for fold in ("val", "test"):
         assert not list((out / "labels" / fold).glob("*-aug*"))
 
+    resized = run(root, "recipe", "assess", *argv, "--resize", "stretch:64x64").output
+    assert "plus 0 augmented variant(s)" in resized
+    assert "(" in resized and "+ 0 variant(s))" in resized
 
-def test_assess_of_a_resize_only_recipe_reports_no_variants(root: Path, tmp_path: Path) -> None:
-    name, _ = _labeled_release(root, tmp_path)
-    ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
-
-    human = run(
-        root, "recipe", "assess", "-p", name, "--release", "split", "-f", "ultralytics",
-        "--resize", "stretch:64x64",
-    ).output  # fmt: skip
-
-    assert "plus 0 augmented variant(s)" in human
-    assert "(" in human and "+ 0 variant(s))" in human
+    balancing = ("--augment", "hflip", "--variants", "2")
+    balancing += ("--balance", "class_target:sign=1000,bus=5")
+    balanced = payload(root, "recipe", "assess", *argv, *balancing)
+    human_balance = run(root, "recipe", "assess", *argv, *balancing)
+    balance = balanced["balance"]
+    by_class = {one["label_class"]: one for one in balance["classes"]}
+    sign, bus = by_class["sign"], by_class["bus"]
+    assert sign["after"] == sign["before"] * 3
+    assert balance["variants"] == balanced["counts"]["augmented_files"]
+    assert (bus["before"], bus["after"], bus["target"]) == (0, 0, 5)
+    assert human_balance.exit_code == 0, human_balance.output
+    text = " ".join(plain(human_balance.output).split())
+    assert "CLASS BEFORE AFTER TARGET sign 4 12 1000 bus 0 0 5" in text
+    assert "Balance (class_target)" in text
+    assert "No train label to copy for: bus." in text

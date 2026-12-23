@@ -313,14 +313,15 @@ def test_a_request_for_another_model_identity_is_refused() -> None:
         run(embedder, asked)
 
 
-@pytest.mark.parametrize(
-    "crop",
-    [RegionCrop(50, 0, 20, 20), RegionCrop(0, 40, 20, 20), RegionCrop(-1, 0, 8, 8)],
-)
-def test_a_window_outside_the_image_is_refused(crop: RegionCrop) -> None:
-    embedder, _, _, _ = an_embedder()
-    with pytest.raises(EmbeddingInvalid, match="not inside"):
-        run(embedder, request(embedder, regions=(region(crop),)))
+def test_a_window_outside_the_image_is_refused() -> None:
+    for crop in [
+        RegionCrop(50, 0, 20, 20),
+        RegionCrop(0, 40, 20, 20),
+        RegionCrop(-1, 0, 8, 8),
+    ]:
+        embedder, _, _, _ = an_embedder()
+        with pytest.raises(EmbeddingInvalid, match="not inside"):
+            run(embedder, request(embedder, regions=(region(crop),)))
 
 
 def test_a_mask_of_another_size_than_its_window_is_refused() -> None:
@@ -411,15 +412,22 @@ def test_an_image_is_turned_upright_by_its_exif_orientation() -> None:
     assert seen.size == (20, 40)
 
 
-@pytest.mark.parametrize("mode", ["RGB", "P", "RGBA", "LA", "L", "1"])
-def test_an_8_bit_image_is_converted_to_rgb_exactly_as_before(mode: str) -> None:
-    content = png(a_picture().convert(mode))
-    embedder, recording, _, _ = an_embedder({"picture": content})
-    run(embedder, request(embedder, asset_key="asset"))
-    (seen,) = recording.seen
-    before = ImageOps.exif_transpose(Image.open(io.BytesIO(content))).convert("RGB")
-    assert seen.mode == "RGB"
-    assert seen.tobytes() == before.tobytes()
+def test_an_8_bit_image_is_converted_to_rgb_exactly_as_before() -> None:
+    for mode in [
+        "RGB",
+        "P",
+        "RGBA",
+        "LA",
+        "L",
+        "1",
+    ]:
+        content = png(a_picture().convert(mode))
+        embedder, recording, _, _ = an_embedder({"picture": content})
+        run(embedder, request(embedder, asset_key="asset"))
+        (seen,) = recording.seen
+        before = ImageOps.exif_transpose(Image.open(io.BytesIO(content))).convert("RGB")
+        assert seen.mode == "RGB"
+        assert seen.tobytes() == before.tobytes()
 
 
 SIXTEEN = [0, 128, 129, 257, 385, 386, 1000, 32768, 65406, 65407, 65535]
@@ -485,15 +493,20 @@ def test_a_16_bit_image_is_turned_upright_by_its_exif_orientation() -> None:
     assert [seen.getpixel((0, y)) for y in range(2)] == [(255, 255, 255), (0, 0, 0)]
 
 
-@pytest.mark.parametrize("mode", ["I;16", "I;16L", "I;16B", "I;16N"])
-def test_every_16_bit_grey_byte_order_is_scaled_by_the_same_rule(mode: str) -> None:
-    order = ">u2" if mode == "I;16B" else "<u2"
-    raw = np.array([SIXTEEN], dtype=order).tobytes()
+def test_every_16_bit_grey_byte_order_is_scaled_by_the_same_rule() -> None:
+    for mode in [
+        "I;16",
+        "I;16L",
+        "I;16B",
+        "I;16N",
+    ]:
+        order = ">u2" if mode == "I;16B" else "<u2"
+        raw = np.array([SIXTEEN], dtype=order).tobytes()
 
-    scaled = siglip_embedder._eight_bit(Image.frombytes(mode, (len(SIXTEEN), 1), raw))
+        scaled = siglip_embedder._eight_bit(Image.frombytes(mode, (len(SIXTEEN), 1), raw))
 
-    assert scaled.mode == "L"
-    assert list(scaled.tobytes()) == SCALED
+        assert scaled.mode == "L"
+        assert list(scaled.tobytes()) == SCALED
 
 
 def unranged(kind: str) -> bytes:
@@ -506,17 +519,18 @@ def unranged(kind: str) -> bytes:
     return out.getvalue()
 
 
-@pytest.mark.parametrize(
-    ("kind", "said"),
-    [("int32", "mode 'I', integer"), ("pgm", "mode 'I', integer"), ("float", "mode 'F'")],
-)
-def test_pixels_with_no_defined_white_are_refused_naming_the_mode(kind: str, said: str) -> None:
-    embedder, _, _, _ = an_embedder({"picture": unranged(kind)})
+def test_pixels_with_no_defined_white_are_refused_naming_the_mode() -> None:
+    for kind, said in [
+        ("int32", "mode 'I', integer"),
+        ("pgm", "mode 'I', integer"),
+        ("float", "mode 'F'"),
+    ]:
+        embedder, _, _, _ = an_embedder({"picture": unranged(kind)})
 
-    with pytest.raises(UnsupportedMedia, match=said) as refused:
-        run(embedder, request(embedder, asset_key="asset"))
+        with pytest.raises(UnsupportedMedia, match=said) as refused:
+            run(embedder, request(embedder, asset_key="asset"))
 
-    assert refused.value.name is not None and refused.value.name.startswith("asset ")
+        assert refused.value.name is not None and refused.value.name.startswith("asset ")
 
 
 def test_a_refused_asset_after_a_full_batch_stores_no_vector(

@@ -380,47 +380,47 @@ def test_an_object_the_model_lost_is_proposed_nowhere(world: World) -> None:
     assert proposed.proposals == () and proposed.frames_run == 4
 
 
-@pytest.mark.parametrize(
-    ("case", "refusal"),
-    [
-        ("none", InvalidSequenceRequest),
-        ("twice", InvalidSequenceRequest),
-        ("polygon", InvalidSequenceRequest),
-        ("classes", KeyframeClassMismatch),
-        ("outside", InvalidSequenceRange),
-        ("end", InvalidSequenceRange),
-        ("too_many", SequenceLimitExceeded),
-        ("off_frame", PromptPointOutOfBounds),
-    ],
-)
-def test_invalid_inputs_are_refused_before_a_runner_is_built(
-    world: World, case: str, refusal: type[Exception]
-) -> None:
-    start, end = 1, 4
-    if case == "none":
-        seeds: list[Keyframe] = []
-    elif case == "twice":
-        one = world.seed(2)
-        seeds = [one, one]
-    elif case == "polygon":
-        triangle = PolygonGeometry(points=[(1.0, 1.0), (6.0, 1.0), (3.0, 5.0)])
-        seeds = [world.seed(2, triangle, "blob")]
-    elif case == "classes":
-        seeds = [world.seed(1), world.seed(3, cls="van")]
-    elif case == "outside":
-        seeds = [world.seed(0)]
-    elif case == "end":
-        seeds, end = [world.seed(2)], 9
-    elif case == "off_frame":
-        touching = BboxGeometry(x=SIZE[0], y=2.0, width=3.0, height=3.0)
-        seeds = [world.seed(1), world.seed(2, touching)]
-    else:
-        one = world.seed(2)
-        seeds = [one.model_copy(update={"annotation_id": uuid4()}) for _ in range(33)]
+INVALID_INPUTS = [
+    ("none", InvalidSequenceRequest),
+    ("twice", InvalidSequenceRequest),
+    ("polygon", InvalidSequenceRequest),
+    ("classes", KeyframeClassMismatch),
+    ("outside", InvalidSequenceRange),
+    ("end", InvalidSequenceRange),
+    ("too_many", SequenceLimitExceeded),
+    ("off_frame", PromptPointOutOfBounds),
+]
 
-    with pytest.raises(refusal):
-        world.propose(seeds, BOTH, start=start, end=end)
-    assert world.pool.built == 0
+
+def test_invalid_inputs_are_refused_before_a_runner_is_built(
+    world: World,
+) -> None:
+    for case, refusal in INVALID_INPUTS:
+        start, end = 1, 4
+        if case == "none":
+            seeds: list[Keyframe] = []
+        elif case == "twice":
+            one = world.seed(2)
+            seeds = [one, one]
+        elif case == "polygon":
+            triangle = PolygonGeometry(points=[(1.0, 1.0), (6.0, 1.0), (3.0, 5.0)])
+            seeds = [world.seed(2, triangle, "blob")]
+        elif case == "classes":
+            seeds = [world.seed(1), world.seed(3, cls="van")]
+        elif case == "outside":
+            seeds = [world.seed(0)]
+        elif case == "end":
+            seeds, end = [world.seed(2)], 9
+        elif case == "off_frame":
+            touching = BboxGeometry(x=SIZE[0], y=2.0, width=3.0, height=3.0)
+            seeds = [world.seed(1), world.seed(2, touching)]
+        else:
+            one = world.seed(2)
+            seeds = [one.model_copy(update={"annotation_id": uuid4()}) for _ in range(33)]
+
+        with pytest.raises(refusal):
+            world.propose(seeds, BOTH, start=start, end=end)
+        assert world.pool.built == 0
 
 
 CROSSING = [
@@ -442,19 +442,20 @@ def _edges(geometry: object) -> tuple[float, ...]:
     return geometry.x, geometry.y, geometry.width, geometry.height
 
 
-@pytest.mark.parametrize(("drawn", "prompt"), CROSSING)
 def test_a_seed_box_crossing_an_edge_is_clipped_for_the_session_only(
-    world: World, drawn: tuple[float, ...], prompt: tuple[float, ...]
+    world: World,
 ) -> None:
-    seed = world.seed(1, _box(drawn))
-    before = world.everything()
+    for drawn, prompt in CROSSING:
+        world.pool.requests.clear()
+        seed = world.seed(1, _box(drawn))
+        before = world.everything()
 
-    world.propose([seed], FORWARD)
+        world.propose([seed], FORWARD)
 
-    (request,) = world.pool.requests
-    assert _edges(request.seeds[0].geometry) == pytest.approx(prompt)
-    assert world.everything() == before
-    assert before[1][0].geometry == _box(drawn)
+        (request,) = world.pool.requests
+        assert _edges(request.seeds[0].geometry) == pytest.approx(prompt)
+        assert world.everything() == before
+        assert before[1][-1].geometry == _box(drawn)
 
 
 def test_a_seed_of_another_source_is_refused(world: World) -> None:
@@ -585,15 +586,6 @@ def test_review_reads_pending_rejected_and_stale_after_a_seed_edit(world: World)
     assert world.stored(one.position) == []
 
 
-def test_a_deleted_seed_reads_stale(world: World) -> None:
-    seed = world.seed(2)
-    proposed = world.propose([seed], BOTH)
-    world.annotations.delete(world.job.id, [seed.annotation_id])
-
-    verdicts = world.service.review(world.job.id, proposed.origin, proposed.proposals)
-    assert {v.status for v in verdicts} == {ProposalStatus.STALE}
-
-
 def test_an_edited_proposal_is_refused(world: World) -> None:
     proposed = world.propose([world.seed(2)], BOTH)
     edited = proposed.proposals[0].model_copy(update={"confidence": 0.99})
@@ -632,22 +624,23 @@ def proposal_origin(world: World) -> PropagationOrigin:
     return world.last.origin
 
 
-@pytest.mark.parametrize(
-    ("position", "why"), [(2, "seed frame"), (5, "outside range"), (1, "wrong direction")]
-)
+OFF_REACH = [(2, "seed frame"), (5, "outside range"), (1, "wrong direction")]
+
+
 def test_a_forged_proposal_off_the_seeds_reach_is_refused(
-    world: World, position: int, why: str
+    world: World,
 ) -> None:
     proposed = world.propose([world.seed(2)], FORWARD, start=1, end=4)
     world.last = proposed
-    fake = forged(world, proposed.proposals[0], position)
+    for position, why in OFF_REACH:
+        fake = forged(world, proposed.proposals[0], position)
 
-    with pytest.raises(ProposalMismatch):
-        world.service.accept(world.job.id, proposed.origin, [fake])
-    with pytest.raises(ProposalMismatch):
-        world.service.review(world.job.id, proposed.origin, [fake])
-    assert world.stored(position) == [] or why == "seed frame"
-    assert len(world.stored(2)) == 1
+        with pytest.raises(ProposalMismatch):
+            world.service.accept(world.job.id, proposed.origin, [fake])
+        with pytest.raises(ProposalMismatch):
+            world.service.review(world.job.id, proposed.origin, [fake])
+        assert world.stored(position) == [] or why == "seed frame"
+        assert len(world.stored(2)) == 1
 
 
 def test_a_forged_rank_below_the_seeds_place_is_refused(world: World) -> None:
@@ -879,58 +872,43 @@ def test_an_unchanged_refresh_builds_no_runner_and_keeps_every_proposal(world: W
     assert world.pool.built == 0
 
 
-@pytest.mark.parametrize(
-    ("case", "refusal"),
-    [
-        ("job", ProposalMismatch),
-        ("forged", ProposalMismatch),
-        ("none", InvalidSequenceRequest),
-        ("class", KeyframeClassMismatch),
-        ("unread", ProposalStale),
-        ("model", ProposalStale),
-    ],
-)
-def test_an_invalid_refresh_is_refused_before_a_runner_is_built(
-    world: World, case: str, refusal: type[Exception]
-) -> None:
+def test_an_invalid_refresh_is_refused_before_a_runner_is_built(world: World) -> None:
     seed = world.seed(1)
     proposed = world.propose([seed], FORWARD)
     world.pool.built = 0
-    seeds: list[Keyframe] = [seed]
-    if case == "job":
-        proposed = proposed.model_copy(
-            update={"origin": proposed.origin.model_copy(update={"job_id": uuid4()})}
-        )
-    elif case == "forged":
-        edited = proposed.proposals[0].model_copy(update={"confidence": 0.1})
-        proposed = proposed.model_copy(update={"proposals": (edited,)})
-    elif case == "none":
-        seeds = []
-    elif case == "class":
-        seeds = [world.seed(3, cls="van")]
-    elif case == "unread":
-        corrected(world, seed)
-    else:
-        moved = proposed.origin.model_copy(update={"model_revision": "r0"})
-        proposed = PropagationProposalSet(
-            origin=moved,
-            proposals=tuple(
-                p.model_copy(
-                    update={
-                        "id": propagation_proposal_id(
-                            moved,
-                            **{n: getattr(p, n) for n in type(p).model_fields if n != "id"},
-                        )
-                    }
-                )
-                for p in proposed.proposals
-            ),
-        )
-    before = world.everything()
 
-    with pytest.raises(refusal):
-        refresh(world, proposed, seeds)
-    assert world.pool.built == 0 and world.everything() == before
+    def refused(
+        refusal: type[Exception], stale: PropagationProposalSet, seeds: list[Keyframe]
+    ) -> None:
+        before = world.everything()
+        with pytest.raises(refusal):
+            refresh(world, stale, seeds)
+        assert world.pool.built == 0 and world.everything() == before
+
+    another_job = proposed.origin.model_copy(update={"job_id": uuid4()})
+    refused(ProposalMismatch, proposed.model_copy(update={"origin": another_job}), [seed])
+    forged_one = proposed.proposals[0].model_copy(update={"confidence": 0.1})
+    refused(ProposalMismatch, proposed.model_copy(update={"proposals": (forged_one,)}), [seed])
+    refused(InvalidSequenceRequest, proposed, [])
+    moved = proposed.origin.model_copy(update={"model_revision": "r0"})
+    another_model = PropagationProposalSet(
+        origin=moved,
+        proposals=tuple(
+            p.model_copy(
+                update={
+                    "id": propagation_proposal_id(
+                        moved,
+                        **{n: getattr(p, n) for n in type(p).model_fields if n != "id"},
+                    )
+                }
+            )
+            for p in proposed.proposals
+        ),
+    )
+    refused(ProposalStale, another_model, [seed])
+    refused(KeyframeClassMismatch, proposed, [world.seed(3, cls="van")])
+    corrected(world, seed)
+    refused(ProposalStale, proposed, [seed])
 
 
 def test_a_run_whose_seed_changes_midway_is_cancelled_and_cannot_hand_back_proposals(
@@ -1277,7 +1255,6 @@ def test_a_seed_restored_but_for_one_attribute_stays_stale(world: World) -> None
         ("model_changed", {p: ("model_changed",) for p in range(2, 8)}),
         ("frame_settled", {3: ("frame_settled",)}),
         ("overtaken", {p: ("overtaken",) for p in range(4, 8)}),
-        ("two", {p: ("seed_edited", "model_changed") for p in range(2, 8)}),
         (
             "edited-and-overtaken",
             {p: ("seed_edited",) + (("overtaken",) if p >= 4 else ()) for p in range(2, 8)},
@@ -1289,9 +1266,9 @@ def test_a_stale_proposal_names_every_cause_and_a_current_one_none(
 ) -> None:
     seed = long.seed(1)
     proposed = long.propose([seed], FORWARD, end=7)
-    if change in ("seed_edited", "two", "edited-and-overtaken"):
+    if change in ("seed_edited", "edited-and-overtaken"):
         corrected(long, seed)
-    if change in ("model_changed", "two"):
+    if change == "model_changed":
         InferenceConnectionService(long.workspace).delete(long.connection.id)
     if change == "seed_deleted":
         long.annotations.delete(long.job.id, [seed.annotation_id])

@@ -401,28 +401,26 @@ def test_an_empty_label_file_is_a_picture_with_no_labels(tmp_path: Path) -> None
     assert (image.labels, dataset.losses) == ((), ())
 
 
-@pytest.mark.parametrize(
-    ("row", "subject", "reason"),
-    [
-        ("0 .5 .5 .1 .1 .5 .5 2 .5 .5", "person", "its row is not a box and 2 keypoints"),
-        ("0 .5 .5 .1 .1 .5 .5 2 .5 .5 2 1", "person", "its row is not a box and 2 keypoints"),
-        ("0 .5 .5 .1 .1 .5 x 2 .5 .5 2", "person", "its coordinates are not finite numbers"),
-        ("0 .5 .5 .1 .1 .5 .5 3 .5 .5 2", "person", "a keypoint visibility is not 0, 1 or 2"),
-        ("0 .5 .5 .1 .1 .5 .5 0.5 .5 .5 2", "person", "a keypoint visibility is not 0, 1 or 2"),
-        ("0 .5 .5 .1 .1 2 2 2 3 3 2", "person", "it lies wholly outside its picture"),
-        ("7 .5 .5 .1 .1 .5 .5 2 .5 .5 2", "class 7", "the descriptor names no such class"),
-        ("x .5 .5 .1 .1 .5 .5 2 .5 .5 2", "label row", "its class is not a whole number"),
-    ],
-    ids=["truncated", "too-long", "not-a-number", "v3", "v-fraction", "outside", "class", "index"],
-)
-def test_a_malformed_pose_row_loses_its_label_and_the_rest_are_read(
-    tmp_path: Path, row: str, subject: str, reason: str
-) -> None:
-    good = "0 .5 .5 .1 .1 .5 .5 2 .5 .5 2\n"
-    labels, losses = _read(_source(tmp_path, good * 2 + row + "\n"))
+def test_a_malformed_pose_row_loses_its_label_and_the_rest_are_read(tmp_path: Path) -> None:
+    for case0, (row, subject, reason) in enumerate(
+        [
+            ("0 .5 .5 .1 .1 .5 .5 2 .5 .5", "person", "its row is not a box and 2 keypoints"),
+            ("0 .5 .5 .1 .1 .5 .5 2 .5 .5 2 1", "person", "its row is not a box and 2 keypoints"),
+            ("0 .5 .5 .1 .1 .5 x 2 .5 .5 2", "person", "its coordinates are not finite numbers"),
+            ("0 .5 .5 .1 .1 .5 .5 3 .5 .5 2", "person", "a keypoint visibility is not 0, 1 or 2"),
+            ("0 .5 .5 .1 .1 .5 .5 0.5 .5 .5 2", "person", "a keypoint visibility is not 0, 1 or 2"),
+            ("0 .5 .5 .1 .1 2 2 2 3 3 2", "person", "it lies wholly outside its picture"),
+            ("7 .5 .5 .1 .1 .5 .5 2 .5 .5 2", "class 7", "the descriptor names no such class"),
+            ("x .5 .5 .1 .1 .5 .5 2 .5 .5 2", "label row", "its class is not a whole number"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        good = "0 .5 .5 .1 .1 .5 .5 2 .5 .5 2\n"
+        labels, losses = _read(_source(case_dir, good * 2 + row + "\n"))
 
-    assert len(labels) == 2
-    assert ("label", subject, reason, 1) in losses
+        assert len(labels) == 2
+        assert ("label", subject, reason, 1) in losses
 
 
 def test_a_missing_keypoint_keeps_its_slot_as_unlabeled(tmp_path: Path) -> None:
@@ -454,10 +452,18 @@ def test_a_kpt_shape_naming_no_keypoint_refuses_the_source(tmp_path: Path) -> No
         UltralyticsImporter().read(_source(tmp_path, "", shape="[0, 3]"))
 
 
-@pytest.mark.parametrize("shape", ["[2, 4]", "[2]", "[two, 3]"])
-def test_a_malformed_kpt_shape_refuses_the_source(tmp_path: Path, shape: str) -> None:
-    with pytest.raises(ImportSourceUnreadable, match="kpt_shape is not"):
-        UltralyticsImporter().read(_source(tmp_path, "", shape=shape))
+def test_a_malformed_kpt_shape_refuses_the_source(tmp_path: Path) -> None:
+    for case0, shape in enumerate(
+        [
+            "[2, 4]",
+            "[2]",
+            "[two, 3]",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match="kpt_shape is not"):
+            UltralyticsImporter().read(_source(case_dir, "", shape=shape))
 
 
 def test_flip_idx_is_reported_unread_once(tmp_path: Path) -> None:

@@ -16,7 +16,7 @@ from tests.formats.test_ultralytics import CLASSES, Fixture
 
 from visionset.formats.lanes import TuSimpleExporter
 from visionset.formats.ultralytics import UltralyticsExporter
-from visionset.kernel import ExportDestinationNotEmpty, ExportSourceUnreadable
+from visionset.kernel import ExportSourceUnreadable
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
@@ -83,34 +83,21 @@ def case(request: pytest.FixtureRequest, tmp_path: Path) -> Case:
     built[0].close()
 
 
-def test_a_refusal_into_a_new_destination_leaves_no_destination(case: Case, tmp_path: Path) -> None:
-    dest = tmp_path / "out"
-    _refuse(case, dest)
-    assert not dest.exists()
+def test_a_refusal_leaves_every_kind_of_destination_as_it_was(case: Case, tmp_path: Path) -> None:
+    absent = tmp_path / "absent"
+    _refuse(case, absent)
+    assert not absent.exists()
+    # A second refusal names the export, not files the first one left behind.
+    _refuse(case, absent)
 
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    _refuse(case, empty)
+    assert list(empty.iterdir()) == []
 
-def test_a_refusal_into_an_empty_destination_leaves_it_empty(case: Case, tmp_path: Path) -> None:
-    dest = tmp_path / "out"
-    dest.mkdir()
-    _refuse(case, dest)
-    assert list(dest.iterdir()) == []
-
-
-def test_a_refusal_into_a_used_destination_keeps_only_what_was_there(
-    case: Case, tmp_path: Path
-) -> None:
-    dest = tmp_path / "out"
-    dest.mkdir()
-    (dest / "keep.txt").write_text("mine", encoding="utf-8")
-    _refuse(case, dest, allow_non_empty=True)
-    assert [path.name for path in dest.rglob("*")] == ["keep.txt"]
-    assert (dest / "keep.txt").read_text(encoding="utf-8") == "mine"
-
-
-def test_a_second_refusal_is_not_met_by_a_non_empty_destination(case: Case, tmp_path: Path) -> None:
-    dest = tmp_path / "out"
-    _refuse(case, dest)
-    try:
-        _refuse(case, dest)
-    except ExportDestinationNotEmpty:
-        pytest.fail("the first refusal left files behind")
+    used = tmp_path / "used"
+    used.mkdir()
+    (used / "keep.txt").write_text("mine", encoding="utf-8")
+    _refuse(case, used, allow_non_empty=True)
+    assert [path.name for path in used.rglob("*")] == ["keep.txt"]
+    assert (used / "keep.txt").read_text(encoding="utf-8") == "mine"

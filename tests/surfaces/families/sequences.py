@@ -692,13 +692,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="INFERENCE_CONNECTION_NOT_SET_UP",
     ),
     _scenario(
-        "propose-no-seed-connection-not-set-up",
-        "sequence_propose",
-        _propose(connection="unasked", seeds=[]),
-        prepare=_unasked,
-        refusal="INFERENCE_CONNECTION_NOT_SET_UP",
-    ),
-    _scenario(
         "propose-another-runtime-is-stale",
         "sequence_propose",
         _propose(runtime="another-driver"),

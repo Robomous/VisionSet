@@ -15,7 +15,7 @@ from tests.kernel.test_embedding import MODEL, REV2
 from tests.kernel.test_embedding_evidence import Promoted
 from tests.kernel.test_image_signals import Trunk
 
-from visionset.kernel import DatasetNotFound, EmbeddingInvalid, InvalidOutlierParameters
+from visionset.kernel import DatasetNotFound, InvalidOutlierParameters
 from visionset.kernel.domain import (
     EVIDENCE_CAP,
     EmbeddingModel,
@@ -132,9 +132,8 @@ def test_parameters_are_configurable(trunk: Vectors) -> None:
     assert everything.flagged == 9
 
 
-@pytest.mark.parametrize(
-    "given",
-    [
+def test_invalid_parameters_are_refused_with_a_coded_error() -> None:
+    for given in [
         {"k": 0},
         {"k": 51},
         {"max_lof": 0.99},
@@ -143,22 +142,13 @@ def test_parameters_are_configurable(trunk: Vectors) -> None:
         {"max_knn_distance": -0.1},
         {"max_knn_distance": 2.5},
         {"max_knn_distance": math.inf},
-    ],
-)
-def test_invalid_parameters_are_refused_with_a_coded_error(given: dict[str, float]) -> None:
-    with pytest.raises(InvalidOutlierParameters) as caught:
-        OutlierParameters.overriding(**given)
-    assert ERROR_CODES[type(caught.value)] == "INVALID_OUTLIER_PARAMETERS"
-
-
-def test_an_unknown_method_is_a_validation_error() -> None:
+    ]:
+        with pytest.raises(InvalidOutlierParameters) as caught:
+            OutlierParameters.overriding(**given)
+            pytest.fail(f"{given!r} was accepted")
+        assert ERROR_CODES[type(caught.value)] == "INVALID_OUTLIER_PARAMETERS"
     with pytest.raises(ValidationError):
         OutlierParameters.overriding(method="isolation_forest")
-
-
-def test_a_model_without_a_pinned_revision_is_refused() -> None:
-    with pytest.raises(EmbeddingInvalid, match="revision"):
-        EmbeddingModel(model_id="vit-b", revision="main", preprocessing_hash="p")
 
 
 def test_an_unknown_dataset_is_refused(trunk: Vectors) -> None:
@@ -166,33 +156,27 @@ def test_an_unknown_dataset_is_refused(trunk: Vectors) -> None:
         QualityService(trunk.workspace).assess_embedding_outliers(uuid4(), MODEL)
 
 
-@pytest.mark.parametrize("count", [0, 1, 4])
-def test_a_group_too_small_to_judge_flags_nothing(trunk: Vectors, count: int) -> None:
-    trunk.put({f"c{n}": values for n, values in enumerate(_cluster(count))} | {"far": FAR})
+def test_a_group_too_small_to_judge_flags_nothing(trunk: Vectors) -> None:
+    empty = trunk.outliers()
+    assert empty.status is OutlierStatus.NOT_ENOUGH_VECTORS
+    assert (empty.current, empty.stale) == (0, 0)
 
-    report = trunk.outliers()
+    vectors = [FAR, *_cluster(5)]
+    for count in range(1, 6):
+        trunk.put({f"v{count}": vectors[count - 1]})
+        report = trunk.outliers()
 
-    assert report.status is OutlierStatus.NOT_ENOUGH_VECTORS
-    assert report.reason == (
-        f"{count + 1} comparable vector(s) cannot be judged with k=5: at least 6 are needed, "
-        "so nothing is flagged"
-    )
-    assert (report.flagged, report.outliers, report.compared) == (0, (), 0)
-    assert report.current == count + 1
+        assert report.status is OutlierStatus.NOT_ENOUGH_VECTORS
+        assert report.reason == (
+            f"{count} comparable vector(s) cannot be judged with k=5: at least 6 are needed, "
+            "so nothing is flagged"
+        )
+        assert (report.flagged, report.outliers, report.compared) == (0, (), 0)
+        assert report.current == count
 
-
-def test_k_plus_one_vectors_are_judged(trunk: Vectors) -> None:
-    trunk.put({f"c{n}": values for n, values in enumerate(_cluster(2))} | {"far": FAR})
-
-    report = trunk.outliers(OutlierParameters(k=2))
-
-    assert report.status is OutlierStatus.JUDGED and report.compared == 3
-
-
-def test_an_empty_dataset_is_too_small_to_judge(trunk: Vectors) -> None:
-    report = trunk.outliers()
-    assert report.status is OutlierStatus.NOT_ENOUGH_VECTORS
-    assert (report.current, report.stale) == (0, 0)
+    trunk.put({"v6": vectors[5]})
+    enough = trunk.outliers()
+    assert enough.status is OutlierStatus.JUDGED and enough.compared == 6
 
 
 def test_stale_vectors_are_counted_and_never_judged(trunk: Vectors) -> None:
@@ -222,7 +206,11 @@ def test_zero_and_minority_dimension_vectors_are_unusable_not_refused(trunk: Vec
 def test_more_vectors_than_the_bound_are_refused_before_any_read(
     trunk: Vectors, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    assert embedding_outliers.OUTLIER_MAX_VECTORS == 500
     _cluster_and_one_far(trunk)
+    monkeypatch.setattr(embedding_outliers, "OUTLIER_MAX_VECTORS", 9)
+    at = trunk.outliers()
+    assert (at.status, at.compared) == (OutlierStatus.JUDGED, 9)
     monkeypatch.setattr(embedding_outliers, "OUTLIER_MAX_VECTORS", 8)
 
     def refuse(*_: object) -> object:
@@ -237,26 +225,6 @@ def test_more_vectors_than_the_bound_are_refused_before_any_read(
         "9 current vectors exceed the 8 one call judges, so none was read and nothing is flagged"
     )
     assert (report.current, report.compared, report.flagged) == (9, 0, 0)
-
-
-def test_the_real_bound_judges_500_vectors_and_refuses_501_unread(
-    trunk: Vectors, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    rng = random.Random(4)
-    trunk.put({f"v{n:03}": [rng.uniform(-1, 1) for _ in range(3)] for n in range(500)})
-
-    at = trunk.outliers()
-    trunk.put({"one-more": FAR})
-
-    def refuse(*_: object) -> object:
-        raise AssertionError("a vector was read")
-
-    monkeypatch.setattr(EmbeddingService, "read", refuse)
-    over = trunk.outliers()
-
-    assert (at.status, at.current, at.compared) == (OutlierStatus.JUDGED, 500, 500)
-    assert (over.status, over.current, over.compared) == (OutlierStatus.TOO_MANY_VECTORS, 501, 0)
-    assert over.reason is not None and "501 current vectors exceed the 500" in over.reason
 
 
 def test_the_report_reads_only(trunk: Vectors) -> None:

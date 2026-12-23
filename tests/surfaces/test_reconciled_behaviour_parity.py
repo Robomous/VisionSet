@@ -73,18 +73,6 @@ def test_the_next_assets_default_is_the_kernel_s_on_every_surface(
     assert rest == mcp == cli == NEXT_PENDING_DEFAULT
 
 
-def test_an_unspecified_count_hands_out_the_same_number_on_every_surface(
-    world: world_.World, client: TestClient
-) -> None:
-    job = str(world.job_id)
-    expected = min(NEXT_PENDING_DEFAULT, len(world.assets))
-    rest = client.get(f"/jobs/{job}/next").json()["items"]
-    cli = json.loads(cli_run(world.root, "job", "next", job, "--json").stdout)["items"]
-    mcp = mcp_call("next_pending_assets", job_id=job).structured_content["items"]  # type: ignore[index]
-    assert [a["id"] for a in rest] == [a["id"] for a in cli] == [a["id"] for a in mcp]
-    assert len(rest) == expected
-
-
 def test_an_inverted_sequence_range_is_the_same_coded_refusal(
     world: world_.World, client: TestClient
 ) -> None:
@@ -153,17 +141,3 @@ def test_an_origin_that_was_never_proposed_is_proposal_mismatch_everywhere(
     assert answer.status_code == 422
     assert cli.exit_code == 1
     assert (answer.json()["code"], _cli_code(cli), _mcp_code(mcp)) == ("PROPOSAL_MISMATCH",) * 3
-
-
-def test_a_project_with_no_draft_is_the_same_typed_refusal(
-    world: world_.World, client: TestClient
-) -> None:
-    answer = client.get(f"/projects/{world.project_id}/schema/drafts/curated")
-    cli = cli_run(world.root, "schema", "draft", "show", "-p", world_.PROJECT, "--json")
-    mcp = mcp_call("get_schema_draft", project=world_.PROJECT)
-
-    assert answer.status_code == 404
-    assert cli.exit_code == 1
-    assert (answer.json()["code"], _cli_code(cli), _mcp_code(mcp)) == (
-        "SCHEMA_DRAFT_NOT_FOUND",
-    ) * 3

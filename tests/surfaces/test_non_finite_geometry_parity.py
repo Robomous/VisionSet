@@ -50,11 +50,9 @@ def _label(world: World, geometry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("token", TOKENS)
-def test_rest_answers_the_standard_422_and_stores_nothing(tmp_path: Path, token: str) -> None:
+def test_rest_answers_the_standard_422_and_stores_nothing(tmp_path: Path) -> None:
     world = build(tmp_path / "ws", "open")
     raw = json.dumps([_label(world, {"type": "bbox", "x": 0, "y": 1, "width": 2, "height": 2})])
-    raw = raw.replace('"x": 0', f'"x": {token}')
     suggest = json.dumps(
         {
             "project_id": str(world.project_id),
@@ -63,38 +61,35 @@ def test_rest_answers_the_standard_422_and_stores_nothing(tmp_path: Path, token:
             "positive": [{"x": 0, "y": 1}],
             "allowed_geometries": ["bbox"],
         }
-    ).replace('"x": 0', f'"x": {token}')
-
-    with _client(world) as client:
-        headers = {"content-type": "application/json"}
-        add = client.post(f"/jobs/{world.job_id}/annotations", content=raw, headers=headers)
-        prompt = client.post("/inference/suggest", content=suggest, headers=headers)
-
-    for refused in (add, prompt):
-        assert refused.status_code == 422
-        assert refused.json()["code"] == "VALIDATION_ERROR"
-        assert refused.json()["detail"]["errors"][0]["type"] == "finite_number"
-    assert _stored(world) == 0
-
-
-@pytest.mark.parametrize("token", TOKENS)
-def test_rest_refuses_a_non_finite_draft_default_with_a_422(tmp_path: Path, token: str) -> None:
-    world = build(tmp_path / "ws", "open")
+    )
     draft = json.dumps(
         {"classes": [{"name": "sign", "attributes": [{"name": "score", "default": 0.5}]}]}
-    ).replace("0.5", token)
+    )
+    drafts = f"/projects/{world.project_id}/schema/drafts/curated"
 
     with _client(world) as client:
-        put = client.put(
-            f"/projects/{world.project_id}/schema/drafts/curated",
-            content=draft,
-            headers={"content-type": "application/json"},
-        )
-        read = client.get(f"/projects/{world.project_id}/schema/drafts/curated")
+        for token in TOKENS:
+            headers = {"content-type": "application/json"}
+            add = client.post(
+                f"/jobs/{world.job_id}/annotations",
+                content=raw.replace('"x": 0', f'"x": {token}'),
+                headers=headers,
+            )
+            prompt = client.post(
+                "/inference/suggest",
+                content=suggest.replace('"x": 0', f'"x": {token}'),
+                headers=headers,
+            )
+            put = client.put(drafts, content=draft.replace("0.5", token), headers=headers)
 
-    assert put.status_code == 422
-    assert put.json()["code"] == "VALIDATION_ERROR"
-    assert read.status_code == 404
+            for refused in (add, prompt):
+                assert refused.status_code == 422, token
+                assert refused.json()["code"] == "VALIDATION_ERROR"
+                assert refused.json()["detail"]["errors"][0]["type"] == "finite_number"
+            assert put.status_code == 422, token
+            assert put.json()["code"] == "VALIDATION_ERROR"
+        assert client.get(drafts).status_code == 404
+    assert _stored(world) == 0
 
 
 def test_mcp_refuses_the_call_and_its_input_models_refuse_the_value(

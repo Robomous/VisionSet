@@ -57,19 +57,19 @@ def _open(data: bytes) -> Image.Image:
         AugmentOp.PERSPECTIVE,
     ],
 )
-@pytest.mark.parametrize("k", [1, 2, 3])
-def test_the_marked_pixel_lands_where_the_map_carries_its_centre(op: AugmentOp, k: int) -> None:
-    step = AugmentStep(op=op)
-    seed = variant_seed("pixels", "marked", k)
-    draw = sample_step(step, seed)
-    mapped = spatial_map(draw, *SIZE)  # type: ignore[arg-type]
-    x, y = mapped.transform((MARKER[0] + 0.5, MARKER[1] + 0.5))
+def test_the_marked_pixel_lands_where_the_map_carries_its_centre(op: AugmentOp) -> None:
+    for k in (1, 2, 3):
+        step = AugmentStep(op=op)
+        seed = variant_seed("pixels", "marked", k)
+        draw = sample_step(step, seed)
+        mapped = spatial_map(draw, *SIZE)  # type: ignore[arg-type]
+        x, y = mapped.transform((MARKER[0] + 0.5, MARKER[1] + 0.5))
 
-    with _open(AUGMENT.apply(step, _marked(), seed=seed, variant=k, draw=draw)) as result:
-        assert result.size == (mapped.width, mapped.height)
-        if not (0 <= x < mapped.width and 0 <= y < mapped.height):
-            return
-        assert result.getpixel((floor(x), floor(y))) >= 200
+        with _open(AUGMENT.apply(step, _marked(), seed=seed, variant=k, draw=draw)) as result:
+            assert result.size == (mapped.width, mapped.height)
+            if not (0 <= x < mapped.width and 0 <= y < mapped.height):
+                continue
+            assert result.getpixel((floor(x), floor(y))) >= 200
 
 
 def test_a_move_is_an_exact_copy_and_fills_what_it_leaves_bare() -> None:

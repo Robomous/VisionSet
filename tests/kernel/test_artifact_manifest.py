@@ -97,10 +97,18 @@ def test_an_admitted_checkpoint_and_an_onnx_conversion_are_accepted() -> None:
     assert ArtifactManifest.model_validate(onnx()).revision == "aaaaaaaaaaaa-bbbbbbbbbbbb"
 
 
-@pytest.mark.parametrize("revision", ["main", "HEAD", "v1.0", COMMIT[:12], COMMIT.upper(), ""])
-def test_a_revision_that_can_move_is_refused(revision: str) -> None:
-    with pytest.raises(ValidationError, match="40-character commit"):
-        ArtifactManifest.model_validate(checkpoint(revision=revision))
+def test_a_revision_that_can_move_is_refused() -> None:
+    for revision in (
+        "main",
+        "HEAD",
+        "v1.0",
+        COMMIT[:12],
+        COMMIT.upper(),
+        "",
+    ):
+        with pytest.raises(ValidationError, match="40-character commit"):
+            ArtifactManifest.model_validate(checkpoint(revision=revision))
+            pytest.fail(f"{revision!r} was accepted")
 
 
 def test_an_onnx_conversion_from_a_moving_source_is_refused() -> None:
@@ -115,25 +123,22 @@ def test_a_checkpoint_is_its_own_source_revision() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "files",
-    [
-        pytest.param([], id="no files"),
-        pytest.param([{"path": "model.safetensors", "size": 1}], id="no digest"),
-        pytest.param([{"path": "model.safetensors", "size": 1, "sha256": "a" * 63}], id="short"),
-        pytest.param([{"path": "model.safetensors", "size": 1, "sha256": "A" * 64}], id="upper"),
-        pytest.param([{"path": "model.safetensors", "size": 0, "sha256": SHA}], id="empty file"),
-        pytest.param([{"path": "config.json", "size": 1, "sha256": SHA}], id="no weights"),
-    ],
-)
-def test_an_incomplete_file_list_is_refused(files: list[dict[str, Any]]) -> None:
-    with pytest.raises(ValidationError):
-        ArtifactManifest.model_validate(checkpoint(files=files))
+def test_an_incomplete_file_list_is_refused() -> None:
+    for files in (
+        [],
+        [{"path": "model.safetensors", "size": 1}],
+        [{"path": "model.safetensors", "size": 1, "sha256": "a" * 63}],
+        [{"path": "model.safetensors", "size": 1, "sha256": "A" * 64}],
+        [{"path": "model.safetensors", "size": 0, "sha256": SHA}],
+        [{"path": "config.json", "size": 1, "sha256": SHA}],
+    ):
+        with pytest.raises(ValidationError):
+            ArtifactManifest.model_validate(checkpoint(files=files))
+            pytest.fail(f"{files!r} was accepted")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_an_executable_or_escaping_file_is_refused() -> None:
+    for path in (
         "pytorch_model.bin",
         "model.pt",
         "model.ckpt",
@@ -144,26 +149,32 @@ def test_an_incomplete_file_list_is_refused(files: list[dict[str, Any]]) -> None
         "../model.safetensors",
         "/etc/model.safetensors",
         "a\\model.safetensors",
-    ],
-)
-def test_an_executable_or_escaping_file_is_refused(path: str) -> None:
-    files = [*checkpoint()["files"], {"path": path, "size": 1, "sha256": SHA}]
-    with pytest.raises(ValidationError):
-        ArtifactManifest.model_validate(checkpoint(files=files))
+    ):
+        files = [*checkpoint()["files"], {"path": path, "size": 1, "sha256": SHA}]
+        with pytest.raises(ValidationError):
+            ArtifactManifest.model_validate(checkpoint(files=files))
+            pytest.fail(f"{path!r} was accepted")
 
 
-@pytest.mark.parametrize("verdict", ["unknown", "restricted"])
-def test_curated_requires_admission(verdict: str) -> None:
-    with pytest.raises(ValidationError, match="marked curated"):
-        ArtifactManifest.model_validate(checkpoint(evidence=evidence(verdict)))
+def test_curated_requires_admission() -> None:
+    for verdict in (
+        "unknown",
+        "restricted",
+    ):
+        with pytest.raises(ValidationError, match="marked curated"):
+            ArtifactManifest.model_validate(checkpoint(evidence=evidence(verdict)))
+            pytest.fail(f"{verdict!r} was accepted")
 
 
-@pytest.mark.parametrize("verdict", ["unknown", "restricted"])
-def test_an_unadmitted_artifact_may_be_described_when_not_curated(verdict: str) -> None:
-    manifest = ArtifactManifest.model_validate(
-        checkpoint(evidence=evidence(verdict), curated=False)
-    )
-    assert manifest.admission.state is not AdmissionState.ADMITTED
+def test_an_unadmitted_artifact_may_be_described_when_not_curated() -> None:
+    for verdict in (
+        "unknown",
+        "restricted",
+    ):
+        manifest = ArtifactManifest.model_validate(
+            checkpoint(evidence=evidence(verdict), curated=False)
+        )
+        assert manifest.admission.state is not AdmissionState.ADMITTED, verdict
 
 
 def test_curated_has_no_default() -> None:
@@ -195,21 +206,17 @@ def test_a_checkpoint_manifest_lists_no_graph() -> None:
         ArtifactManifest.model_validate(checkpoint(onnx=onnx()["onnx"]))
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
+def test_offers_and_runtimes_are_distinct_and_from_the_vocabulary() -> None:
+    for field, value in (
         ("offers", [{"task": "segment", "prompt": "point_suggest"}] * 2),
         ("offers", [{"task": "depth", "prompt": "point_suggest"}]),
         ("offers", [{"task": "segment", "prompt": "telepathy"}]),
         ("offers", []),
         ("runtimes", ["cpu", "cpu"]),
-    ],
-)
-def test_offers_and_runtimes_are_distinct_and_from_the_vocabulary(
-    field: str, value: list[Any]
-) -> None:
-    with pytest.raises(ValidationError):
-        ArtifactManifest.model_validate(checkpoint(**{field: value}))
+    ):
+        with pytest.raises(ValidationError):
+            ArtifactManifest.model_validate(checkpoint(**{field: value}))
+            pytest.fail(f"{(field, value)!r} was accepted")
 
 
 def test_a_checkpoint_may_be_verified_for_depth_and_a_conversion_never() -> None:
@@ -229,20 +236,18 @@ def test_one_model_identity_is_listed_once() -> None:
         require_distinct_identities(["a/x", "a/y", "a/x"])
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_path_that_is_not_its_own_normal_form_is_refused() -> None:
+    for path in (
         "./model.safetensors",
         "weights//model.safetensors",
         "weights/model.safetensors/",
         "C:model.safetensors",
         "model\x00.safetensors",
         "model\n.safetensors",
-    ],
-)
-def test_a_path_that_is_not_its_own_normal_form_is_refused(path: str) -> None:
-    with pytest.raises(ValidationError, match="normalised path"):
-        ArtifactFile(path=path, size=1, sha256=SHA)
+    ):
+        with pytest.raises(ValidationError, match="normalised path"):
+            ArtifactFile(path=path, size=1, sha256=SHA)
+            pytest.fail(f"{path!r} was accepted")
 
 
 def test_a_path_is_kept_in_nfc() -> None:

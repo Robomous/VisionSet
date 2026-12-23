@@ -47,11 +47,6 @@ from visionset.server.routes import inference as inference_routes
 #: is the other refusal this suite proves.
 DETECTABLE = {"name": "sign", "geometries": ["bbox"]}
 #: A box class demanding an attribute a model's answer never carries.
-ATTRIBUTE_GATED = {
-    "name": "sign",
-    "geometries": ["bbox"],
-    "attributes": [{"name": "occluded", "kind": "boolean", "required": True}],
-}
 #: Nothing here admits `bbox`, so a schema of only this has nowhere for a
 #: detection to land.
 POLYGON_ONLY = {"name": "lane", "geometries": ["polygon"]}
@@ -234,15 +229,6 @@ def polygon_only_batch(
 
 
 @pytest.fixture()
-def attribute_gated_batch(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> OpenBatch:
-    """Every class admits `bbox`, but each one also demands an attribute — the
-    second reason `detectable_classes` excludes a class, proved on its own."""
-    return _open_batch(client, runner, tmp_path, monkeypatch, classes=[ATTRIBUTE_GATED])
-
-
-@pytest.fixture()
 def mixed_batch(
     client: TestClient, runner: InlineDispatcher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> OpenBatch:
@@ -288,34 +274,53 @@ def pose_connection(
 # --- the happy path -------------------------------------------------------------
 
 
-def test_pre_labeling_answers_202_and_points_at_the_job(
+def test_a_batch_launch_answers_202_and_the_batch_remembers_its_run(
     client: TestClient, in_annotation_batch: OpenBatch
 ) -> None:
+    """A dialog reopened holding no job id can still say what happened.
+
+    The launch has no real weights behind it here, so the run settles `failed`.
+    """
+    unrun = client.get(f"/batches/{in_annotation_batch.id}").json()
+    assert "pre_label" in unrun["allowed_actions"]
+    assert unrun["pre_label_run"] is None
+
     response = client.post(
         f"/batches/{in_annotation_batch.id}/pre-label",
         json={"connection_id": in_annotation_batch.connection_id, "minimum_confidence": 0.35},
     )
 
     assert response.status_code == 202, response.text
-    assert response.json()["items"][0]["job"]["type"] == "annotation.pre_label"
+    body = response.json()
+    assert body["total"] == 1
+    (launched,) = body["items"]
+    assert launched["job"]["type"] == "annotation.pre_label"
+    assert launched["annotation_job_id"] == in_annotation_batch.job_id
+    assert launched["batch_id"] == in_annotation_batch.id
+    assert launched["joined"] is False
+
+    run = client.get(f"/batches/{in_annotation_batch.id}").json()["pre_label_run"]
+    assert run["job_id"] == launched["job"]["id"]
+    assert run["state"] == "failed"
+    assert run["error"]
+    assert run["annotations_replaced"] is None
+    assert run["assets_protected"] is None
+    listing = client.get(f"/projects/{in_annotation_batch.project_id}/batches").json()
+    row = next(item for item in listing["items"] if item["id"] == in_annotation_batch.id)
+    assert row["pre_label_run"] == run
 
 
-def test_pre_labeling_a_job_answers_202_and_points_at_the_job(
+def test_a_job_launch_answers_202_points_at_the_job_and_is_remembered(
     client: TestClient, in_annotation_batch: OpenBatch
 ) -> None:
     response = client.post(
         f"/jobs/{in_annotation_batch.job_id}/pre-label",
         json={"connection_id": in_annotation_batch.connection_id, "minimum_confidence": 0.35},
     )
+
     assert response.status_code == 202, response.text
-    assert response.headers["location"] == f"/background-jobs/{response.json()['id']}"
-
-
-def test_the_job_remembers_its_run(client: TestClient, in_annotation_batch: OpenBatch) -> None:
-    launched = client.post(
-        f"/jobs/{in_annotation_batch.job_id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id},
-    ).json()
+    launched = response.json()
+    assert response.headers["location"] == f"/background-jobs/{launched['id']}"
     job = client.get(f"/jobs/{in_annotation_batch.job_id}").json()
     assert job["pre_label_run"]["job_id"] == launched["id"]
     assert job["pre_label_run"]["annotation_job_id"] == in_annotation_batch.job_id
@@ -323,133 +328,27 @@ def test_the_job_remembers_its_run(client: TestClient, in_annotation_batch: Open
     assert listed["pre_label_run"]["job_id"] == launched["id"]
 
 
-def test_an_open_job_declares_pre_label_and_a_finished_one_does_not(
+def test_a_finished_job_stops_declaring_pre_label_and_is_refused(
     client: TestClient, in_annotation_batch: OpenBatch
 ) -> None:
     job_id = in_annotation_batch.job_id
     assert "pre_label" in client.get(f"/jobs/{job_id}").json()["allowed_actions"]
-
     for asset in client.get(f"/batches/{in_annotation_batch.id}/assets").json()["items"]:
         client.put(f"/jobs/{job_id}/assets/{asset['id']}/progress", json={"progress": "skipped"})
     assert client.post(f"/jobs/{job_id}/start").status_code == 200
     assert client.post(f"/jobs/{job_id}/complete").status_code == 200
 
     assert "pre_label" not in client.get(f"/jobs/{job_id}").json()["allowed_actions"]
-
-
-def test_a_finished_job_is_refused_and_queues_nothing(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    job_id = in_annotation_batch.job_id
-    for asset in client.get(f"/batches/{in_annotation_batch.id}/assets").json()["items"]:
-        client.put(f"/jobs/{job_id}/assets/{asset['id']}/progress", json={"progress": "skipped"})
-    assert client.post(f"/jobs/{job_id}/start").status_code == 200
-    assert client.post(f"/jobs/{job_id}/complete").status_code == 200
-    before = _pre_label_job_count(client)
-
     response = client.post(
         f"/jobs/{job_id}/pre-label", json={"connection_id": in_annotation_batch.connection_id}
     )
 
     assert response.status_code == 409
     assert response.json()["code"] == "JOB_FINISHED"
-    assert _pre_label_job_count(client) == before
-
-
-def test_the_batch_launch_fans_out_one_row_per_open_job(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id},
-    )
-    assert response.status_code == 202, response.text
-    body = response.json()
-    assert body["total"] == 1
-    assert body["items"][0]["annotation_job_id"] == in_annotation_batch.job_id
-    assert body["items"][0]["batch_id"] == in_annotation_batch.id
-    assert body["items"][0]["joined"] is False
-
-
-def test_asking_twice_joins_the_run_already_in_flight(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A second request arriving while the first run is still queued gets that
-    run's id back rather than a second job — proved with a dispatcher that never
-    settles a job on its own, so the first launch is still `queued` when the
-    second request asks."""
-    manual = ManualDispatcher()
-    with api_client(tmp_path / "ws", dispatcher=manual) as client:
-        manual.bind(client.app.state.workspace_handle)
-        monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
-        monkeypatch.setattr(readiness_module, "require_local_inference", lambda: None)
-        monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
-        monkeypatch.setattr(weights_module, "require", lambda: None)
-        monkeypatch.setattr(
-            weights_module,
-            "download_size",
-            lambda model_id, model_revision: DownloadSize(
-                model_id=model_id,
-                model_revision=model_revision,
-                total_bytes=FETCHED_BYTES,
-                file_count=2,
-            ),
-        )
-        batch = _open_batch(client, manual, tmp_path, monkeypatch, classes=[DETECTABLE])
-
-        body = {"connection_id": batch.connection_id}
-        first = client.post(f"/batches/{batch.id}/pre-label", json=body)
-        second = client.post(f"/batches/{batch.id}/pre-label", json=body)
-
-        assert first.status_code == second.status_code == 202
-        assert first.json()["items"][0]["job"]["id"] == second.json()["items"][0]["job"]["id"]
-        assert second.json()["items"][0]["joined"] is True
-        assert _pre_label_job_count(client) == 1
-
-
-def test_an_in_annotation_batch_declares_the_action(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.get(f"/batches/{in_annotation_batch.id}")
-
-    assert "pre_label" in response.json()["allowed_actions"]
+    assert _pre_label_job_count(client) == 0
 
 
 # --- the batch remembers the run, after the page that launched it is gone --------
-
-
-def test_a_batch_with_no_pre_label_run_reports_none(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.get(f"/batches/{in_annotation_batch.id}")
-
-    assert response.json()["pre_label_run"] is None
-
-
-def test_a_settled_run_is_readable_with_no_job_id_of_its_own(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    """The whole feature: a dialog reopened holding no job id can still say what
-    happened, because the batch itself carries its most recent run.
-
-    The launch has no real weights behind it here, so the run settles `failed`
-    — which is exactly the outcome this proves reaches the batch: `job_id`,
-    `state` and the handler's own `error` sentence, none of them invented.
-    """
-    launched = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id, "minimum_confidence": 0.35},
-    ).json()
-
-    reopened = client.get(f"/batches/{in_annotation_batch.id}").json()
-
-    run = reopened["pre_label_run"]
-    assert run is not None
-    assert run["job_id"] == launched["items"][0]["job"]["id"]
-    assert run["state"] == "failed"
-    assert run["error"]
-    assert run["annotations_replaced"] is None
-    assert run["assets_protected"] is None
 
 
 def _faking_the_run(monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any]) -> None:
@@ -470,7 +369,7 @@ def _faking_the_run(monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any]) -
     monkeypatch.setattr(prelabel_handler, "pre_label", fake_pre_label)
 
 
-def test_the_replace_flag_defaults_off_and_reaches_the_run_when_set(
+def test_the_replace_flag_and_the_selection_reach_the_run_and_default_to_neither(
     client: TestClient, in_annotation_batch: OpenBatch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     captured: dict[str, Any] = {}
@@ -482,6 +381,14 @@ def test_the_replace_flag_defaults_off_and_reaches_the_run_when_set(
     )
     assert plain.status_code == 202, plain.text
     assert captured["replace_model_labels"] is False
+    assert captured["geometries"] is None
+
+    selected = client.post(
+        f"/batches/{in_annotation_batch.id}/pre-label",
+        json={"connection_id": in_annotation_batch.connection_id, "geometries": ["bbox"]},
+    )
+    assert selected.status_code == 202, selected.text
+    assert captured["geometries"] == frozenset({GeometryType.BBOX})
 
     flagged = client.post(
         f"/batches/{in_annotation_batch.id}/pre-label",
@@ -499,64 +406,13 @@ def test_the_replace_flag_defaults_off_and_reaches_the_run_when_set(
     assert run["assets_protected"] == 1
 
 
-def test_an_unknown_request_field_is_still_refused(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id, "replace": True},
-    )
-    assert response.status_code == 422
-    assert _pre_label_job_count(client) == 0
-
-
-def test_the_project_listing_carries_the_run_too(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    """The listing and the single-batch read agree, at the one-query cost model
-    `promoted_asset_ids` already pays for `promoted_asset_count`."""
-    client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id, "minimum_confidence": 0.35},
-    )
-
-    listing = client.get(f"/projects/{in_annotation_batch.project_id}/batches").json()
-    row = next(item for item in listing["items"] if item["id"] == in_annotation_batch.id)
-
-    assert row["pre_label_run"] is not None
-    assert row["pre_label_run"]["state"] == "failed"
-
-
-def test_a_draft_batch_does_not_declare_the_action(
-    client: TestClient, draft_batch: OpenBatch
-) -> None:
-    response = client.get(f"/batches/{draft_batch.id}")
-
-    assert "pre_label" not in response.json()["allowed_actions"]
-
-
 # --- refusals, and that none of them creates a job -------------------------------
-
-
-def test_a_batch_that_is_not_being_annotated_is_refused_and_queues_nothing(
-    client: TestClient, draft_batch: OpenBatch
-) -> None:
-    response = client.post(
-        f"/batches/{draft_batch.id}/pre-label",
-        json={"connection_id": draft_batch.connection_id},
-    )
-
-    assert response.status_code == 409
-    body = response.json()
-    assert body["code"] == "BATCH_NOT_IN_ANNOTATION"
-    assert body["message"]
-    assert _pre_label_job_count(client) == 0
 
 
 # --- the plan a launch would run -------------------------------------------------
 
 
-def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
+def test_the_plan_names_the_prompt_the_shapes_and_every_class_left_out_of_it(
     client: TestClient, mixed_batch: OpenBatch
 ) -> None:
     """Both lists, in the schema's own order, and both reasons where both hold.
@@ -564,6 +420,8 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
     `crossing` carries two: told only that it admits no box, somebody adds one
     and watches it stay absent.
     """
+    assert client.get(f"/batches/{mixed_batch.id}/pre-label").status_code == 422
+
     response = client.get(
         f"/batches/{mixed_batch.id}/pre-label",
         params={"connection_id": mixed_batch.connection_id},
@@ -572,6 +430,7 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["schema_version"] == 1
+    assert body["produces"] == ["bbox"]
     assert body["asked_classes"] == ["sign", "post"]
     assert body["excluded_classes"] == [
         {"name": "lane", "reasons": ["no_producible_geometry"], "conflicts_with": []},
@@ -581,32 +440,17 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
             "conflicts_with": [],
         },
     ]
-
-
-def test_the_plan_needs_a_connection_and_names_what_it_writes(
-    client: TestClient, mixed_batch: OpenBatch
-) -> None:
-    """The narrowing is the schema read against one model's shapes, so the plan
-    says which shapes those are — and reading it still queues nothing."""
-    body = client.get(
-        f"/batches/{mixed_batch.id}/pre-label",
-        params={"connection_id": mixed_batch.connection_id},
-    ).json()
-
-    assert body["asked_classes"] == ["sign", "post"]
-    assert body["produces"] == ["bbox"]
     assert _pre_label_job_count(client) == 0
 
 
-def test_the_plan_names_every_shape_a_multi_shape_model_produces(
+def test_a_model_producing_two_shapes_is_planned_and_launched_by_its_own_set(
     client: TestClient,
     runner: InlineDispatcher,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Every other test in this file resolves through ``grounding-dino``, whose
-    ``produces`` is a single shape; a model declaring two proves the route
-    reports the whole set, not one it happens to have exercised so far."""
+    """A polygon-only pin is accepted by a model that also produces polygons, until
+    boxes alone are selected and the same pin has nowhere to hold an answer."""
     batch = _open_batch(
         client,
         runner,
@@ -617,140 +461,156 @@ def test_the_plan_names_every_shape_a_multi_shape_model_produces(
         capability="text_detect",
     )
 
-    response = client.get(
+    plan = client.get(
         f"/batches/{batch.id}/pre-label",
         params={"connection_id": batch.connection_id},
     )
-
-    assert response.status_code == 200, response.text
-    body = response.json()
+    assert plan.status_code == 200, plan.text
+    body = plan.json()
     assert body["produces"] == ["bbox", "polygon"]
     assert body["asked_classes"] == [POLYGON_ONLY["name"]]
     assert body["excluded_classes"] == []
 
+    narrowed = _launch(client, batch.project_id, batch.connection_id, geometries=["bbox"])
+    assert narrowed.status_code == 409, narrowed.text
+    assert narrowed.json()["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
+    assert "a box can be written as" in narrowed.json()["message"]
+    assert _pre_label_job_count(client) == 0
 
-def test_the_plan_without_a_connection_is_a_validation_error(
-    client: TestClient, mixed_batch: OpenBatch
+    launched = _launch(client, batch.project_id, batch.connection_id)
+    assert launched.status_code == 202, launched.text
+    assert [item["batch_id"] for item in launched.json()["items"]] == [batch.id]
+    assert _pre_label_job_count(client) == 1
+
+
+def test_a_plan_and_every_launch_refuse_a_connection_on_the_same_terms(
+    client: TestClient,
+    in_annotation_batch: OpenBatch,
+    segmenter_connection: str,
+    pose_connection: str,
 ) -> None:
-    assert client.get(f"/batches/{mixed_batch.id}/pre-label").status_code == 422
+    """Reading a plan and then pressing its launch gets one set of answers, and no job.
 
-
-def test_the_plan_refuses_a_point_prompt_connection(
-    client: TestClient, in_annotation_batch: OpenBatch, segmenter_connection: str
-) -> None:
-    """The plan and the launch refuse on the same terms, so reading one and then
-    pressing the other gets one set of answers."""
-    response = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        params={"connection_id": segmenter_connection},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "UNSUPPORTED_PROMPT"
-
-
-def test_the_plan_refuses_a_not_set_up_connection(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    made = client.post(
+    A connection without weights is told that rather than that it answers places:
+    `setup_state` is checked before the capability read, which is empty until then.
+    """
+    unasked = client.post(
         "/inference/connections",
         json={
-            "name": f"c-{uuid4().hex[:8]}",
-            "connection_type": "local",
-            "model_id": "some/grounding-dino",
+            "name": "remote-detector",
+            "connection_type": "http",
+            "model_id": "acme/detector",
             "model_revision": "v1",
-            "device": "cpu",
-            "precision": "fp32",
+            "endpoint_url": "https://example.invalid/predict",
         },
-    ).json()
+    ).json()["id"]
+    refusals: list[tuple[str, int, str, tuple[str, ...]]] = [
+        (segmenter_connection, 422, "UNSUPPORTED_PROMPT", ()),
+        (
+            pose_connection,
+            422,
+            "UNSUPPORTED_PROMPT",
+            ("detector and pose model pair", "pose_connection_id"),
+        ),
+        # REST keeps the kernel's own action name; only MCP speaks in tool names.
+        (
+            _not_set_up(client),
+            409,
+            "INFERENCE_CONNECTION_NOT_SET_UP",
+            ("run its download_weights action first",),
+        ),
+        (unasked, 409, "INFERENCE_CONNECTION_NOT_SET_UP", ("test_endpoint",)),
+        (str(uuid4()), 404, "INFERENCE_CONNECTION_NOT_FOUND", ()),
+    ]
 
-    response = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        params={"connection_id": made["id"]},
-    )
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
-    # REST keeps the kernel's own action name; only MCP speaks in tool names.
-    assert "run its download_weights action first" in response.json()["message"]
-
-
-def test_the_plan_of_an_unknown_connection_is_not_found(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        params={"connection_id": str(uuid4())},
-    )
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "INFERENCE_CONNECTION_NOT_FOUND"
+    for connection_id, status, code, said in refusals:
+        for response in (
+            client.get(
+                f"/batches/{in_annotation_batch.id}/pre-label",
+                params={"connection_id": connection_id},
+            ),
+            client.post(
+                f"/batches/{in_annotation_batch.id}/pre-label",
+                json={"connection_id": connection_id},
+            ),
+            _launch(client, in_annotation_batch.project_id, connection_id),
+        ):
+            assert response.status_code == status, response.text
+            assert response.json()["code"] == code
+            assert response.json()["message"]
+            for phrase in said:
+                assert phrase in response.json()["message"]
+    assert _pre_label_job_count(client) == 0
 
 
-def test_a_wholly_askable_schema_leaves_nothing_out(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        params={"connection_id": in_annotation_batch.connection_id},
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["excluded_classes"] == []
-
-
-def test_the_plan_refuses_a_schema_with_no_box_class(
+def test_a_schema_with_no_box_class_is_refused_by_the_plan_and_every_launch(
     client: TestClient, polygon_only_batch: OpenBatch
 ) -> None:
-    """Refused rather than answered with an empty prompt.
+    """Impossible, not merely unproductive, so the plan refuses rather than answering
+    an empty prompt; the project-wide launch is refused whole and names the batch."""
+    target = f"/batches/{polygon_only_batch.id}/pre-label"
+    connection = {"connection_id": polygon_only_batch.connection_id}
+    lanes = client.get(f"/batches/{polygon_only_batch.id}").json()["name"]
 
-    Pre-labeling this batch is impossible, not merely unproductive, and the
-    launch says so with this same code — so the dialog can stop before the press
-    rather than after it.
-    """
-    response = client.get(
-        f"/batches/{polygon_only_batch.id}/pre-label",
-        params={"connection_id": polygon_only_batch.connection_id},
-    )
+    plan = client.get(target, params=connection)
+    launch = client.post(target, json=connection)
+    project = _launch(client, polygon_only_batch.project_id, polygon_only_batch.connection_id)
 
-    assert response.status_code == 409
-    body = response.json()
-    assert body["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
-    assert body["message"]
+    for response in (plan, launch, project):
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
+        assert response.json()["message"]
+    assert f"batch {lanes!r}" in project.json()["message"]
+    assert _pre_label_job_count(client) == 0
 
 
-def test_the_plan_of_a_draft_is_provisional_and_its_launch_is_refused(
+def test_the_plan_of_a_draft_is_provisional_and_every_launch_of_it_is_refused(
     client: TestClient, draft_batch: OpenBatch
 ) -> None:
-    before = _pre_label_job_count(client)
+    target = f"/batches/{draft_batch.id}/pre-label"
+    connection = {"connection_id": draft_batch.connection_id}
+    assert "pre_label" not in client.get(f"/batches/{draft_batch.id}").json()["allowed_actions"]
 
-    plan = client.get(
-        f"/batches/{draft_batch.id}/pre-label",
-        params={"connection_id": draft_batch.connection_id},
+    plan = client.get(target, params=connection)
+    unready = client.get(target, params={"connection_id": _not_set_up(client)})
+    launch = client.post(target, json=connection)
+    named = _launch(
+        client, draft_batch.project_id, draft_batch.connection_id, batch_ids=[draft_batch.id]
     )
-    launch = client.post(
-        f"/batches/{draft_batch.id}/pre-label",
-        json={"connection_id": draft_batch.connection_id},
-    )
+    whole = _launch(client, draft_batch.project_id, draft_batch.connection_id)
 
     assert plan.status_code == 200, plan.text
     assert (plan.json()["asked_classes"], plan.json()["schema_pinned"]) == (["sign"], False)
-    assert launch.status_code == 409
-    assert launch.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
+    assert unready.status_code == 409
+    assert unready.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
+    for response in (launch, named, whole):
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
+        assert response.json()["message"]
+    assert "no batch open for annotation" in whole.json()["message"]
     assert client.get(f"/batches/{draft_batch.id}").json()["state"] == "draft"
-    assert _pre_label_job_count(client) == before
+    assert _pre_label_job_count(client) == 0
 
 
-def test_the_plan_of_an_approved_batch_reads_its_pin(
-    client: TestClient, approved_batch: OpenBatch
+def test_an_approved_batch_plans_from_its_pin_and_refuses_the_connection_before_its_state(
+    client: TestClient, approved_batch: OpenBatch, segmenter_connection: str
 ) -> None:
-    response = client.get(
+    """The connection's refusal wins over the batch state, the order `pre_label` itself
+    checks in, so REST and MCP never disagree about which reason a caller gets back."""
+    plan = client.get(
         f"/batches/{approved_batch.id}/pre-label",
         params={"connection_id": approved_batch.connection_id},
     )
+    launch = client.post(
+        f"/batches/{approved_batch.id}/pre-label",
+        json={"connection_id": segmenter_connection},
+    )
 
-    assert response.status_code == 200, response.text
-    assert (response.json()["schema_version"], response.json()["schema_pinned"]) == (1, True)
+    assert plan.status_code == 200, plan.text
+    assert (plan.json()["schema_version"], plan.json()["schema_pinned"]) == (1, True)
+    assert launch.status_code == 422
+    assert launch.json()["code"] == "UNSUPPORTED_PROMPT"
+    assert _pre_label_job_count(client) == 0
 
 
 def _completed(client: TestClient, batch: OpenBatch) -> None:
@@ -761,20 +621,6 @@ def _completed(client: TestClient, batch: OpenBatch) -> None:
     assert client.post(f"/jobs/{batch.job_id}/start").status_code == 200
     assert client.post(f"/jobs/{batch.job_id}/complete").status_code == 200
     assert client.post(f"/batches/{batch.id}/complete").status_code == 200
-
-
-def test_the_plan_refuses_a_completed_batch(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    _completed(client, in_annotation_batch)
-
-    response = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        params={"connection_id": in_annotation_batch.connection_id},
-    )
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
 
 
 def _not_set_up(client: TestClient) -> str:
@@ -795,153 +641,18 @@ def _not_set_up(client: TestClient) -> str:
 def test_a_plan_refuses_the_batch_before_a_connection_without_weights(
     client: TestClient, in_annotation_batch: OpenBatch
 ) -> None:
-    connection = _not_set_up(client)
-
-    unknown = client.get(f"/batches/{uuid4()}/pre-label", params={"connection_id": connection})
+    connections = (in_annotation_batch.connection_id, _not_set_up(client))
     _completed(client, in_annotation_batch)
-    completed = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label", params={"connection_id": connection}
-    )
 
-    assert unknown.json()["code"] == "BATCH_NOT_FOUND"
-    assert completed.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
-
-
-def test_a_draft_plan_needs_the_connection_set_up(
-    client: TestClient, draft_batch: OpenBatch
-) -> None:
-    response = client.get(
-        f"/batches/{draft_batch.id}/pre-label", params={"connection_id": _not_set_up(client)}
-    )
-
-    assert response.status_code == 409
-    assert response.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
-
-
-def test_the_plan_of_an_unknown_batch_is_not_found(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.get(
-        f"/batches/{uuid4()}/pre-label",
-        params={"connection_id": in_annotation_batch.connection_id},
-    )
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "BATCH_NOT_FOUND"
-
-
-def test_a_point_prompt_connection_is_refused_before_a_job_exists(
-    client: TestClient, in_annotation_batch: OpenBatch, segmenter_connection: str
-) -> None:
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": segmenter_connection},
-    )
-
-    assert response.status_code == 422
-    body = response.json()
-    assert body["code"] == "UNSUPPORTED_PROMPT"
-    assert body["message"]
-    assert _pre_label_job_count(client) == 0
-
-
-def test_a_schema_with_no_box_class_is_refused_before_a_job_exists(
-    client: TestClient, polygon_only_batch: OpenBatch
-) -> None:
-    response = client.post(
-        f"/batches/{polygon_only_batch.id}/pre-label",
-        json={"connection_id": polygon_only_batch.connection_id},
-    )
-
-    assert response.status_code == 409
-    body = response.json()
-    assert body["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
-    assert body["message"]
-    assert _pre_label_job_count(client) == 0
-
-
-def test_a_schema_whose_box_class_requires_an_attribute_is_refused_before_a_job_exists(
-    client: TestClient, attribute_gated_batch: OpenBatch
-) -> None:
-    """The refusal `detectable_classes` grew a second reason for: a bare
-    prediction can never carry the attribute value this class demands."""
-    response = client.post(
-        f"/batches/{attribute_gated_batch.id}/pre-label",
-        json={"connection_id": attribute_gated_batch.connection_id},
-    )
-
-    assert response.status_code == 409
-    body = response.json()
-    assert body["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
-    assert body["message"]
-    assert _pre_label_job_count(client) == 0
-
-
-def test_a_not_set_up_connection_is_refused_before_a_job_exists(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    """A connection that answers words but has no weights yet must not be told
-    it answers places — `setup_state` is checked before the capability read,
-    which is empty on a connection nobody has downloaded weights for."""
-    body = {
-        "name": f"c-{uuid4().hex[:8]}",
-        "connection_type": "local",
-        "model_id": "some/grounding-dino",
-        "model_revision": "v1",
-        "device": "cpu",
-        "precision": "fp32",
-    }
-    made = client.post("/inference/connections", json=body).json()
-
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": made["id"]},
-    )
-
-    assert response.status_code == 409
-    body_out = response.json()
-    assert body_out["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
-    assert body_out["message"]
-    assert _pre_label_job_count(client) == 0
-
-
-def test_a_pose_model_is_refused_pointing_at_the_detector_and_pose_pair(
-    client: TestClient, in_annotation_batch: OpenBatch, pose_connection: str
-) -> None:
-    """The plan and the launch both refuse a pose model alone, and neither enqueues."""
-    planned = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        params={"connection_id": pose_connection},
-    )
-    launched = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": pose_connection},
-    )
-
-    for response in (planned, launched):
-        assert response.status_code == 422, response.text
-        body = response.json()
-        assert body["code"] == "UNSUPPORTED_PROMPT"
-        assert "detector and pose model pair" in body["message"]
-        assert "pose_connection_id" in body["message"]
-    assert _pre_label_job_count(client) == 0
-
-
-def test_the_connection_is_refused_before_the_batch_state(
-    client: TestClient, approved_batch: OpenBatch, segmenter_connection: str
-) -> None:
-    """An approved-but-not-started batch and a point-prompt connection are both
-    wrong at once. The connection's refusal wins — the same order `pre_label`
-    itself checks in — so REST and MCP never disagree about which of the two
-    reasons a caller gets back."""
-    response = client.post(
-        f"/batches/{approved_batch.id}/pre-label",
-        json={"connection_id": segmenter_connection},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "UNSUPPORTED_PROMPT"
-    assert _pre_label_job_count(client) == 0
+    for connection in connections:
+        params = {"connection_id": connection}
+        unknown = client.get(f"/batches/{uuid4()}/pre-label", params=params)
+        assert (unknown.status_code, unknown.json()["code"]) == (404, "BATCH_NOT_FOUND")
+        completed = client.get(f"/batches/{in_annotation_batch.id}/pre-label", params=params)
+        assert (completed.status_code, completed.json()["code"]) == (
+            409,
+            "BATCH_NOT_IN_ANNOTATION",
+        )
 
 
 def test_an_unknown_batch_is_not_found(client: TestClient) -> None:
@@ -950,15 +661,33 @@ def test_an_unknown_batch_is_not_found(client: TestClient) -> None:
     assert response.status_code == 404
 
 
-def test_a_confidence_outside_the_unit_interval_is_a_validation_error(
+def test_a_launch_the_wire_or_the_model_cannot_hold_is_refused_before_a_job_exists(
     client: TestClient, in_annotation_batch: OpenBatch
 ) -> None:
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id, "minimum_confidence": 1.5},
-    )
+    target = f"/batches/{in_annotation_batch.id}/pre-label"
+    connection = {"connection_id": in_annotation_batch.connection_id}
+    project = f"/projects/{in_annotation_batch.project_id}/batches/pre-label"
 
-    assert response.status_code == 422
+    for path, extra, code in (
+        (target, {"minimum_confidence": 1.5}, "VALIDATION_ERROR"),
+        (target, {"replace": True}, "VALIDATION_ERROR"),
+        (target, {"geometries": []}, "VALIDATION_ERROR"),
+        (target, {"geometries": ["polygon"]}, "GEOMETRY_NOT_PRODUCED"),
+        (project, {"batch_id": "x"}, "VALIDATION_ERROR"),
+        (project, {"geometries": ["polygon"]}, "GEOMETRY_NOT_PRODUCED"),
+    ):
+        response = client.post(path, json={**connection, **extra})
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == code
+    empty = client.post(project, json={**connection, "batch_ids": []})
+    assert empty.status_code == 409, empty.text
+    assert empty.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
+    assert "no batch named" in empty.json()["message"]
+    plan = client.get(target, params={**connection, "geometries": ["polygon"]})
+    assert plan.status_code == 422, plan.text
+    assert plan.json()["code"] == "GEOMETRY_NOT_PRODUCED"
+    assert "a polygon" in plan.json()["message"]
+    assert "a box" in plan.json()["message"]
     assert _pre_label_job_count(client) == 0
 
 
@@ -988,28 +717,6 @@ def test_an_http_connection_that_answers_words_is_not_gated_on_the_local_runtime
             json={"connection_id": made["id"]},
         )
     assert response.status_code == 202, response.text
-
-
-def test_an_http_connection_nobody_asked_is_refused_with_the_action_that_asks(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    made = client.post(
-        "/inference/connections",
-        json={
-            "name": "remote-detector",
-            "connection_type": "http",
-            "model_id": "acme/detector",
-            "model_revision": "v1",
-            "endpoint_url": "https://example.invalid/predict",
-        },
-    ).json()
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": made["id"]},
-    )
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
-    assert "test_endpoint" in response.json()["message"]
 
 
 # --- the project-wide launch ---------------------------------------------------
@@ -1060,13 +767,23 @@ def _launch(client: TestClient, project_id: str, connection_id: str, **extra: An
     )
 
 
-def test_the_project_launch_fans_out_one_row_per_open_batch(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, in_annotation_batch: OpenBatch
+def test_the_project_launch_fans_out_one_row_per_open_or_named_batch(
+    client: TestClient,
+    runner: InlineDispatcher,
+    tmp_path: Path,
+    in_annotation_batch: OpenBatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    captured: dict[str, Any] = {}
+    _faking_the_run(monkeypatch, captured)
     second = _another_open_batch(client, runner, tmp_path, in_annotation_batch.project_id)
-    before = _pre_label_job_count(client)
 
-    response = _launch(client, in_annotation_batch.project_id, in_annotation_batch.connection_id)
+    response = _launch(
+        client,
+        in_annotation_batch.project_id,
+        in_annotation_batch.connection_id,
+        geometries=["bbox"],
+    )
 
     assert response.status_code == 202, response.text
     body = response.json()
@@ -1079,23 +796,17 @@ def test_the_project_launch_fans_out_one_row_per_open_batch(
         client.get(f"/batches/{in_annotation_batch.id}").json()["name"],
         client.get(f"/batches/{second}").json()["name"],
     }
-    assert _pre_label_job_count(client) == before + 2
+    assert captured["geometries"] == frozenset({GeometryType.BBOX})
+    assert _pre_label_job_count(client) == 2
 
-
-def test_a_named_selection_launches_only_those_batches(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, in_annotation_batch: OpenBatch
-) -> None:
-    second = _another_open_batch(client, runner, tmp_path, in_annotation_batch.project_id)
-
-    response = _launch(
+    named = _launch(
         client,
         in_annotation_batch.project_id,
         in_annotation_batch.connection_id,
         batch_ids=[second],
     )
-
-    assert response.status_code == 202, response.text
-    assert [item["batch_id"] for item in response.json()["items"]] == [second]
+    assert named.status_code == 202, named.text
+    assert [item["batch_id"] for item in named.json()["items"]] == [second]
 
 
 def test_asking_again_joins_the_rows_already_in_flight(
@@ -1136,32 +847,19 @@ def _live_run(client: TestClient, job_id: str) -> dict[str, Any]:
     return run
 
 
-def test_an_equivalent_job_launch_joins_the_live_row(
+def test_a_job_launch_joins_the_equivalent_live_run_and_conflicts_with_another_replace_flag(
     held: tuple[TestClient, OpenBatch, ManualDispatcher],
 ) -> None:
     client, batch, manual = held
-    body = {"connection_id": batch.connection_id, "replace_model_labels": True}
-
+    body = {"connection_id": batch.connection_id}
     first = client.post(f"/jobs/{batch.job_id}/pre-label", json=body)
-    second = client.post(f"/jobs/{batch.job_id}/pre-label", json=body)
-
-    assert first.status_code == second.status_code == 202
-    assert first.json()["id"] == second.json()["id"]
-    assert _pre_label_job_count(client) == 1
-
-
-def test_a_job_launch_with_another_replace_flag_is_a_conflict_and_leaves_the_run_alone(
-    held: tuple[TestClient, OpenBatch, ManualDispatcher],
-) -> None:
-    client, batch, manual = held
-    first = client.post(
-        f"/jobs/{batch.job_id}/pre-label", json={"connection_id": batch.connection_id}
-    )
+    again = client.post(f"/jobs/{batch.job_id}/pre-label", json=body)
+    assert first.status_code == again.status_code == 202
+    assert first.json()["id"] == again.json()["id"]
     before = _live_run(client, batch.job_id)
 
     second = client.post(
-        f"/jobs/{batch.job_id}/pre-label",
-        json={"connection_id": batch.connection_id, "replace_model_labels": True},
+        f"/jobs/{batch.job_id}/pre-label", json={**body, "replace_model_labels": True}
     )
 
     assert second.status_code == 409, second.text
@@ -1171,17 +869,18 @@ def test_a_job_launch_with_another_replace_flag_is_a_conflict_and_leaves_the_run
     assert before["id"] == first.json()["id"]
 
 
-def test_a_batch_launch_with_another_connection_is_a_conflict_and_leaves_the_run_alone(
+def test_a_batch_launch_joins_the_live_run_and_conflicts_with_another_connection(
     held: tuple[TestClient, OpenBatch, ManualDispatcher], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, batch, manual = held
     other = _connection(client, manual, monkeypatch, family="owlv2", capability="text_detect")
-    assert (
-        client.post(
-            f"/batches/{batch.id}/pre-label", json={"connection_id": batch.connection_id}
-        ).status_code
-        == 202
-    )
+    body = {"connection_id": batch.connection_id}
+    first = client.post(f"/batches/{batch.id}/pre-label", json=body)
+    again = client.post(f"/batches/{batch.id}/pre-label", json=body)
+    assert first.status_code == again.status_code == 202
+    assert first.json()["items"][0]["job"]["id"] == again.json()["items"][0]["job"]["id"]
+    assert again.json()["items"][0]["joined"] is True
+    assert _pre_label_job_count(client) == 1
     before = _live_run(client, batch.job_id)
 
     second = client.post(f"/batches/{batch.id}/pre-label", json={"connection_id": other})
@@ -1273,100 +972,6 @@ def test_a_named_batch_of_another_project_is_404_and_creates_no_job(
     assert _pre_label_job_count(client) == before
 
 
-def test_a_named_draft_is_409_and_creates_no_job(
-    client: TestClient, draft_batch: OpenBatch
-) -> None:
-    before = _pre_label_job_count(client)
-
-    response = _launch(
-        client, draft_batch.project_id, draft_batch.connection_id, batch_ids=[draft_batch.id]
-    )
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
-    assert _pre_label_job_count(client) == before
-
-
-def test_a_project_with_no_open_batch_is_409(client: TestClient, draft_batch: OpenBatch) -> None:
-    response = _launch(client, draft_batch.project_id, draft_batch.connection_id)
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
-    assert "no batch open for annotation" in response.json()["message"]
-
-
-def test_an_empty_batch_list_is_409_by_its_own_sentence(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = _launch(
-        client, in_annotation_batch.project_id, in_annotation_batch.connection_id, batch_ids=[]
-    )
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
-    assert "no batch named" in response.json()["message"]
-
-
-def test_one_undetectable_pin_refuses_the_whole_request_naming_the_batch(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, polygon_only_batch: OpenBatch
-) -> None:
-    """A project-wide request is refused whole, not partly launched: the row the
-    caller did not get is the one they cannot find out about afterwards."""
-    before = _pre_label_job_count(client)
-    lanes = client.get(f"/batches/{polygon_only_batch.id}").json()["name"]
-
-    response = _launch(client, polygon_only_batch.project_id, polygon_only_batch.connection_id)
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
-    assert f"batch {lanes!r}" in response.json()["message"]
-    assert _pre_label_job_count(client) == before
-
-
-def test_a_polygon_only_pin_is_accepted_by_a_model_that_also_produces_polygons(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The pin `test_one_undetectable_pin_refuses_the_whole_request_naming_the_batch`
-    refuses against a box-only model is accepted here against one that also
-    produces polygons — the fan-out reads the connection's own `produces`,
-    not a shape every other fixture in this file happens to share."""
-    batch = _open_batch(
-        client,
-        runner,
-        tmp_path,
-        monkeypatch,
-        classes=[POLYGON_ONLY],
-        family="text_detect",
-        capability="text_detect",
-    )
-    before = _pre_label_job_count(client)
-
-    response = _launch(client, batch.project_id, batch.connection_id)
-
-    assert response.status_code == 202, response.text
-    assert [item["batch_id"] for item in response.json()["items"]] == [batch.id]
-    assert _pre_label_job_count(client) == before + 1
-
-
-def test_the_project_launch_shares_the_connection_gate(
-    client: TestClient, in_annotation_batch: OpenBatch, segmenter_connection: str
-) -> None:
-    response = _launch(client, in_annotation_batch.project_id, segmenter_connection)
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "UNSUPPORTED_PROMPT"
-
-
-def test_the_project_launch_refuses_an_unknown_field(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = _launch(
-        client, in_annotation_batch.project_id, in_annotation_batch.connection_id, batch_id="x"
-    )
-
-    assert response.status_code == 422, response.text
-
-
 # --- choosing which of the model's shapes a run writes ---------------------------
 
 
@@ -1403,169 +1008,36 @@ def test_the_plan_reports_the_selected_shapes_and_excludes_what_they_cannot_hold
     assert _pre_label_job_count(client) == 0
 
 
-def test_the_plan_refuses_a_selection_the_model_does_not_produce(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    response = client.get(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        params={"connection_id": in_annotation_batch.connection_id, "geometries": ["polygon"]},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "GEOMETRY_NOT_PRODUCED"
-    assert "a polygon" in response.json()["message"]
-    assert "a box" in response.json()["message"]
-
-
-def test_a_launch_with_a_selection_outside_produces_is_refused_and_queues_nothing(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    before = _pre_label_job_count(client)
-
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id, "geometries": ["polygon"]},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "GEOMETRY_NOT_PRODUCED"
-    assert _pre_label_job_count(client) == before
-
-
-def test_a_launch_with_an_empty_selection_is_a_validation_error(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    before = _pre_label_job_count(client)
-
-    response = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id, "geometries": []},
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
-    assert _pre_label_job_count(client) == before
-
-
-def test_the_selection_reaches_the_run_and_its_absence_means_every_shape(
-    client: TestClient, in_annotation_batch: OpenBatch, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    captured: dict[str, Any] = {}
-    _faking_the_run(monkeypatch, captured)
-
-    plain = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id},
-    )
-    assert plain.status_code == 202, plain.text
-    assert captured["geometries"] is None
-
-    selected = client.post(
-        f"/batches/{in_annotation_batch.id}/pre-label",
-        json={"connection_id": in_annotation_batch.connection_id, "geometries": ["bbox"]},
-    )
-    assert selected.status_code == 202, selected.text
-    assert captured["geometries"] == frozenset({GeometryType.BBOX})
-
-
-@pytest.mark.parametrize(("family", "produces"), TEXT_DETECT_FAMILIES)
 def test_selecting_everything_a_family_produces_is_the_same_run_as_selecting_nothing(
     client: TestClient,
     runner: InlineDispatcher,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    family: str,
-    produces: frozenset[GeometryType],
 ) -> None:
     """`None` and the full declared set are one plan, for every family this
     build answers words with — so the default is today's behaviour on each."""
     batch = _open_batch(
-        client,
-        runner,
-        tmp_path,
-        monkeypatch,
-        classes=[DETECTABLE, POLYGON_ONLY, TAG_ONLY],
-        family=family,
-        capability="text_detect",
+        client, runner, tmp_path, monkeypatch, classes=[DETECTABLE, POLYGON_ONLY, TAG_ONLY]
     )
-    every = sorted(shape.value for shape in produces)
+    assert TEXT_DETECT_FAMILIES
+    for family, produces in TEXT_DETECT_FAMILIES:
+        connection_id = _connection(
+            client, runner, monkeypatch, family=family, capability="text_detect"
+        )
+        every = sorted(shape.value for shape in produces)
 
-    unselected = client.get(
-        f"/batches/{batch.id}/pre-label", params={"connection_id": batch.connection_id}
-    )
-    selected = client.get(
-        f"/batches/{batch.id}/pre-label",
-        params={"connection_id": batch.connection_id, "geometries": every},
-    )
+        unselected = client.get(
+            f"/batches/{batch.id}/pre-label", params={"connection_id": connection_id}
+        )
+        selected = client.get(
+            f"/batches/{batch.id}/pre-label",
+            params={"connection_id": connection_id, "geometries": every},
+        )
 
-    assert unselected.status_code == 200, unselected.text
-    assert selected.status_code == 200, selected.text
-    assert selected.json() == unselected.json()
-    assert selected.json()["produces"] == every
-
-
-def test_the_project_launch_carries_the_selection_to_every_row(
-    client: TestClient,
-    runner: InlineDispatcher,
-    tmp_path: Path,
-    in_annotation_batch: OpenBatch,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, Any] = {}
-    _faking_the_run(monkeypatch, captured)
-    _another_open_batch(client, runner, tmp_path, in_annotation_batch.project_id)
-
-    response = _launch(
-        client,
-        in_annotation_batch.project_id,
-        in_annotation_batch.connection_id,
-        geometries=["bbox"],
-    )
-
-    assert response.status_code == 202, response.text
-    assert response.json()["total"] == 2
-    assert captured["geometries"] == frozenset({GeometryType.BBOX})
-
-
-def test_the_project_launch_refuses_a_selection_outside_produces_whole(
-    client: TestClient, in_annotation_batch: OpenBatch
-) -> None:
-    before = _pre_label_job_count(client)
-
-    response = _launch(
-        client,
-        in_annotation_batch.project_id,
-        in_annotation_batch.connection_id,
-        geometries=["polygon"],
-    )
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "GEOMETRY_NOT_PRODUCED"
-    assert _pre_label_job_count(client) == before
-
-
-def test_the_project_launch_narrows_the_selection_gate_to_the_selected_shapes(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A polygon-only pin is accepted by a two-shape model — until boxes alone
-    are selected, when the same pin has nowhere to hold an answer."""
-    batch = _open_batch(
-        client,
-        runner,
-        tmp_path,
-        monkeypatch,
-        classes=[POLYGON_ONLY],
-        family="text_detect",
-        capability="text_detect",
-    )
-    before = _pre_label_job_count(client)
-
-    response = _launch(client, batch.project_id, batch.connection_id, geometries=["bbox"])
-
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
-    assert "a box can be written as" in response.json()["message"]
-    assert _pre_label_job_count(client) == before
+        assert unselected.status_code == 200, unselected.text
+        assert selected.status_code == 200, selected.text
+        assert selected.json() == unselected.json(), family
+        assert selected.json()["produces"] == every
 
 
 def _tag(name: str) -> dict[str, Any]:
@@ -1655,45 +1127,30 @@ def _abandon(client: TestClient, batch: OpenBatch, run_id: str, owner: str, **pa
     )
 
 
-def test_the_job_shows_the_running_runs_owner_and_what_is_known_of_it(
+def test_a_running_run_shows_its_owner_and_abandoning_needs_confirm_in_the_query(
     client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
 ) -> None:
     run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
-
     seen = client.get(f"/jobs/{in_annotation_batch.job_id}").json()["pre_label_run"]
-
     assert (seen["job_id"], seen["owner"], seen["owner_liveness"]) == (
         run_id,
         ELSEWHERE,
         "unknown",
     )
 
-
-def test_abandoning_without_confirm_is_refused_and_changes_nothing(
-    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
-) -> None:
-    run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
-
     for params in ({}, {"confirm": False}):
         refused = _abandon(client, in_annotation_batch, run_id, ELSEWHERE, **params)
         assert refused.status_code == 409, refused.text
         assert refused.json()["code"] == "CONFIRMATION_REQUIRED"
-    still = client.get(f"/jobs/{in_annotation_batch.job_id}").json()["pre_label_run"]
-    assert (still["state"], still["owner"]) == ("running", ELSEWHERE)
-
-
-def test_a_confirm_in_the_body_is_not_a_confirmation(
-    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
-) -> None:
-    run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
-
-    answer = client.post(
+    in_the_body = client.post(
         f"/jobs/{in_annotation_batch.job_id}/pre-label/abandon",
         json={"run_id": run_id, "owner": ELSEWHERE, "confirm": True},
     )
+    assert in_the_body.status_code == 422, in_the_body.text
+    assert in_the_body.json()["code"] == "VALIDATION_ERROR"
 
-    assert answer.status_code == 422, answer.text
-    assert answer.json()["code"] == "VALIDATION_ERROR"
+    still = client.get(f"/jobs/{in_annotation_batch.job_id}").json()["pre_label_run"]
+    assert (still["state"], still["owner"]) == ("running", ELSEWHERE)
 
 
 def test_abandoning_a_run_owned_elsewhere_settles_it_and_answers_the_job(

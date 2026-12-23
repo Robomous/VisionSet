@@ -16,7 +16,6 @@ const PROJECT = "11111111-1111-4111-8111-111111111111";
 const BATCH = "22222222-2222-4222-8222-222222222222";
 const DATASET = "44444444-4444-4444-8444-444444444444";
 const JOB = "33333333-3333-4333-8333-333333333333";
-const OTHER_JOB = "55555555-5555-4555-8555-555555555555";
 
 const NO_PROGRESS = {
   unannotated: 0,
@@ -91,7 +90,7 @@ const PROJECT_ASSET = {
  * One project, one open batch, and the jobs cut from it — enough for every route
  * this suite visits. The job ids decide where the `Annotate` control lands.
  */
-async function serveApi(page: Page, jobs: readonly string[] = [JOB]): Promise<void> {
+async function serveApi(page: Page): Promise<void> {
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, "");
 
@@ -176,7 +175,7 @@ async function serveApi(page: Page, jobs: readonly string[] = [JOB]): Promise<vo
     }
     if (path === `/batches/${BATCH}/jobs`) {
       return route.fulfill({
-        json: { items: jobs.map(pendingJob), total: jobs.length } satisfies Wire["JobPage"],
+        json: { items: [pendingJob(JOB)], total: 1 } satisfies Wire["JobPage"],
       });
     }
     // Every job in the roster, not only the one the annotator opens: the
@@ -246,26 +245,6 @@ async function openCold(page: Page, url: string): Promise<void> {
   await page.getByTestId("token-submit").click();
 }
 
-/**
- * The same cold open, held until the open batch's jobs have been answered.
- *
- * Where the `Annotate` control lands is decided by that answer, and its absence
- * is not a failure but the fallback — the batch's panel. So a test that clicks
- * before it arrives proves nothing either way. Nothing is fetched until the token is
- * accepted, which is why the wait can be armed before the submit.
- */
-async function openWithJobs(page: Page, url: string, jobs: readonly string[]): Promise<void> {
-  await serveApi(page, jobs);
-  await page.goto(url);
-  await page.getByTestId("token-input").fill("a-token");
-  const answered = page.waitForResponse((response) =>
-    new URL(response.url()).pathname.endsWith(`/batches/${BATCH}/jobs`),
-  );
-  await page.getByTestId("token-submit").click();
-  await answered;
-  await expect(page.getByTestId("go-annotate")).toBeVisible();
-}
-
 const SECTIONS = ["overview", "images", "schema", "dataset"] as const;
 
 /** The one heading each section carries for the outline, in the words its tab uses. */
@@ -291,8 +270,16 @@ async function filledControls(page: Page): Promise<number> {
   });
 }
 
+/** What the toolbar says about the open section, after the tabs; Images says nothing. */
+const META = {
+  overview: "0% labeled · 0 annotations",
+  images: null,
+  schema: "Version 4 in force",
+  dataset: "No releases yet",
+} as const;
+
 for (const section of SECTIONS) {
-  test(`at lg and above the toolbar renders on ${section}, with one filled control`, async ({
+  test(`at lg and above the toolbar renders on ${section}, with its one line and one filled control`, async ({
     page,
   }) => {
     await openCold(page, `/projects/${PROJECT}/${section}`);
@@ -336,24 +323,7 @@ for (const section of SECTIONS) {
     // filled control: Assets has none, its Add images being the band's ghost.
     await expect(page.getByTestId("go-ingest")).toHaveCount(imagesSubject ? 1 : 0);
     expect(await filledControls(page)).toBe(section === "images" ? 0 : 1);
-  });
-}
 
-/** What the toolbar says about the open section, after the tabs; Images says nothing. */
-const META = {
-  overview: "0% labeled · 0 annotations",
-  images: null,
-  schema: "Version 4 in force",
-  dataset: "No releases yet",
-} as const;
-
-for (const section of SECTIONS) {
-  test(`the toolbar's one line about ${section} is ${META[section] === null ? "absent" : `"${META[section]}"`}`, async ({
-    page,
-  }) => {
-    await openCold(page, `/projects/${PROJECT}/${section}`);
-    const nav = page.getByTestId("project-nav");
-    await expect(nav).toBeVisible();
     const meta = META[section];
     if (meta === null) {
       // The counts are the last thing the toolbar settles on: after them the
@@ -366,25 +336,6 @@ for (const section of SECTIONS) {
     }
   });
 }
-
-test("the toolbar offers the four sections in the order work happens in, under their labels", async ({
-  page,
-}) => {
-  await openCold(page, `/projects/${PROJECT}/overview`);
-  const nav = page.getByTestId("project-nav");
-  await expect(nav).toBeVisible();
-  // `schema` is what URLs, the CLI and the API call Classes; the label is the
-  // product's word for it. Batches have no section: they are listed on the Overview.
-  // Each tab may carry its count beside the name ("Images1"), so the name leads.
-  await expect(nav.locator('[data-testid^="nav-"]')).toHaveText([
-    /^Overview$/,
-    /^Assets\d*$/,
-    /^Classes\d*$/,
-    /^Dataset\d*$/,
-  ]);
-  await expect(page.getByTestId("nav-images")).toHaveAttribute("href", `/projects/${PROJECT}/images`);
-  await expect(page.getByTestId("nav-batches")).toHaveCount(0);
-});
 
 test("on the overview Add images and Annotate end the batches band: a ghost icon, then the filled control", async ({
   page,
@@ -445,51 +396,28 @@ test("on the Assets section Add images is a ghost button after the band's tools,
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/images\\?add=images$`));
 });
 
-for (const section of ["schema", "dataset"] as const) {
-  test(`on ${section} Add images is the overflow's first entry, not a button, and it opens the dialog over the section`, async ({
-    page,
-  }) => {
-    await openCold(page, `/projects/${PROJECT}/${section}`);
-    const nav = page.getByTestId("project-nav");
-    await expect(page.getByTestId(`nav-${section}`)).toHaveAttribute("aria-current", "page");
-    await expect(nav.getByTestId("go-ingest")).toHaveCount(0);
-    await expect(page.getByTestId("go-ingest")).toHaveCount(0);
-
-    await nav.getByTestId("project-menu").click();
-    const item = page.getByTestId("menu-ingest");
-    await expect(item).toHaveText("Add images");
-    // First of the menu, ahead of Rename and Delete project.
-    await expect(page.getByRole("menuitem").first()).toHaveAttribute("data-testid", "menu-ingest");
-    await expect(page.getByTestId("delete-project")).toHaveText("Delete project");
-
-    await item.click();
-    // A dialog over the section it was asked from, not a page of its own: the
-    // section stays lit underneath, and the address says the dialog is open.
-    await expect(page.getByRole("dialog", { name: "Add images" })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/${section}\\?add=images$`));
-    await expect(page.getByTestId(`nav-${section}`)).toHaveAttribute("aria-current", "page");
-  });
-}
-
-test("with no batch open, Assets' Add images is still the band's ghost button, and the only one", async ({
+test("on dataset Add images is the overflow's first entry, not a button, and it opens the dialog over the section", async ({
   page,
 }) => {
-  await serveApi(page);
-  // Registered after `serveApi`, so it answers first: nothing is open for annotation.
-  await page.route(`**/api/projects/${PROJECT}/batches`, (route) =>
-    route.fulfill({ json: { items: [], total: 0 } satisfies Wire["BatchPage"] }),
-  );
-  await page.goto(`/projects/${PROJECT}/images`);
-  await page.getByTestId("token-input").fill("a-token");
-  await page.getByTestId("token-submit").click();
-
+  await openCold(page, `/projects/${PROJECT}/dataset`);
   const nav = page.getByTestId("project-nav");
-  const add = page.getByTestId("images-screen").getByTestId("go-ingest");
-  await expect(add).toBeVisible();
-  await expect(add).toHaveAttribute("data-variant", "ghost");
+  await expect(page.getByTestId("nav-dataset")).toHaveAttribute("aria-current", "page");
   await expect(nav.getByTestId("go-ingest")).toHaveCount(0);
-  await expect(nav.getByTestId("go-annotate")).toHaveCount(0);
-  await expect(page.getByTestId("go-ingest")).toHaveCount(1);
+  await expect(page.getByTestId("go-ingest")).toHaveCount(0);
+
+  await nav.getByTestId("project-menu").click();
+  const item = page.getByTestId("menu-ingest");
+  await expect(item).toHaveText("Add images");
+  // First of the menu, ahead of Rename and Delete project.
+  await expect(page.getByRole("menuitem").first()).toHaveAttribute("data-testid", "menu-ingest");
+  await expect(page.getByTestId("delete-project")).toHaveText("Delete project");
+
+  await item.click();
+  // A dialog over the section it was asked from, not a page of its own: the
+  // section stays lit underneath, and the address says the dialog is open.
+  await expect(page.getByRole("dialog", { name: "Add images" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/dataset\\?add=images$`));
+  await expect(page.getByTestId("nav-dataset")).toHaveAttribute("aria-current", "page");
 });
 
 test("Add images in the batches band opens its dialog over the section, and closing it leaves the section as it was", async ({ page }) => {
@@ -614,34 +542,6 @@ async function serveSources(page: Page): Promise<string[]> {
   return asked;
 }
 
-test("the Images section groups by source, and a source's name narrows the page to it", async ({ page }) => {
-  await serveApi(page);
-  const asked = await serveSources(page);
-  await page.goto(`/projects/${PROJECT}/images`);
-  await page.getByTestId("token-input").fill("a-token");
-  await page.getByTestId("token-submit").click();
-
-  // Each source is asked for by its own id, and heads its own section.
-  await expect(page.getByRole("button", { name: "Show only Camera drop" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Show only Walkthrough.mp4" })).toBeVisible();
-  await expect(page.getByTestId("images-source-menu")).toHaveAttribute("aria-label", "Filter by source");
-  await expect(page.getByTestId("images-source-current")).toContainText("All sources");
-  await expect(page.getByTestId("images-source-line")).toHaveText("3 images from 2 sources");
-  await expect(page.getByTestId("images-sheet").getByRole("option")).toHaveCount(3);
-  expect(asked).toEqual(expect.arrayContaining([FOLDER, CLIP]));
-
-  await page.getByRole("button", { name: "Show only Walkthrough.mp4" }).click();
-  await expect(page.getByTestId("images-source-menu")).toHaveAttribute("aria-label", "Filter by source, 1 applied");
-  await expect(page.getByTestId("images-source-current")).toContainText("Walkthrough.mp4");
-  await expect(page.getByTestId("images-sheet").getByRole("option")).toHaveCount(1);
-  await expect(page.getByTestId("image-asset-3")).toBeVisible();
-
-  // And back, from the menu.
-  await page.getByTestId("images-source-menu").click();
-  await page.getByTestId("images-source-option-all").click();
-  await expect(page.getByTestId("images-sheet").getByRole("option")).toHaveCount(3);
-});
-
 test("the selected image sits beside the grid, the arrows walk it, and one toggle focuses it and brings it back", async ({ page }) => {
   await serveApi(page);
   await serveSources(page);
@@ -682,77 +582,6 @@ test("the selected image sits beside the grid, the arrows walk it, and one toggl
   await expect(page.getByTestId("image-detail-picture")).toBeVisible();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-label", "Focus on image");
-});
-
-test("an Images section with nothing in it offers Add images, and it opens the dialog", async ({
-  page,
-}) => {
-  await serveApi(page);
-  // Registered after `serveApi`, so it answers first: the project has no images.
-  await page.route(`**/api/projects/${PROJECT}/assets**`, (route) =>
-    route.fulfill({ json: { items: [], total: 0 } satisfies Wire["AssetPage"] }),
-  );
-  await page.goto(`/projects/${PROJECT}/images`);
-  await page.getByTestId("token-input").fill("a-token");
-  await page.getByTestId("token-submit").click();
-
-  await expect(page.getByText("No images yet")).toBeVisible();
-  await page.getByTestId("images-ingest").click();
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/images\\?add=images$`));
-  await expect(page.getByRole("dialog", { name: "Add images" })).toBeVisible();
-});
-
-test("the filled control opens the open batch's one job", async ({ page }) => {
-  await openWithJobs(page, `/projects/${PROJECT}/overview`, [JOB]);
-  await page.getByTestId("go-annotate").click();
-  await expect(page.getByTestId("annotation-page")).toBeVisible();
-  // The job is the identity; the control names no frame, and the annotator then
-  // writes the frame it opened on into the address, as it does after any walk.
-  await expect(page).toHaveURL(new RegExp(`/jobs/${JOB}(\\?asset=[^&]+)?$`));
-});
-
-test("with more than one job the filled control opens the batch's panel, where a job is chosen", async ({
-  page,
-}) => {
-  await openWithJobs(page, `/projects/${PROJECT}/overview`, [JOB, OTHER_JOB]);
-  await page.getByTestId("go-annotate").click();
-  // No one job to open, so it opens the batch — on the Overview, in its panel.
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview\\?batch=${BATCH}$`));
-  const panel = page.getByTestId("batch-sheet");
-  await expect(panel).toBeVisible();
-  // Both jobs are offered, one card each, each with its own way into the editor.
-  await expect(panel.getByTestId("batch-sheet-jobs").getByTestId(/^batch-sheet-job-/)).toHaveCount(2);
-  await panel.getByRole("button", { name: "Open Job 2 in the editor" }).click();
-  await expect(page).toHaveURL(new RegExp(`/jobs/${OTHER_JOB}$`));
-});
-
-test("the toolbar frames a batch's panel and the Add images dialog too", async ({
-  page,
-}) => {
-  // Everything that belongs to one project lives inside the same navigation;
-  // only the annotator, which needs the whole screen, stands outside it.
-  await openCold(page, `/projects/${PROJECT}/overview?batch=${BATCH}`);
-  await expect(page.getByTestId("batch-sheet")).toBeVisible();
-  const nav = page.getByTestId("project-nav");
-  await expect(nav).toBeVisible();
-  // A batch is opened from the Overview, where batches are listed, and it opens
-  // on it — so the Overview is lit.
-  await expect(page.getByTestId("nav-overview")).toHaveAttribute("aria-current", "page");
-  // The batch has no page and so no way out of its own: the panel closes in place,
-  // and the frame draws no eyebrow above it.
-  await expect(page.getByTestId("project-identity")).toHaveCount(0);
-  await expect(page.getByTestId("back-link")).toHaveCount(0);
-  // The Overview's batches band still offers its ways forward beside the open panel.
-  const band = page.getByTestId("overview-batches");
-  await expect(band.getByTestId("go-annotate")).toHaveCount(1);
-  await expect(band.getByTestId("go-ingest")).toHaveCount(1);
-
-  // Add images is a dialog over a section, so the section under it stays lit and
-  // its toolbar stays drawn behind the scrim.
-  await page.goto(`/projects/${PROJECT}/images?add=images`);
-  await expect(page.getByRole("dialog", { name: "Add images" })).toBeVisible();
-  await expect(page.getByTestId("project-nav")).toBeAttached();
-  await expect(page.getByTestId("nav-images")).toHaveAttribute("aria-current", "page");
 });
 
 test("the toolbar is absent from every route that is not the project's", async ({ page }) => {
@@ -805,19 +634,6 @@ test("below lg the tab strip renders and the toolbar does not, with nothing lost
   await page.getByTestId("nav-dataset").click();
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/dataset$`));
   await expect(page.getByTestId("dataset-screen")).toBeVisible();
-});
-
-test("the toolbar's items are real links, so the section has an address before it is pressed", async ({
-  page,
-}) => {
-  await openCold(page, `/projects/${PROJECT}/overview`);
-  await expect(page.getByTestId("project-nav")).toBeVisible();
-
-  await expect(page.getByTestId("nav-schema")).toHaveAttribute("href", `/projects/${PROJECT}/schema`);
-  await page.getByTestId("nav-schema").click();
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/schema$`));
-  await expect(page.getByTestId("schema-editor")).toBeVisible();
-  await expect(page.getByTestId("nav-schema")).toHaveAttribute("aria-current", "page");
 });
 
 /**

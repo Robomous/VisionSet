@@ -16,8 +16,6 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from visionset.formats.matrix import (
     COUNTING_GATES,
     EVIDENCE_KINDS,
@@ -85,97 +83,83 @@ def test_the_descriptor_is_versioned() -> None:
     assert set(DESCRIPTOR) == {"version", "formats"}
 
 
-@pytest.mark.parametrize("name", sorted(ENTRIES))
-def test_every_entry_uses_only_known_fields(name: str) -> None:
-    entry = ENTRIES[name]
-    assert set(entry) == ENTRY_KEYS, name
-    assert entry["task"] and entry["dialects"], name
-    assert entry["export"] is not None or entry["import"] is not None, name
-    if entry["export"] is not None:
-        assert set(entry["export"]) <= EXPORT_KEYS, name
-        assert EXPORT_KEYS - {"notes"} <= set(entry["export"]), name
-    if entry["import"] is not None:
-        assert set(entry["import"]) <= IMPORT_KEYS, name
-        assert IMPORT_KEYS - {"notes", "depth"} <= set(entry["import"]), name
+def test_every_entry_uses_only_known_fields() -> None:
+    for name, entry in ENTRIES.items():
+        assert set(entry) == ENTRY_KEYS, name
+        assert entry["task"] and entry["dialects"], name
+        assert entry["export"] is not None or entry["import"] is not None, name
+        if entry["export"] is not None:
+            assert set(entry["export"]) <= EXPORT_KEYS, name
+            assert EXPORT_KEYS - {"notes"} <= set(entry["export"]), name
+        if entry["import"] is not None:
+            assert set(entry["import"]) <= IMPORT_KEYS, name
+            assert IMPORT_KEYS - {"notes", "depth"} <= set(entry["import"]), name
 
 
 # --- the descriptor against the installed plugins ---------------------------------
 
 
-def test_every_installed_built_in_exporter_has_an_entry() -> None:
-    missing = sorted(
-        name for name in BUILT_IN_EXPORTERS if (ENTRIES.get(name) or {}).get("export") is None
-    )
-    assert missing == []
+def test_the_entries_are_exactly_what_is_installed_in_each_direction() -> None:
+    assert BUILT_IN_EXPORTERS and BUILT_IN_IMPORTERS
+    exported = {name for name, entry in ENTRIES.items() if entry["export"] is not None}
+    imported = {name for name, entry in ENTRIES.items() if entry["import"] is not None}
+    assert exported == set(BUILT_IN_EXPORTERS)
+    assert imported == set(BUILT_IN_IMPORTERS)
 
 
-def test_every_installed_built_in_importer_has_an_entry() -> None:
-    missing = sorted(
-        name for name in BUILT_IN_IMPORTERS if (ENTRIES.get(name) or {}).get("import") is None
-    )
-    assert missing == []
+def test_an_export_entry_says_what_the_plugin_declares() -> None:
+    for name, plugin in BUILT_IN_EXPORTERS.items():
+        recorded = ENTRIES[name]["export"]
+        assert recorded["lossy"] is plugin.lossy, name
+        assert recorded["geometries"] == sorted(one.value for one in plugin.supported_geometries), (
+            name
+        )
+        assert recorded["degraded_geometries"] == sorted(
+            one.value for one in plugin.degraded_geometries
+        ), name
+        assert recorded["modalities"] == sorted(supported_modalities_of(plugin)), name
 
 
-@pytest.mark.parametrize("name", sorted(ENTRIES))
-def test_every_entry_names_what_is_installed_in_each_direction(name: str) -> None:
-    entry = ENTRIES[name]
-    assert (entry["export"] is not None) == (name in BUILT_IN_EXPORTERS), name
-    assert (entry["import"] is not None) == (name in BUILT_IN_IMPORTERS), name
-
-
-@pytest.mark.parametrize("name", sorted(BUILT_IN_EXPORTERS))
-def test_an_export_entry_says_what_the_plugin_declares(name: str) -> None:
-    plugin = BUILT_IN_EXPORTERS[name]
-    recorded = ENTRIES[name]["export"]
-    assert recorded["lossy"] is plugin.lossy
-    assert recorded["geometries"] == sorted(one.value for one in plugin.supported_geometries)
-    assert recorded["degraded_geometries"] == sorted(
-        one.value for one in plugin.degraded_geometries
-    )
-    assert recorded["modalities"] == sorted(supported_modalities_of(plugin))
-
-
-@pytest.mark.parametrize("name", sorted(BUILT_IN_IMPORTERS))
-def test_an_import_entry_records_geometries_the_domain_can_hold(name: str) -> None:
-    recorded = ENTRIES[name]["import"]
+def test_an_import_entry_records_geometries_the_domain_can_hold() -> None:
     implemented = {one.value for one in IMPLEMENTED_GEOMETRIES}
-    assert recorded["geometries"] or recorded.get("depth") in DEPTH_READS, name
-    assert recorded.get("depth", "exact") in DEPTH_READS, name
-    assert recorded["geometries"] == sorted(recorded["geometries"]), name
-    assert set(recorded["geometries"]) <= implemented, name
-    assert recorded["modalities"] and set(recorded["modalities"]) <= MODALITIES, name
+    for name in BUILT_IN_IMPORTERS:
+        recorded = ENTRIES[name]["import"]
+        assert recorded["geometries"] or recorded.get("depth") in DEPTH_READS, name
+        assert recorded.get("depth", "exact") in DEPTH_READS, name
+        assert recorded["geometries"] == sorted(recorded["geometries"]), name
+        assert set(recorded["geometries"]) <= implemented, name
+        assert recorded["modalities"] and set(recorded["modalities"]) <= MODALITIES, name
 
 
 # --- the evidence against the tests it cites ---------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "direction", "index", "evidence"),
-    CITATIONS,
-    ids=[f"{name}-{direction}-{index}" for name, direction, index, _ in CITATIONS],
-)
-def test_every_citation_names_a_test_that_exists(
-    name: str, direction: str, index: int, evidence: dict[str, Any]
-) -> None:
-    assert set(evidence) <= EVIDENCE_KEYS
-    assert evidence["kind"] in EVIDENCE_KINDS
-    assert evidence["gate"] in GATES
-    path, _, function = evidence["test"].partition("::")
-    assert path.startswith("tests/") and function, evidence["test"]
-    module = REPO_ROOT / path
-    assert module.is_file(), path
-    assert function in _test_functions(module), evidence["test"]
+def test_every_citation_names_a_test_that_exists() -> None:
+    assert CITATIONS
+    missing = []
+    for name, direction, _, evidence in CITATIONS:
+        where = (name, direction, evidence["test"])
+        assert set(evidence) <= EVIDENCE_KEYS, where
+        assert evidence["kind"] in EVIDENCE_KINDS, where
+        assert evidence["gate"] in GATES, where
+        path, _, function = evidence["test"].partition("::")
+        module = REPO_ROOT / path
+        if not (
+            path.startswith("tests/")
+            and function
+            and module.is_file()
+            and function in _test_functions(module)
+        ):
+            missing.append(where)
+    assert missing == []
 
 
-@pytest.mark.parametrize(
-    ("name", "direction", "index", "evidence"),
-    [one for one in CITATIONS if one[3]["kind"] == "independent_reader"],
-)
-def test_an_independent_reader_is_named_and_says_whether_it_is_external(
-    name: str, direction: str, index: int, evidence: dict[str, Any]
-) -> None:
-    assert evidence["reader"]
-    assert isinstance(evidence["external"], bool)
+def test_an_independent_reader_is_named_and_says_whether_it_is_external() -> None:
+    readers = [one for _, _, _, one in CITATIONS if one["kind"] == "independent_reader"]
+    assert readers
+    for evidence in readers:
+        assert evidence["reader"], evidence["test"]
+        assert isinstance(evidence["external"], bool), evidence["test"]
 
 
 def test_reader_fields_belong_to_independent_readers_only() -> None:

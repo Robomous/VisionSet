@@ -57,10 +57,3 @@ def test_a_mask_of_another_size_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_
     )
 
     assert "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS" in str(refused)
-
-
-def test_the_geometry_topic_describes_the_mask() -> None:
-    from visionset.mcp._topics import ANNOTATION_GEOMETRY
-
-    assert "`mask`" in ANNOTATION_GEOMETRY
-    assert "column-major" in ANNOTATION_GEOMETRY

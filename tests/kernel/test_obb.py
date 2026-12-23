@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
+from itertools import product
 from math import cos, isclose, pi, sin, sqrt
 from uuid import uuid4
 
@@ -151,11 +152,11 @@ def test_a_box_without_area_is_refused(field: str, value: float) -> None:
 
 
 @pytest.mark.parametrize("field", ["cx", "cy", "width", "height", "angle"])
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-def test_a_nonfinite_value_is_refused(field: str, value: float) -> None:
-    sent = {"cx": 1.0, "cy": 1.0, "width": 2.0, "height": 2.0, "angle": 0.0, field: value}
-    with pytest.raises(ValidationError, match="finite number"):
-        ObbGeometry.model_validate(sent)
+def test_a_nonfinite_value_is_refused(field: str) -> None:
+    for value in (float("nan"), float("inf"), float("-inf")):
+        sent = {"cx": 1.0, "cy": 1.0, "width": 2.0, "height": 2.0, "angle": 0.0, field: value}
+        with pytest.raises(ValidationError, match="finite number"):
+            ObbGeometry.model_validate(sent)
 
 
 def test_a_box_whose_corners_overflow_is_refused() -> None:
@@ -222,22 +223,19 @@ def test_an_axis_aligned_box_encloses_exactly_itself() -> None:
     )
 
 
-@pytest.mark.parametrize("start", range(4))
-@pytest.mark.parametrize("reverse", [False, True])
-def test_four_corners_recover_the_box_from_any_start_either_way_round(
-    start: int, reverse: bool
-) -> None:
-    box = _box(30.0, 40.0, 12.0, 5.0, 0.7)
-    corners = list(obb_corners(box))
-    if reverse:
-        corners.reverse()
-    corners = corners[start:] + corners[:start]
+def test_four_corners_recover_the_box_from_any_start_either_way_round() -> None:
+    for start, reverse in product(range(4), (False, True)):
+        box = _box(30.0, 40.0, 12.0, 5.0, 0.7)
+        corners = list(obb_corners(box))
+        if reverse:
+            corners.reverse()
+        corners = corners[start:] + corners[:start]
 
-    recovered = obb_from_corners(corners)
+        recovered = obb_from_corners(corners)
 
-    assert (recovered.cx, recovered.cy) == pytest.approx((box.cx, box.cy))
-    assert (recovered.width, recovered.height) == pytest.approx((box.width, box.height))
-    assert isclose(recovered.angle, box.angle, abs_tol=1e-9)
+        assert (recovered.cx, recovered.cy) == pytest.approx((box.cx, box.cy))
+        assert (recovered.width, recovered.height) == pytest.approx((box.width, box.height))
+        assert isclose(recovered.angle, box.angle, abs_tol=1e-9)
 
 
 @pytest.mark.parametrize(

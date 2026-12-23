@@ -43,6 +43,7 @@ from visionset.kernel.domain import (
     Asset,
     AugmentationResolution,
     AugmentOp,
+    AugmentOperation,
     AugmentStep,
     BboxGeometry,
     ClassExportStatus,
@@ -119,6 +120,20 @@ OPS = tuple(
     )
     for operation in augment_operations()
 )
+
+
+def _judged_alike(operation: AugmentOperation) -> str:
+    """Everything an operation declares that a refusal, a verdict or a count can read."""
+    return operation.model_dump_json(exclude={"op", "version", "parameters"})
+
+
+#: One recipe per distinct declaration: two operations declared alike are judged alike.
+DISTINCT_OPS = tuple(
+    {
+        _judged_alike(operation): recipe
+        for operation, recipe in zip(augment_operations(), OPS, strict=True)
+    }.values()
+)
 RESIZES = tuple(
     RecipeSpec(target=None, steps=(ResizeStep(strategy=strategy, width=32, height=32),))
     for strategy in ResizeStrategy
@@ -141,7 +156,7 @@ EVERYTHING = RecipeSpec(
     ),
     variants_per_asset=3,
 )
-RECIPES = (*OPS, *RESIZES, EVERYTHING)
+RECIPES = (*DISTINCT_OPS, *RESIZES, EVERYTHING)
 
 
 def _label(geometry: GeometryType) -> Annotation:
@@ -300,9 +315,17 @@ def _agrees(
         assert assessment.counts.clipped_labels == by_status[ClassExportStatus.DEGRADED]
 
 
-@pytest.mark.parametrize("split", [True, False], ids=["split", "whole"])
+#: An undivided release differs in its folds, never by geometry or task: one target covers it.
+JUDGED = (*((target, True) for target in NARROW_TARGETS), (None, False))
+
+
 @pytest.mark.parametrize(
-    "target", NARROW_TARGETS, ids=["format"] + [str(one.name) for one in NARROW_TARGETS[1:]]
+    ("target", "split"),
+    JUDGED,
+    ids=[
+        f"{'format' if target is None else target.name}-{'split' if split else 'whole'}"
+        for target, split in JUDGED
+    ],
 )
 def test_the_assessment_agrees_with_preflight_for_every_label_kind_and_task(
     kinds: AllKinds, target: ExportTarget | None, split: bool
@@ -312,8 +335,22 @@ def test_the_assessment_agrees_with_preflight_for_every_label_kind_and_task(
         _agrees(kinds.releases, release_id, ImageWriter(), recipe, target, _drivers())
 
 
+def _distinct_targets(exporter: Exporter) -> list[ExportTarget]:
+    """One target per declaration a judgement reads; ``yolov8`` and ``yolo11`` declare the same."""
+    return list(
+        {
+            (one.tasks, one.supported_geometries, one.carries_depth): one
+            for one in sorted(exporter.targets, key=lambda one: one.name)
+        }.values()
+    )
+
+
 SHIPPED = sorted(
-    ((target, exporter) for exporter in exporters().values() for target in exporter.targets),
+    (
+        (target, exporter)
+        for exporter in exporters().values()
+        for target in _distinct_targets(exporter)
+    ),
     key=lambda pair: pair[0].name,
 )
 
@@ -324,7 +361,7 @@ SHIPPED = sorted(
 def test_the_assessment_agrees_with_preflight_for_every_shipped_target(
     kinds: AllKinds, target: ExportTarget, exporter: Exporter
 ) -> None:
-    for recipe in (*OPS, EVERYTHING):
+    for recipe in (*DISTINCT_OPS, EVERYTHING):
         _agrees(kinds.releases, kinds.split_id, exporter, recipe, target, _drivers())
 
 
@@ -527,21 +564,26 @@ CROP = RecipeSpec(
     target=None, steps=(ResizeStep(strategy=ResizeStrategy.CENTER_CROP, width=32, height=32),)
 )
 EMPTY = RecipeSpec(target=None, steps=())
-EVERY_ADDRESS = sorted(
-    (
-        (name, target)
-        for name, exporter in exporters().items()
-        for target in (None, *sorted(exporter.targets, key=lambda one: one.name))
+#: Every format over both releases, and beside it each target that names a task or carries
+#: less than its format writes; any other target is the format's own answer under a name.
+EVERY_ADDRESS = [
+    *((name, None, split) for name in sorted(exporters()) for split in (True, False)),
+    *(
+        (name, target, True)
+        for name, exporter in sorted(exporters().items())
+        for target in _distinct_targets(exporter)
+        if target.tasks or target.supported_geometries != exporter.supported_geometries
     ),
-    key=lambda pair: (pair[0], "" if pair[1] is None else pair[1].name),
-)
+]
 
 
-@pytest.mark.parametrize("split", [True, False], ids=["split", "whole"])
 @pytest.mark.parametrize(
-    ("name", "target"),
+    ("name", "target", "split"),
     EVERY_ADDRESS,
-    ids=[f"{name}-{'format' if target is None else target.name}" for name, target in EVERY_ADDRESS],
+    ids=[
+        f"{name}-{'format' if target is None else target.name}-{'split' if split else 'whole'}"
+        for name, target, split in EVERY_ADDRESS
+    ],
 )
 def test_counts_equal_what_every_shipped_format_writes(
     sparse: Sparse, name: str, target: ExportTarget | None, split: bool, tmp_path: Path
@@ -813,17 +855,17 @@ def test_the_assessment_cache_is_bounded_and_keeps_no_error() -> None:
 
 # --- cost ---------------------------------------------------------------------
 
-#: Tens of thousands of assets at the variants cap, through ``assess_recipe`` over
-#: a real workspace: the manifest read and parsed from the blob store and every
-#: source blob stat-ed. Measured on one desktop core over four runs at 18.8-19.6 s
-#: cold (manifest read, the transform, the labels' placement and the plugin's dry
-#: run) and 1.06-1.64 s repeated (manifest read and parsed again, refusals judged
-#: afresh, the key, one stat per blob). A shared CI runner under ``pytest -n auto``
-#: took 78.9 s cold, about 4x the desktop, so each bound is 4x that slowest figure,
-#: rounded up: a guard against a regression in kind, not a benchmark.
+#: Thousands of assets at the variants cap, through ``assess_recipe`` over a real
+#: workspace: the manifest read and parsed from the blob store and every source blob
+#: stat-ed. The cost is linear in the assets, so the measured run is a tenth of the
+#: 20,000 that ``preprocessing.md`` records (18.8-19.6 s cold and 1.06-1.64 s repeated
+#: on one desktop core; 78.9 s cold on a shared CI runner), and each bound is a tenth of
+#: 4x that slowest figure: a guard against a regression in kind, not a benchmark. Processor
+#: time, so a busy machine does not read as a slow assessment.
 _LARGE_ASSETS = 20_000
-_LARGE_COLD_BOUND_SECONDS = 300.0
-_LARGE_WARM_BOUND_SECONDS = 25.0
+_MEASURED_ASSETS = 2_000
+_LARGE_COLD_BOUND_SECONDS = 30.0
+_LARGE_WARM_BOUND_SECONDS = 2.5
 
 
 def _large_manifest(hashes: Sequence[str] | None = None) -> tuple[Release, Manifest]:
@@ -869,7 +911,7 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
     try:
         hashes = [
             workspace.blob_store.put(BytesIO(f"asset-{index}".encode()))
-            for index in range(_LARGE_ASSETS)
+            for index in range(_MEASURED_ASSETS)
         ]
         release, manifest = _large_manifest(hashes)
         release = release.model_copy(
@@ -894,22 +936,22 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
             variants_per_asset=8,
         )
 
-        started = time.perf_counter()
+        started = time.process_time()
         assessment = releases.assess_recipe(release.id, ImageWriter(), recipe, drivers=_drivers())
-        cold = time.perf_counter() - started
-        started = time.perf_counter()
+        cold = time.process_time() - started
+        started = time.process_time()
         again = releases.assess_recipe(release.id, ImageWriter(), recipe, drivers=_drivers())
-        warm = time.perf_counter() - started
+        warm = time.process_time() - started
     finally:
         workspace.close()
 
     assert assessment.counts is not None
-    assert assessment.counts.source_files == _LARGE_ASSETS
+    assert assessment.counts.source_files == _MEASURED_ASSETS
     assert assessment.counts.train_images is not None
     assert assessment.counts.augmented_files == 8 * (assessment.counts.train_images // 9)
     assert assessment.counts.estimated_bytes is not None
     assert again == assessment
-    print(f"assessed {_LARGE_ASSETS} assets at 8 variants: cold {cold:.2f}s, warm {warm:.3f}s")
+    print(f"assessed {_MEASURED_ASSETS} assets at 8 variants: cold {cold:.2f}s, warm {warm:.3f}s")
     assert cold < _LARGE_COLD_BOUND_SECONDS
     assert warm < _LARGE_WARM_BOUND_SECONDS
     assert warm < cold / 10

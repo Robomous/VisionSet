@@ -75,9 +75,8 @@ def world(tmp_path: Path) -> Iterator[World]:
     made.workspace.close()
 
 
-@pytest.mark.parametrize(
-    "overrides",
-    [
+def test_a_malformed_record_cannot_be_constructed() -> None:
+    for overrides in (
         {"seeds": (_seed(),)},
         {"occurrence_id": None},
         {"revision": "not-a-digest"},
@@ -85,20 +84,10 @@ def world(tmp_path: Path) -> Iterator[World]:
         {"parameters": {"prompt": "a red car"}},
         {"parameters": {"note": "free text with spaces"}},
         {"parameters": {"fraction": float("nan")}},
-    ],
-    ids=[
-        "one-seed",
-        "no-occurrence",
-        "bad-revision",
-        "overlong-algorithm",
-        "prompt-parameter",
-        "free-text-value",
-        "nan",
-    ],
-)
-def test_a_malformed_record_cannot_be_constructed(overrides: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        _interpolation(**overrides)
+    ):
+        with pytest.raises(ValidationError):
+            _interpolation(**overrides)
+            pytest.fail(f"{overrides!r} was accepted")
 
 
 def test_a_seed_is_named_once() -> None:
@@ -350,16 +339,13 @@ def test_only_the_proposals_naming_an_edited_or_deleted_seed_are_stale() -> None
     assert stale == {ids["on_edited"], ids["on_deleted"]}
 
 
-@pytest.mark.parametrize(
-    ("accepted", "stale", "rejected", "status"),
-    [
+def test_a_stored_label_wins_then_staleness_then_a_rejection() -> None:
+    for accepted, stale, rejected, status in (
         (True, True, True, ProposalStatus.ACCEPTED),
         (False, True, True, ProposalStatus.STALE),
         (False, False, True, ProposalStatus.REJECTED),
         (False, False, False, ProposalStatus.PENDING),
-    ],
-)
-def test_a_stored_label_wins_then_staleness_then_a_rejection(
-    accepted: bool, stale: bool, rejected: bool, status: ProposalStatus
-) -> None:
-    assert proposal_status(accepted=accepted, stale=stale, rejected=rejected) is status
+    ):
+        assert proposal_status(accepted=accepted, stale=stale, rejected=rejected) is status, (
+            accepted
+        )

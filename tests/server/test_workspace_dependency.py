@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.server._probe import PROBE_PATH, counting_handle, handle_for, probe_app, workspace_app
+from tests.server._probe import PROBE_PATH, counting_handle, handle_for, workspace_app
+from tests.server._shared_probe import shared_probe
 
 from visionset.kernel.services import TokenService, WorkspaceService
 from visionset.server import dependencies
@@ -68,7 +69,7 @@ def test_importing_the_module_level_app_opens_no_workspace(tmp_path: Path) -> No
 
 def test_the_workspace_is_opened_once_across_requests(workspace_root: Path) -> None:
     handle, calls = counting_handle(lambda: WorkspaceService.open(workspace_root))
-    app = probe_app()
+    app = shared_probe()
     app.state.workspace_handle = handle
 
     with TestClient(app) as client:
@@ -109,7 +110,7 @@ def test_two_applications_do_not_share_a_workspace(workspace_root: Path) -> None
 
 
 def test_shutdown_closes_the_workspace(workspace_root: Path) -> None:
-    app = workspace_app(workspace_root)
+    app = shared_probe(workspace_root)
     with TestClient(app) as client:
         client.get(PROBE_PATH)
         assert app.state.workspace_handle.is_open is True
@@ -186,7 +187,7 @@ def test_the_configured_workspace_is_the_one_that_is_served(
     served.close()
 
     monkeypatch.setenv(WORKSPACE_ENV_VAR, str(workspace_root))
-    with TestClient(probe_app()) as client:
+    with TestClient(shared_probe()) as client:
         response = client.get(PROBE_PATH, headers={"Authorization": f"Bearer {issued.secret}"})
     assert response.status_code == 200
 
@@ -210,7 +211,7 @@ def test_a_server_pointed_at_a_non_workspace_answers_500_not_a_workspace(
     a 5xx message naming the server's own filesystem is the server's business.
     """
     monkeypatch.setenv(WORKSPACE_ENV_VAR, str(tmp_path / "nothing-here"))
-    with TestClient(probe_app(), raise_server_exceptions=False) as client:
+    with TestClient(shared_probe(), raise_server_exceptions=False) as client:
         response = client.get(PROBE_PATH, headers={"Authorization": "Bearer vst_whatever"})
 
     assert response.status_code == 500

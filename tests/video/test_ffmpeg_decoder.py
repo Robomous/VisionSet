@@ -212,13 +212,16 @@ def test_a_program_older_than_the_minimum_is_refused(tmp_path: Path) -> None:
 # --- hostile paths ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "spelling",
-    ["pipe:0", "pipe:", "concat:a.mp4|b.mp4", "http://example.com/clip.mp4", "file:/etc/hosts"],
-)
-def test_a_url_or_protocol_is_refused_before_any_program_sees_it(spelling: str) -> None:
-    with pytest.raises(VideoNotDecodable, match="URL or protocol"):
-        clip_path(Path(spelling))
+def test_a_url_or_protocol_is_refused_before_any_program_sees_it() -> None:
+    for spelling in [
+        "pipe:0",
+        "pipe:",
+        "concat:a.mp4|b.mp4",
+        "http://example.com/clip.mp4",
+        "file:/etc/hosts",
+    ]:
+        with pytest.raises(VideoNotDecodable, match="URL or protocol"):
+            clip_path(Path(spelling))
 
 
 def test_an_option_looking_name_is_only_ever_a_file(

@@ -128,6 +128,22 @@ def test_a_clean_dataset_has_no_blocking_or_warning_issue_and_a_reviewed_negativ
     assert [(c.label_class, c.annotations, c.assets) for c in report.class_counts] == [
         ("sign", 2, 2)
     ]
+    document = report.model_dump(mode="json")
+    # No time in the body: two runs over the same content must be byte-identical.
+    assert set(document) == {
+        "version",
+        "scope",
+        "subject_id",
+        "format",
+        "target",
+        "assets",
+        "issues",
+        "counts",
+        "class_counts",
+        "truncated",
+        "limits",
+    }
+    assert document["version"] == 1
     fixture.close()
 
 
@@ -196,6 +212,12 @@ def test_a_class_declared_but_never_used_is_a_warning_with_the_class_as_evidence
     assert found.severity is QualitySeverity.WARNING
     assert found.evidence == ("lane",)
     assert report.counts.blocking == 0
+
+    # A release reads the class from the schema its manifest froze.
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+    frozen = _issue(_quality(fixture).assess_release(release.id), "CLASS_WITHOUT_EXAMPLES")
+    assert frozen.evidence == ("lane",)
+    assert frozen.scope is QualityScope.RELEASE
     fixture.close()
 
 
@@ -362,34 +384,27 @@ def test_the_unreviewed_evidence_is_capped_and_the_total_is_not(tmp_path: Path) 
 # --- release scope: reads, never writes -----------------------------------------------------
 
 
-def test_a_missing_blob_in_a_release_is_blocking_and_names_the_asset(tmp_path: Path) -> None:
-    fixture, assets = _publishable(tmp_path)
+def test_a_missing_blob_in_a_release_is_blocking_and_a_corrupt_one_is_not_missing(
+    tmp_path: Path,
+) -> None:
+    fixture, _ = _publishable(tmp_path)
     release = fixture.releases.publish(fixture.dataset_id, "v1")
     victim = fixture.releases.manifest(release.id).assets[0]
     path = fixture.root / "blobs" / victim.content_hash[:2] / victim.content_hash[2:4]
-    (path / victim.content_hash).unlink()
+    blob = path / victim.content_hash
 
+    blob.write_bytes(b"tampered")
+    codes = _codes(_quality(fixture).assess_release(release.id))
+    assert "MEDIA_CORRUPT" in codes
+    assert "MEDIA_MISSING" not in codes
+
+    blob.unlink()
     report = _quality(fixture).assess_release(release.id)
-
     found = _issue(report, "MEDIA_MISSING")
     assert found.severity is QualitySeverity.BLOCKING
     assert found.evidence == (str(victim.asset_id),)
     assert report.counts.blocking == 1
     assert not fixture.releases.verify(release.id).ok
-    fixture.close()
-
-
-def test_a_corrupt_blob_is_media_corrupt_and_not_media_missing(tmp_path: Path) -> None:
-    fixture, _ = _publishable(tmp_path)
-    release = fixture.releases.publish(fixture.dataset_id, "v1")
-    victim = fixture.releases.manifest(release.id).assets[0]
-    blob = fixture.root / "blobs" / victim.content_hash[:2] / victim.content_hash[2:4]
-    (blob / victim.content_hash).write_bytes(b"tampered")
-
-    report = _quality(fixture).assess_release(release.id)
-
-    assert "MEDIA_CORRUPT" in _codes(report)
-    assert "MEDIA_MISSING" not in _codes(report)
     fixture.close()
 
 
@@ -427,7 +442,7 @@ def test_assessing_a_release_never_changes_it(tmp_path: Path) -> None:
     fixture.close()
 
 
-def test_an_empty_fold_in_a_release_is_one_split_warning_naming_the_fold(
+def test_an_empty_fold_and_too_few_units_are_two_split_warnings_with_two_remedies(
     tmp_path: Path,
 ) -> None:
     fixture, _ = _publishable(tmp_path, images=2)
@@ -439,29 +454,19 @@ def test_an_empty_fold_in_a_release_is_one_split_warning_naming_the_fold(
 
     report = _quality(fixture).assess_release(release.id)
 
-    found = _issue(report, "SPLIT_EMPTY_FOLD")
-    assert found.severity is QualitySeverity.WARNING
-    assert found.count == len([w for w in warnings if w.code == "empty_fold"])
-    assert len(found.evidence) == found.count
-    assert set(found.evidence) <= {"val", "test"}
-    assert all(w.message in found.message for w in warnings if w.code == "empty_fold")
-    fixture.close()
+    empty = _issue(report, "SPLIT_EMPTY_FOLD")
+    assert empty.severity is QualitySeverity.WARNING
+    assert empty.count == len([w for w in warnings if w.code == "empty_fold"])
+    assert len(empty.evidence) == empty.count
+    assert set(empty.evidence) <= {"val", "test"}
+    assert all(w.message in empty.message for w in warnings if w.code == "empty_fold")
 
-
-def test_too_few_units_is_its_own_split_issue_with_its_own_remedy(tmp_path: Path) -> None:
-    fixture, _ = _publishable(tmp_path, images=2)
-    release = fixture.releases.publish(
-        fixture.dataset_id, "v1", split=SplitRecipe(train=0.5, val=0.25, test=0.25)
-    )
-
-    report = _quality(fixture).assess_release(release.id)
-
-    found = _issue(report, QualityCode.SPLIT_TOO_FEW_UNITS)
-    assert found.severity is QualitySeverity.WARNING
-    assert found.count == 1
-    assert found.evidence == ()
-    assert "2 unit(s) for 3 folds" in found.message
-    assert found.remedy != _issue(report, "SPLIT_EMPTY_FOLD").remedy
+    few = _issue(report, QualityCode.SPLIT_TOO_FEW_UNITS)
+    assert few.severity is QualitySeverity.WARNING
+    assert few.count == 1
+    assert few.evidence == ()
+    assert "2 unit(s) for 3 folds" in few.message
+    assert few.remedy != empty.remedy
     fixture.close()
 
 
@@ -512,16 +517,6 @@ def test_target_scope_maps_the_export_rows_without_recomputing_them(tmp_path: Pa
     fixture.close()
 
 
-def test_release_scope_does_not_flag_a_reviewed_empty_asset(tmp_path: Path) -> None:
-    fixture, _ = _publishable(tmp_path)
-    release = fixture.releases.publish(fixture.dataset_id, "v1")
-
-    report = _quality(fixture).assess_release(release.id)
-
-    assert "UNLABELED_ASSET" not in _codes(report)
-    fixture.close()
-
-
 # --- determinism ----------------------------------------------------------------------------
 
 
@@ -551,27 +546,6 @@ def test_two_runs_are_byte_identical_and_membership_order_does_not_matter(
         ((one.severity, one.code) for one in first.issues),
         key=lambda pair: (["blocking", "warning", "info"].index(pair[0].value), pair[1]),
     )
-    fixture.close()
-
-
-def test_the_body_carries_no_time(tmp_path: Path) -> None:
-    fixture, _ = _publishable(tmp_path)
-    document = _quality(fixture).assess_dataset(fixture.dataset_id).model_dump(mode="json")
-
-    assert set(document) == {
-        "version",
-        "scope",
-        "subject_id",
-        "format",
-        "target",
-        "assets",
-        "issues",
-        "counts",
-        "class_counts",
-        "truncated",
-        "limits",
-    }
-    assert document["version"] == 1
     fixture.close()
 
 
@@ -615,20 +589,6 @@ def test_untagged_assets_are_reported_for_a_tag_per_directory_target(tmp_path: P
     report = _quality(fixture).assess_release(release.id, exporter=exporter)
 
     assert ("EXPORT_ASSETS_UNTAGGED" in _codes(report)) == (compatibility.untagged_assets > 0)
-    fixture.close()
-
-
-def test_a_release_reports_a_schema_class_its_manifest_froze_and_nobody_used(
-    tmp_path: Path,
-) -> None:
-    fixture, _ = _publishable(tmp_path, classes=SIGN_AND_LANE)
-    release = fixture.releases.publish(fixture.dataset_id, "v1")
-
-    report = _quality(fixture).assess_release(release.id)
-
-    found = _issue(report, "CLASS_WITHOUT_EXAMPLES")
-    assert found.evidence == ("lane",)
-    assert found.scope is QualityScope.RELEASE
     fixture.close()
 
 

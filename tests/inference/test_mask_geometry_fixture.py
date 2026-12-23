@@ -19,7 +19,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
 from scripts.export_mask_geometry_fixtures import ALLOWED, OUTPUT_PATH, TOLERANCES, build_fixture
 
 from visionset.inference.masks import (
@@ -183,9 +182,9 @@ def test_a_case_proposes_nothing_at_all() -> None:
     assert empty, "no case is below what a shape can be"
 
 
-@pytest.mark.parametrize("case", committed()["cases"], ids=lambda c: str(c["name"]))
-def test_a_mask_is_lit_runs_inside_its_own_frame(case: dict[str, Any]) -> None:
-    grid = case["mask"]
-    for y, first, last in grid["runs"]:
-        assert 0 <= y < grid["height"]
-        assert 0 <= first <= last < grid["width"]
+def test_a_mask_is_lit_runs_inside_its_own_frame() -> None:
+    for case in committed()["cases"]:
+        grid = case["mask"]
+        for y, first, last in grid["runs"]:
+            assert 0 <= y < grid["height"]
+            assert 0 <= first <= last < grid["width"]

@@ -220,53 +220,60 @@ def test_what_the_domain_cannot_hold_is_declared(tmp_path: Path) -> None:
 _BILLION_LAUGHS = '<!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;">]>'
 
 
-@pytest.mark.parametrize(
-    ("body", "complaint", "kw"),
-    [
-        (
-            _image("a.png", '<box label="car" xtl="4" ytl="0" xbr="4" ybr="4"/>'),
-            "annotations.xml line 12: the box has no area",
-            {},
-        ),
-        (_image("a.png", '<box label="car" xtl="x" ytl="0" xbr="4" ybr="4"/>'), "xtl 'x'", {}),
-        (_image("a.png", '<box label="car" xtl="nan" ytl="0" xbr="4" ybr="4"/>'), "non-finite", {}),
-        (_image("a.png", '<box label="truck" xtl="0" ytl="0" xbr="4" ybr="4"/>'), "'truck'", {}),
-        (_image("a.png", '<box xtl="0" ytl="0" xbr="4" ybr="4"/>'), "names no label", {}),
-        (_image("a.png", '<polygon label="road" points="0,0;1,1"/>'), "three points", {}),
-        (_image("a.png", '<polyline label="lane" points="0,0;1"/>'), "not an x,y pair", {}),
-        (_image("a.png", '<polyline label="lane" points="1,1;1,1"/>'), "no length", {}),
-        (
-            _image("a.png", '<box label="car" occluded="2" xtl="0" ytl="0" xbr="4" ybr="4"/>'),
-            "occluded is '2'",
-            {},
-        ),
-        (_image("a.png", '<circle label="car"/>'), "<circle> is not a CVAT shape", {}),
-        (_image("a.png", "") + _image("a.png", "", identity=1), "listed more than once", {}),
-        (_image("a.png", "") + _image("b.png", ""), "image id 0 is given twice", {}),
-        (_image("../a.png", ""), "leaves the source", {}),
-        (_image("/a.png", ""), "absolute", {}),
-        ('<image id="0" name="a.png" width="0" height="3"/>', "width '0'", {}),
-        ('<image id="-1" name="a.png" width="4" height="3"/>', "id '-1'", {}),
-        ('<track id="0" label="car"/>', "cvat-video reads", {}),
-        ("<frame/>", "<frame> is not a CVAT image element", {}),
-        ("", "declares a DOCTYPE", {"head": _BILLION_LAUGHS}),
-        ("<image>", "not readable XML", {}),
-        ("&undefined;", "not readable XML", {}),
-        (
-            "",
-            "label 'car' is declared twice",
-            {"labels": "<label><name>car</name></label><label><name>car</name></label>"},
-        ),
-    ],
-)
-def test_a_malformed_image_task_is_refused_by_line(
-    tmp_path: Path, body: str, complaint: str, kw: dict[str, str]
-) -> None:
-    src = _images_source(tmp_path / "src", body, **kw)
-    with pytest.raises(ImportSourceUnreadable, match="annotations.xml") as refusal:
-        CvatImagesImporter().read(src)
-    assert complaint in str(refusal.value)
-    assert " line " in str(refusal.value)
+def test_a_malformed_image_task_is_refused_by_line(tmp_path: Path) -> None:
+    for case0, (body, complaint, kw) in enumerate(
+        [
+            (
+                _image("a.png", '<box label="car" xtl="4" ytl="0" xbr="4" ybr="4"/>'),
+                "annotations.xml line 12: the box has no area",
+                {},
+            ),
+            (_image("a.png", '<box label="car" xtl="x" ytl="0" xbr="4" ybr="4"/>'), "xtl 'x'", {}),
+            (
+                _image("a.png", '<box label="car" xtl="nan" ytl="0" xbr="4" ybr="4"/>'),
+                "non-finite",
+                {},
+            ),
+            (
+                _image("a.png", '<box label="truck" xtl="0" ytl="0" xbr="4" ybr="4"/>'),
+                "'truck'",
+                {},
+            ),
+            (_image("a.png", '<box xtl="0" ytl="0" xbr="4" ybr="4"/>'), "names no label", {}),
+            (_image("a.png", '<polygon label="road" points="0,0;1,1"/>'), "three points", {}),
+            (_image("a.png", '<polyline label="lane" points="0,0;1"/>'), "not an x,y pair", {}),
+            (_image("a.png", '<polyline label="lane" points="1,1;1,1"/>'), "no length", {}),
+            (
+                _image("a.png", '<box label="car" occluded="2" xtl="0" ytl="0" xbr="4" ybr="4"/>'),
+                "occluded is '2'",
+                {},
+            ),
+            (_image("a.png", '<circle label="car"/>'), "<circle> is not a CVAT shape", {}),
+            (_image("a.png", "") + _image("a.png", "", identity=1), "listed more than once", {}),
+            (_image("a.png", "") + _image("b.png", ""), "image id 0 is given twice", {}),
+            (_image("../a.png", ""), "leaves the source", {}),
+            (_image("/a.png", ""), "absolute", {}),
+            ('<image id="0" name="a.png" width="0" height="3"/>', "width '0'", {}),
+            ('<image id="-1" name="a.png" width="4" height="3"/>', "id '-1'", {}),
+            ('<track id="0" label="car"/>', "cvat-video reads", {}),
+            ("<frame/>", "<frame> is not a CVAT image element", {}),
+            ("", "declares a DOCTYPE", {"head": _BILLION_LAUGHS}),
+            ("<image>", "not readable XML", {}),
+            ("&undefined;", "not readable XML", {}),
+            (
+                "",
+                "label 'car' is declared twice",
+                {"labels": "<label><name>car</name></label><label><name>car</name></label>"},
+            ),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _images_source(case_dir / "src", body, **kw)
+        with pytest.raises(ImportSourceUnreadable, match="annotations.xml") as refusal:
+            CvatImagesImporter().read(src)
+        assert complaint in str(refusal.value)
+        assert " line " in str(refusal.value)
 
 
 def test_a_version_other_than_1_1_is_refused(tmp_path: Path) -> None:
@@ -366,47 +373,49 @@ def test_a_video_task_is_a_sequence_and_its_tracks_keep_their_ids(tmp_path: Path
     }
 
 
-@pytest.mark.parametrize(
-    ("body", "complaint"),
-    [
-        (
-            '<track id="0" label="car"><box frame="5" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/>'
-            "</track>",
-            "frame 5 is not one of the task's 5 frames (0 to 4)",
-        ),
-        (
-            '<track id="0" label="car">'
-            '<box frame="-1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/></track>',
-            "frame '-1'",
-        ),
-        (
-            '<track id="0" label="car"><box frame="1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/>'
-            '<box frame="1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/></track>',
-            "two shapes at frame 1",
-        ),
-        (
-            '<track id="0" label="car"><box frame="1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/>'
-            '<polygon frame="2" outside="0" points="0,0;1,0;1,1"/></track>',
-            "mixes box, polygon",
-        ),
-        ('<track id="0" label="car"/><track id="0" label="car"/>', "track id 0 is given twice"),
-        (
-            '<track id="0" label="car"><box frame="1" outside="yes" xtl="0" ytl="0" xbr="4" '
-            'ybr="4"/></track>',
-            "outside is 'yes'",
-        ),
-        ('<track id="0" label="truck"/>', "'truck' is not one"),
-        ('<track label="car"/>', "gives no id"),
-        ('<tag frame="9" label="sunny"/>', "frame 9 is not one of"),
-        (_image("a.png", ""), "cvat-images reads"),
-    ],
-)
-def test_a_malformed_video_task_is_refused_by_line(
-    tmp_path: Path, body: str, complaint: str
-) -> None:
-    with pytest.raises(ImportSourceUnreadable, match="annotations.xml line") as refusal:
-        CvatVideoImporter().read(_video_source(tmp_path / "src", body))
-    assert complaint in str(refusal.value)
+def test_a_malformed_video_task_is_refused_by_line(tmp_path: Path) -> None:
+    for case0, (body, complaint) in enumerate(
+        [
+            (
+                '<track id="0" label="car">'
+                '<box frame="5" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/>'
+                "</track>",
+                "frame 5 is not one of the task's 5 frames (0 to 4)",
+            ),
+            (
+                '<track id="0" label="car">'
+                '<box frame="-1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/></track>',
+                "frame '-1'",
+            ),
+            (
+                '<track id="0" label="car">'
+                '<box frame="1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/>'
+                '<box frame="1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/></track>',
+                "two shapes at frame 1",
+            ),
+            (
+                '<track id="0" label="car">'
+                '<box frame="1" outside="0" xtl="0" ytl="0" xbr="4" ybr="4"/>'
+                '<polygon frame="2" outside="0" points="0,0;1,0;1,1"/></track>',
+                "mixes box, polygon",
+            ),
+            ('<track id="0" label="car"/><track id="0" label="car"/>', "track id 0 is given twice"),
+            (
+                '<track id="0" label="car"><box frame="1" outside="yes" xtl="0" ytl="0" xbr="4" '
+                'ybr="4"/></track>',
+                "outside is 'yes'",
+            ),
+            ('<track id="0" label="truck"/>', "'truck' is not one"),
+            ('<track label="car"/>', "gives no id"),
+            ('<tag frame="9" label="sunny"/>', "frame 9 is not one of"),
+            (_image("a.png", ""), "cvat-images reads"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match="annotations.xml line") as refusal:
+            CvatVideoImporter().read(_video_source(case_dir / "src", body))
+        assert complaint in str(refusal.value)
 
 
 def test_frames_count_from_the_task_start_frame_every_step(tmp_path: Path) -> None:
@@ -1378,36 +1387,67 @@ def test_a_rotated_box_turns_clockwise_on_screen_about_its_centre(tmp_path: Path
     assert top_right == pytest.approx((4.2320508, 1.1339746), abs=1e-7)
 
 
-@pytest.mark.parametrize(
-    ("rotation", "degrees"),
-    [("390", 30), ("-330", 30), ("210", 30), ("-150", 30), ("200", 20), ("359.5", -0.5)],
-)
-def test_a_rotation_is_read_modulo_a_turn(tmp_path: Path, rotation: str, degrees: float) -> None:
-    (image,) = _read_box(tmp_path, rotation).images
-    (label,) = image.labels
-    _assert_same_obb(
-        label.geometry, ObbGeometry(cx=2, cy=1, width=4, height=2, angle=math.radians(degrees))
-    )
+def test_a_rotation_is_read_modulo_a_turn(tmp_path: Path) -> None:
+    for case0, (rotation, degrees) in enumerate(
+        [
+            ("390", 30),
+            ("-330", 30),
+            ("210", 30),
+            ("-150", 30),
+            ("200", 20),
+            ("359.5", -0.5),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        (image,) = _read_box(case_dir, rotation).images
+        (label,) = image.labels
+        _assert_same_obb(
+            label.geometry, ObbGeometry(cx=2, cy=1, width=4, height=2, angle=math.radians(degrees))
+        )
 
 
-@pytest.mark.parametrize("rotation", ["0", "0.00", "360", "-360", "720.0"])
-def test_a_whole_turn_is_an_axis_aligned_box(tmp_path: Path, rotation: str) -> None:
-    dataset = _read_box(tmp_path, rotation)
-    (image,) = dataset.images
-    assert [label.geometry for label in image.labels] == [BboxGeometry(x=0, y=0, width=4, height=2)]
-    assert [(one.name, one.geometries) for one in dataset.classes][0] == (
-        "car",
-        (GeometryType.BBOX,),
-    )
+def test_a_whole_turn_is_an_axis_aligned_box(tmp_path: Path) -> None:
+    for case0, rotation in enumerate(
+        [
+            "0",
+            "0.00",
+            "360",
+            "-360",
+            "720.0",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = _read_box(case_dir, rotation)
+        (image,) = dataset.images
+        assert [label.geometry for label in image.labels] == [
+            BboxGeometry(x=0, y=0, width=4, height=2)
+        ]
+        assert [(one.name, one.geometries) for one in dataset.classes][0] == (
+            "car",
+            (GeometryType.BBOX,),
+        )
 
 
-@pytest.mark.parametrize("rotation", ["nan", "inf", "-inf", "1e999", "thirty", ""])
-def test_a_rotation_that_is_no_finite_number_is_a_lost_label(tmp_path: Path, rotation: str) -> None:
-    dataset = _read_box(tmp_path, rotation)
-    (image,) = dataset.images
-    assert image.labels == ()
-    reason = "its rotation is not a finite number of degrees; the box is not imported"
-    assert _losses(dataset)[("label", "car", reason)] == 1
+def test_a_rotation_that_is_no_finite_number_is_a_lost_label(tmp_path: Path) -> None:
+    for case0, rotation in enumerate(
+        [
+            "nan",
+            "inf",
+            "-inf",
+            "1e999",
+            "thirty",
+            "",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = _read_box(case_dir, rotation)
+        (image,) = dataset.images
+        assert image.labels == ()
+        reason = "its rotation is not a finite number of degrees; the box is not imported"
+        assert _losses(dataset)[("label", "car", reason)] == 1
 
 
 def _rotating_manifest(geometries: Sequence[object]) -> tuple[Manifest, dict[str, bytes]]:

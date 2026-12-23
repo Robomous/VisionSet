@@ -6,7 +6,6 @@ rather than restating them, so neither test can drift from the table it guards.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -101,9 +100,9 @@ class Fixture:
             self.jobs.mark(job.id, asset_id, ANNOTATED)
         return self.jobs.complete(job.id)
 
-    def asset_in(self, job: AnnotationJob, progress: AssetProgress) -> UUID:
-        """The first asset, walked to ``progress`` through the real transitions."""
-        asset_id = self.assets[0]
+    def asset_in(self, job: AnnotationJob, progress: AssetProgress, *, at: int = 0) -> UUID:
+        """The asset at ``at``, walked to ``progress`` through the real transitions."""
+        asset_id = self.assets[at]
         if progress is PRE_LABELED:
             AnnotationService(self.workspace).enter_unreviewed(job.id, [_prediction(asset_id)])
             return asset_id
@@ -183,32 +182,24 @@ def test_the_job_transition_table_is_the_whole_of_what_is_legal(
 
 
 @pytest.mark.parametrize("origin", list(AssetProgress), ids=lambda s: f"from-{s.value}")
-@pytest.mark.parametrize("target", list(AssetProgress), ids=lambda s: f"to-{s.value}")
 def test_the_asset_progress_table_is_the_whole_of_what_is_legal(
-    tmp_path: Path, origin: AssetProgress, target: AssetProgress
+    tmp_path: Path, origin: AssetProgress
 ) -> None:
-    fixture = Fixture(tmp_path)
+    fixture = Fixture(tmp_path, assets=len(AssetProgress))
     job = fixture.job_in(AnnotationJobState.IN_PROGRESS)
-    asset_id = fixture.asset_in(job, origin)
+    for at, target in enumerate(AssetProgress):
+        asset_id = fixture.asset_in(job, origin, at=at)
+        before = fixture.jobs.get(job.id).progress
 
-    if origin is target:
-        assert fixture.jobs.mark(job.id, asset_id, target).progress[asset_id] is origin
-    elif target in ASSET_PROGRESS_TRANSITIONS[origin] and target is not PRE_LABELED:
-        assert fixture.jobs.mark(job.id, asset_id, target).progress[asset_id] is target
-    else:
-        with pytest.raises(InvalidTransition, match="cannot become"):
-            fixture.jobs.mark(job.id, asset_id, target)
-        assert fixture.jobs.get(job.id).progress[asset_id] is origin
-    fixture.close()
-
-
-def test_marking_a_state_the_asset_already_holds_is_a_no_op(tmp_path: Path) -> None:
-    """Progress is a marker driven by what annotators do; re-stating it is not a move."""
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(AnnotationJobState.IN_PROGRESS)
-    first = fixture.jobs.mark(job.id, fixture.assets[0], ANNOTATED)
-    again = fixture.jobs.mark(job.id, fixture.assets[0], ANNOTATED)
-    assert again.progress == first.progress
+        if origin is target:
+            # Re-stating a marker is not a move, and changes nothing at all.
+            assert fixture.jobs.mark(job.id, asset_id, target).progress == before
+        elif target in ASSET_PROGRESS_TRANSITIONS[origin] and target is not PRE_LABELED:
+            assert fixture.jobs.mark(job.id, asset_id, target).progress[asset_id] is target
+        else:
+            with pytest.raises(InvalidTransition, match="cannot become"):
+                fixture.jobs.mark(job.id, asset_id, target)
+            assert fixture.jobs.get(job.id).progress == before
     fixture.close()
 
 
@@ -381,10 +372,24 @@ def test_a_stale_write_names_where_the_asset_actually_is(tmp_path: Path) -> None
 # --- next_pending -------------------------------------------------------------
 
 
-def test_next_pending_returns_the_batch_order(tmp_path: Path) -> None:
+def test_next_pending_returns_the_batch_order_up_to_the_count(tmp_path: Path) -> None:
+    """Order is a stored position, so nothing reshuffles between calls."""
     fixture = Fixture(tmp_path)
     job = fixture.job_in(AnnotationJobState.IN_PROGRESS)
-    assert [a.id for a in fixture.jobs.next_pending(job.id, 5)] == fixture.assets
+
+    def pending(count: int) -> list[UUID]:
+        return [asset.id for asset in fixture.jobs.next_pending(job.id, count)]
+
+    assert pending(5) == fixture.assets
+    assert pending(99) == fixture.assets
+    assert pending(2) == pending(2) == fixture.assets[:2]
+    for count in (0, -1):
+        with pytest.raises(ValueError, match="must be positive"):
+            fixture.jobs.next_pending(job.id, count)
+
+    # marking one in the middle must not disturb the order of the rest
+    fixture.jobs.mark(job.id, fixture.assets[1], SKIPPED)
+    assert pending(5) == [a for a in fixture.assets if a != fixture.assets[1]]
     fixture.close()
 
 
@@ -413,39 +418,15 @@ def test_the_order_is_stored_as_a_position_not_left_to_chance(tmp_path: Path) ->
     fixture.close()
 
 
-def test_next_pending_is_stable_across_calls(tmp_path: Path) -> None:
-    """Order is a stored position, so nothing reshuffles between calls."""
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(AnnotationJobState.IN_PROGRESS)
-    first = [a.id for a in fixture.jobs.next_pending(job.id, 3)]
-    assert [a.id for a in fixture.jobs.next_pending(job.id, 3)] == first
-
-    # marking one in the middle must not disturb the order of the rest
-    fixture.jobs.mark(job.id, fixture.assets[1], SKIPPED)
-    remaining = [a.id for a in fixture.jobs.next_pending(job.id, 5)]
-    assert remaining == [a for a in fixture.assets if a != fixture.assets[1]]
-    fixture.close()
-
-
-@pytest.mark.parametrize(
-    "progress", [ANNOTATED, SKIPPED, REVIEW_PENDING, ACCEPTED], ids=lambda s: str(s.value)
-)
 def test_next_pending_excludes_everything_that_is_not_waiting_to_be_labeled(
-    tmp_path: Path, progress: AssetProgress
+    tmp_path: Path,
 ) -> None:
     """Settled assets are done; review_pending is waiting on a reviewer, not a labeler."""
     fixture = Fixture(tmp_path)
     job = fixture.job_in(AnnotationJobState.IN_PROGRESS)
-    moved = fixture.asset_in(job, progress)
-    assert moved not in [a.id for a in fixture.jobs.next_pending(job.id, 5)]
-    fixture.close()
-
-
-def test_next_pending_honours_the_count_and_never_invents_assets(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(AnnotationJobState.IN_PROGRESS)
-    assert len(fixture.jobs.next_pending(job.id, 2)) == 2
-    assert len(fixture.jobs.next_pending(job.id, 99)) == len(fixture.assets)
+    for at, progress in enumerate((ANNOTATED, SKIPPED, REVIEW_PENDING, ACCEPTED)):
+        fixture.asset_in(job, progress, at=at)
+    assert [a.id for a in fixture.jobs.next_pending(job.id, 5)] == [fixture.assets[4]]
     fixture.close()
 
 
@@ -453,15 +434,6 @@ def test_next_pending_is_empty_once_the_job_is_done(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.job_in(AnnotationJobState.COMPLETED)
     assert fixture.jobs.next_pending(job.id, 5) == []
-    fixture.close()
-
-
-@pytest.mark.parametrize("count", [0, -1])
-def test_asking_for_no_assets_is_a_bug(tmp_path: Path, count: int) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.job_in(AnnotationJobState.IN_PROGRESS)
-    with pytest.raises(ValueError, match="must be positive"):
-        fixture.jobs.next_pending(job.id, count)
     fixture.close()
 
 
@@ -518,21 +490,15 @@ def test_a_project_with_no_batches_reports_all_zeros(tmp_path: Path) -> None:
 # --- refusals -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("call", "match"),
-    [
-        pytest.param(lambda fx: fx.jobs.get(uuid4()), "no job", id="getting-an-unknown-job"),
-        pytest.param(lambda fx: fx.jobs.batch(uuid4()), None, id="the-batch-of-an-unknown-job"),
-    ],
-)
-def test_naming_a_job_that_does_not_exist_is_refused(
-    tmp_path: Path, call: Callable[[Fixture], object], match: str | None
-) -> None:
-    """Asking for a job and asking which batch it belongs to fail the same way — the
-    second is a missing *job*, not a missing batch."""
+def test_naming_a_job_that_does_not_exist_is_refused(tmp_path: Path) -> None:
+    """The batch of an unknown job is a missing *job*, not a missing batch."""
     fixture = Fixture(tmp_path)
-    with pytest.raises(JobNotFound, match=match):
-        call(fixture)
+    with pytest.raises(JobNotFound, match="no job"):
+        fixture.jobs.get(uuid4())
+    with pytest.raises(JobNotFound):
+        fixture.jobs.batch(uuid4())
+    with pytest.raises(JobNotFound):
+        fixture.jobs.assign(uuid4(), "Dana Reyes")
     fixture.close()
 
 
@@ -618,22 +584,12 @@ def test_a_finished_job_refuses_a_progress_move_inside_an_open_batch(tmp_path: P
 
     with pytest.raises(JobFinished, match="does not re-open"):
         fixture.jobs.mark(job_id, asset_id, SKIPPED)
-
-    assert fixture.jobs.get(job_id).progress[asset_id] is ANNOTATED
-    fixture.close()
-
-
-def test_the_job_gate_fires_before_the_no_op(tmp_path: Path) -> None:
-    """Marking a state the asset is already in is a documented no-op — until now.
-
-    The same argument the batch gate is ordered by: a caller writing into work
-    that is over has a bug whether or not the value would have changed, and
-    hearing about it only when it happens to differ would hide it.
-    """
-    fixture, job_id, asset_id = _finished_job(tmp_path)
-
+    # Before the no-op too: hearing about a write into finished work only when the
+    # value happens to differ would hide the bug.
     with pytest.raises(JobFinished):
         fixture.jobs.mark(job_id, asset_id, ANNOTATED)
+
+    assert fixture.jobs.get(job_id).progress[asset_id] is ANNOTATED
     fixture.close()
 
 
@@ -677,36 +633,21 @@ def test_a_job_id_alone_resolves_to_the_batch_it_is_a_segment_of(tmp_path: Path)
 # --- assignment ---------------------------------------------------------------
 
 
-def test_assign_names_who_works_the_job(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.open_batch()
-    assigned = fixture.jobs.assign(job.id, "Dana Reyes")
-    assert assigned.assignee == "Dana Reyes"
-    assert fixture.jobs.get(job.id).assignee == "Dana Reyes"
-
-
-def test_assign_none_clears_the_name(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    job = fixture.open_batch()
-    fixture.jobs.assign(job.id, "Dana Reyes")
-    cleared = fixture.jobs.assign(job.id, None)
-    assert cleared.assignee is None
-    assert fixture.jobs.get(job.id).assignee is None
-
-
-def test_assign_normalizes_the_name(tmp_path: Path) -> None:
-    """NFC + outer strip — the one name rule, not a second spelling of it."""
-    fixture = Fixture(tmp_path)
-    job = fixture.open_batch()
-    assert fixture.jobs.assign(job.id, "  Daná  ").assignee == "Daná"
-
-
-def test_assign_refuses_a_blank_name(tmp_path: Path) -> None:
+def test_assign_names_who_works_the_job_normalizes_the_name_and_clears_it(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.open_batch()
     with pytest.raises(InvalidName):
         fixture.jobs.assign(job.id, "   ")
     assert fixture.jobs.get(job.id).assignee is None
+
+    assert fixture.jobs.assign(job.id, "Dana Reyes").assignee == "Dana Reyes"
+    assert fixture.jobs.get(job.id).assignee == "Dana Reyes"
+    # NFC + outer strip: the one name rule, not a second spelling of it.
+    assert fixture.jobs.assign(job.id, "  Dan\u0061\u0301  ").assignee == "Dan\u00e1"
+
+    assert fixture.jobs.assign(job.id, None).assignee is None
+    assert fixture.jobs.get(job.id).assignee is None
+    fixture.close()
 
 
 def test_assign_works_on_a_completed_job(tmp_path: Path) -> None:
@@ -715,13 +656,6 @@ def test_assign_works_on_a_completed_job(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     job = fixture.job_in(AnnotationJobState.COMPLETED)
     assert fixture.jobs.assign(job.id, "Dana Reyes").assignee == "Dana Reyes"
-
-
-def test_assign_an_unknown_job_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    fixture.open_batch()
-    with pytest.raises(JobNotFound):
-        fixture.jobs.assign(uuid4(), "Dana Reyes")
 
 
 def test_assign_does_not_disturb_progress(tmp_path: Path) -> None:

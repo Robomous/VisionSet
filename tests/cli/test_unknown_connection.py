@@ -41,19 +41,6 @@ def _invocations(root: Path, tmp_path: Path) -> dict[str, tuple[str, ...]]:
     }
 
 
-COMMANDS = [
-    "show",
-    "update",
-    "download",
-    "check-integrity",
-    "test-endpoint",
-    "delete",
-    "batch pre-label",
-    "job pre-label",
-    "project pre-label",
-]
-
-
 def _refusal(root: Path, args: tuple[str, ...], ref: str, *, as_json: bool) -> tuple[int, str, str]:
     argv = tuple(ref if part == "{ref}" else part for part in args)
     result = run(root, *argv, *(("--json",) if as_json else ()))
@@ -66,29 +53,26 @@ MESSAGES = {
 }
 
 
-@pytest.mark.parametrize("command", COMMANDS)
-@pytest.mark.parametrize("as_json", [False, True])
-@pytest.mark.parametrize("kind", ["name", "id"])
 def test_an_unknown_connection_is_refused_the_same_way_at_every_call_site(
-    root: Path, tmp_path: Path, command: str, as_json: bool, kind: str
+    root: Path, tmp_path: Path
 ) -> None:
-    args = _invocations(root, tmp_path)[command]
-    ref = NAME if kind == "name" else str(uuid4())
+    for command, args in _invocations(root, tmp_path).items():
+        for kind, ref in (("name", NAME), ("id", str(uuid4()))):
+            for as_json in (False, True):
+                exit_code, stdout, stderr = _refusal(root, args, ref, as_json=as_json)
 
-    exit_code, stdout, stderr = _refusal(root, args, ref, as_json=as_json)
-
-    assert exit_code == 1
-    assert f"Error: {MESSAGES[kind]}" in stderr
-    if as_json:
-        assert json.loads(stdout) == {
-            "error": {
-                "code": "INFERENCE_CONNECTION_NOT_FOUND",
-                "message": MESSAGES[kind],
-                "detail": None,
-            }
-        }
-    else:
-        assert stdout == ""
+                assert exit_code == 1, (command, kind, as_json)
+                assert f"Error: {MESSAGES[kind]}" in stderr, (command, kind, as_json)
+                if as_json:
+                    assert json.loads(stdout) == {
+                        "error": {
+                            "code": "INFERENCE_CONNECTION_NOT_FOUND",
+                            "message": MESSAGES[kind],
+                            "detail": None,
+                        }
+                    }, (command, kind)
+                else:
+                    assert stdout == "", (command, kind)
 
 
 def test_deleting_an_unknown_connection_never_asks(root: Path) -> None:

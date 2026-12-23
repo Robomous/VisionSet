@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
-import pytest
 from fastapi.testclient import TestClient
 from tests.server.test_sequence_proposal_routes import Rig, Stopping, _refused, rig
 
@@ -161,46 +160,28 @@ def test_a_cancelled_refresh_keeps_what_it_answered(rig: Rig) -> None:
     assert rig.labels_at(4) == []
 
 
-@pytest.mark.parametrize(
-    ("case", "status", "code"),
-    [
-        ("forged", 422, "PROPOSAL_MISMATCH"),
-        ("no-seed", 422, "INVALID_SEQUENCE_REQUEST"),
-        ("seed-of-another-job", 404, "ASSET_NOT_IN_JOB"),
-        ("unknown-annotation", 404, "ANNOTATION_NOT_FOUND"),
-        ("connection-gone", 404, "INFERENCE_CONNECTION_NOT_FOUND"),
-        ("another-job", 404, "ASSET_NOT_IN_JOB"),
-        ("origin-of-another-job", 422, "PROPOSAL_MISMATCH"),
-    ],
-)
-def test_an_invalid_refresh_is_refused_before_anything_queues(
-    rig: Rig, case: str, status: int, code: str
-) -> None:
+def test_an_invalid_refresh_is_refused_before_anything_queues(rig: Rig) -> None:
     proposed = rig.finished()["proposals"]
-    seeds = [_seed_ref(rig)]
-    path = f"/jobs/{rig.job}/sequence-proposals/refresh"
-    if case == "forged":
-        proposed = {**proposed, "proposals": [{**proposed["proposals"][0], "confidence": 0.01}]}
-    elif case == "no-seed":
-        seeds = []
-    elif case == "seed-of-another-job":
-        seeds = [{"occurrence_id": rig.world.occurrences[2], "annotation_id": rig.world.spare[2]}]
-    elif case == "unknown-annotation":
-        seeds = [{**seeds[0], "annotation_id": str(uuid4())}]
-    elif case == "connection-gone":
-        assert rig.client.delete(f"/inference/connections/{rig.connection_id}").status_code == 204
-    elif case == "another-job":
-        path = f"/jobs/{rig.world.jobs[0]}/sequence-proposals/refresh"
-    else:
-        path = f"/jobs/{rig.world.jobs[0]}/sequence-proposals/refresh"
-        seeds = [{"occurrence_id": rig.world.occurrences[2], "annotation_id": rig.world.spare[2]}]
+    own, seed = proposed["proposals"], _seed_ref(rig)
+    foreign = {"occurrence_id": rig.world.occurrences[2], "annotation_id": rig.world.spare[2]}
+    mine, other = rig.job, rig.world.jobs[0]
 
-    answered = rig.client.post(
-        path,
-        json={"origin": proposed["origin"], "proposals": proposed["proposals"], "seeds": seeds},
-    )
+    def refused(job: str, proposals: Any, seeds: Any, status: int, code: str) -> None:
+        answered = rig.client.post(
+            f"/jobs/{job}/sequence-proposals/refresh",
+            json={"origin": proposed["origin"], "proposals": proposals, "seeds": seeds},
+        )
+        _refused(answered, status, code)
 
-    _refused(answered, status, code)
+    refused(mine, [{**own[0], "confidence": 0.01}], [seed], 422, "PROPOSAL_MISMATCH")
+    refused(mine, own, [], 422, "INVALID_SEQUENCE_REQUEST")
+    refused(mine, own, [foreign], 404, "ASSET_NOT_IN_JOB")
+    refused(mine, own, [{**seed, "annotation_id": str(uuid4())}], 404, "ANNOTATION_NOT_FOUND")
+    refused(other, own, [seed], 404, "ASSET_NOT_IN_JOB")
+    refused(other, own, [foreign], 422, "PROPOSAL_MISMATCH")
+    # Last, because it takes the connection away from every case after it.
+    assert rig.client.delete(f"/inference/connections/{rig.connection_id}").status_code == 204
+    refused(mine, own, [seed], 404, "INFERENCE_CONNECTION_NOT_FOUND")
     assert rig.runner.run() == 0
 
 

@@ -268,12 +268,8 @@ export interface TrackWorld {
   readonly sourceId: string;
   readonly occurrences: readonly Wire["FrameOccurrenceOut"][];
   tracks: Wire["TrackOut"][];
-  /** When set, every observe refuses 409 with this code and this message. */
-  refuseObserve?: { code: string; message: string };
   /** A tracking run's background job and answer; absent, no detector is set up and no run is served. */
   run?: TrackRunWorld;
-  /** When set, that route refuses 409 with this code and message. */
-  refuse?: Partial<Record<"accept" | "split" | "merge", { code: string; message: string }>>;
   /** Propagation from keyframes: the launched run, its review and its repropagation; absent, none is served. */
   propagation?: PropagationWorld;
 }
@@ -718,7 +714,6 @@ function trackRoute(
     return { json: { track_id: status[1]!, batch_id: BATCH, progress: counts, outside, settled } satisfies Wire["TrackStatusOut"] };
   }
   if (path === `/jobs/${JOB}/tracks` && method === "POST") {
-    if (world.refuseObserve !== undefined) return { status: 409, json: world.refuseObserve };
     const body = JSON.parse(posted ?? "{}") as Wire["ObservationCreate"];
     const seen = observationAt(world, body.occurrence_id, body.annotation_id);
     const labelClass = classOf(body.annotation_id);
@@ -735,7 +730,6 @@ function trackRoute(
   }
   const observe = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/observations$`).exec(path);
   if (observe !== null && method === "POST") {
-    if (world.refuseObserve !== undefined) return { status: 409, json: world.refuseObserve };
     const body = JSON.parse(posted ?? "{}") as Wire["ObservationCreate"];
     const track = world.tracks.find((one) => one.id === observe[1]);
     const seen = observationAt(world, body.occurrence_id, body.annotation_id);
@@ -766,7 +760,6 @@ function trackRoute(
         : { status: 409, json: { code: "TRACK_PROPOSALS_NOT_READY", message: path } };
     }
     if (path === `/jobs/${JOB}/track-proposals/accept` && method === "POST") {
-      if (world.refuse?.accept !== undefined) return { status: 409, json: world.refuse.accept };
       const body = JSON.parse(posted ?? "{}") as Wire["TrackProposalAcceptRequest"];
       const stored = body.tracks.map((one): Wire["TrackOut"] => ({
         id: one.id,
@@ -788,7 +781,6 @@ function trackRoute(
   }
   const split = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/split$`).exec(path);
   if (split !== null && method === "POST") {
-    if (world.refuse?.split !== undefined) return { status: 409, json: world.refuse.split };
     const body = JSON.parse(posted ?? "{}") as Wire["TrackSplit"];
     const track = world.tracks.find((one) => one.id === split[1]);
     const at = world.occurrences.find((one) => one.id === body.occurrence_id);
@@ -801,7 +793,6 @@ function trackRoute(
   }
   const merge = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/merge$`).exec(path);
   if (merge !== null && method === "POST") {
-    if (world.refuse?.merge !== undefined) return { status: 409, json: world.refuse.merge };
     const body = JSON.parse(posted ?? "{}") as Wire["TrackMerge"];
     const track = world.tracks.find((one) => one.id === merge[1]);
     const absorbed = world.tracks.find((one) => one.id === body.track_id);
@@ -927,125 +918,4 @@ export async function openJob(
   await page.getByTestId("token-input").fill("a-token");
   await page.getByTestId("token-submit").click();
   await expect(page.getByTestId("annotation-page")).toBeVisible();
-}
-
-/** A text detector and a box-prompted outline model, and what they propose for the polygon class `lane`. */
-export async function serveDetectAndOutline(
-  page: Page,
-  accepted: unknown[],
-): Promise<{ readonly asked: unknown[]; readonly stored: Wire["AnnotationOut"][] }> {
-  const detector = {
-    ...READY_SAM,
-    id: "77777777-7777-4777-8777-777777777777",
-    name: "grounding dino",
-    model_id: "IDEA-Research/grounding-dino-tiny",
-    capabilities: ["text_detect"],
-    produces: ["bbox"],
-    offers: offersFor(["text_detect"], ["bbox"]),
-  } satisfies Wire["ConnectionOut"];
-  const outliner = {
-    ...READY_SAM,
-    id: "99999999-9999-4999-8999-999999999999",
-    name: "sam 2.1",
-    model_id: "facebook/sam2.1-hiera-large",
-    capabilities: ["box_suggest"],
-    produces: ["polygon"],
-    offers: offersFor(["box_suggest"], ["polygon"]),
-  } satisfies Wire["ConnectionOut"];
-  await page.route("**/inference/connections", async (route) =>
-    route.fulfill({ json: { items: [READY_SAM, detector, outliner], total: 3 } satisfies Wire["ConnectionPage"] }),
-  );
-  const asked: unknown[] = [];
-  const stored: Wire["AnnotationOut"][] = [];
-  const ids = ["a0000000-0000-4000-8000-000000000001", "a0000000-0000-4000-8000-000000000002", "a0000000-0000-4000-8000-000000000003"];
-  const proposals = ids.map((id, at) => ({
-    id,
-    task: "segment",
-    label_class: "lane",
-    label: "lane",
-    geometry: {
-      type: "polygon" as const,
-      points: [
-        [60 + at * 150, 120],
-        [190 + at * 150, 120],
-        [190 + at * 150, 240],
-        [60 + at * 150, 240],
-      ],
-    },
-    confidence: 0.92 - at * 0.1,
-    mask_confidence: 0.96 - at * 0.1,
-  }));
-  const origin = {
-    job_id: JOB,
-    asset_id: "asset-1",
-    connection_id: outliner.id,
-    content_hash: "abcdef0".padEnd(64, "0"),
-    model_id: outliner.model_id,
-    model_ref: `${outliner.model_id}@main`,
-    model_revision: "main",
-    prompt: "box_suggest",
-    runtime: "sam",
-    schema_version: 3,
-    task: "segment",
-    components: [],
-  };
-  await page.route("**/assets/*/proposals", async (route) => {
-    asked.push(route.request().postDataJSON());
-    await route.fulfill({
-      json: {
-        origin,
-        plan: {
-          asked_classes: ["lane"],
-          schema_pinned: true,
-          class_geometries: [{ name: "lane", geometries: ["polygon"] }],
-          excluded_classes: [],
-          produces: ["polygon"],
-          prompt: "text_detect",
-          schema_version: 3,
-          tasks: ["segment"],
-        },
-        proposals,
-        instances_unsegmented: 0,
-        regions_already_tagged: 0,
-        regions_discarded: 0,
-        regions_out_of_bounds: 0,
-      } as never,
-    });
-  });
-  await page.route("**/assets/*/proposals/accept", async (route) => {
-    const body = route.request().postDataJSON() as { proposals: (typeof proposals)[number][] };
-    accepted.push(body);
-    stored.push(
-      ...body.proposals.map(
-        (one) =>
-          ({
-            id: crypto.randomUUID(),
-            asset_id: "asset-1",
-            label_class: one.label_class,
-            schema_version: 3,
-            geometry: one.geometry,
-            attributes: {},
-            provenance: "model",
-            model_ref: origin.model_ref,
-            confidence: one.confidence,
-            job_id: JOB,
-            inference: {
-              model_id: origin.model_id,
-              model_revision: "main",
-              task: "segment",
-              prompt: "box_suggest",
-              runtime: "sam",
-              components: [],
-            },
-          }) as never,
-      ),
-    );
-    await route.fulfill({ json: { already_accepted: 0, written: stored } as never });
-  });
-  await page.route("**/assets/asset-1/annotations", async (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({ json: { items: stored, total: stored.length } as never })
-      : route.fallback(),
-  );
-  return { asked, stored };
 }

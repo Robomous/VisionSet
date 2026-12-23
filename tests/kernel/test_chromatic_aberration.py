@@ -58,18 +58,24 @@ def test_it_moves_pixels_but_not_every_pixel_so_3d_is_left_out() -> None:
     assert AugmentOp.CHROMATIC_ABERRATION in LABEL_KEEPING_OPS
 
 
-@pytest.mark.parametrize("max_shift", [0.0005, 0.002, 0.005])
-def test_every_draw_is_inside_its_bound_and_read_from_its_own_stream(max_shift: float) -> None:
-    step = AugmentStep(op=AugmentOp.CHROMATIC_ABERRATION, params={"max_shift": max_shift})
-    draws = [_draw(step, seed) for seed in SEEDS]
+def test_every_draw_is_inside_its_bound_and_read_from_its_own_stream() -> None:
+    for max_shift in (
+        0.0005,
+        0.002,
+        0.005,
+    ):
+        step = AugmentStep(op=AugmentOp.CHROMATIC_ABERRATION, params={"max_shift": max_shift})
+        draws = [_draw(step, seed) for seed in SEEDS]
 
-    assert all(0.0 < one.shift <= max_shift and 0.0 <= one.degrees < 360.0 for one in draws)
-    assert len({(one.shift, one.degrees) for one in draws}) == len(draws)
-    for seed, draw in zip(SEEDS, draws, strict=True):
-        stream = StepStream.of(seed, "chromatic_aberration", 1)
-        assert draw.shift == max_shift * (stream.word(0) + 1) / 2**32
-        assert draw.degrees == 360.0 * stream.word(1) / 2**32
-    assert draws == [_draw(step, seed) for seed in SEEDS]
+        assert all(0.0 < one.shift <= max_shift and 0.0 <= one.degrees < 360.0 for one in draws), (
+            max_shift
+        )
+        assert len({(one.shift, one.degrees) for one in draws}) == len(draws), max_shift
+        for seed, draw in zip(SEEDS, draws, strict=True):
+            stream = StepStream.of(seed, "chromatic_aberration", 1)
+            assert draw.shift == max_shift * (stream.word(0) + 1) / 2**32
+            assert draw.degrees == 360.0 * stream.word(1) / 2**32
+        assert draws == [_draw(step, seed) for seed in SEEDS], max_shift
 
 
 def test_the_showcase_draw_is_the_bound_to_the_right() -> None:
@@ -77,26 +83,31 @@ def test_the_showcase_draw_is_the_bound_to_the_right() -> None:
     assert _draw(step, SHOWCASE_SEED) == ChromaticAberrationDraw(shift=0.004, degrees=0.0)
 
 
-@pytest.mark.parametrize("max_shift", [0.0004, 0.0051, 0.0])
-def test_a_bound_outside_its_range_is_refused(max_shift: float) -> None:
-    with pytest.raises(ValidationError, match="max_shift"):
-        AugmentStep(op=AugmentOp.CHROMATIC_ABERRATION, params={"max_shift": max_shift})
+def test_a_bound_outside_its_range_is_refused() -> None:
+    for max_shift in (
+        0.0004,
+        0.0051,
+        0.0,
+    ):
+        with pytest.raises(ValidationError, match="max_shift"):
+            AugmentStep(op=AugmentOp.CHROMATIC_ABERRATION, params={"max_shift": max_shift})
+            pytest.fail(f"{max_shift!r} was accepted")
 
 
-@pytest.mark.parametrize(
-    ("shift", "width", "pixels"),
-    [(0.002, 500, 1.0), (0.005, 400, 2.0), (0.005, 4000, 2.0), (0.0005, 100_000, 2.0)],
-)
-def test_the_move_is_a_share_of_the_width_and_never_more_than_two_pixels(
-    shift: float, width: int, pixels: float
-) -> None:
-    dx, dy = aberration_offset(ChromaticAberrationDraw(shift=shift, degrees=0.0), width)
-    assert (dx, dy) == (pytest.approx(pixels), 0.0)
-    assert ABERRATION_MAX_PIXELS == 2.0
-    for seed in SEEDS:
-        dx, dy = aberration_offset(_draw(STEP, seed), width)
-        length = (dx * dx + dy * dy) ** 0.5
-        assert length <= min(0.005 * width, ABERRATION_MAX_PIXELS) + 1e-12
+def test_the_move_is_a_share_of_the_width_and_never_more_than_two_pixels() -> None:
+    for shift, width, pixels in (
+        (0.002, 500, 1.0),
+        (0.005, 400, 2.0),
+        (0.005, 4000, 2.0),
+        (0.0005, 100_000, 2.0),
+    ):
+        dx, dy = aberration_offset(ChromaticAberrationDraw(shift=shift, degrees=0.0), width)
+        assert (dx, dy) == (pytest.approx(pixels), 0.0), (shift, width, pixels)
+        assert ABERRATION_MAX_PIXELS == 2.0, (shift, width, pixels)
+        for seed in SEEDS:
+            dx, dy = aberration_offset(_draw(STEP, seed), width)
+            length = (dx * dx + dy * dy) ** 0.5
+            assert length <= min(0.005 * width, ABERRATION_MAX_PIXELS) + 1e-12
 
 
 def test_the_direction_is_counter_clockwise_on_screen() -> None:

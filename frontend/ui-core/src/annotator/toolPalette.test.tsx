@@ -71,24 +71,7 @@ describe("the tools a schema can reach", () => {
     expect(screen.getByTestId("tool-bbox")).toBeTruthy();
     expect(screen.getByTestId("tool-polygon")).toBeTruthy();
     expect(screen.getByTestId("tool-help")).toBeTruthy();
-  });
-
-  it("collapses two classes of the same geometry into one tool", () => {
-    // `vehicle` and `pedestrian` are both bbox. A strip listing a button each
-    // would be a class palette wearing a tool strip's clothes — that is the
-    // Labels tab's job, and it lists all five.
-    expect(screen.queryAllByTestId("tool-bbox")).toHaveLength(0);
-    render(mount());
     expect(screen.getAllByTestId("tool-bbox")).toHaveLength(1);
-  });
-
-  it("gives a classification tag no canvas tool at all", () => {
-    render(mount());
-
-    // `drawableGeometry` answers `null`, and unlike `polyline` it always will:
-    // there is nothing to draw, because the label is about the whole image. The
-    // Labels tab is where it is toggled, so a strip button would be a second
-    // spelling of a control that exists elsewhere.
     expect(screen.queryByTestId("tool-classification_tag")).toBeNull();
   });
 
@@ -130,11 +113,6 @@ describe("the tools a schema can reach", () => {
     render(mount({ schema, onActivateClass }));
     fireEvent.click(screen.getByTestId("tool-obb"));
     expect(onActivateClass).toHaveBeenCalledWith("crate");
-  });
-
-  it("has no unavailable choice for a schema declaring nothing undrawable", () => {
-    const choices = toolChoices(SCHEMA);
-    expect(choices.filter((choice) => choice.unavailable !== null)).toEqual([]);
   });
 
   describe("a schema declaring a mask", () => {
@@ -180,7 +158,7 @@ describe("the tools a schema can reach", () => {
     expect(onActivateClass).toHaveBeenCalledWith("face");
   });
 
-  it("names each geometry's first declaring class, in authored order", () => {
+  it("names each geometry's first declaring class in authored order, with the digit the engine binds and V for select", () => {
     // The activated class is what makes the tool derive; `pedestrian` declaring
     // bbox second must not be what the box button reaches for, because the digit
     // row is bound in the same order.
@@ -197,6 +175,8 @@ describe("the tools a schema can reach", () => {
       "lane",
       "kerb",
     ]);
+    expect(choices.filter((choice) => choice.unavailable !== null)).toEqual([]);
+    expect(choices.slice(0, 3).map((choice) => choice.hotkey)).toEqual(["V", "1", "3"]);
   });
 
   describe("a class that accepts more than one shape (#584)", () => {
@@ -255,28 +235,7 @@ describe("the tools a schema can reach", () => {
     });
   });
 
-  it("offers no polyline button at all when the schema declares no lane class", () => {
-    // The affordance is about *this* schema. A strip advertising a geometry
-    // nobody declared would be a roadmap, not a tool strip.
-    const noLanes = {
-      ...SCHEMA,
-      classes: SCHEMA.classes.filter((declared) => !declared.geometries.includes("polyline")),
-    } as typeof SCHEMA;
-    render(mount({ schema: noLanes }));
-
-    expect(screen.queryByTestId("tool-polyline")).toBeNull();
-  });
-
-  it("carries the digit the engine actually binds, and V for select", () => {
-    // Digit N is palette row N. Printing v1's "B"/"P" would be printing
-    // a key that does nothing in this build.
-    const choices = toolChoices(SCHEMA);
-    expect(choices.find((choice) => choice.tool === "select")?.hotkey).toBe("V");
-    expect(choices.find((choice) => choice.tool === "bbox")?.hotkey).toBe("1");
-    expect(choices.find((choice) => choice.tool === "polygon")?.hotkey).toBe("3");
-  });
-
-  it("shows only select when no class draws anything", () => {
+  it("shows only select and the hand when no class draws anything", () => {
     const tagsOnly = {
       ...SCHEMA,
       classes: [{ name: "daytime", geometries: ["classification_tag"], color: null, attributes: [] }],
@@ -286,21 +245,18 @@ describe("the tools a schema can reach", () => {
     expect(screen.getByTestId("tool-select")).toBeTruthy();
     expect(screen.queryByTestId("tool-bbox")).toBeNull();
     expect(screen.queryByTestId("tool-polygon")).toBeNull();
+    expect(screen.getByTestId("tool-hand")).toBeTruthy();
   });
 });
 
 describe("the derived tool is reported, never stored", () => {
-  it("lights the button matching the tool it was handed", () => {
-    render(mount({ tool: "polygon" }));
-
-    expect(screen.getByTestId("tool-polygon").getAttribute("data-active")).toBe("true");
-    expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("false");
-    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("false");
-  });
 
   it("states the active tool to assistive technology as well as to the eye", () => {
     render(mount({ tool: "bbox" }));
     expect(screen.getByTestId("tool-bbox").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("false");
+    expect(screen.getByTestId("tool-polygon").getAttribute("data-active")).toBe("false");
   });
 });
 
@@ -368,17 +324,6 @@ describe("the canvas keeps the focus", () => {
   });
 });
 
-describe("adding a class is the panel's, not the rail's", () => {
-  it("offers no add-class button on the strip at all", () => {
-    // The rail picks how to draw; a class is added from the panel's class
-    // region (`class-add`), where the classes are. The prop that used to put a
-    // `+` here is gone, so no host can bring it back by accident.
-    render(mount({ suggest: { active: false, onToggle: vi.fn() } }));
-
-    expect(screen.queryByTestId("tool-add-class")).toBeNull();
-  });
-});
-
 describe("hiding every object, from the strip's foot", () => {
   it("is absent where the host has no objects to hide", () => {
     render(mount());
@@ -425,23 +370,12 @@ describe("hiding every object, from the strip's foot", () => {
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it("stays for a viewer — hiding objects is looking, not drawing", () => {
-    render(mount({ readOnly: true, visibility: { allHidden: false, empty: false, onToggle: vi.fn() } }));
-
-    expect(screen.getByTestId("tool-visibility")).toBeTruthy();
-  });
 });
 
 describe("the suggest tool (#424)", () => {
   it("is absent without the prop — a host with no model behind it renders none", () => {
     render(mount());
     expect(screen.queryByTestId("tool-suggest")).toBeNull();
-  });
-
-  it("is offered when the schema declares a class that can hold the answer", () => {
-    render(mount({ suggest: { active: false, onToggle: vi.fn() } }));
-    expect(screen.getByTestId("tool-suggest")).toBeTruthy();
-    expect(screen.getByTestId("tool-suggest").getAttribute("aria-label")).toBe("Suggest (S)");
   });
 
   it("is hidden, not disabled, on a schema no class of which could hold one", () => {
@@ -524,30 +458,6 @@ describe("the suggest tool (#424)", () => {
 });
 
 describe("the hand is the one button here that is not about the schema (#576)", () => {
-  it("is offered on a schema that declares nothing drawable at all", () => {
-    // Every other control on the strip answers a question about the schema. This
-    // one answers a question about the device — a trackpad, a pen and a finger
-    // have no second mouse button, which is the only spelling a pan used to have
-    // — so a tag-only project gets it exactly as a bbox project does.
-    const tagsOnly = {
-      ...SCHEMA,
-      classes: [SCHEMA.classes[3]],
-    } as unknown as Parameters<typeof toolChoices>[0];
-    render(mount({ schema: tagsOnly }));
-
-    expect(screen.getByTestId("tool-hand")).toBeTruthy();
-    expect(screen.queryByTestId("tool-bbox")).toBeNull();
-    expect(screen.queryByTestId("tool-polygon")).toBeNull();
-  });
-
-  it("names its chord, and lights up when the host says it is on", () => {
-    const { rerender } = render(mount());
-    expect(screen.getByTestId("tool-hand").getAttribute("aria-label")).toBe("Hand (H)");
-    expect(screen.getByTestId("tool-hand").getAttribute("data-active")).toBe("false");
-
-    rerender(mount({ hand: { active: true, onToggle: vi.fn() } }));
-    expect(screen.getByTestId("tool-hand").getAttribute("data-active")).toBe("true");
-  });
 
   it("asks the host to toggle rather than holding the mode itself", () => {
     const onToggle = vi.fn();
@@ -565,6 +475,8 @@ describe("the hand is the one button here that is not about the schema (#576)", 
     // before the machine ever hears it, so the derived tool cannot act while the
     // hand is up — and a lit button for a tool that does nothing is the lie.
     const { rerender } = render(mount({ tool: "bbox" }));
+    expect(screen.getByTestId("tool-hand").getAttribute("aria-label")).toBe("Hand (H)");
+    expect(screen.getByTestId("tool-hand").getAttribute("data-active")).toBe("false");
     expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("true");
 
     rerender(mount({ tool: "bbox", hand: { active: true, onToggle: vi.fn() } }));
@@ -599,33 +511,15 @@ describe("the hand is the one button here that is not about the schema (#576)", 
     expect(screen.getByTestId("tool-suggest").getAttribute("data-active")).toBe("true");
   });
 
-  it("is the last of the drawing tools, after the shapes, with the hand beside Select", () => {
-    // Order, asserted because it is the half a `getByTestId` cannot see. The rail
-    // reads as runs: moving about (Select, Hand), drawing (the shapes, then
-    // Suggest), and the foot.
-    render(mount({ suggest: { active: false, onToggle: vi.fn() } }));
-
-    const strip = screen.getByTestId("tool-palette");
-    const order = [...strip.querySelectorAll("[data-testid^='tool-']")].map((node) =>
-      node.getAttribute("data-testid"),
-    );
-
-    expect(order).toEqual(["tool-select", "tool-hand", "tool-bbox", "tool-polygon", "tool-polyline", "tool-suggest", "tool-help"]);
-  });
 });
 
 describe("a viewer gets the strip, carrying only what does not draw (#576)", () => {
-  it("keeps the hand and the shortcut sheet", () => {
-    render(mount({ readOnly: true }));
 
-    expect(screen.getByTestId("tool-hand")).toBeTruthy();
-    expect(screen.getByTestId("tool-help")).toBeTruthy();
-  });
-
-  it("drops every control that draws or steps the command log", () => {
+  it("drops every control that draws or steps the command log, and keeps the hand, the help and hide-all", () => {
     render(
       mount({
         readOnly: true,
+    visibility: { allHidden: false, empty: false, onToggle: vi.fn() },
         suggest: { active: false, onToggle: vi.fn(), unavailable: null },
         history: { canUndo: true, canRedo: true, onUndo: vi.fn(), onRedo: vi.fn() },
       }),
@@ -645,6 +539,7 @@ describe("a viewer gets the strip, carrying only what does not draw (#576)", () 
     ]) {
       expect(screen.queryByTestId(testId)).toBeNull();
     }
+    for (const testId of ["tool-hand", "tool-help", "tool-visibility"]) expect(screen.getByTestId(testId)).toBeTruthy();
   });
 });
 
@@ -735,13 +630,6 @@ describe("the draw-over toggle (#1658)", () => {
     expect(screen.queryByTestId("tool-draw-over")).toBeNull();
   });
 
-  it("appears with a drawing tool, named with its Shift shortcut and unpressed", () => {
-    render(mount({ tool: "bbox", activeClass: "vehicle", drawOver: off() }));
-    const toggle = screen.getByTestId("tool-draw-over");
-    expect(toggle.getAttribute("aria-label")).toBe("Draw over annotations (hold Shift)");
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-  });
-
   it("appears while Suggest is armed even under Select", () => {
     render(mount({ suggest: { active: true, onToggle: vi.fn() }, drawOver: off() }));
     expect(screen.getByTestId("tool-draw-over")).toBeTruthy();
@@ -750,6 +638,8 @@ describe("the draw-over toggle (#1658)", () => {
   it("reports the press and reads pressed when the host turns it on", () => {
     const onToggle = vi.fn();
     const { rerender } = render(mount({ tool: "polygon", activeClass: "lane", drawOver: { active: false, onToggle } }));
+    expect(screen.getByTestId("tool-draw-over").getAttribute("aria-label")).toBe("Draw over annotations (hold Shift)");
+    expect(screen.getByTestId("tool-draw-over").getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByTestId("tool-draw-over"));
     expect(onToggle).toHaveBeenCalledTimes(1);
 

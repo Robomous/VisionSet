@@ -25,11 +25,11 @@ from visionset.kernel.domain import (
     AssetProgress,
     BboxGeometry,
     ConnectionType,
-    EmbeddingModel,
     EmbeddingRequest,
     EmbeddingResult,
     EmbeddingSubject,
     EmbeddingVector,
+    ExampleBank,
     ModelCapability,
     PolygonGeometry,
     ProposalOrigin,
@@ -174,14 +174,24 @@ def rig(tmp_path: Path) -> Iterator[Suggest]:
     made.workspace.close()
 
 
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Suggest, ExampleBank]]:
+    """One plain bank for the tests that only suggest: a suggestion writes nothing."""
+    made = Suggest(tmp_path_factory.mktemp("shared"))
+    yield made, made.banked(_embedder())
+    made.workspace.close()
+
+
 def _embedder(**extra: tuple[float, ...]) -> Scripted:
     table = {1: AXIS_X, 3: AXIS_Y, 5: AXIS_X, 6: DIAGONAL, 7: AXIS_Z, 8: AXIS_Y, 20: DIAGONAL}
     return Scripted(table | {int(name[1:]): value for name, value in extra.items()})
 
 
-def test_candidates_are_ranked_by_similarity_to_the_nearest_positive(rig: Suggest) -> None:
+def test_candidates_are_ranked_by_similarity_to_the_nearest_positive(
+    shared: tuple[Suggest, ExampleBank],
+) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
 
     result = rig.suggest(
         bank, [_box(7.0), _box(6.0), _box(8.0), _box(5.0)], embedder, min_score=0.5
@@ -201,9 +211,9 @@ def test_candidates_are_ranked_by_similarity_to_the_nearest_positive(rig: Sugges
     assert {one.proposal.label_class for one in result.suggestions} == {"sign"}
 
 
-def test_the_record_names_how_the_score_was_made(rig: Suggest) -> None:
+def test_the_record_names_how_the_score_was_made(shared: tuple[Suggest, ExampleBank]) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
 
     result = rig.suggest(bank, [_box(5.0), _box(7.0)], embedder, min_score=0.5)
 
@@ -218,10 +228,10 @@ def test_the_record_names_how_the_score_was_made(rig: Suggest) -> None:
 
 
 def test_equal_scores_rank_by_where_the_region_sits_whatever_the_input_order(
-    rig: Suggest,
+    shared: tuple[Suggest, ExampleBank],
 ) -> None:
+    rig, bank = shared
     embedder = _embedder(x9=AXIS_X, x4=AXIS_X)
-    bank = rig.banked(embedder)
 
     forward = rig.suggest(bank, [_box(9.0), _box(5.0), _box(4.0)], embedder)
     backward = rig.suggest(bank, [_box(4.0), _box(5.0), _box(9.0)], embedder)
@@ -230,9 +240,11 @@ def test_equal_scores_rank_by_where_the_region_sits_whatever_the_input_order(
     assert forward.proposals == backward.proposals
 
 
-def test_a_candidate_below_min_score_is_dropped_and_counted(rig: Suggest) -> None:
+def test_a_candidate_below_min_score_is_dropped_and_counted(
+    shared: tuple[Suggest, ExampleBank],
+) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
     candidates = [_box(5.0), _box(6.0), _box(7.0)]
 
     everything = rig.suggest(bank, candidates, embedder, min_score=0.0)
@@ -246,13 +258,14 @@ def test_a_candidate_below_min_score_is_dropped_and_counted(rig: Suggest) -> Non
     assert exact.counts.below_min_score == 1
 
 
-@pytest.mark.parametrize("bad", [-0.1, 1.1, float("nan")])
-def test_min_score_must_be_a_number_from_zero_to_one(rig: Suggest, bad: float) -> None:
+def test_min_score_must_be_a_number_from_zero_to_one(shared: tuple[Suggest, ExampleBank]) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
 
-    with pytest.raises(EmbeddingInvalid):
-        rig.suggest(bank, [_box(5.0)], embedder, min_score=bad)
+    for bad in (-0.1, 1.1, float("nan")):
+        with pytest.raises(EmbeddingInvalid):
+            rig.suggest(bank, [_box(5.0)], embedder, min_score=bad)
+            pytest.fail(f"{bad} was accepted")
 
 
 def test_a_negative_nearer_than_every_positive_lowers_the_score(rig: Suggest) -> None:
@@ -273,9 +286,11 @@ def test_a_negative_nearer_than_every_positive_lowers_the_score(rig: Suggest) ->
     assert (result.counts.negatives_compared, result.counts.negatives_without_region) == (1, 1)
 
 
-def test_candidates_the_class_cannot_take_are_discarded_and_counted(rig: Suggest) -> None:
+def test_candidates_the_class_cannot_take_are_discarded_and_counted(
+    shared: tuple[Suggest, ExampleBank],
+) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
     polygon = PolygonGeometry(points=[(1.0, 1.0), (5.0, 1.0), (3.0, 4.0)])
 
     result = rig.suggest(bank, [_box(5.0), _box(5.0), polygon, _box(100.0), _box(6.0)], embedder)
@@ -286,18 +301,18 @@ def test_candidates_the_class_cannot_take_are_discarded_and_counted(rig: Suggest
     assert sorted(one.geometry.x for one in result.proposals) == [5.0, 6.0]
     asked = {
         region.geometry.x
-        for request in embedder.requests[1:]
+        for request in embedder.requests
         for target in request.assets
         for region in target.regions
     }
     assert asked == {5.0, 6.0}
 
 
-def test_more_candidates_than_the_limit_are_refused_before_anything_is_embedded(
-    rig: Suggest,
+def test_no_candidates_or_more_than_the_limit_embed_nothing(
+    shared: tuple[Suggest, ExampleBank],
 ) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
     asked = len(embedder.requests)
 
     with pytest.raises(SuggestionCandidatesExceeded):
@@ -307,13 +322,16 @@ def test_more_candidates_than_the_limit_are_refused_before_anything_is_embedded(
             embedder,
         )
 
+    nothing = rig.suggest(bank, [], embedder)
+    assert nothing.suggestions == ()
+    assert (nothing.counts.candidates, nothing.counts.kept) == (0, 0)
     assert len(embedder.requests) == asked
 
 
-def test_exactly_the_limit_is_scored(rig: Suggest) -> None:
+def test_exactly_the_limit_is_scored(shared: tuple[Suggest, ExampleBank]) -> None:
+    rig, bank = shared
     embedder = _embedder()
     embedder.table.update(dict.fromkeys(range(40), AXIS_X))
-    bank = rig.banked(embedder)
     candidates = [
         BboxGeometry(x=float(at % 30), y=float(at // 30), width=1.0, height=1.0)
         for at in range(100)
@@ -322,18 +340,6 @@ def test_exactly_the_limit_is_scored(rig: Suggest) -> None:
     result = rig.suggest(bank, candidates, embedder)
 
     assert (result.counts.candidates, result.counts.kept) == (100, 100)
-
-
-def test_no_candidates_is_an_empty_answer_and_asks_the_model_nothing(rig: Suggest) -> None:
-    embedder = _embedder()
-    bank = rig.banked(embedder)
-    asked = len(embedder.requests)
-
-    result = rig.suggest(bank, [], embedder)
-
-    assert result.suggestions == ()
-    assert (result.counts.candidates, result.counts.kept) == (0, 0)
-    assert len(embedder.requests) == asked
 
 
 def test_another_class_bank_scores_only_against_its_own_positives(rig: Suggest) -> None:
@@ -362,46 +368,36 @@ def test_another_class_bank_scores_only_against_its_own_positives(rig: Suggest) 
     assert as_tree.bank_revision == tree.revision != sign.revision
 
 
-def test_an_origin_of_another_schema_version_is_refused(rig: Suggest) -> None:
+def test_an_origin_of_another_schema_version_is_refused(
+    shared: tuple[Suggest, ExampleBank],
+) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
     other = ProposalOrigin.model_validate(rig.origin.model_dump() | {"schema_version": 2})
 
     with pytest.raises(ProposalMismatch):
         rig.suggest(bank, [_box(5.0)], embedder, origin=other)
 
 
-@pytest.mark.parametrize(
-    "model",
-    [
-        EmbeddingModel(model_id="vit-b", revision="b" * 40, preprocessing_hash="p1"),
-        EmbeddingModel(model_id="vit-b", revision="a" * 40, preprocessing_hash="p2"),
-        EmbeddingModel(model_id="vit-l", revision="a" * 40, preprocessing_hash="p1"),
-    ],
-)
-def test_a_model_that_did_not_make_the_banks_vectors_is_refused_and_nothing_is_embedded(
-    rig: Suggest, model: EmbeddingModel
+def test_a_model_or_rule_that_did_not_make_the_banks_vectors_is_refused_and_nothing_is_embedded(
+    shared: tuple[Suggest, ExampleBank],
 ) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
-    before, asked = rig.counts(), len(embedder.requests)
+    before = rig.counts()
 
-    with pytest.raises(ExampleModelMismatch):
-        rig.suggest(bank, [_box(5.0)], embedder, model=model)
+    for other in (
+        {"model": MODEL.model_copy(update={"revision": "b" * 40})},
+        {"model": MODEL.model_copy(update={"preprocessing_hash": "p2"})},
+        {"model": MODEL.model_copy(update={"model_id": "vit-l"})},
+        {"extraction": RegionExtraction()},
+    ):
+        with pytest.raises(ExampleModelMismatch):
+            rig.suggest(bank, [_box(5.0)], embedder, **other)
+            pytest.fail(f"{other} was accepted")
 
-    assert len(embedder.requests) == asked
+    assert embedder.requests == []
     assert rig.counts() == before
-
-
-def test_another_region_rule_than_the_banks_is_refused(rig: Suggest) -> None:
-    embedder = _embedder()
-    bank = rig.banked(embedder)
-    asked = len(embedder.requests)
-
-    with pytest.raises(ExampleModelMismatch):
-        rig.suggest(bank, [_box(5.0)], embedder, extraction=RegionExtraction())
-
-    assert len(embedder.requests) == asked
 
 
 def test_a_bank_with_no_embedded_positive_has_nothing_to_compare(rig: Suggest) -> None:
@@ -530,9 +526,11 @@ def test_a_suggestion_is_held_to_its_own_floor_and_not_the_detectors(
     assert read.derivation.parameters == {"min_score": 0.5}
 
 
-def test_a_suggestion_cannot_pass_as_the_detectors_score_or_move_its_floor(rig: Suggest) -> None:
+def test_a_suggestion_cannot_pass_as_the_detectors_score_or_move_its_floor(
+    shared: tuple[Suggest, ExampleBank],
+) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
     (proposal,) = rig.suggest(bank, [_box(6.0)], embedder, min_score=0.5).proposals
     moved = proposal.scoring.model_copy(update={"min_score": 0.1})
     below = proposal.scoring.model_copy(update={"min_score": 0.9})
@@ -551,9 +549,11 @@ def test_a_suggestion_cannot_pass_as_the_detectors_score_or_move_its_floor(rig: 
     assert _labels(rig) == []
 
 
-def test_a_forged_bank_carrying_the_real_revision_is_refused(rig: Suggest) -> None:
+def test_a_forged_bank_carrying_the_real_revision_is_refused(
+    shared: tuple[Suggest, ExampleBank],
+) -> None:
+    rig, bank = shared
     embedder = _embedder()
-    bank = rig.banked(embedder)
     dropped = bank.model_copy(update={"positives": bank.positives[:1]})
     swapped = bank.model_copy(
         update={

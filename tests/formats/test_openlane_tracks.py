@@ -106,16 +106,25 @@ def test_the_exporter_s_lane_echo_is_no_identity_even_in_a_segment(tmp_path: Pat
     assert [label.track for label in image.labels] == [None, "road"]
 
 
-@pytest.mark.parametrize("track_id", [1.5, True, "  ", [1]])
-def test_a_track_id_that_is_no_integer_or_name_is_an_attribute_loss(
-    tmp_path: Path, track_id: object
-) -> None:
-    dataset = OpenLane2dImporter().read(
-        _segment(tmp_path, "segment-1", [(0, 1, [_lane(track_id)])])
-    )
+def test_a_track_id_that_is_no_integer_or_name_is_an_attribute_loss(tmp_path: Path) -> None:
+    for case0, track_id in enumerate(
+        [
+            1.5,
+            True,
+            "  ",
+            [1],
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = OpenLane2dImporter().read(
+            _segment(case_dir, "segment-1", [(0, 1, [_lane(track_id)])])
+        )
 
-    assert dataset.images[0].labels[0].track is None
-    assert [(loss.kind, loss.count) for loss in dataset.losses] == [(ImportLossKind.ATTRIBUTE, 1)]
+        assert dataset.images[0].labels[0].track is None
+        assert [(loss.kind, loss.count) for loss in dataset.losses] == [
+            (ImportLossKind.ATTRIBUTE, 1)
+        ]
 
 
 def test_a_name_spelling_an_integer_id_of_its_segment_is_a_loss(tmp_path: Path) -> None:

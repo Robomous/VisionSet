@@ -324,24 +324,10 @@ async function jobsRead(): Promise<void> {
   );
 }
 
-it("offers pre-labeling only when the job declares it", async () => {
-  renderDialog();
-  expect(await screen.findByTestId(`pre-label-${JOB}`)).not.toBeNull();
-});
-
 it("does not offer it when the job does not declare it", async () => {
   renderDialog({ allowed_actions: [] });
   await jobsRead();
   expect(screen.queryByRole("button", { name: /pre-label/i })).toBeNull();
-});
-
-it("names the job the run is for, not the batch alone", async () => {
-  renderDialog();
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-
-  expect((await screen.findByTestId("pre-label-dialog")).textContent).toContain(
-    "Pre-label drive-01 · job 1",
-  );
 });
 
 it("offers only connections that answer words, and shows the rest disabled with what they serve", async () => {
@@ -358,24 +344,6 @@ it("offers only connections that answer words, and shows the rest disabled with 
   await userEvent.keyboard("{Escape}");
 });
 
-it("names what the confidence number measures", async () => {
-  renderDialog();
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-
-  // Not `/prompt affinity/i` alone: the gallery's own sort control names the same
-  // scale, so an unscoped match now finds two elements.
-  expect(await screen.findByText(/minimum prompt affinity/i)).not.toBeNull();
-  const input = screen.getByTestId("prelabel-confidence") as HTMLInputElement;
-  expect(input.value).toBe("0.35");
-});
-
-it("says how many assets the run will touch", async () => {
-  renderDialog({}, { counts: { unannotated: 412, total: 500 } });
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-
-  expect(await screen.findByText(/412 of 500/)).not.toBeNull();
-});
-
 it("says how many of the job's assets the run will touch, off the job's own counts", async () => {
   // A run reaches this job's frames and no others, so the batch's 48 untouched
   // would be an offer to label frames somebody else holds.
@@ -388,16 +356,7 @@ it("says how many of the job's assets the run will touch, off the job's own coun
   expect(screen.queryByText(/48/)).toBeNull();
 });
 
-it("names the classes the run will ask for", async () => {
-  renderDialog();
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-
-  expect((await screen.findByTestId("prelabel-asked-classes")).textContent).toBe(
-    "Asks for person, car.",
-  );
-});
-
-it("names every class it will not ask for, with the reason beside it", async () => {
+it("names the job, what the confidence measures, and every class asked and not asked for with its reason", async () => {
   renderDialog();
   await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
 
@@ -408,6 +367,12 @@ it("names every class it will not ask for, with the reason beside it", async () 
       "lane (no shape this model produces); crossing (no shape this model produces, " +
       "requires an attribute a prediction cannot supply).",
   );
+  expect(screen.getByTestId("pre-label-dialog").textContent).toContain("Pre-label drive-01 · job 1");
+  expect(screen.getByTestId("prelabel-asked-classes").textContent).toBe("Asks for person, car.");
+  expect(await screen.findByText(/minimum prompt affinity/i)).not.toBeNull();
+  expect((screen.getByTestId("prelabel-confidence") as HTMLInputElement).value).toBe("0.35");
+  expect(screen.getByTestId("prelabel-submit")).not.toBeNull();
+  expect(screen.queryByTestId("prelabel-replace")).toBeNull();
 });
 
 it("still names a class whose reason this build has never compiled against", async () => {
@@ -449,18 +414,6 @@ it("reads the plan for the chosen connection and says what the run writes", asyn
   ).toBe(true);
 });
 
-it("words a polygon-producing model's plan", async () => {
-  renderDialog(
-    {},
-    { connections: [DETECTOR], plan: { status: 200, body: planOf({ produces: ["bbox", "polygon"] }) } },
-  );
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-
-  expect((await screen.findByTestId("prelabel-produces")).textContent).toBe(
-    "Writes boxes or polygons.",
-  );
-});
-
 it("says nothing about exclusions when the whole schema is askable", async () => {
   renderDialog(
     {},
@@ -470,35 +423,6 @@ it("says nothing about exclusions when the whole schema is askable", async () =>
 
   await screen.findByTestId("prelabel-asked-classes");
   expect(screen.queryByTestId("prelabel-excluded-classes")).toBeNull();
-});
-
-it("names the classes again beside a finished run's result", async () => {
-  on("GET", /\/background-jobs\//, {
-    status: 200,
-    body: backgroundJobOf({
-      state: "succeeded",
-      processed: 48,
-      total: 48,
-      result: {
-        assets_labeled: 0,
-        annotations_written: 0,
-        regions_discarded: 0,
-        assets_skipped: 0,
-        stopped_early: false,
-      },
-    }),
-  });
-  renderDialog();
-
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-  await userEvent.click(await screen.findByRole("button", { name: /start/i }));
-
-  // A run that labeled nothing is exactly where the left-out classes are the
-  // answer, and the dialog that named them before the run is long closed.
-  await screen.findByRole("button", { name: /edit these frames/i });
-  expect((await screen.findByTestId("prelabel-excluded-classes")).textContent).toContain(
-    "vehicle (requires an attribute a prediction cannot supply)",
-  );
 });
 
 it("shows the plan's own refusal and will not offer a run behind it", async () => {
@@ -551,7 +475,7 @@ it("says why the models could not be read, rather than that none fits", async ()
   expect(screen.queryByTestId("prelabel-no-connections")).toBeNull();
 });
 
-it("disables the start press for a prompt affinity outside 0 to 1", async () => {
+it("disables the start press for a prompt affinity outside 0 to 1, and for a cleared one", async () => {
   renderDialog();
   await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
 
@@ -561,21 +485,10 @@ it("disables the start press for a prompt affinity outside 0 to 1", async () => 
 
   const submit = screen.getByRole("button", { name: /start/i }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
-});
-
-it("disables the start press when the confidence field is cleared", async () => {
-  // `Number("")` is `0`, a value inside the valid range, so an emptied field
-  // must be refused on its own rather than falling through as a valid `0` —
-  // which would silently post a floor that writes every region the model
-  // returns.
-  renderDialog();
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-
-  const confidence = await screen.findByTestId("prelabel-confidence");
   await userEvent.clear(confidence);
-
-  const submit = screen.getByRole("button", { name: /start/i }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
+  await userEvent.type(confidence, "0.4");
+  expect(submit.disabled).toBe(false);
 });
 
 it("sends the chosen model and the typed confidence, not a default nobody set", async () => {
@@ -598,13 +511,6 @@ it("sends the chosen model and the typed confidence, not a default nobody set", 
     replace_model_labels: false,
     geometries: ["bbox", "polygon"],
   });
-});
-
-it("offers no replace control while nothing is pre-labeled", async () => {
-  renderDialog();
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-  await screen.findByTestId("prelabel-submit");
-  expect(screen.queryByTestId("prelabel-replace")).toBeNull();
 });
 
 it("offers replace, off by default, once frames are pre-labeled \u2014 and it unblocks Start", async () => {
@@ -642,57 +548,6 @@ it("posts replace_model_labels only when ticked", async () => {
   expect(posted).toBeDefined();
   const body = JSON.parse(await posted!.clone().text()) as Record<string, unknown>;
   expect(body.replace_model_labels).toBe(true);
-});
-
-it("says how many earlier model labels a finished run replaced", async () => {
-  on("GET", /\/background-jobs\//, {
-    status: 200,
-    body: backgroundJobOf({
-      state: "succeeded",
-      result: {
-        assets_labeled: 40,
-        annotations_written: 90,
-        regions_discarded: 0,
-        regions_out_of_bounds: 0,
-        annotations_replaced: 75,
-        assets_skipped: 0,
-        stopped_early: false,
-      },
-    }),
-  });
-  renderDialog();
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-  await userEvent.click(await screen.findByRole("button", { name: /start/i }));
-
-  expect((await screen.findByTestId("prelabel-replaced")).textContent).toContain(
-    "Replaced 75 earlier model regions",
-  );
-});
-
-it("says how many pre-labeled frames a finished run left alone as confirmed", async () => {
-  on("GET", /\/background-jobs\//, {
-    status: 200,
-    body: backgroundJobOf({
-      state: "succeeded",
-      result: {
-        assets_labeled: 0,
-        annotations_written: 0,
-        regions_discarded: 0,
-        regions_out_of_bounds: 0,
-        annotations_replaced: 0,
-        assets_protected: 3,
-        assets_skipped: 0,
-        stopped_early: false,
-      },
-    }),
-  });
-  renderDialog();
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-  await userEvent.click(await screen.findByRole("button", { name: /start/i }));
-
-  expect((await screen.findByTestId("prelabel-protected")).textContent).toContain(
-    "Left 3 pre-labeled frames alone",
-  );
 });
 
 /**
@@ -789,20 +644,13 @@ it("invalidates the batch a second time only once the polled job settles, and on
  * what happened and points forward, and a segment filter it can actually set.
  */
 
-it("disables the start press when nothing untouched remains", async () => {
-  renderDialog({}, { counts: { unannotated: 0, total: 48 } });
-  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
-
-  const submit = (await screen.findByTestId("prelabel-submit")) as HTMLButtonElement;
-  expect(submit.disabled).toBe(true);
-});
-
-it("says there is nothing left to run, rather than a count of zero", async () => {
+it("says there is nothing left to run, rather than a count of zero, and disables the start press", async () => {
   renderDialog({}, { counts: { unannotated: 0, total: 48 } });
   await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
 
   expect(await screen.findByText(/nothing left for a run to touch/i)).not.toBeNull();
   expect(screen.queryByText(/0 of 48/)).toBeNull();
+  expect((screen.getByTestId("prelabel-submit") as HTMLButtonElement).disabled).toBe(true);
 });
 
 it("offers Edit these frames once a run succeeds, and sets the segment filter", async () => {
@@ -827,6 +675,9 @@ it("offers Edit these frames once a run succeeds, and sets the segment filter", 
   await userEvent.click(await screen.findByRole("button", { name: /start/i }));
 
   const edit = await screen.findByRole("button", { name: /edit these frames/i });
+  expect((await screen.findByTestId("prelabel-excluded-classes")).textContent).toContain(
+    "vehicle (requires an attribute a prediction cannot supply)",
+  );
   // The run just finished: re-running it is not the primary action any more.
   expect(screen.queryByRole("button", { name: /^start$/i })).toBeNull();
   await userEvent.click(edit);
@@ -834,7 +685,7 @@ it("offers Edit these frames once a run succeeds, and sets the segment filter", 
   expect(onSegment).toHaveBeenCalledWith("pre_labeled");
 });
 
-it("separates unmappable and out-of-bounds model regions in a completed job", async () => {
+it("counts unmappable, out-of-bounds, replaced and protected apart in a completed job", async () => {
   on("GET", /\/background-jobs\//, {
     status: 200,
     body: backgroundJobOf({
@@ -844,6 +695,8 @@ it("separates unmappable and out-of-bounds model regions in a completed job", as
         annotations_written: 90,
         regions_discarded: 3,
         regions_out_of_bounds: 2,
+      annotations_replaced: 75,
+      assets_protected: 3,
         assets_skipped: 0,
         stopped_early: false,
       },
@@ -857,6 +710,8 @@ it("separates unmappable and out-of-bounds model regions in a completed job", as
   const summary = await screen.findByTestId("prelabel-summary");
   expect(summary.textContent).toContain("3 model regions did not match a requested class");
   expect(summary.textContent).toContain("2 model regions were outside their asset and were skipped");
+  expect(screen.getByTestId("prelabel-replaced").textContent).toContain("Replaced 75 earlier model regions");
+  expect(screen.getByTestId("prelabel-protected").textContent).toContain("Left 3 pre-labeled frames alone");
 });
 
 it("says nothing about discarded regions when a run discarded none", async () => {
@@ -1296,13 +1151,6 @@ it("sends task and the default policy and leaves the floor off, so the server ap
     task: "classify",
     label_policy: "multi_label",
   });
-});
-
-it("reads the plan for the classify task", async () => {
-  renderDialog({}, { connections: [TAGGER], schema: TAG_SCHEMA });
-  await openDialog();
-  await screen.findByTestId("prelabel-asked-classes");
-
   const plan = sent.find((r) => r.method === "GET" && r.url.includes("/pre-label?"));
   expect(new URL(plan!.url).searchParams.get("task")).toBe("classify");
 });

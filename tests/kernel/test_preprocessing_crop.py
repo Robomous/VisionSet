@@ -298,18 +298,18 @@ def _star(seed: int) -> list[tuple[float, float]]:
     ]
 
 
-@pytest.mark.parametrize("seed", range(40))
-def test_the_pieces_cover_exactly_the_clipped_area_and_stay_on_the_canvas(seed: int) -> None:
-    ring = _star(seed)
-    sign = math.copysign(1.0, _ring_area(ring))
+def test_the_pieces_cover_exactly_the_clipped_area_and_stay_on_the_canvas() -> None:
+    for seed in range(40):
+        ring = _star(seed)
+        sign = math.copysign(1.0, _ring_area(ring))
 
-    pieces = _clip_ring(ring, 100.0, 100.0)
+        pieces = _clip_ring(ring, 100.0, 100.0)
 
-    assert sum(abs(_ring_area(piece)) for piece in pieces) == pytest.approx(
-        _sutherland_hodgman_area(ring, 100.0), abs=1e-6
-    )
-    assert all(_ring_area(piece) * sign > 0 for piece in pieces)
-    assert all(0.0 <= x <= 100.0 and 0.0 <= y <= 100.0 for piece in pieces for x, y in piece)
+        assert sum(abs(_ring_area(piece)) for piece in pieces) == pytest.approx(
+            _sutherland_hodgman_area(ring, 100.0), abs=1e-6
+        ), seed
+        assert all(_ring_area(piece) * sign > 0 for piece in pieces)
+        assert all(0.0 <= x <= 100.0 and 0.0 <= y <= 100.0 for piece in pieces for x, y in piece)
 
 
 def test_a_source_edge_on_the_canvas_edge_leaves_no_spike() -> None:
@@ -355,45 +355,46 @@ def _skyline(seed: int) -> list[tuple[float, float]]:
     return ring
 
 
-@pytest.mark.parametrize("seed", range(40))
-def test_the_pieces_span_exactly_the_clipped_region(seed: int) -> None:
+def test_the_pieces_span_exactly_the_clipped_region() -> None:
     """Sampled at pixel centres; a spike along a canvas edge would stretch the span past it."""
-    ring = _skyline(seed)
-    inside = [
-        (x + 0.5, y + 0.5)
-        for x in range(100)
-        for y in range(100)
-        if _inside((x + 0.5, y + 0.5), ring)
-    ]
-    pieces = _clip_ring(ring, 100.0, 100.0)
-    points = [point for piece in pieces for point in piece]
+    for seed in range(40):
+        ring = _skyline(seed)
+        inside = [
+            (x + 0.5, y + 0.5)
+            for x in range(100)
+            for y in range(100)
+            if _inside((x + 0.5, y + 0.5), ring)
+        ]
+        pieces = _clip_ring(ring, 100.0, 100.0)
+        points = [point for piece in pieces for point in piece]
 
-    if not inside:
-        assert sum(abs(_ring_area(piece)) for piece in pieces) < 1.0
-        return
-    sampled = (
-        min(x for x, _ in inside),
-        min(y for _, y in inside),
-        max(x for x, _ in inside),
-        max(y for _, y in inside),
-    )
-    spanned = (
-        min(x for x, _ in points),
-        min(y for _, y in points),
-        max(x for x, _ in points),
-        max(y for _, y in points),
-    )
-    assert spanned == pytest.approx(sampled, abs=0.5)
-    for piece in pieces:
-        for index, point in enumerate(piece):
-            before, after = piece[index - 1], piece[(index + 1) % len(piece)]
-            for axis, bound in ((0, 0.0), (0, 100.0), (1, 0.0), (1, 100.0)):
-                on_edge = before[axis] == point[axis] == after[axis] == bound
-                assert not (
-                    on_edge
-                    and (point[1 - axis] - before[1 - axis]) * (after[1 - axis] - point[1 - axis])
-                    < 0
-                )
+        if not inside:
+            assert sum(abs(_ring_area(piece)) for piece in pieces) < 1.0, seed
+            continue
+        sampled = (
+            min(x for x, _ in inside),
+            min(y for _, y in inside),
+            max(x for x, _ in inside),
+            max(y for _, y in inside),
+        )
+        spanned = (
+            min(x for x, _ in points),
+            min(y for _, y in points),
+            max(x for x, _ in points),
+            max(y for _, y in points),
+        )
+        assert spanned == pytest.approx(sampled, abs=0.5), seed
+        for piece in pieces:
+            for index, point in enumerate(piece):
+                before, after = piece[index - 1], piece[(index + 1) % len(piece)]
+                for axis, bound in ((0, 0.0), (0, 100.0), (1, 0.0), (1, 100.0)):
+                    on_edge = before[axis] == point[axis] == after[axis] == bound
+                    assert not (
+                        on_edge
+                        and (point[1 - axis] - before[1 - axis])
+                        * (after[1 - axis] - point[1 - axis])
+                        < 0
+                    )
 
 
 def test_a_ring_dipping_out_and_back_in_splits_into_its_pieces() -> None:

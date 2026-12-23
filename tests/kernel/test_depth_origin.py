@@ -67,43 +67,46 @@ def test_a_supplied_map_is_never_recorded_as_an_estimate(rig: Rig) -> None:
         rig.depths.get(rig.project.id, rig.image.id)
 
 
-@pytest.mark.parametrize("held", [MEASURED, IMPORTED])
-def test_an_estimate_does_not_replace_a_supplied_map(rig: Rig, held: DepthOrigin) -> None:
-    _attach(rig, held, 3.0)
+def test_an_estimate_does_not_replace_a_supplied_map(rig: Rig) -> None:
+    for held in (
+        MEASURED,
+        IMPORTED,
+    ):
+        _attach(rig, held, 3.0)
 
-    with pytest.raises(DepthWouldReplaceSupplied, match=held.value):
-        _attach(rig, ESTIMATED, 7.0)
-    with pytest.raises(DepthWouldReplaceSupplied):
-        rig.depths.require_estimate_may_replace(rig.project.id, rig.image.id)
+        with pytest.raises(DepthWouldReplaceSupplied, match=held.value):
+            _attach(rig, ESTIMATED, 7.0)
+            pytest.fail(f"{held!r} was accepted")
+        with pytest.raises(DepthWouldReplaceSupplied):
+            rig.depths.require_estimate_may_replace(rig.project.id, rig.image.id)
+            pytest.fail(f"{held!r} was accepted")
 
-    kept = rig.depths.get(rig.project.id, rig.image.id)
-    assert (kept.origin, kept.min_depth_m) == (held, 3.0)
-
-
-@pytest.mark.parametrize("held", [MEASURED, IMPORTED])
-def test_an_acknowledged_estimate_replaces_a_supplied_map(rig: Rig, held: DepthOrigin) -> None:
-    _attach(rig, held, 3.0)
-
-    rig.depths.require_estimate_may_replace(rig.project.id, rig.image.id, replace_supplied=True)
-    assert _attach(rig, ESTIMATED, 7.0, replace_supplied=True) is ESTIMATED
-    assert rig.depths.get(rig.project.id, rig.image.id).min_depth_m == 7.0
+        kept = rig.depths.get(rig.project.id, rig.image.id)
+        assert (kept.origin, kept.min_depth_m) == (held, 3.0), held
 
 
-@pytest.mark.parametrize(
-    ("held", "written"),
-    [
+def test_an_acknowledged_estimate_replaces_a_supplied_map(rig: Rig) -> None:
+    for held in (
+        MEASURED,
+        IMPORTED,
+    ):
+        _attach(rig, held, 3.0)
+
+        rig.depths.require_estimate_may_replace(rig.project.id, rig.image.id, replace_supplied=True)
+        assert _attach(rig, ESTIMATED, 7.0, replace_supplied=True) is ESTIMATED, held
+        assert rig.depths.get(rig.project.id, rig.image.id).min_depth_m == 7.0, held
+
+
+def test_every_other_replacement_needs_no_acknowledgement(rig: Rig) -> None:
+    for held, written in (
         (ESTIMATED, ESTIMATED),
         (ESTIMATED, MEASURED),
         (ESTIMATED, IMPORTED),
         (MEASURED, IMPORTED),
         (IMPORTED, MEASURED),
-    ],
-)
-def test_every_other_replacement_needs_no_acknowledgement(
-    rig: Rig, held: DepthOrigin, written: DepthOrigin
-) -> None:
-    _attach(rig, held, 3.0)
-    assert _attach(rig, written, 7.0) is written
+    ):
+        _attach(rig, held, 3.0, replace_supplied=True)
+        assert _attach(rig, written, 7.0) is written, (held, written)
 
 
 def test_an_estimate_over_no_map_and_a_cleared_supplied_map_is_allowed(rig: Rig) -> None:

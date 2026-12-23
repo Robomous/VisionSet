@@ -94,22 +94,38 @@ def test_a_picture_no_row_names_is_imported_untagged(tmp_path: Path) -> None:
     assert _tags(src) == {"images/train/a.png": ["rain"], "images/val/b.png": []}
 
 
-@pytest.mark.parametrize(
-    "row",
-    ["a.png,train,hail", "a.png,train", "a.png,train,rain,extra", "a.png,train,", ",train,rain"],
-)
-def test_a_row_the_import_cannot_carry_is_a_label_loss(tmp_path: Path, row: str) -> None:
-    src = _write(tmp_path, f"{row}\na.png,train,rain\n")
+def test_a_row_the_import_cannot_carry_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, row in enumerate(
+        [
+            "a.png,train,hail",
+            "a.png,train",
+            "a.png,train,rain,extra",
+            "a.png,train,",
+            ",train,rain",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir, f"{row}\na.png,train,rain\n")
 
-    losses = ClassificationImporter().read(src).losses
-    assert [(loss.kind, loss.count) for loss in losses] == [(ImportLossKind.LABEL, 1)]
-    assert _tags(src) == {"a.png": ["rain"]}
+        losses = ClassificationImporter().read(src).losses
+        assert [(loss.kind, loss.count) for loss in losses] == [(ImportLossKind.LABEL, 1)]
+        assert _tags(src) == {"a.png": ["rain"]}
 
 
-@pytest.mark.parametrize("image", ["../escape.png", "/etc/passwd", "a/../../b.png", "C:/x.png"])
-def test_a_path_leaving_the_source_refuses_the_whole_import(tmp_path: Path, image: str) -> None:
-    with pytest.raises(ImportSourceUnreadable):
-        ClassificationImporter().read(_write(tmp_path, f"{image},train,rain\n"))
+def test_a_path_leaving_the_source_refuses_the_whole_import(tmp_path: Path) -> None:
+    for case0, image in enumerate(
+        [
+            "../escape.png",
+            "/etc/passwd",
+            "a/../../b.png",
+            "C:/x.png",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable):
+            ClassificationImporter().read(_write(case_dir, f"{image},train,rain\n"))
 
 
 def test_an_unreadable_source_is_refused(tmp_path: Path) -> None:

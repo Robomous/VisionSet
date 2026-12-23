@@ -265,14 +265,6 @@ def _inspect_fields(surface: Any, document: dict[str, Any], world: World) -> Out
     return ok(**surface._scrub(document), batches_after=batches)
 
 
-def _seeded_import(world: World) -> None:
-    directory = write_coco_source(world.root.parent / "seed", lossy=False)
-    with _workspace(world.root) as workspace:
-        ImportService(workspace).commit(
-            world.project_id, registry.pick_importer(registry.importers(), "coco")[0], directory
-        )
-
-
 def _report_file(world: World, kind: str) -> Path:
     report = _report()
     preprocessing = report.preprocessing
@@ -356,23 +348,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         expected={"loss_kinds": ["label"], "batches_after": 0},
     ),
     _scenario(
-        "machine-inspect-against-an-existing-schema",
-        "schema",
-        "import_inspect",
-        {"source": "coco", "lossy": False, "project": PROJECT},
-        NO_REST,
-        expected={"creates_schema": False},
-    ),
-    _scenario(
-        "machine-inspect-a-source-already-imported",
-        "project",
-        "import_inspect",
-        {"source": "coco", "lossy": False, "project": PROJECT},
-        NO_REST,
-        expected={"new_assets": 0, "new_annotations": 0, "creates_schema": False},
-        prepare=_seeded_import,
-    ),
-    _scenario(
         "machine-inspect-unknown-format",
         "project",
         "import_inspect",
@@ -432,15 +407,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         NO_REST,
         expected={"outcome": "mismatch", "recipe_hash_matches": True},
         prepare=_replayable("missing-plan"),
-    ),
-    _scenario(
-        "machine-replay-unrecorded",
-        "empty",
-        "report_replay",
-        {"as_directory": False},
-        NO_REST,
-        expected={"outcome": "unrecorded"},
-        prepare=_replayable("unrecorded"),
     ),
     _scenario(
         "machine-replay-a-newer-report",

@@ -328,6 +328,9 @@ output.
 would make the gate *slower* on a four-core laptop. CI's `python` check passes `-n auto` too, in
 each of its three shards, which resolves to the runner's own core count for the same reason.
 
+Where `/tmp` is on a disk, `TMPDIR=/dev/shm uv run pytest -n auto` is much faster on Linux: most
+tests commit to a SQLite database, and on a disk every commit waits for a flush. CI does the same.
+
 ## The two machine-enforced boundaries
 
 1. **Kernel purity** — `visionset.kernel` never imports `visionset.server`, `visionset.cli`,

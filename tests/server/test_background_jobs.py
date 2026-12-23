@@ -66,6 +66,11 @@ def enqueue(workspace: WorkspaceService, **payload: object) -> str:
 def test_a_queued_job_is_readable_with_the_shape_a_progress_bar_wants(
     client: TestClient, workspace: WorkspaceService
 ) -> None:
+    """The payload is not on the wire: it is an internal contract between a surface and a
+    handler, and it can name a path — the rule that keeps `Source.locator` unpublished.
+
+    An artifact asked for now is "not yet" rather than "never", and only one is worth retrying.
+    """
     job_id = enqueue(workspace, release_id="abc")
 
     body = client.get(f"/background-jobs/{job_id}").json()
@@ -77,6 +82,11 @@ def test_a_queued_job_is_readable_with_the_shape_a_progress_bar_wants(
     assert (body["error"], body["result"]) == (None, {})
     assert body["created_at"] is not None
     assert body["started_at"] is None
+    assert "payload" not in body
+
+    early = client.get(f"/background-jobs/{job_id}/artifact")
+    assert early.status_code == 409
+    assert "queued" in early.json()["message"]
 
 
 def test_a_job_failed_by_a_declared_error_carries_its_code(tmp_path: Path) -> None:
@@ -115,18 +125,8 @@ def test_a_job_failed_by_anything_else_has_no_code(
     )
 
 
-def test_the_payload_is_not_on_the_wire(client: TestClient, workspace: WorkspaceService) -> None:
-    """It is an internal contract between a surface and a handler, and it can name a path.
-
-    The rule that keeps `Source.locator` and `Asset.uri` unpublished, applied to the
-    one field that would otherwise carry either.
-    """
-    job_id = enqueue(workspace, release_id="abc")
-
-    assert "payload" not in client.get(f"/background-jobs/{job_id}").json()
-
-
-def test_an_unknown_job_is_404_naming_it(client: TestClient) -> None:
+def test_an_unknown_job_is_404_naming_it_and_a_malformed_id_is_422(client: TestClient) -> None:
+    """`docs/content/api.md`'s rule for every id on this surface."""
     missing = uuid4()
 
     response = client.get(f"/background-jobs/{missing}")
@@ -134,19 +134,18 @@ def test_an_unknown_job_is_404_naming_it(client: TestClient) -> None:
     assert response.status_code == 404
     assert response.json()["code"] == "BACKGROUND_JOB_NOT_FOUND"
     assert str(missing) in response.json()["message"]
-
-
-def test_a_malformed_id_is_422_rather_than_404(client: TestClient) -> None:
-    """`docs/content/api.md`'s rule for every id on this surface."""
+    assert client.post(f"/background-jobs/{uuid4()}/cancel").status_code == 404
     assert client.get("/background-jobs/not-a-uuid").status_code == 422
 
 
 # --- listing -----------------------------------------------------------------
 
 
-def test_listing_answers_the_envelope_newest_first(
+def test_listing_answers_the_envelope_newest_first_and_narrows_by_state(
     client: TestClient, workspace: WorkspaceService
 ) -> None:
+    """Empty is a 200, never a 404 — `docs/content/api.md`'s rule for every collection."""
+    assert client.get("/background-jobs").json() == {"items": [], "total": 0}
     first = enqueue(workspace, n=1)
     second = enqueue(workspace, n=2)
 
@@ -154,23 +153,9 @@ def test_listing_answers_the_envelope_newest_first(
 
     assert body["total"] == 2
     assert [item["id"] for item in body["items"]] == [second, first]
-
-
-def test_listing_narrows_to_the_states_asked_for(
-    client: TestClient, workspace: WorkspaceService
-) -> None:
-    enqueue(workspace, n=1)  # claimed below, because `claim` takes the oldest
-    still_queued = enqueue(workspace, n=2)
-    workspace.job_queue.claim("a")
-
-    body = client.get("/background-jobs", params={"state": "queued"}).json()
-
-    assert [item["id"] for item in body["items"]] == [still_queued]
-
-
-def test_an_empty_listing_is_200_with_an_empty_envelope(client: TestClient) -> None:
-    """Never a 404 — `docs/content/api.md`'s rule for every collection."""
-    assert client.get("/background-jobs").json() == {"items": [], "total": 0}
+    workspace.job_queue.claim("a")  # takes the oldest
+    queued = client.get("/background-jobs", params={"state": "queued"}).json()
+    assert [item["id"] for item in queued["items"]] == [second]
 
 
 # --- cancelling ---------------------------------------------------------------
@@ -198,10 +183,6 @@ def test_cancelling_a_running_job_only_flags_it(
 
     assert body["state"] == "running"
     assert body["cancel_requested"] is True
-
-
-def test_cancelling_an_unknown_job_is_404(client: TestClient) -> None:
-    assert client.post(f"/background-jobs/{uuid4()}/cancel").status_code == 404
 
 
 # --- the artifact --------------------------------------------------------------
@@ -233,38 +214,20 @@ def test_a_finished_job_hands_over_the_file_it_named(
     assert response.content.startswith(b"PK")
 
 
-def test_asking_for_an_artifact_before_the_job_succeeded_is_409(
-    client: TestClient, workspace: WorkspaceService
-) -> None:
-    """ "Not yet" and "never" are different answers, and only one is worth retrying."""
-    job_id = enqueue(workspace)
-
-    response = client.get(f"/background-jobs/{job_id}/artifact")
-
-    assert response.status_code == 409
-    assert "queued" in response.json()["message"]
-
-
-def test_a_job_that_produced_nothing_downloadable_is_404(
-    client: TestClient, workspace: WorkspaceService
-) -> None:
-    job_id = enqueue(workspace)
-    workspace.job_queue.claim("a")
-    workspace.job_queue.finish(
-        UUID(job_id),
-        BackgroundJobOutcome(state=BackgroundJobState.SUCCEEDED),
-    )
-
-    assert client.get(f"/background-jobs/{job_id}/artifact").status_code == 404
-
-
-def test_an_artifact_that_is_gone_is_404_rather_than_a_500(
+def test_an_artifact_that_was_never_made_or_is_gone_is_404_rather_than_a_500(
     client: TestClient, workspace: WorkspaceService
 ) -> None:
     """A workspace is a directory somebody can tidy."""
-    job_id = settled_with_archive(workspace, "exports/vanished.zip")
+    without = enqueue(workspace)
+    workspace.job_queue.claim("a")
+    workspace.job_queue.finish(
+        UUID(without),
+        BackgroundJobOutcome(state=BackgroundJobState.SUCCEEDED),
+    )
+    vanished = settled_with_archive(workspace, "exports/vanished.zip")
 
-    assert client.get(f"/background-jobs/{job_id}/artifact").status_code == 404
+    for job_id in (without, vanished):
+        assert client.get(f"/background-jobs/{job_id}/artifact").status_code == 404
 
 
 def test_a_stored_path_cannot_escape_the_workspace(

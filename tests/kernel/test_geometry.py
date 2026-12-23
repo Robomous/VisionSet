@@ -200,20 +200,22 @@ def test_unknown_visibility_is_omitted_from_every_dump() -> None:
     assert "visibility" not in _annotation(line).model_dump(mode="json")["geometry"]
 
 
-@pytest.mark.parametrize(
-    "states",
-    ["[true, 2, 2]", '["2", 2, 2]', "[1.0, 2, 2]", '["visible", 2, 2]'],
-    ids=["bool", "numeric-string", "float", "name"],
-)
-def test_a_vertex_state_is_only_ever_an_integer(states: str) -> None:
-    # `true` would otherwise coerce to 1, storing OCCLUDED for "visible".
-    payload = (
-        f'{{"type": "polyline", "points": [[0, 0], [10, 5], [20, 30]], "visibility": {states}}}'
-    )
-    with pytest.raises(ValidationError, match="is the integer 0, 1 or 2"):
-        geometry_adapter.validate_json(payload)
-    with pytest.raises(ValidationError, match="is the integer 0, 1 or 2"):
-        geometry_adapter.validate_python(json.loads(payload))
+def test_a_vertex_state_is_only_ever_an_integer() -> None:
+    for states in (
+        "[true, 2, 2]",
+        '["2", 2, 2]',
+        "[1.0, 2, 2]",
+        '["visible", 2, 2]',
+    ):
+        payload = (
+            f'{{"type": "polyline", "points": [[0, 0], [10, 5], [20, 30]], "visibility": {states}}}'
+        )
+        with pytest.raises(ValidationError, match="is the integer 0, 1 or 2"):
+            geometry_adapter.validate_json(payload)
+            pytest.fail(f"{states!r} was accepted")
+        with pytest.raises(ValidationError, match="is the integer 0, 1 or 2"):
+            geometry_adapter.validate_python(json.loads(payload))
+            pytest.fail(f"{states!r} was accepted")
 
 
 def test_an_explicit_null_visibility_is_refused_and_an_absent_one_is_unknown() -> None:
@@ -330,9 +332,8 @@ def test_geometry_intersects_asset_skips_an_unmeasured_frame() -> None:
     assert geometry_intersects_asset(box, width=100, height=None)
 
 
-@pytest.mark.parametrize(
-    ("geometry", "expected"),
-    [
+def test_geometry_intersects_asset_handles_every_supported_variant() -> None:
+    for geometry, expected in (
         (BboxGeometry(x=-10, y=10, width=20, height=20), True),
         (BboxGeometry(x=100, y=10, width=5, height=20), True),
         (BboxGeometry(x=101, y=10, width=5, height=20), False),
@@ -341,12 +342,8 @@ def test_geometry_intersects_asset_skips_an_unmeasured_frame() -> None:
         (PolygonGeometry(points=[(-10, -10), (110, -10), (110, 90), (-10, 90)]), True),
         (PolygonGeometry(points=[(110, 90), (120, 90), (120, 100)]), False),
         (ClassificationGeometry(), True),
-    ],
-)
-def test_geometry_intersects_asset_handles_every_supported_variant(
-    geometry: Geometry, expected: bool
-) -> None:
-    assert geometry_intersects_asset(geometry, width=100, height=80) is expected
+    ):
+        assert geometry_intersects_asset(geometry, width=100, height=80) is expected, geometry
 
 
 def test_geometry_intersects_asset_accepts_a_polygon_that_encloses_the_frame() -> None:

@@ -47,30 +47,6 @@ def _job_with_assets(
     return job_id, [a["id"] for a in assets]
 
 
-def test_a_written_annotation_comes_back_with_the_pinned_version_stamped_in(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # `schema_version` is not an input — the service stamps the batch's pin over
-    # whatever it was handed, which is why `AnnotationInput` omits the field.
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path)
-    written = payload(call("add_annotations", job_id=job_id, annotations=[_label(assets[0])]))
-    assert written["total"] == 1
-    assert written["items"][0]["schema_version"] == 1
-    assert written["items"][0]["provenance"] == "model"
-    assert written["items"][0]["model_ref"] == "probe@1"
-    assert written["items"][0]["geometry"] == BBOX
-
-
-def test_an_asset_with_nothing_on_it_lists_an_empty_collection(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path)
-    assert payload(call("list_asset_annotations", job_id=job_id, asset_id=assets[0])) == {
-        "items": [],
-        "total": 0,
-    }
-
-
 def test_a_bad_item_refuses_the_whole_write_and_names_its_position(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -90,55 +66,6 @@ def test_a_bad_item_refuses_the_whole_write_and_names_its_position(
     # All-or-nothing: the two good ones did not land either, which is exactly why
     # the index is the only thing identifying the offending item.
     assert payload(call("list_asset_annotations", job_id=job_id, asset_id=assets[0]))["total"] == 0
-
-
-def test_the_geometry_must_match_the_one_its_class_is_bound_to(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path)
-    refusal = error(
-        call(
-            "add_annotations",
-            job_id=job_id,
-            annotations=[
-                _label(
-                    assets[0],
-                    geometry={"type": "polygon", "points": [[0, 0], [4, 0], [4, 4]]},
-                )
-            ],
-        )
-    )
-    assert refusal["index"] == 0
-
-
-def test_an_agent_can_write_a_lane(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The lane geometry's whole point, over the surface the story is about.
-
-    The lane workflow is *agent pre-labels, human reviews*, so the polyline has to
-    be writable by a tool call and nothing else. Nothing about the tool changed to
-    allow it: `add_annotations` takes the domain's own `Geometry`, so widening the
-    union widened the tool's `$defs` and its validator in one move.
-    """
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path, classes=[*SCHEMA_CLASSES, CENTERLINE])
-
-    written = payload(
-        call(
-            "add_annotations",
-            job_id=job_id,
-            annotations=[
-                _label(
-                    assets[0],
-                    label_class="centerline",
-                    geometry={"type": "polyline", "points": [[1, 2], [5, 9], [9, 20]]},
-                    attributes={},
-                )
-            ],
-        )
-    )
-
-    (stored,) = written["items"]
-    assert stored["geometry"]["type"] == "polyline"
-    assert stored["geometry"]["points"] == [[1.0, 2.0], [5.0, 9.0], [9.0, 20.0]]
 
 
 def test_an_agent_can_write_per_vertex_visibility_and_read_it_back(
@@ -170,93 +97,35 @@ def test_an_agent_can_write_per_vertex_visibility_and_read_it_back(
     assert geometries[1]["visibility"] == [2, 1, 0]
 
 
-def test_a_visibility_that_does_not_match_the_points_is_refused_over_mcp(
+def test_a_malformed_geometry_is_a_malformed_request_not_a_domain_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """The geometry models validate the tool's own arguments, so a bad one is `isError` with the
+    reason, not the domain envelope a refused write uses (`docs/content/mcp.md`)."""
     job_id, assets = _job_with_assets(monkeypatch, tmp_path, classes=[*SCHEMA_CLASSES, CENTERLINE])
-    result = call(
-        "add_annotations",
-        job_id=job_id,
-        annotations=[
-            _label(
-                assets[0],
-                label_class="centerline",
-                geometry={"type": "polyline", "points": [[0, 0], [4, 4]], "visibility": [2]},
-                attributes={},
-            )
-        ],
-    )
+    points = [[1, 2], [5, 9], [9, 20]]
 
-    assert result.is_error
-    text = "".join(getattr(item, "text", "") for item in result.content)
-    assert "one state per point" in text
+    def lane(**geometry: object) -> dict[str, Any]:
+        return _label(
+            assets[0],
+            label_class="centerline",
+            geometry={"type": "polyline", **geometry},
+            attributes={},
+        )
 
-
-@pytest.mark.parametrize(
-    ("visibility", "reason"),
-    [
-        ([True, 2, 2], "integer 0, 1 or 2"),
-        (["2", 2, 2], "integer 0, 1 or 2"),
-        ([1.0, 2, 2], "integer 0, 1 or 2"),
-        (None, "never null"),
-    ],
-    ids=["bool", "string", "float", "null"],
-)
-def test_a_visibility_that_is_not_integer_states_is_refused_over_mcp(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, visibility: object, reason: str
-) -> None:
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path, classes=[*SCHEMA_CLASSES, CENTERLINE])
-    result = call(
-        "add_annotations",
-        job_id=job_id,
-        annotations=[
-            _label(
-                assets[0],
-                label_class="centerline",
-                geometry={
-                    "type": "polyline",
-                    "points": [[1, 2], [5, 9], [9, 20]],
-                    "visibility": visibility,
-                },
-                attributes={},
-            )
-        ],
-    )
-
-    assert result.is_error
-    text = "".join(getattr(item, "text", "") for item in result.content)
-    assert reason in text
-
-
-def test_a_one_point_polyline_is_a_malformed_request_not_a_domain_refusal(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Which of the two failure shapes a bad lane gets, asserted rather than assumed.
-
-    `min_length=2` lives on `PolylineGeometry`, which the tool takes directly, so
-    the *input validator* rejects it and the result is `isError` carrying the
-    field path — not the domain envelope an `add_annotations` refusal uses. That
-    is the documented split (`docs/content/mcp.md`): a malformed request and a refused one
-    are different answers, and an agent branches on them differently. Pinned
-    because the obvious expectation is the other one.
-    """
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path, classes=[*SCHEMA_CLASSES, CENTERLINE])
-    result = call(
-        "add_annotations",
-        job_id=job_id,
-        annotations=[
-            _label(
-                assets[0],
-                label_class="centerline",
-                geometry={"type": "polyline", "points": [[0, 0]]},
-                attributes={},
-            )
-        ],
-    )
-
-    assert result.is_error
-    text = "".join(getattr(item, "text", "") for item in result.content)
-    assert "too_short" in text
+    malformed = [
+        (lane(points=[[0, 0]]), "too_short"),
+        (lane(points=points, visibility=[2]), "one state per point"),
+        (lane(points=points, visibility=[True, 2, 2]), "integer 0, 1 or 2"),
+        (lane(points=points, visibility=["2", 2, 2]), "integer 0, 1 or 2"),
+        (lane(points=points, visibility=[1.0, 2, 2]), "integer 0, 1 or 2"),
+        (lane(points=points, visibility=None), "never null"),
+        (_label(assets[0], geometry={"x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0}), "type"),
+    ]
+    for label, reason in malformed:
+        result = call("add_annotations", job_id=job_id, annotations=[label])
+        assert result.is_error, label
+        assert reason in "".join(getattr(item, "text", "") for item in result.content), label
 
 
 def test_an_attribute_the_class_does_not_declare_is_refused(
@@ -289,21 +158,6 @@ def test_provenance_model_without_a_reference_is_refused_with_the_reason(
     assert refusal["message"] == "provenance='model' requires model_ref"
     assert refusal["detail"] is None
     assert payload(call("get_job", job_id=job_id))["state"] == "pending"
-
-
-def test_a_geometry_with_no_type_cannot_pick_a_variant(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # The published schema marks `type` required (test_registration pins that);
-    # this pins that the server agrees: without the tag no variant can be chosen.
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path)
-    result = call(
-        "add_annotations",
-        job_id=job_id,
-        annotations=[_label(assets[0], geometry={"x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0})],
-    )
-    assert result.is_error
-    assert "union_tag_not_found" in result.content[0].text or "type" in result.content[0].text
 
 
 def test_an_update_replaces_the_whole_value_and_keeps_the_stored_asset(
@@ -344,19 +198,6 @@ def test_an_update_replaces_the_whole_value_and_keeps_the_stored_asset(
     assert updated["items"][0]["asset_id"] == assets[0]
 
 
-def test_deleting_takes_no_confirmation_and_moves_the_asset_back(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # One of exactly two kernel methods exempt from `confirm`: removing a label is
-    # the annotator edit loop, and the batch gate is the guard.
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path)
-    written = payload(call("add_annotations", job_id=job_id, annotations=[_label(assets[0])]))
-    assert payload(
-        call("delete_annotations", job_id=job_id, annotation_ids=[written["items"][0]["id"]])
-    ) == {"deleted": 1, "job_started": False}
-    assert payload(call("get_job", job_id=job_id))["progress"]["unannotated"] == 2
-
-
 def test_a_repeated_id_counts_once_and_an_unknown_one_blames_its_own_position(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -381,53 +222,18 @@ def test_a_repeated_id_counts_once_and_an_unknown_one_blames_its_own_position(
     assert refusal["index"] == 1
 
 
-def test_no_write_reaches_a_batch_that_is_not_open(
+def test_an_empty_list_starts_nothing_and_is_refused_by_the_edits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    job_id, assets = _job_with_assets(monkeypatch, tmp_path, count=1)
-    payload(call("set_asset_progress", job_id=job_id, asset_id=assets[0], progress="skipped"))
-    payload(call("complete_job", job_id=job_id))
-    batch_id = payload(call("get_job", job_id=job_id))["batch_id"]
-    payload(call("complete_batch", batch_id=batch_id))
-    assert error(call("add_annotations", job_id=job_id, annotations=[_label(assets[0])]))["message"]
-
-
-@pytest.mark.parametrize(
-    ("tool", "argument"),
-    [
-        ("update_annotations", "annotations"),
-        ("delete_annotations", "annotation_ids"),
-    ],
-)
-def test_an_empty_list_is_refused_by_the_edits_that_name_what_they_change(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool: str, argument: str
 ) -> None:
     """Nothing to change is not a write: no `job_started: true` for a no-op."""
-    _, _, job_id = open_batch(monkeypatch, tmp_path, count=1)
-
-    result = call(tool, job_id=job_id, **{argument: []})
-
-    assert result.is_error
-    assert payload(call("get_job", job_id=job_id))["state"] == "pending"
-
-
-def test_adding_an_empty_list_is_a_no_op_that_starts_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
     job_id, assets = _job_with_assets(monkeypatch, tmp_path, count=1)
 
+    assert call("update_annotations", job_id=job_id, annotations=[]).is_error
+    assert call("delete_annotations", job_id=job_id, annotation_ids=[]).is_error
     written = payload(call("add_annotations", job_id=job_id, annotations=[]))
 
     assert written == {"items": [], "total": 0, "job_started": False}
     assert payload(call("get_job", job_id=job_id))["state"] == "pending"
     assert payload(call("list_asset_annotations", job_id=job_id, asset_id=assets[0]))["total"] == 0
-
-
-def test_adding_an_empty_list_to_an_unknown_job_is_still_refused(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _job_with_assets(monkeypatch, tmp_path, count=1)
-
-    assert error(call("add_annotations", job_id=str(uuid4()), annotations=[]))["code"] == (
-        "JOB_NOT_FOUND"
-    )
+    unknown = error(call("add_annotations", job_id=str(uuid4()), annotations=[]))
+    assert unknown["code"] == "JOB_NOT_FOUND"

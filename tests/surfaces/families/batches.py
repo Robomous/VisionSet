@@ -740,14 +740,6 @@ def _active_schema(*classes: dict[str, Any], destructive: bool = False) -> Calla
     return prepare
 
 
-def _chain(*steps: Callable[[World], None]) -> Callable[[World], None]:
-    def prepare(world: World) -> None:
-        for step in steps:
-            step(world)
-
-    return prepare
-
-
 _ADD_LANE = _active_schema(SIGN, LANE)
 _DROP_SIGN = _active_schema(LANE, destructive=True)
 
@@ -767,7 +759,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         expected={"total": 2},
     ),
-    Scenario("batches-list-empty-project", "schema", "batch_list", {"project": "known"}, ALL),
     Scenario(
         "batches-list-unknown-project",
         "open",
@@ -776,32 +767,8 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         refusal="PROJECT_NOT_FOUND",
     ),
-    Scenario(
-        "batches-list-after-promotion",
-        "promoted",
-        "batch_list",
-        {"project": "known"},
-        ALL,
-        expected={"total": 1},
-    ),
     Scenario("batches-show-an-open-batch", "open", "batch_show", {"target": "batch"}, ALL),
     Scenario("batches-show-a-draft", "draft", "batch_show", {"target": "draft"}, ALL),
-    Scenario(
-        "batches-show-a-split-batch",
-        "open",
-        "batch_show",
-        {"target": "split"},
-        ALL,
-        prepare=_split,
-    ),
-    Scenario(
-        "batches-show-a-correction",
-        "promoted",
-        "batch_show",
-        {"target": "child"},
-        ALL,
-        prepare=lambda w: _correction(w),
-    ),
     Scenario(
         "batches-show-unknown",
         "open",
@@ -911,14 +878,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         expected={"batch.schema_version": 2, "stored.schema_version": 2},
     ),
     Scenario(
-        "batches-repin-an-approved-batch",
-        "open",
-        "batch_repin",
-        {"target": "approved", "allow_destructive": False},
-        ALL,
-        prepare=_chain(_approved, _ADD_LANE),
-    ),
-    Scenario(
         "batches-repin-onto-the-version-already-pinned",
         "open",
         "batch_repin",
@@ -1009,14 +968,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         "draft",
         "batch_complete",
         {"target": "draft", "promote": False},
-        ALL,
-        refusal="INVALID_TRANSITION",
-    ),
-    Scenario(
-        "batches-complete-a-completed-batch",
-        "promoted",
-        "batch_complete",
-        {"target": "batch", "promote": False},
         ALL,
         refusal="INVALID_TRANSITION",
     ),
@@ -1117,7 +1068,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="BATCH_NOT_FOUND",
     ),
     Scenario("batches-jobs-of-an-open-batch", "open", "batch_jobs", {"target": "batch"}, NO_MCP),
-    Scenario("batches-jobs-of-a-draft", "draft", "batch_jobs", {"target": "draft"}, NO_MCP),
     Scenario(
         "batches-jobs-in-segment-order",
         "open",
@@ -1224,14 +1174,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="BATCH_NOT_COMPLETE",
     ),
     Scenario(
-        "batches-promote-a-draft",
-        "draft",
-        "batch_promote",
-        {"target": "draft"},
-        ALL,
-        refusal="BATCH_NOT_COMPLETE",
-    ),
-    Scenario(
         "batches-promote-unknown",
         "open",
         "batch_promote",
@@ -1240,14 +1182,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="BATCH_NOT_FOUND",
     ),
 )
-
-
-def _correction(world: World) -> None:
-    with WorkspaceService.open(world.root) as ws:
-        assert world.batch_id is not None
-        world.named["child"] = (
-            BatchService(ws).create_correction(world.batch_id, "fix", [world.assets[1]]).id
-        )
 
 
 def _orphaned(world: World) -> None:

@@ -81,111 +81,90 @@ def scans(client: TestClient, runner: InlineDispatcher) -> dict[str, Any]:
     }
 
 
-def test_uploading_scans_registers_a_point_cloud_source(client: TestClient) -> None:
+def test_uploading_scans_registers_one_point_cloud_source_whose_frame_can_still_move(
+    client: TestClient,
+) -> None:
     project_id = project_with_schema(client, classes=[CAR_3D])
 
-    response = upload_scans(client, project_id, frame="camera_rdf", name="drive 1")
+    response = upload_scans(client, project_id, frame="lidar_flu", name="drive 1")
 
     assert response.status_code == 201, response.text
     body = response.json()
     assert (body["kind"], body["frame"], body["name"]) == (
         "point_cloud_directory",
-        "camera_rdf",
+        "lidar_flu",
         "drive 1",
     )
+    assert client.get(f"/sources/{body['id']}").json() == body
+
+    again = upload_scans(client, project_id, frame="lidar_flu", name="drive 1")
+    assert (again.status_code, again.json()) == (201, body)
+    # Another frame replaces the declaration while nothing depends on it.
+    moved = upload_scans(client, project_id, frame="camera_rdf")
+    assert moved.status_code == 201, moved.text
+    assert (moved.json()["id"], moved.json()["frame"]) == (body["id"], "camera_rdf")
     listed = client.get(f"/projects/{project_id}/sources").json()["items"]
     assert [one["id"] for one in listed] == [body["id"]]
 
 
-def test_the_same_scans_uploaded_twice_are_one_source(client: TestClient) -> None:
-    project_id = project_with_schema(client, classes=[CAR_3D])
-
-    first = upload_scans(client, project_id, frame="lidar_flu")
-    second = upload_scans(client, project_id, frame="lidar_flu")
-
-    assert second.status_code == 201, second.text
-    assert second.json() == first.json()
-    assert client.get(f"/projects/{project_id}/sources").json()["total"] == 1
-
-
-def test_another_frame_replaces_the_declaration_while_nothing_depends_on_it(
+def test_an_upload_that_cannot_be_registered_is_refused_and_stores_nothing(
     client: TestClient,
 ) -> None:
     project_id = project_with_schema(client, classes=[CAR_3D])
-    first = upload_scans(client, project_id, frame="lidar_flu").json()
 
-    moved = upload_scans(client, project_id, frame="camera_rdf")
-
-    assert moved.status_code == 201, moved.text
-    assert (moved.json()["id"], moved.json()["frame"]) == (first["id"], "camera_rdf")
-
-
-@pytest.mark.parametrize("form", [{}, {"frame": "radar"}, {"frame": "LIDAR_FLU"}])
-def test_a_missing_or_unknown_frame_is_422(client: TestClient, form: dict[str, str]) -> None:
-    project_id = project_with_schema(client, classes=[CAR_3D])
-
-    response = upload_scans(client, project_id, **form)
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
+    for form, code in (
+        ({}, "VALIDATION_ERROR"),
+        ({"frame": "radar"}, "VALIDATION_ERROR"),
+        ({"frame": "LIDAR_FLU"}, "VALIDATION_ERROR"),
+        ({"frame": "lidar_flu", "name": "   "}, "INVALID_NAME"),
+    ):
+        response = upload_scans(client, project_id, **form)
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == code
+    unknown = upload_scans(client, str(UUID(int=0)), frame="lidar_flu")
+    assert unknown.status_code == 404, unknown.text
+    assert unknown.json()["code"] == "PROJECT_NOT_FOUND"
     assert client.get(f"/projects/{project_id}/sources").json()["total"] == 0
 
 
-def test_a_blank_name_is_422_invalid_name(client: TestClient) -> None:
-    project_id = project_with_schema(client, classes=[CAR_3D])
-
-    response = upload_scans(client, project_id, frame="lidar_flu", name="   ")
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "INVALID_NAME"
-
-
-def test_an_unknown_project_is_404(client: TestClient) -> None:
-    response = upload_scans(client, str(UUID(int=0)), frame="lidar_flu")
-
-    assert response.status_code == 404, response.text
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-
-
-def test_a_scan_asset_publishes_its_modality_and_metadata(
+def test_a_scan_publishes_its_modality_and_is_served_as_ingested(
     client: TestClient, scans: dict[str, Any]
 ) -> None:
-    asset = client.get(f"/projects/{scans['project']}/assets/{scans['assets'][0]}").json()
-
-    assert asset["modality"] == "point_cloud"
-    assert (asset["width"], asset["height"], asset["format"]) == (None, None, None)
-    metadata = asset["point_cloud"]
-    assert metadata["format"] in {"pcd", "ply"}
-    assert metadata["point_count"] == 3
-    assert set(metadata["bounds"]) == {"minimum", "maximum"}
-    assert metadata["fields"][:3] == ["x", "y", "z"]
-
-
-def test_the_source_publishes_its_frame(client: TestClient, scans: dict[str, Any]) -> None:
     source = client.get(f"/sources/{scans['source']}").json()
     assert (source["kind"], source["frame"]) == ("point_cloud_directory", "lidar_flu")
-
-
-def test_the_content_route_serves_the_scan_as_ingested(
-    client: TestClient, scans: dict[str, Any]
-) -> None:
-    project = scans["project"]
+    formats = set()
     for asset_id in scans["assets"]:
-        asset = client.get(f"/projects/{project}/assets/{asset_id}").json()
-        response = client.get(f"/projects/{project}/assets/{asset_id}/content")
-        assert response.status_code == 200
-        assert response.headers["content-type"] == "application/octet-stream"
-        if asset["point_cloud"]["format"] == "pcd":
-            assert response.content == pcd_ascii()
+        url = f"/projects/{scans['project']}/assets/{asset_id}"
+        asset = client.get(url).json()
+        assert asset["modality"] == "point_cloud"
+        assert (asset["width"], asset["height"], asset["format"]) == (None, None, None)
+        metadata = asset["point_cloud"]
+        formats.add(metadata["format"])
+        assert metadata["point_count"] == 3
+        assert set(metadata["bounds"]) == {"minimum", "maximum"}
+        assert metadata["fields"][:3] == ["x", "y", "z"]
 
+        content = client.get(f"{url}/content")
+        assert content.status_code == 200
+        assert content.headers["content-type"] == "application/octet-stream"
+        if metadata["format"] == "pcd":
+            assert content.content == pcd_ascii()
 
-def test_the_thumbnail_route_serves_a_top_down_jpeg(
-    client: TestClient, scans: dict[str, Any]
-) -> None:
-    response = client.get(f"/projects/{scans['project']}/assets/{scans['assets'][0]}/thumbnail")
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "image/jpeg"
-    assert Image.open(io.BytesIO(response.content)).format == "JPEG"
+        thumbnail = client.get(f"{url}/thumbnail")
+        assert thumbnail.status_code == 200
+        assert thumbnail.headers["content-type"] == "image/jpeg"
+        assert Image.open(io.BytesIO(thumbnail.content)).format == "JPEG"
+    assert formats == {"pcd", "ply"}
+
+    for response in (
+        client.put(
+            f"/projects/{scans['project']}/assets/{scans['assets'][0]}/calibration",
+            json=calibration_document(),
+        ),
+        client.put(f"/sources/{scans['source']}/calibration", json=calibration_document()),
+    ):
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "CALIBRATION_NOT_APPLICABLE"
 
 
 def test_a_scan_thumbnail_is_revalidated_and_follows_a_frame_change(
@@ -215,18 +194,6 @@ def test_a_scan_thumbnail_is_revalidated_and_follows_a_frame_change(
     image = asset_ids(client, images)[0]
     still = client.get(f"/projects/{project}/assets/{image}/thumbnail")
     assert still.headers["cache-control"] == "public, max-age=31536000, immutable"
-
-
-def test_a_camera_calibration_for_a_scan_is_409(client: TestClient, scans: dict[str, Any]) -> None:
-    asset = client.put(
-        f"/projects/{scans['project']}/assets/{scans['assets'][0]}/calibration",
-        json=calibration_document(),
-    )
-    source = client.put(f"/sources/{scans['source']}/calibration", json=calibration_document())
-
-    for response in (asset, source):
-        assert response.status_code == 409, response.text
-        assert response.json()["code"] == "CALIBRATION_NOT_APPLICABLE"
 
 
 def _open(client: TestClient, batch_id: str) -> str:
@@ -463,9 +430,10 @@ def test_the_points_route_answers_304_to_its_own_etag(
     assert other.status_code == 200 and other.headers["etag"] != etag
 
 
-@pytest.mark.parametrize(
-    ("max_points", "status"),
-    [
+def test_max_points_outside_its_range_is_422_never_clamped(
+    client: TestClient, scans: dict[str, Any]
+) -> None:
+    for max_points, status in (
         (999, 422),
         (1_000, 200),
         (2_000_000, 200),
@@ -473,41 +441,28 @@ def test_the_points_route_answers_304_to_its_own_etag(
         (-1, 422),
         (10**30, 422),
         ("many", 422),
-    ],
-)
-def test_max_points_outside_its_range_is_422_never_clamped(
-    client: TestClient, scans: dict[str, Any], max_points: object, status: int
-) -> None:
-    response = _points(client, scans["project"], scans["assets"][0], max_points=max_points)
-    assert response.status_code == status, response.text
-    if status == 422:
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-def test_an_image_asset_has_no_points(
-    client: TestClient, runner: InlineDispatcher, tmp_path: Path, scans: dict[str, Any]
-) -> None:
-    batch = batch_from_ingest(client, runner, tmp_path / "images", scans["project"], images=1)
-    image = asset_ids(client, batch)[0]
-
-    response = _points(client, scans["project"], image)
-
-    assert response.status_code == 404, response.text
-    assert response.json()["code"] == "ASSET_NOT_FOUND"
+    ):
+        response = _points(client, scans["project"], scans["assets"][0], max_points=max_points)
+        assert response.status_code == status, response.text
+        if status == 422:
+            assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_the_points_route_is_scoped_and_guarded_like_content(
-    client: TestClient, scans: dict[str, Any]
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, scans: dict[str, Any]
 ) -> None:
     other = client.post("/projects", json={"name": "elsewhere"}).json()["id"]
     asset = scans["assets"][0]
+    batch = batch_from_ingest(client, runner, tmp_path / "images", scans["project"], images=1)
 
+    image = _points(client, scans["project"], asset_ids(client, batch)[0])
     foreign = _points(client, other, asset)
     unknown = _points(client, str(UUID(int=0)), asset)
     anonymous = client.get(
         f"/projects/{scans['project']}/assets/{asset}/points", headers={"Authorization": ""}
     )
 
+    assert (image.status_code, image.json()["code"]) == (404, "ASSET_NOT_FOUND")
     assert (foreign.status_code, foreign.json()["code"]) == (404, "ASSET_NOT_FOUND")
     assert (unknown.status_code, unknown.json()["code"]) == (404, "PROJECT_NOT_FOUND")
     assert anonymous.status_code == 401

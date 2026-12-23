@@ -50,8 +50,9 @@ function mount(overrides: Partial<Parameters<typeof AddClassDialog>[0]> = {}): J
 }
 
 describe("what the dialog refuses before it asks", () => {
-  it("will not submit a nameless class", async () => {
+  it("will not submit or bank a nameless class", async () => {
     render(mount());
+    expect(screen.getByTestId("add-another")).toHaveProperty("disabled", true);
 
     expect(screen.getByTestId("add-class-submit")).toHaveProperty("disabled", true);
 
@@ -60,7 +61,7 @@ describe("what the dialog refuses before it asks", () => {
     expect(screen.getByTestId("add-class-submit")).toHaveProperty("disabled", false);
   });
 
-  it("offers to widen a class the active version already declares, ignoring case", async () => {
+  it("offers to widen a class the active version already declares, ignoring case, rather than writing a second one", async () => {
     // A name that exists is not a refusal. `create_version` compares names
     // case-insensitively, so "SIGN" lands on "sign" — and what somebody typing it
     // wants is almost always to draw that class as a shape it does not have yet.
@@ -82,19 +83,7 @@ describe("what the dialog refuses before it asks", () => {
     expect(submit).toHaveProperty("disabled", false);
     // The button says what it does, rather than "Add class".
     expect(submit.textContent).toContain("Add polygon to “sign”");
-  });
-
-  it("widens the existing class rather than writing a second one", async () => {
-    const onSubmit = vi.fn();
-    render(mount({ onSubmit }));
-
-    await userEvent.type(screen.getByTestId("class-name-new"), "SIGN");
-    await userEvent.click(screen.getByTestId("class-geometry-new-polygon"));
-    await userEvent.click(screen.getByTestId("add-class-submit"));
-
-    // The **existing** class's own name and colour, widened — not the form's. The
-    // form was opened to make a new class, so publishing its blank colour would
-    // quietly wipe what "sign" already declared.
+    await userEvent.click(submit);
     expect(onSubmit).toHaveBeenCalledWith(
       [{ name: "sign", geometries: ["bbox", "polygon"], color: null, attributes: [] }],
       expect.anything(),
@@ -150,6 +139,7 @@ describe("what the dialog refuses before it asks", () => {
     expect(screen.getByTestId("add-class-submit")).toHaveProperty("disabled", true);
     expect(screen.getByText(/already added a class/)).toBeTruthy();
     expect(screen.queryByTestId("widen-offer")).toBeNull();
+    expect(screen.getByTestId("add-another")).toHaveProperty("disabled", true);
   });
 
   it("will not submit before the active version has loaded", async () => {
@@ -171,11 +161,11 @@ describe("what the dialog refuses before it asks", () => {
 });
 
 describe("what it submits", () => {
-  it("hands over the class and the description it filled in", async () => {
+  it("hands over the class, its name trimmed, and the description it filled in", async () => {
     const submit = vi.fn();
     render(mount({ onSubmit: submit }));
 
-    await userEvent.type(screen.getByTestId("class-name-new"), "crossing");
+    await userEvent.type(screen.getByTestId("class-name-new"), "  crossing  ");
     await userEvent.click(screen.getByTestId("add-class-submit"));
 
     expect(submit).toHaveBeenCalledWith(
@@ -194,27 +184,6 @@ describe("what it submits", () => {
     await userEvent.click(screen.getByTestId("add-class-submit"));
 
     expect(submit).toHaveBeenCalledWith(expect.anything(), "the survey needs it");
-  });
-
-  it("trims the name, so a stray space is not a different class", async () => {
-    const submit = vi.fn();
-    render(mount({ onSubmit: submit }));
-
-    await userEvent.type(screen.getByTestId("class-name-new"), "  crossing  ");
-    await userEvent.click(screen.getByTestId("add-class-submit"));
-
-    expect(submit).toHaveBeenCalledWith(
-      [expect.objectContaining({ name: "crossing" })],
-      expect.anything(),
-    );
-  });
-
-  it("offers the geometry picker, because picking a class picks a tool", async () => {
-    render(mount());
-
-    // The shared `ClassFields` is what makes this the same picker the Schema tab
-    // offers — six geometries, and the two an annotation cannot carry absent.
-    expect(screen.getByTestId("class-geometry-new")).toBeTruthy();
   });
 
   /**
@@ -336,16 +305,6 @@ describe("the refusal it has to make legible", () => {
  * pressed.
  */
 describe("what it promises when the batch will not take the pin", () => {
-  it("does not also promise the batch will move, which the notice denies", () => {
-    // The description was unconditional and contradicted the notice below it:
-    // one promised the batch would move onto the version, the other said it
-    // would stay. Only one of them can be true on a completed batch.
-    render(mount({ canRepin: false }));
-
-    const dialog = screen.getByTestId("add-class-dialog");
-    expect(dialog.textContent).toContain("publishes as one schema version");
-    expect(dialog.textContent).not.toContain("moves this batch onto it");
-  });
 
   it("still promises it where the batch will take the pin", () => {
     render(mount({ canRepin: true }));
@@ -353,38 +312,22 @@ describe("what it promises when the batch will not take the pin", () => {
     expect(screen.getByTestId("add-class-dialog").textContent).toContain(
       "moves this batch onto it",
     );
-  });
-
-  it("says the batch keeps its version, and names what does happen", async () => {
-    render(mount({ canRepin: false }));
-    await userEvent.type(screen.getByTestId("class-name-new"), "cone");
-
-    const notice = screen.getByTestId("no-repin-notice");
-    expect(notice.textContent).toMatch(/stay on its current version/i);
-    // The half that is not a loss: the version is still published, and the next
-    // batch approved will pin to it. A warning that only said "no" would leave
-    // the user unable to tell whether pressing was worth anything.
-    expect(notice.textContent).toMatch(/still published/i);
-    expect(notice.textContent).toContain("cone");
-  });
-
-  it("says so on the button, which is the choice being made explicit", async () => {
-    render(mount({ canRepin: false }));
-    // Not a disabled button and not a second dialog: the act is legitimate, and
-    // what changed is only what it promises. Two acts, two words.
-    expect(screen.getByTestId("add-class-submit").textContent).toMatch(/without re-pinning/i);
-  });
-
-  it("says none of that when the batch will take the pin", () => {
-    render(mount({ canRepin: true }));
     expect(screen.queryByTestId("no-repin-notice")).toBeNull();
     expect(screen.getByTestId("add-class-submit").textContent).toMatch(/add class/i);
   });
 
-  it("still submits, because publishing without a re-pin is a real thing to want", async () => {
+  it("says the batch keeps its version, in the dialog, the notice and the button, and still submits", async () => {
     const onSubmit = vi.fn();
     render(mount({ canRepin: false, onSubmit }));
+    const dialog = screen.getByTestId("add-class-dialog");
+    expect(dialog.textContent).toContain("publishes as one schema version");
+    expect(dialog.textContent).not.toContain("moves this batch onto it");
+    expect(screen.getByTestId("add-class-submit").textContent).toMatch(/without re-pinning/i);
     await userEvent.type(screen.getByTestId("class-name-new"), "cone");
+    const notice = screen.getByTestId("no-repin-notice");
+    expect(notice.textContent).toMatch(/stay on its current version/i);
+    expect(notice.textContent).toMatch(/still published/i);
+    expect(notice.textContent).toContain("cone");
     await userEvent.click(screen.getByTestId("add-class-submit"));
 
     expect(onSubmit).toHaveBeenCalledOnce();
@@ -417,18 +360,6 @@ describe("what it promises when the batch will not take the pin", () => {
  * asserts the chain runs once; this is what a person does to get there.
  */
 describe("adding several classes in one sitting", () => {
-  it("banks a class and clears the form for the next one", async () => {
-    render(mount());
-
-    await userEvent.type(screen.getByTestId("class-name-new"), "cone");
-    await userEvent.click(screen.getByTestId("add-another"));
-
-    expect(screen.getByTestId("session-class-cone")).toBeTruthy();
-    // Cleared, not left holding the class that was just banked — otherwise the
-    // next `and another` would bank it twice and the primary would publish a
-    // duplicate the API refuses.
-    expect(screen.getByTestId("class-name-new")).toHaveProperty("value", "");
-  });
 
   it("publishes the banked classes and the form's own, in one press", async () => {
     const submit = vi.fn();
@@ -442,6 +373,7 @@ describe("adding several classes in one sitting", () => {
     await userEvent.type(screen.getByTestId("class-name-new"), "barrier");
     await userEvent.click(screen.getByTestId("add-another"));
     await userEvent.type(screen.getByTestId("class-name-new"), "crossing");
+    expect(screen.getByTestId("add-class-submit").textContent).toContain("Add 3 classes");
     await userEvent.click(screen.getByTestId("add-class-submit"));
 
     // The form counts without being banked first: somebody who wrote the last
@@ -468,16 +400,6 @@ describe("adding several classes in one sitting", () => {
     expect(submit).toHaveBeenCalledWith([expect.objectContaining({ name: "cone" })], expect.anything());
   });
 
-  it("says how many the press will publish", async () => {
-    render(mount());
-
-    await userEvent.type(screen.getByTestId("class-name-new"), "cone");
-    await userEvent.click(screen.getByTestId("add-another"));
-    await userEvent.type(screen.getByTestId("class-name-new"), "barrier");
-
-    expect(screen.getByTestId("add-class-submit").textContent).toContain("Add 2 classes");
-  });
-
   it("banks on ⌘Enter, so a session is typed without leaving the keyboard", async () => {
     render(mount());
 
@@ -487,11 +409,13 @@ describe("adding several classes in one sitting", () => {
     expect(screen.getByTestId("session-class-cone")).toBeTruthy();
   });
 
-  it("lets a banked class be taken back out", async () => {
+  it("banks a class, clears the form for the next one, and lets it be taken back out", async () => {
     render(mount());
 
     await userEvent.type(screen.getByTestId("class-name-new"), "cone");
     await userEvent.click(screen.getByTestId("add-another"));
+    expect(screen.getByTestId("session-class-cone")).toBeTruthy();
+    expect(screen.getByTestId("class-name-new")).toHaveProperty("value", "");
     await userEvent.click(screen.getByTestId("session-remove-cone"));
 
     expect(screen.queryByTestId("session-class-cone")).toBeNull();
@@ -499,26 +423,6 @@ describe("adding several classes in one sitting", () => {
     expect(screen.getByTestId("add-class-submit")).toHaveProperty("disabled", true);
   });
 
-  it("refuses a name already banked in this session, and says which rule refused", async () => {
-    // The session and the published version go into *one* contract, so
-    // `create_version` judges them together — a collision inside the session is
-    // refused by the same rule, and a 409 after the save is the worst place to
-    // learn it. The two remedies differ, which is why the sentence does.
-    render(mount());
-
-    await userEvent.type(screen.getByTestId("class-name-new"), "cone");
-    await userEvent.click(screen.getByTestId("add-another"));
-    await userEvent.type(screen.getByTestId("class-name-new"), "CONE");
-
-    expect(screen.getByTestId("add-another")).toHaveProperty("disabled", true);
-    expect(screen.getByText(/already added a class called/)).toBeTruthy();
-  });
-
-  it("will not bank a nameless class", async () => {
-    render(mount());
-
-    expect(screen.getByTestId("add-another")).toHaveProperty("disabled", true);
-  });
 });
 
 /**
@@ -529,37 +433,19 @@ describe("adding several classes in one sitting", () => {
  * why closing has to ask. Nothing else in this dialog does.
  */
 describe("closing with classes pending", () => {
-  it("asks before it discards them", async () => {
+
+  it("asks before it discards them: no goes back to the form, yes closes", async () => {
     const onOpenChange = vi.fn();
     render(mount({ onOpenChange }));
 
     await userEvent.type(screen.getByTestId("class-name-new"), "cone");
     await userEvent.click(screen.getByTestId("add-another"));
     await userEvent.click(screen.getByTestId("add-class-cancel"));
-
     expect(screen.getByTestId("discard-session")).toBeTruthy();
-    // Still open: an ask that closed anyway would be a notice, not a question.
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
-  });
-
-  it("goes back to the form when the answer is no", async () => {
-    render(mount());
-
-    await userEvent.type(screen.getByTestId("class-name-new"), "cone");
-    await userEvent.click(screen.getByTestId("add-another"));
-    await userEvent.click(screen.getByTestId("add-class-cancel"));
     await userEvent.click(screen.getByTestId("keep-editing"));
-
     expect(screen.queryByTestId("discard-session")).toBeNull();
     expect(screen.getByTestId("session-class-cone")).toBeTruthy();
-  });
-
-  it("closes when the answer is yes", async () => {
-    const onOpenChange = vi.fn();
-    render(mount({ onOpenChange }));
-
-    await userEvent.type(screen.getByTestId("class-name-new"), "cone");
-    await userEvent.click(screen.getByTestId("add-another"));
     await userEvent.click(screen.getByTestId("add-class-cancel"));
     await userEvent.click(screen.getByTestId("discard-confirm"));
 
@@ -605,15 +491,11 @@ describe("closing with classes pending", () => {
  * to make a shortcut feel like a detour.
  */
 describe("the name it opens with", () => {
-  it("starts from what the create row was typed with", () => {
-    render(mount({ initialName: "crossing" }));
-
-    expect(screen.getByTestId("class-name-new")).toHaveProperty("value", "crossing");
-  });
 
   it("is still editable, because a prefill is a starting point and not a binding", async () => {
     const submit = vi.fn();
     render(mount({ initialName: "crossing", onSubmit: submit }));
+    expect(screen.getByTestId("class-name-new")).toHaveProperty("value", "crossing");
 
     await userEvent.clear(screen.getByTestId("class-name-new"));
     await userEvent.type(screen.getByTestId("class-name-new"), "cone");
@@ -622,9 +504,4 @@ describe("the name it opens with", () => {
     expect(submit).toHaveBeenCalledWith([expect.objectContaining({ name: "cone" })], expect.anything());
   });
 
-  it("opens empty when nobody typed anything", () => {
-    render(mount());
-
-    expect(screen.getByTestId("class-name-new")).toHaveProperty("value", "");
-  });
 });

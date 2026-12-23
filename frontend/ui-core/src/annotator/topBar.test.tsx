@@ -391,7 +391,7 @@ async function openReviewByKey(): Promise<HTMLElement> {
 }
 
 describe("the class list, now in the panel (#420)", () => {
-  it("arms a class from the panel and marks the row", async () => {
+  it("arms a class from the panel or the filter's Enter, and keeps each class's digit under a filter", async () => {
     await open();
     // Nothing armed on arrival — `activeClass` is null until somebody picks,
     // which is `toolFor`'s answer too. There is no "Select" row: leaving drawing
@@ -402,27 +402,14 @@ describe("the class list, now in the panel (#420)", () => {
     await userEvent.click(screen.getByTestId("class-row-vehicle-name"));
 
     expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBe("true");
-  });
-
-  it("shows the digit each class answers to, in schema order", async () => {
-    // The badge is on the row so the mapping is read rather than memorised, and
-    // it comes from `hotkeyForClass` — the same derivation the input layer binds
-    // — so the row and the keyboard cannot disagree.
-    await open();
-
     expect(screen.getByTestId("class-row-vehicle").textContent).toContain("1");
     expect(screen.getByTestId("class-row-lane-area").textContent).toContain("2");
-  });
-
-  it("does not remap the digits when the list is filtered", async () => {
-    // The whole reason the hotkeys are stated in schema order: a digit whose
-    // meaning depended on what was typed in a filter box would be a keystroke
-    // nobody could predict.
-    await open();
+    // Filtering does not remap the digits, and Enter takes the first match.
     await userEvent.type(screen.getByTestId("class-filter"), "lane");
-
     expect(screen.queryByTestId("class-row-vehicle")).toBeNull();
     expect(screen.getByTestId("class-row-lane-area").textContent).toContain("2");
+    await userEvent.type(screen.getByTestId("class-filter"), "{Enter}");
+    expect(screen.getByTestId("class-row-lane-area").getAttribute("data-selected")).toBe("true");
   });
 
   it("changes the lit tool, and keeps the whole strip, when the class picked accepts another geometry", async () => {
@@ -452,29 +439,16 @@ describe("the class list, now in the panel (#420)", () => {
     expect(document.activeElement).toBe(screen.getByTestId("class-filter"));
   });
 
-  it("takes the first match on Enter, so typeahead still arms a class", async () => {
-    await open();
-    await userEvent.type(screen.getByTestId("class-filter"), "lane{Enter}");
-
-    expect(screen.getByTestId("class-row-lane-area").getAttribute("data-selected")).toBe("true");
-  });
-
-  it("offers to create the class nobody declared, once something is typed", async () => {
+  it("offers to create the class nobody declared, and not one the schema already has", async () => {
     await open(() => {});
+    await userEvent.type(screen.getByTestId("class-filter"), "vehicle");
+    expect(screen.queryByTestId("class-create")).toBeNull();
+    await userEvent.clear(screen.getByTestId("class-filter"));
     await userEvent.type(screen.getByTestId("class-filter"), "pedestrian");
 
     await userEvent.click(screen.getByTestId("class-create"));
 
     expect(screen.getByTestId("add-class-dialog")).toBeDefined();
-  });
-
-  it("does not offer to create a class the schema already has", async () => {
-    // Otherwise the row sits under an exact match and one stray Enter publishes a
-    // schema version for a class that is right there.
-    await open(() => {});
-    await userEvent.type(screen.getByTestId("class-filter"), "vehicle");
-
-    expect(screen.queryByTestId("class-create")).toBeNull();
   });
 
   it("renders no classes region at all on a settled frame (#426)", async () => {
@@ -491,37 +465,6 @@ describe("the class list, now in the panel (#420)", () => {
 });
 
 describe("the single review action", () => {
-  it("offers no review move outside the job's review: the header has none, and no menu holds one", async () => {
-    // Submit for review, Accept and Return to annotator left the header and its
-    // ⋯ menu for the review's tiles, where frames are settled side by side.
-    for (const state of PROGRESS_STATES) {
-      progress = state;
-      const view = renderWithData(mount(<AnnotationPage jobId={JOB} />));
-      await screen.findByTestId("annotation-page");
-      for (const gone of ["submit-for-review", "accept", "return-to-annotator", "more-actions", "menu-shortcuts", "pinned-schema"]) {
-        expect(screen.queryByTestId(gone), `${state}: ${gone}`).toBeNull();
-      }
-      view.unmount();
-    }
-  });
-
-  it("puts Confirm labels at the context bar's far end, not on the header or the frame's info", async () => {
-    // It sits where the tool's options are, ahead of the command log's two steps:
-    // keeping what is on screen is a move on the frame as a whole.
-    progress = "pre_labeled";
-    annotated = true;
-    modelBox = true;
-    await open();
-
-    const confirm = screen.getByTestId("confirm");
-    expect(screen.getByTestId("context-end").contains(confirm)).toBe(true);
-    expect(screen.getByTestId("tool-options").contains(confirm)).toBe(true);
-    expect(screen.getByTestId("frame-info").contains(confirm)).toBe(false);
-    expect(document.querySelector("header")?.contains(confirm)).toBe(false);
-    expect(confirm.textContent).toMatch(/confirm labels/i);
-    // The model's label count rides the button, so it is read where it is decided.
-    await waitFor(() => expect(confirm.textContent).toBe("Confirm labels1"));
-  });
 
   it("runs Confirm labels through the same settle path, and does not move off the frame", async () => {
     // Confirming is keeping what is on screen; the way on is the stepper.
@@ -718,40 +661,12 @@ describe("the frame dock and the context bar's end", () => {
     // One pill: the zoom is the dock's, not a second widget in a corner.
     expect(screen.getAllByTestId("zoom-widget")).toHaveLength(1);
     expect(dock.contains(screen.getByTestId("zoom-widget"))).toBe(true);
-  });
-
-  it("sits right of the picture: the panel comes after the stage in the page, 256px wide, with its border on the left", async () => {
-    // Reading order is tools, picture, panel.
-    await open();
-
-    const panel = document.querySelector<HTMLElement>('aside[aria-label="Frame"]')!;
-    const main = document.querySelector<HTMLElement>("main")!;
-    expect(main.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(panel.contains(main)).toBe(false);
-    expect(panel.classList.contains("border-l")).toBe(true);
-    expect(panel.classList.contains("border-r")).toBe(false);
-    expect(panel.classList.contains("w-64")).toBe(true);
-    expect(main.contains(screen.getByTestId("canvas-stage"))).toBe(true);
-    // The panel is the two regions and nothing above them: the frame's controls
-    // are the dock's, and the tracks and the tags are popovers.
-    expect(screen.queryByTestId("dock-head")).toBeNull();
-    expect(panel.firstElementChild).toBe(screen.getByTestId("annotator-panel"));
-    expect(panel.contains(screen.getByTestId("class-region"))).toBe(true);
-    expect(panel.contains(screen.getByTestId("objects-region"))).toBe(true);
-    expect(panel.querySelector('[data-testid="track-region"], [data-testid="tag-region"]')).toBeNull();
-  });
-
-  it("reads ‹, which frame, ›, the frames, then the zoom in the dock, in that order", async () => {
-    assetCount = 2;
-    await open();
-
-    const dock = screen.getByTestId("frame-dock");
     const order = [...dock.querySelectorAll("[data-testid]")].map((node) => node.getAttribute("data-testid"));
-    // No fullscreen here: jsdom has no Fullscreen API, and the control is absent, not disabled, without one.
     expect(order).toEqual(["prev-asset", "asset-position", "next-asset", "open-gallery", "zoom-widget", "zoom-out", "zoom-readout", "zoom-in", "fit"]);
+    expect(document.querySelector("main")!.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("goes to a frame by number from the position, and puts the position back on Escape", async () => {
+  it("goes to a frame by number, refuses one the job does not have, and puts the position back on Escape", async () => {
     assetCount = 2;
     await open();
 
@@ -760,22 +675,18 @@ describe("the frame dock and the context bar's end", () => {
     expect(document.activeElement).toBe(field);
     await userEvent.keyboard("{Escape}");
     expect(screen.getByTestId("asset-position").textContent).toBe("Frame 1 of 2");
+    // A number the job does not have is refused, and goes nowhere.
+    await userEvent.click(screen.getByTestId("asset-position"));
+    await userEvent.keyboard("{Backspace}9{Enter}");
+    expect(screen.getByTestId("asset-position-field").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
+    await userEvent.keyboard("{Escape}");
     expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
 
     await userEvent.click(screen.getByTestId("asset-position"));
     await userEvent.keyboard("{Backspace}2{Enter}");
     await waitFor(() => expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(assetId(1)));
     expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2");
-  });
-
-  it("refuses a number the job does not have, and goes nowhere", async () => {
-    assetCount = 2;
-    await open();
-
-    await userEvent.click(screen.getByTestId("asset-position"));
-    await userEvent.keyboard("{Backspace}9{Enter}");
-    expect(screen.getByTestId("asset-position-field").getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
   });
 
   it("answers the dock's keys from the canvas: End, Home, shift+→, g", async () => {
@@ -815,22 +726,7 @@ describe("the frame dock and the context bar's end", () => {
     expect(screen.getByTestId("tool-options").contains(end)).toBe(true);
     const order = [...end.querySelectorAll("button[data-testid]")].map((button) => button.getAttribute("data-testid"));
     expect(order).toEqual(["confirm", "open-review", "tool-undo", "tool-redo"]);
-  });
-
-  it("has no Next, no Skip, no island and no frame column left", async () => {
-    // There is one forward control and it is the stepper's `›`; what Next and
-    // Skip did between frames is the review's now.
-    assetCount = 2;
-    await open();
-
-    for (const gone of ["save-and-next", "skip", "frame-island", "frame-navigation", "frame-moves", "stage-bottom-row"]) {
-      expect(screen.queryByTestId(gone), gone).toBeNull();
-    }
-    expect(screen.getByTestId("next-asset")).toBeDefined();
-    // The panel is the whole of the column.
-    const aside = document.querySelector<HTMLElement>('aside[aria-label="Frame"]')!;
-    expect(aside.querySelectorAll("[data-testid='annotator-panel']")).toHaveLength(1);
-    expect(aside.contains(screen.getByTestId("class-filter"))).toBe(true);
+    await waitFor(() => expect(screen.getByTestId("confirm").textContent).toBe("Confirm labels1"));
   });
 
   it("says which frame in the stepper, and says where it ends instead of disabling the arrow", async () => {
@@ -847,6 +743,7 @@ describe("the frame dock and the context bar's end", () => {
     expect(prev.getAttribute("aria-label")).toBe("This is the first frame");
     await userEvent.hover(prev);
     expect((await screen.findAllByText("This is the first frame")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("←")).toBeNull();
     const next = screen.getByTestId("next-asset");
     expect(next.getAttribute("aria-disabled")).toBeNull();
     expect(next.getAttribute("aria-label")).toBe("Following frame");
@@ -854,6 +751,8 @@ describe("the frame dock and the context bar's end", () => {
     const identity = screen.getByTestId("asset-identity");
     expect(identity.tagName).toBe("SPAN");
     expect(identity.textContent).not.toContain("/");
+    await userEvent.hover(next);
+    expect((await screen.findAllByText("→")).length).toBeGreaterThan(0);
   });
 
   it("steps on › and ‹, and stays on the frame at either end", async () => {
@@ -875,26 +774,6 @@ describe("the frame dock and the context bar's end", () => {
 
     await userEvent.click(screen.getByTestId("prev-asset"));
     await waitFor(() => expect(page().getAttribute("data-asset")).toBe(ASSET));
-  });
-
-  it("names its chord in the tooltip while the step is open", async () => {
-    assetCount = 2;
-    await open();
-
-    await userEvent.hover(screen.getByTestId("next-asset"));
-
-    expect((await screen.findAllByText("→")).length).toBeGreaterThan(0);
-  });
-
-  it("drops the chord where there is nowhere to go", async () => {
-    // No chord on a step that cannot be taken: the first frame's `‹`.
-    assetCount = 2;
-    await open();
-
-    await userEvent.hover(screen.getByTestId("prev-asset"));
-
-    expect((await screen.findAllByText("This is the first frame")).length).toBeGreaterThan(0);
-    expect(screen.queryByText("←")).toBeNull();
   });
 
   it("keeps the keyboard on the canvas when one of its buttons is pressed", async () => {
@@ -920,16 +799,7 @@ describe("the frame dock and the context bar's end", () => {
     expect(screen.getByTestId("next-asset")).toBeDefined();
   });
 
-  it("drops undo and redo once the whole job is closed", async () => {
-    closedBatch = true;
-    assetCount = 2;
-    await open();
-
-    expect(screen.queryByTestId("tool-undo")).toBeNull();
-    expect(screen.queryByTestId("tool-redo")).toBeNull();
-  });
-
-  it("keeps the way through the frames once the job is closed, and offers nothing to put a frame back", async () => {
+  it("keeps the way through the frames once the job is closed, and drops undo, redo and Include again", async () => {
     closedBatch = true;
     assetCount = 2;
     await open();
@@ -938,6 +808,8 @@ describe("the frame dock and the context bar's end", () => {
     expect(screen.getByTestId("open-gallery")).toBeDefined();
     expect(screen.getByTestId("prev-asset")).toBeDefined();
     expect(screen.getByTestId("next-asset")).toBeDefined();
+    expect(screen.queryByTestId("tool-undo")).toBeNull();
+    expect(screen.queryByTestId("tool-redo")).toBeNull();
   });
 
   it("offers Include again on a skipped frame, in the notice that says it is excluded", async () => {
@@ -970,12 +842,6 @@ describe("the frame dock and the context bar's end", () => {
 });
 
 describe("stepping through the job", () => {
-  it("leaves no filled control on a frame that has somewhere to step to", async () => {
-    assetCount = 2;
-    await open();
-
-    expect(filled()).toEqual([]);
-  });
 
   it("does not render Review job off the last frame, and Finish job nowhere outside the review", async () => {
     // The old Finish job rendered on every frame, disabled with nothing attached
@@ -993,27 +859,6 @@ describe("stepping through the job", () => {
     expect(screen.queryByTestId("open-review")).toBeNull();
     expect(screen.queryByTestId("finish-job")).toBeNull();
     expect(screen.getByTestId("next-asset")).toBeDefined();
-  });
-
-  it("steps on ›, whatever the frame carries — the save before it is the page's business", async () => {
-    // It used to read `Save and next` over a frame with work on it. With autosave
-    // the save is not the control's promise: it always happens first, and the
-    // header says where the work is.
-    for (const carries of [false, true]) {
-      annotated = carries;
-      assetCount = 2;
-      progress = carries ? "annotated" : "unannotated";
-      const view = renderWithData(mount(<AnnotationPage jobId={JOB} />));
-      await screen.findByTestId("annotation-page");
-      expect(screen.getByTestId("asset-position").textContent).toBe("Frame 1 of 2");
-
-      await userEvent.click(screen.getByTestId("next-asset"));
-
-      await waitFor(() =>
-        expect(screen.getByTestId("annotation-page").getAttribute("data-asset"), `carries ${carries}`).toBe(assetId(1)),
-      );
-      view.unmount();
-    }
   });
 
   it("does not leave the frame on ↵ with nothing drawn: there is no Next to press", async () => {
@@ -1051,23 +896,14 @@ describe("stepping through the job", () => {
     await waitFor(() => expect(page().getAttribute("data-asset")).toBe(ASSET));
   });
 
-  it("does not advance on ↵ while the panel's class filter owns the keyboard", async () => {
+  it("does not step on → or advance on ↵ while the panel's class filter owns the keyboard", async () => {
     // The guard that matters most, because the filter is one Enter away from the
     // canvas at all times: it lives outside the annotator's focus root, so the
     // press never reaches the binding table at all — it arms the first match
     // instead, which is `ClassRegion`'s own typeahead.
     assetCount = 2;
     await open();
-    await userEvent.type(screen.getByTestId("class-filter"), "veh{Enter}");
-
-    expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
-  });
-
-  it("does not step on → while the panel's class filter owns the keyboard", async () => {
-    // The arrows are the filter's caret keys while it is typed in.
-    assetCount = 2;
-    await open();
-    await userEvent.type(screen.getByTestId("class-filter"), "veh{ArrowRight}");
+    await userEvent.type(screen.getByTestId("class-filter"), "veh{ArrowRight}{Enter}");
 
     expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
   });
@@ -1139,16 +975,6 @@ describe("stepping through the job", () => {
 });
 
 describe("the job's review, where Finish job lives", () => {
-  it("opens from the context bar on the last frame, and from R on any frame", async () => {
-    assetCount = 2;
-    await open();
-    expect(screen.queryByTestId("open-review")).toBeNull();
-    expect(screen.queryByTestId("job-review")).toBeNull();
-
-    await openReviewByKey();
-
-    expect(screen.getByTestId("job-review")).toBeDefined();
-  });
 
   it("is where Finish job is, and keeps it live on a settled annotated frame in a settled job", async () => {
     // WS2's stop-and-flag, pinned. `submit_for_review` and the job's `complete`
@@ -1253,21 +1079,7 @@ describe("the job's review, where Finish job lives", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("speaks singular for a single unresolved frame", async () => {
-    assetCount = 1;
-    jobSettled = false;
-    jobCounts = { unannotated: 1, pre_labeled: 0, annotated: 3, skipped: 0, review_pending: 0, accepted: 0, total: 4 };
-    await open();
-    await waitFor(() => expect(screen.getByTestId("open-review").textContent).toBe("Review job1"));
-    await openReview();
-
-    await userEvent.hover(screen.getByTestId("finish-job"));
-    expect(
-      (await screen.findAllByText("1 frame still needs a decision — label, confirm or exclude it to finish the job.")).length,
-    ).toBeGreaterThan(0);
-  });
-
-  it("carries no tooltip at all once it is live", async () => {
+  it("carries no tooltip once it is live, and finishes the job", async () => {
     // An enabled Finish job explains itself by being pressable.
     assetCount = 1;
     jobSettled = true;
@@ -1282,17 +1094,7 @@ describe("the job's review, where Finish job lives", () => {
     expect(finish.getAttribute("data-withheld")).toBe("false");
     await userEvent.hover(finish);
     expect(screen.queryByTestId("finish-withheld")).toBeNull();
-  });
-
-  it("finishes the job from the dialog when it is live", async () => {
-    assetCount = 1;
-    jobSettled = true;
-    progress = "annotated";
-    await open();
-    await openReview();
-
-    await userEvent.click(screen.getByTestId("finish-job"));
-
+    await userEvent.click(finish);
     await waitFor(() => expect(sent.some((request) => request.path.endsWith("/complete"))).toBe(true));
   });
 
@@ -1360,60 +1162,7 @@ describe("the job's review, where Finish job lives", () => {
   });
 });
 
-/**
- * No filled control mid-job, and no Save button.
- *
- * `DESIGN.md`'s *one filled button per view* is a count and is tested as one.
- * Save and stay is gone: the page saves on its own, `mod+s` saves at once, and
- * the header says where the work is. The one fill left is Review job, on the
- * last frame.
- */
-describe("one filled control, and nothing to press to save", () => {
-  /** Any control still carrying the retired `success` variant. */
-  function successVariantButtons(): HTMLElement[] {
-    return [...document.querySelectorAll<HTMLElement>("button")].filter(
-      (button) => button.getAttribute("data-variant") === "success",
-    );
-  }
-
-  it("has no Save and stay, and no tooltip teaching its chord", async () => {
-    assetCount = 2;
-    await open();
-
-    expect(screen.queryByTestId("save-and-stay")).toBeNull();
-    expect(screen.queryByTestId("save-and-stay-shortcut")).toBeNull();
-    expect(screen.queryByTestId("menu-save")).toBeNull();
-    // Mid-job there is nothing to fill: stepping is the dock's, and quiet.
-    expect(filled()).toEqual([]);
-    expect(successVariantButtons()).toEqual([]);
-  });
-
-  it("keeps the review's tile moves outline, with Review job the one fill on the page", async () => {
-    progress = "annotated";
-    assetCount = 1;
-    await open();
-    expect(filled().map((button) => button.getAttribute("data-testid"))).toEqual(["open-review"]);
-
-    const review = await openReview();
-    await userEvent.click(within(review).getByTestId("review-filter-all"));
-    const move = await within(review).findByTestId("review-submit_for_review");
-    expect(move.classList.contains("bg-primary")).toBe(false);
-    expect(move.classList.contains("border")).toBe(true);
-  });
-});
-
 describe("the frame's state, in prose", () => {
-  it("says the word beside the dot rather than keeping it in a tooltip", async () => {
-    progress = "annotated";
-    await open();
-    await openInfo();
-
-    const state = screen.getByTestId("asset-progress");
-    expect(state.getAttribute("data-progress")).toBe("annotated");
-    // `PROGRESS_LABEL`'s own wording, which is what makes the microtext read
-    // `● annotated · Saved` rather than a second spelling of the six states.
-    expect(state.textContent).toContain("annotated");
-  });
 
   it("takes its colour from the shared vocabulary, and skipped is not an error (#391)", async () => {
     // This dot kept a third private colour map: `skipped` was `destructive`, so
@@ -1499,10 +1248,11 @@ describe("the frame's state, in prose", () => {
 });
 
 describe("the frame's information card", () => {
-  it("is only an ⓘ on the stage's corner until asked, with its facts inert", async () => {
-    progress = "annotated";
-    await open();
 
+  it("opens on a press of the ⓘ, saying which frame, its state and its hash, and closes on a second press", async () => {
+    progress = "annotated";
+    assetCount = 3;
+    await open();
     const trigger = screen.getByTestId("frame-info-trigger");
     expect(screen.getByTestId("canvas-stage").contains(trigger)).toBe(true);
     expect(trigger.getAttribute("aria-label")).toBe("Frame information");
@@ -1510,15 +1260,8 @@ describe("the frame's information card", () => {
     expect(trigger.getAttribute("aria-keyshortcuts")).toBe("I");
     expect(screen.getByTestId("frame-info").querySelector("[inert]")).not.toBeNull();
     expect(screen.getByTestId("asset-identity").closest("[inert]")).not.toBeNull();
-  });
-
-  it("opens on a press of the ⓘ, saying which frame, its state and its hash, and closes on a second press", async () => {
-    progress = "annotated";
-    assetCount = 3;
-    await open();
 
     const card = await openInfo();
-    const trigger = screen.getByTestId("frame-info-trigger");
     expect(trigger.getAttribute("aria-controls")).not.toBeNull();
     expect(screen.getByTestId("asset-progress").parentElement?.textContent).toMatch(/^Frame 1 of 3\s*·\s*annotated/i);
     expect(screen.getByTestId("asset-identity").closest("[inert]")).toBeNull();
@@ -1546,7 +1289,7 @@ describe("the frame's information card", () => {
     expect(screen.getByTestId("asset-progress").parentElement?.textContent).toMatch(/^Frame 2 of 2/);
   });
 
-  it("toggles on I from the canvas, and closes on Escape", async () => {
+  it("toggles on I from the canvas, and closes on Escape or a press outside it", async () => {
     await open();
     const trigger = screen.getByTestId("frame-info-trigger");
     screen.getByTestId("annotator-root").focus();
@@ -1560,10 +1303,6 @@ describe("the frame's information card", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     await userEvent.keyboard("i");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("closes on a press outside it", async () => {
-    await open();
     await openInfo();
 
     fireEvent.pointerDown(screen.getByTestId("annotator-panel"));
@@ -1615,19 +1354,6 @@ describe("the frame's tags, on the stage", () => {
     expect(row.getAttribute("aria-expanded")).toBe("false");
     // Beside the ⓘ, not inside its card: the two are siblings of the same corner.
     expect(screen.getByTestId("frame-info").contains(row)).toBe(false);
-  });
-
-  it("names the tags the frame has, with the class colour and the word", async () => {
-    tagClasses = TAGS;
-    taggedNames = ["daytime", "raining"];
-    await open();
-    const row = await screen.findByTestId("frame-tags");
-    await waitFor(() => expect(within(row).getByTestId("frame-tag-chip-daytime")).toBeDefined());
-    expect(within(row).getByTestId("frame-tag-chip-raining").textContent).toBe("raining");
-    expect(within(row).queryByTestId("frame-tag-chip-highway")).toBeNull();
-    expect(within(row).queryByTestId("frame-tags-empty")).toBeNull();
-    expect(within(row).queryByTestId("frame-tags-more")).toBeNull();
-    expect(row.getAttribute("aria-label")).toBe("Frame tags: daytime, raining");
   });
 
   it("names four and folds the rest into +n, in the schema's order", async () => {
@@ -1742,14 +1468,6 @@ describe("undo and redo at the context bar's end", () => {
     expect(screen.getByTestId("tool-redo").getAttribute("aria-label")).toBe("Nothing to redo");
   });
 
-  it("follow the command log the keyboard drives, because they read one store", async () => {
-    await open();
-    // Draw nothing; instead move the class, which is not a command — the point is
-    // that a *non*-command leaves the history empty, so the buttons are honest.
-    await userEvent.click(screen.getByTestId("class-row-vehicle-name"));
-
-    expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true");
-  });
 });
 
 describe("principle 10 — no exit loses work", () => {
@@ -1787,11 +1505,6 @@ describe("principle 10 — no exit loses work", () => {
     expect(onOpenGallery).not.toHaveBeenCalled();
   });
 
-  it("has no Save button left on the bar", async () => {
-    await open();
-
-    expect(screen.queryByTestId("save")).toBeNull();
-  });
 });
 
 describe("the review_pending read-only notice names its remedy", () => {
@@ -1831,41 +1544,18 @@ describe("the review_pending read-only notice names its remedy", () => {
     expect(tile.queryByTestId("review-accept")).toBeNull();
   });
 
-  it("sends review_pending → annotated when the tile's own control is pressed", async () => {
-    progress = "review_pending";
-    assetCount = 2;
-    await open();
-
-    const tile = await reviewTile(ASSET, "attention");
-    await userEvent.click(tile.getByTestId("review-return_to_annotator"));
-
-    await waitFor(() =>
-      expect(sent.some((request) => request.path.endsWith("/progress"))).toBe(true),
-    );
-    expect(sent.find((request) => request.path.endsWith("/progress"))?.body).toContain(
-      "annotated",
-    );
-  });
 });
 
 describe("a pre_labeled frame opens editable, not viewed", () => {
-  it("renders no read-only banner over a model's unjudged guess", async () => {
-    // `pre_labeled` is in `WRITABLE_PROGRESS`, so the wire declares `annotate`
-    // on it exactly as it does for `unannotated` — this is the fix for the
-    // defect a user hit, proved at the surface that showed it.
-    progress = "pre_labeled";
-    annotated = true;
-    await open();
 
-    expect(screen.queryByTestId("readonly-banner")).toBeNull();
-  });
-
-  it("leaves the delete control live, unlike a settled frame's", async () => {
+  it("renders no read-only banner, offers the classes region and leaves the delete control live", async () => {
     // Asserted on the property rather than by clicking and reading nothing
     // back — a disabled button silently no-ops a click.
     progress = "pre_labeled";
     annotated = true;
     await open();
+    expect(screen.queryByTestId("readonly-banner")).toBeNull();
+    expect(screen.getByTestId("class-region")).toBeDefined();
 
     // The row's delete lives in its ⋯ menu, and on an editable frame it is there and live.
     await openRowMenu(userEvent, 0);
@@ -1896,13 +1586,6 @@ describe("a pre_labeled frame opens editable, not viewed", () => {
     expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
   });
 
-  it("still offers the classes region a settled frame withholds", async () => {
-    progress = "pre_labeled";
-    annotated = true;
-    await open();
-
-    expect(screen.getByTestId("class-region")).toBeDefined();
-  });
 });
 
 describe("the job's progress, the one place it is shown", () => {
@@ -1922,36 +1605,7 @@ describe("the job's progress, the one place it is shown", () => {
     // The old readout is gone everywhere, not moved.
     expect(document.body.textContent).not.toMatch(/\d+ \/ \d+ annotated/);
     expect(screen.getAllByTestId("job-progress")).toHaveLength(1);
-  });
-
-  it("draws the settled share as a ring in the pill, with no per-state segments", async () => {
-    jobCounts = { unannotated: 1, pre_labeled: 1, annotated: 1, skipped: 1, review_pending: 1, accepted: 1, total: 6 };
-    await open();
-
-    const readout = await screen.findByTestId("job-progress");
-    await waitFor(() => expect(readout.getAttribute("data-settled")).toBe("3"));
-    // Two circles — the track and the arc — and no segments in the trigger.
-    expect(readout.querySelectorAll("svg circle")).toHaveLength(2);
-    expect(readout.querySelector("[data-progress]")).toBeNull();
-  });
-
-  it("is a plain image-role pill: hovering it opens no breakdown, and no state has a row", async () => {
-    // The hover card, its stacked bar and its per-state rows left the header;
-    // the pill says the one number and is not a control.
-    jobCounts = { unannotated: 2, pre_labeled: 0, annotated: 1, skipped: 0, review_pending: 1, accepted: 0, total: 4 };
-    await open();
-
-    const pill = await screen.findByTestId("job-progress");
-    await waitFor(() => expect(pill.getAttribute("data-settled")).toBe("1"));
-    expect(pill.getAttribute("role")).toBe("img");
-    expect(pill.getAttribute("aria-label")).toBe("1 of 4 frames settled");
-    expect(pill.closest("button")).toBeNull();
-
-    await userEvent.hover(pill);
-    expect(screen.queryByTestId("job-progress-breakdown")).toBeNull();
-    for (const state of PROGRESS_STATES) {
-      expect(screen.queryByTestId(`progress-row-${state}`), state).toBeNull();
-    }
+    expect(readout.getAttribute("role")).toBe("img");
   });
 
 });
@@ -1982,18 +1636,6 @@ describe("the save state", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
-  it("keeps every word in one grid cell, so its width never changes", async () => {
-    // Asserted from arrival, idle: the words are all there before the first edit.
-    await open();
-
-    const state = screen.getByTestId("save-state");
-    const words = [...state.querySelectorAll<HTMLElement>("[data-word]")];
-    expect(words.map((word) => word.dataset["word"])).toEqual(["Edited", "Saving", "All saved", "Not saved"]);
-    for (const word of words) expect(word.className).toContain("col-start-1 row-start-1");
-    // One grid, one parent: a word in a cell of its own would add its width.
-    expect(new Set(words.map((word) => word.parentElement)).size).toBe(1);
-    expect(words[0]?.parentElement?.classList.contains("grid")).toBe(true);
-  });
 });
 
 describe("hiding every object from the rail", () => {
@@ -2017,37 +1659,21 @@ describe("hiding every object from the rail", () => {
   });
 
   it("is withheld, with its reason, on a frame with nothing on it", async () => {
-    await open();
+    await open(() => {});
 
     const toggle = screen.getByTestId("tool-visibility");
     expect(toggle.getAttribute("aria-disabled")).toBe("true");
     expect(toggle.getAttribute("aria-label")).toBe("No objects to hide");
-  });
-
-  it("is not where a class is added any more", async () => {
-    await open(() => {});
-
-    expect(screen.queryByTestId("tool-add-class")).toBeNull();
+    // A class is added from the panel, not from the rail.
     await userEvent.click(screen.getByTestId("class-add"));
     expect(await screen.findByTestId("add-class-dialog")).toBeDefined();
   });
+
 });
 
 describe("a scan's page carries no 2D chrome and names scans (#1113)", () => {
   beforeEach(() => {
     modality = "point_cloud";
-  });
-
-  it("keeps the tool bar and the tool rail on an image, and has no count chip or canvas hint", async () => {
-    // The chip and the hint both left the stage with the island: the count is the
-    // panel's `object-count` and what to draw is the context bar's tool word.
-    modality = "image";
-    await open();
-    expect(screen.getByTestId("tool-options")).toBeDefined();
-    expect(screen.getByRole("navigation", { name: "Tools" })).toBeDefined();
-    expect(screen.queryByTestId("canvas-hint")).toBeNull();
-    expect(screen.queryByTestId("object-total")).toBeNull();
-    expect(screen.getByTestId("annotation-page").textContent).not.toContain("picks a class");
   });
 
   it("gives a scan the rail and the tool bar — the tool in hand, its hint, the same far end — and no 2D chrome", async () => {

@@ -56,14 +56,16 @@ def test_the_no_op_tracker_records_nothing_and_satisfies_the_interface() -> None
     assert tracker.running_runs({"k": "v"}) == []
 
 
-@pytest.mark.parametrize("value", ["maybe", "2", "enabled"])
-def test_an_unparseable_enabled_flag_is_refused_by_name(
-    monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
-    monkeypatch.setenv("VISIONSET_MLFLOW_ENABLED", value)
+def test_an_unparseable_enabled_flag_is_refused_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    for value in [
+        "maybe",
+        "2",
+        "enabled",
+    ]:
+        monkeypatch.setenv("VISIONSET_MLFLOW_ENABLED", value)
 
-    with pytest.raises(TrackingUnavailable, match="VISIONSET_MLFLOW_ENABLED"):
-        load_tracking_settings()
+        with pytest.raises(TrackingUnavailable, match="VISIONSET_MLFLOW_ENABLED"):
+            load_tracking_settings()
 
 
 def test_the_refusal_names_the_flag_in_one_grammatical_sentence(
@@ -90,13 +92,17 @@ def test_a_blank_enabled_flag_is_off(monkeypatch: pytest.MonkeyPatch, value: str
     assert isinstance(build_tracker(settings), NoOpTracker)
 
 
-@pytest.mark.parametrize("experiment", ["", "  ", "x" * 600])
 def test_the_experiment_is_not_checked_while_tracking_is_off(
-    monkeypatch: pytest.MonkeyPatch, experiment: str
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("VISIONSET_MLFLOW_EXPERIMENT", experiment)
+    for experiment in [
+        "",
+        "  ",
+        "x" * 600,
+    ]:
+        monkeypatch.setenv("VISIONSET_MLFLOW_EXPERIMENT", experiment)
 
-    assert isinstance(build_tracker(load_tracking_settings()), NoOpTracker)
+        assert isinstance(build_tracker(load_tracking_settings()), NoOpTracker)
 
 
 def test_enabled_with_an_over_long_experiment_is_refused(
@@ -162,60 +168,57 @@ _CREDENTIALS = [
 ]
 
 
-@pytest.mark.parametrize("credentials", _CREDENTIALS)
-@pytest.mark.parametrize(
-    "uri",
-    [
-        "http://tracking.example.com",
-        "http://203.0.113.7:5000",
-        "http://[2001:db8::1]:5000",
-        "http://134744072",
-        "http://3232235777:5000",
-        "http://0x08080808",
-        "http://localhost.example.com",
-    ],
-)
 def test_cleartext_http_to_a_remote_host_is_refused_when_a_credential_is_set(
-    monkeypatch: pytest.MonkeyPatch, uri: str, credentials: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("VISIONSET_MLFLOW_ENABLED", "true")
-    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
-    for name, value in credentials.items():
-        monkeypatch.setenv(name, value)
+    for credentials in _CREDENTIALS:
+        for uri in [
+            "http://tracking.example.com",
+            "http://203.0.113.7:5000",
+            "http://[2001:db8::1]:5000",
+            "http://134744072",
+            "http://3232235777:5000",
+            "http://0x08080808",
+            "http://localhost.example.com",
+        ]:
+            with monkeypatch.context() as patch:
+                patch.setenv("VISIONSET_MLFLOW_ENABLED", "true")
+                patch.setenv("MLFLOW_TRACKING_URI", uri)
+                for name, value in credentials.items():
+                    patch.setenv(name, value)
 
-    with pytest.raises(TrackingUnavailable) as raised:
-        build_tracker(load_tracking_settings())
+                with pytest.raises(TrackingUnavailable) as raised:
+                    build_tracker(load_tracking_settings())
 
-    message = str(raised.value)
-    assert "https" in message
-    assert "203.0.113.7" not in message
-    assert "tracking.example.com" not in message
+                message = str(raised.value)
+                assert "https" in message
+                assert "203.0.113.7" not in message
+                assert "tracking.example.com" not in message
 
 
-@pytest.mark.parametrize("credentials", [{}, *_CREDENTIALS])
-@pytest.mark.parametrize(
-    "uri",
-    [
-        "http://127.0.0.1:5000",
-        "http://127.0.0.2:5000",
-        "http://localhost:5000",
-        "http://[::1]:5000",
-        "http://mlflow:5000",
-        "http://host.docker.internal:5050",
-        "http://mlflow.localhost:5000",
-        "http://2130706433:5000",
-        "http://0x7f000001:5000",
-        "https://tracking.example.com",
-    ],
-)
-def test_local_http_and_remote_https_pass_the_uri_check(
-    monkeypatch: pytest.MonkeyPatch, uri: str, credentials: dict[str, str]
-) -> None:
-    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
-    for name, value in credentials.items():
-        monkeypatch.setenv(name, value)
+def test_local_http_and_remote_https_pass_the_uri_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    for credentials in [
+        {},
+        *_CREDENTIALS,
+    ]:
+        for uri in [
+            "http://127.0.0.1:5000",
+            "http://127.0.0.2:5000",
+            "http://localhost:5000",
+            "http://[::1]:5000",
+            "http://mlflow:5000",
+            "http://host.docker.internal:5050",
+            "http://mlflow.localhost:5000",
+            "http://2130706433:5000",
+            "http://0x7f000001:5000",
+            "https://tracking.example.com",
+        ]:
+            with monkeypatch.context() as patch:
+                patch.setenv("MLFLOW_TRACKING_URI", uri)
+                for name, value in credentials.items():
+                    patch.setenv(name, value)
 
-    assert tracking_uri() == uri
+                assert tracking_uri() == uri
 
 
 @pytest.mark.parametrize("uri", ["http://tracking.example.com", "http://203.0.113.7:5000"])

@@ -342,26 +342,17 @@ def _rewired(world: SegmentWorld, **first: Any) -> dict[str, Any]:
     return pipeline
 
 
-@pytest.mark.parametrize(
-    ("change", "error"),
-    [
-        pytest.param({"input": "segmenter"}, InvalidPipeline, id="cycle"),
-        pytest.param({"input": "nowhere"}, InvalidPipeline, id="unknown-input"),
-        pytest.param({"role": "segmenter"}, InvalidPipeline, id="duplicate-role"),
-        pytest.param({"id": "segmenter"}, InvalidPipeline, id="duplicate-id"),
-        pytest.param(
-            {"parameters": {"prompt_text": "car"}}, InvalidPipeline, id="prompt-parameter"
-        ),
-        pytest.param({"parameters": {"api_key": "x"}}, InvalidPipeline, id="secret-parameter"),
-        pytest.param(
-            {"parameters": {"tile_size": 4}}, PipelineStageUnsupported, id="unknown-parameter"
-        ),
-    ],
-)
-def test_a_malformed_specification_is_refused_before_any_runner(
-    world: SegmentWorld, change: dict[str, Any], error: type[Exception]
-) -> None:
-    _refused(world, _rewired(world, **change), error)
+def test_a_malformed_specification_is_refused_before_any_runner(world: SegmentWorld) -> None:
+    for change, error in [
+        ({"input": "segmenter"}, InvalidPipeline),
+        ({"input": "nowhere"}, InvalidPipeline),
+        ({"role": "segmenter"}, InvalidPipeline),
+        ({"id": "segmenter"}, InvalidPipeline),
+        ({"parameters": {"prompt_text": "car"}}, InvalidPipeline),
+        ({"parameters": {"api_key": "x"}}, InvalidPipeline),
+        ({"parameters": {"tile_size": 4}}, PipelineStageUnsupported),
+    ]:
+        _refused(world, _rewired(world, **change), error)
 
 
 def test_a_port_mismatch_is_refused_before_any_runner(world: SegmentWorld) -> None:
@@ -419,18 +410,15 @@ def test_a_request_floor_disagreeing_with_the_detector_stage_is_refused(
     assert through(world, pipeline, minimum_confidence=0.7) == world.propose(minimum_confidence=0.7)
 
 
-@pytest.mark.parametrize(
-    ("floors", "error"),
-    [
+def test_a_class_floor_that_cannot_mean_what_it_says_is_refused_before_any_runner(
+    world: SegmentWorld,
+) -> None:
+    for floors, error in [
         ({"plane": 0.5}, LabelClassNotInSchema),
         ({"post": 0.5}, InvalidConfidenceFloor),
         ({"car": -0.1}, InvalidConfidenceFloor),
-    ],
-)
-def test_a_class_floor_that_cannot_mean_what_it_says_is_refused_before_any_runner(
-    world: SegmentWorld, floors: dict[str, float], error: type[Exception]
-) -> None:
-    _refused(world, stages(world), error, class_minimum_confidence=floors)
+    ]:
+        _refused(world, stages(world), error, class_minimum_confidence=floors)
 
 
 # --- per-class floors ----------------------------------------------------------------

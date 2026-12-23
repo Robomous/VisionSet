@@ -59,15 +59,15 @@ def test_two_images_draw_apart() -> None:
     assert one.draws != other.draws
 
 
-@pytest.mark.parametrize("variant", range(1, 9))
-def test_a_plan_draws_exactly_what_the_seed_words_drew(variant: int) -> None:
-    seed = variant_seed(recipe_hash(SPEC), CONTENT, variant)
-    plan = sample_plan(SPEC, content_hash=CONTENT, variant=variant)
-    assert plan.seed() == seed
-    brightness, contrast = brightness_contrast_factors(seed, BC.amount)
-    assert plan.draw_for(BC) == BrightnessContrastDraw(brightness=brightness, contrast=contrast)
-    assert plan.draw_for(ROT90) == Rot90Draw(quarter_turns=rot90_quarter_turns(seed))
-    assert plan.draw_for(HFLIP) == HflipDraw()
+def test_a_plan_draws_exactly_what_the_seed_words_drew() -> None:
+    for variant in range(1, 9):
+        seed = variant_seed(recipe_hash(SPEC), CONTENT, variant)
+        plan = sample_plan(SPEC, content_hash=CONTENT, variant=variant)
+        assert plan.seed() == seed
+        brightness, contrast = brightness_contrast_factors(seed, BC.amount)
+        assert plan.draw_for(BC) == BrightnessContrastDraw(brightness=brightness, contrast=contrast)
+        assert plan.draw_for(ROT90) == Rot90Draw(quarter_turns=rot90_quarter_turns(seed))
+        assert plan.draw_for(HFLIP) == HflipDraw()
 
 
 def test_a_showcase_plan_is_every_step_at_its_declared_strength() -> None:

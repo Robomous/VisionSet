@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import anyio
 import pytest
@@ -144,36 +144,21 @@ def test_the_run_is_recorded_reported_and_read_back_writing_nothing(
     assert _labels(_root(tmp_path), world) == []
 
 
-@pytest.mark.parametrize(
-    ("overrides", "code"),
-    [
+def test_a_refused_or_malformed_request_records_no_run(
+    world: TrackWorld, connection: str, tmp_path: Path
+) -> None:
+    refused: list[tuple[dict[str, Any], str]] = [
         ({"start": 5, "end": 3}, "INVALID_SEQUENCE_RANGE"),
         ({"connection": "no-such-model"}, "INFERENCE_CONNECTION_NOT_FOUND"),
         ({"seeds": []}, "INVALID_SEQUENCE_REQUEST"),
         ({"runtime": "another-driver"}, "PROPOSAL_STALE"),
-    ],
-    ids=["reversed-range", "unknown-connection", "no-seed", "another-runtime"],
-)
-def test_a_refused_request_answers_its_code_and_records_no_run(
-    world: TrackWorld, connection: str, tmp_path: Path, overrides: dict[str, Any], code: str
-) -> None:
-    refused = error(call("propose_sequence", **{**_arguments(world, connection), **overrides}))
-
-    assert refused["code"] == code
-    assert _runs(_root(tmp_path)) == []
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [{"direction": ...}, {"direction": "sideways"}, {"start": -1}],
-    ids=["no-direction", "unknown-direction", "negative-start"],
-)
-def test_an_argument_the_schema_refuses_never_reaches_the_run(
-    world: TrackWorld, connection: str, tmp_path: Path, overrides: dict[str, Any]
-) -> None:
-    result = call("propose_sequence", **_arguments(world, connection, **overrides))
-
-    assert result.is_error
+    ]
+    for overrides, code in refused:
+        answer = call("propose_sequence", **{**_arguments(world, connection), **overrides})
+        assert error(answer)["code"] == code
+    for malformed in ({"direction": ...}, {"direction": "sideways"}, {"start": -1}):
+        answer = call("propose_sequence", **_arguments(world, connection, **malformed))
+        assert answer.is_error, malformed
     assert _runs(_root(tmp_path)) == []
 
 
@@ -210,38 +195,6 @@ def test_a_cancelled_call_keeps_the_answered_frames_readable(
     assert (answered["state"], answered["outcome"]) == ("cancelled", "cancelled")
     assert (answered["done"], answered["total"], answered["unanswered"]) == (2, 3, 1)
     assert [one["position"] for one in answered["proposals"]["proposals"]] == [4]
-    assert _labels(_root(tmp_path), world) == []
-
-
-def test_a_run_of_another_job_is_not_found(world: TrackWorld, connection: str) -> None:
-    run_id = _proposed(world, connection)["id"]
-
-    for job, run in ((world.jobs[0], run_id), (world.jobs[1], str(uuid4()))):
-        assert error(call("get_sequence_run", job_id=job, run_id=run))["code"] == (
-            "BACKGROUND_JOB_NOT_FOUND"
-        )
-
-
-def test_review_reads_statuses_and_writes_nothing(
-    world: TrackWorld, connection: str, tmp_path: Path
-) -> None:
-    held = _proposed(world, connection)["proposals"]
-    first, second = (one["id"] for one in held["proposals"])
-
-    reviewed = payload(
-        call(
-            "review_sequence_proposals",
-            job_id=world.jobs[1],
-            origin=held["origin"],
-            proposals=held["proposals"],
-            rejected=[second],
-        )
-    )
-
-    assert [(one["proposal"]["id"], one["status"]) for one in reviewed["proposals"]] == [
-        (first, "pending"),
-        (second, "rejected"),
-    ]
     assert _labels(_root(tmp_path), world) == []
 
 

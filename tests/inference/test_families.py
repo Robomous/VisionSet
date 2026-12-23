@@ -123,17 +123,7 @@ def test_every_published_checkpoint_this_build_curates_is_named() -> None:
     assert {"sam", "sam2", "sam2_video", "sam3_video"} <= frozenset(SAM_FAMILIES)
 
 
-@pytest.mark.parametrize(
-    ("family", "what_it_is"),
-    [
-        ("sam3", "the concept detector nested at detector_config — it answers words"),
-        ("sam3_tracker", "a config class no known checkpoint declares"),
-        ("sam3_tracker_video", "the video tracker nested at tracker_config"),
-    ],
-)
-def test_the_names_around_the_published_one_are_not_mistaken_for_it(
-    family: str, what_it_is: str
-) -> None:
+def test_the_names_around_the_published_one_are_not_mistaken_for_it() -> None:
     """The three near-misses, and why each is absent. This is a regression test.
 
     An earlier revision of this register carried ``sam3`` and ``sam3_tracker``,
@@ -148,7 +138,12 @@ def test_the_names_around_the_published_one_are_not_mistaken_for_it(
     adapter — the confident wrong answer this module's opening warns about, rather
     than a gap somebody notices.
     """
-    assert family not in SAM_FAMILIES, what_it_is
+    for family, what_it_is in [
+        ("sam3", "the concept detector nested at detector_config — it answers words"),
+        ("sam3_tracker", "a config class no known checkpoint declares"),
+        ("sam3_tracker_video", "the video tracker nested at tracker_config"),
+    ]:
+        assert family not in SAM_FAMILIES, what_it_is
 
 
 def test_the_nested_halves_of_a_config_are_not_offered_as_models() -> None:
@@ -438,17 +433,17 @@ def test_a_visual_family_is_asked_with_example_regions_only(family: str) -> None
     assert produces_of(family, prompt=ModelCapability.VISUAL_PROMPT) == {GeometryType.BBOX}
 
 
-@pytest.mark.parametrize("family", sorted(SEGMENTER_FAMILIES))
-def test_every_segmenter_family_answers_points(family: str) -> None:
-    boxes = [ModelCapability.BOX_SUGGEST] if family in BOX_FAMILIES else []
-    assert capabilities_of(family) == [ModelCapability.POINT_SUGGEST, *boxes]
+def test_every_segmenter_family_answers_points() -> None:
+    for family in sorted(SEGMENTER_FAMILIES):
+        boxes = [ModelCapability.BOX_SUGGEST] if family in BOX_FAMILIES else []
+        assert capabilities_of(family) == [ModelCapability.POINT_SUGGEST, *boxes]
 
 
-@pytest.mark.parametrize("family", sorted(BOX_FAMILIES))
-def test_a_box_is_answered_only_with_an_outline(family: str) -> None:
+def test_a_box_is_answered_only_with_an_outline() -> None:
     """Never under detect: the detector's box is already the box, so a segmenter
     offering boxes for boxes would hand the caller its own question back."""
-    assert produces_of(family, prompt=ModelCapability.BOX_SUGGEST) == {GeometryType.POLYGON}
+    for family in sorted(BOX_FAMILIES):
+        assert produces_of(family, prompt=ModelCapability.BOX_SUGGEST) == {GeometryType.POLYGON}
 
 
 def test_the_multi_task_stand_in_answers_three_prompt_kinds() -> None:
@@ -457,9 +452,9 @@ def test_the_multi_task_stand_in_answers_three_prompt_kinds() -> None:
     )
 
 
-@pytest.mark.parametrize("family", sorted(DETECTOR_FAMILIES))
-def test_every_detector_family_answers_words(family: str) -> None:
-    assert capabilities_of(family) == [ModelCapability.TEXT_DETECT]
+def test_every_detector_family_answers_words() -> None:
+    for family in sorted(DETECTOR_FAMILIES):
+        assert capabilities_of(family) == [ModelCapability.TEXT_DETECT]
 
 
 def test_the_mapping_covers_exactly_what_this_build_can_run() -> None:
@@ -473,32 +468,33 @@ def test_the_mapping_covers_exactly_what_this_build_can_run() -> None:
     assert set(capabilities(INSTALLED)) == SUPPORTED_FAMILIES
 
 
-@pytest.mark.parametrize(
-    ("model_family", "why"),
-    [
-        (None, "nobody has read this connection's config yet"),
-        ("", "somebody read it and it declared nothing"),
-        ("totally-unknown-net", "this build has no adapter for that type"),
-    ],
-)
-def test_nothing_is_declared_where_nothing_is_known(model_family: str | None, why: str) -> None:
+def test_nothing_is_declared_where_nothing_is_known() -> None:
     """Three ways to know nothing, and one answer: declare nothing.
 
     They are the same answer to a *client*, which is why they collapse here. What
     separates them is the remedy, and a remedy belongs where there is room for a
     sentence rather than in a vocabulary something switches on.
     """
-    assert capabilities_of(model_family) == [], why
+    for model_family, why in [
+        (None, "nobody has read this connection's config yet"),
+        ("", "somebody read it and it declared nothing"),
+        ("totally-unknown-net", "this build has no adapter for that type"),
+    ]:
+        assert capabilities_of(model_family) == [], why
 
 
-@pytest.mark.parametrize("family", sorted(DETECTOR_FAMILIES))
-def test_every_detector_family_answers_in_boxes(family: str) -> None:
+def test_every_detector_family_answers_in_boxes() -> None:
     """Membership rather than equality, because the two detector drivers differ:
     the local one answers in boxes only, the endpoint contract also admits an
     outline. A box is what every text-prompted family here can produce."""
-    assert GeometryType.BBOX in produces_of(family)
+    for family in sorted(DETECTOR_FAMILIES):
+        assert GeometryType.BBOX in produces_of(family)
 
 
-@pytest.mark.parametrize("model_family", [None, "", "totally-unknown-net"])
-def test_nothing_is_produced_where_nothing_is_known(model_family: str | None) -> None:
-    assert produces_of(model_family) == frozenset()
+def test_nothing_is_produced_where_nothing_is_known() -> None:
+    for model_family in [
+        None,
+        "",
+        "totally-unknown-net",
+    ]:
+        assert produces_of(model_family) == frozenset()

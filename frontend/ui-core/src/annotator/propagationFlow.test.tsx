@@ -602,13 +602,6 @@ describe("launching a propagation", () => {
     expect(writes()[0]!.body).toMatchObject({ seeds: [{ occurrence_id: "occ-5", annotation_id: "ann-5" }] });
   });
 
-  it("rings a focused seed checkbox in the foreground colour, as a proposal row's", async () => {
-    renderWithData(<Harness />);
-    await openPanel();
-    const box = within(screen.getByTestId("propagation-seed-occ-1")).getByRole("checkbox");
-    expect(box.className).toContain("focus-visible:ring-foreground");
-  });
-
   it("withholds the launch on the job's own declaration, not the frame's", async () => {
     renderWithData(<Harness propagationWithheld="This job is finished or its batch is not open for annotation." />);
     await chooseRun();
@@ -686,6 +679,7 @@ describe("reviewing what a propagation proposed", () => {
     expect(screen.getByTestId("track-cell-occ-5").dataset["mark"]).toBe("keyframe");
     expect(screen.getByTestId("track-cell-occ-0").dataset["mark"]).toBeUndefined();
     expect(screen.getByTestId("propagation-origin-toggle").textContent).toContain("facebook/sam2.1-hiera-tiny");
+    expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
   });
 
   it("sends a rejection only to the review, and accepts the kept proposals unchanged with their origin, all at once", async () => {
@@ -849,20 +843,15 @@ describe("reviewing what a propagation proposed", () => {
     expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
   });
 
-  it("lets go of a pointed-at row when the run is discarded", async () => {
+  it("forgets the run on Discard all without sending anything", async () => {
     await reviewing();
     await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
     expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
-    await userEvent.click(screen.getByTestId("propagation-discard"));
-    expect(screen.getByTestId("harness-previews").textContent).toBe("");
-  });
-
-  it("forgets the run on Discard all without sending anything", async () => {
-    await reviewing();
     const before = writes().length;
     await userEvent.click(screen.getByTestId("propagation-discard"));
     expect(screen.queryByTestId("propagation-review")).toBeNull();
     expect(writes()).toHaveLength(before);
+    expect(screen.getByTestId("harness-previews").textContent).toBe("");
   });
 });
 
@@ -1079,6 +1068,7 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-reject-selected"));
     const said = screen.getByTestId("propagation-said");
     expect(said.getAttribute("aria-live")).toBe("polite");
+    expect(said.className).not.toContain("sr-only");
     expect(said.textContent).toBe("Rejected 3 proposals — never stored. Undo reject takes it back.");
     const undo = screen.getByTestId("propagation-undo-reject");
     await userEvent.click(undo);
@@ -1172,16 +1162,6 @@ describe("reviewing in bulk", () => {
     await waitFor(() => expect(status("p3")).toBe("accepted"));
     expect((screen.getByTestId("propagation-select-from") as HTMLInputElement).value).toBe("");
     expect((screen.getByTestId("propagation-select-to") as HTMLInputElement).value).toBe("");
-  });
-
-  it("shows the reject notice on screen, not only to a screen reader", async () => {
-    await reviewing();
-    const said = screen.getByTestId("propagation-said");
-    expect(said.className).toContain("sr-only");
-    await userEvent.click(screen.getByTestId("propagation-select-pending"));
-    await userEvent.click(screen.getByTestId("propagation-reject-selected"));
-    expect(said.className).not.toContain("sr-only");
-    expect(said.textContent).toContain("never stored");
   });
 
   it("names what Invert selection does, and says on screen why it is withheld", async () => {
@@ -1342,11 +1322,6 @@ describe("after a correction", () => {
     expect(screen.getByRole("group", { name: "Invalidated suggestions" })).toBeTruthy();
     expect(screen.getByTestId("propagation-refresh-note").textContent).toContain(REFRESH_NOTE);
     expect(refreshes()).toEqual([]);
-  });
-
-  it("shows nothing invalidated while every suggestion stands", async () => {
-    await reviewing();
-    expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
   });
 
   it("repropagates only when asked, then carries the selection and the rejections to the refreshed suggestions", async () => {

@@ -284,49 +284,33 @@ def test_a_row_is_a_canonical_box_of_the_class_its_category_names(tmp_path: Path
     ]
 
 
-@pytest.mark.parametrize(
-    ("row", "subject", "reason"),
-    [
-        ("30 10 62 34 50 42 24 18 ship 0", "ship", "not a rectangle"),
-        ("20 10 60 10 54 20 26 20 ship 0", "ship", "not a rectangle"),
-        ("20 10 60 10 66 20 26 20 ship 0", "ship", "not a rectangle"),
-        ("10 10 20 10 30 10 40 10 ship 0", "ship", "no area"),
-        ("0 0 60 0 44 45 16 45 ship 0", "ship", "not a rectangle"),
-        ("0.0 0.0 40.0 0.0 63.0 40.0 23.0 40.0 ship 0", "ship", "not a rectangle"),
-        ("41 18 62 25 59 32 34 25 ship 0", "ship", "not a rectangle"),
-        ("41.0 18.0 62.0 25.0 59.0 32.0 34.0 25.0 ship 0", "ship", "not a rectangle"),
-        ("530 510 562 534 556 542 524 518 ship 0", "ship", "wholly outside"),
-        ("30 10 62 34 56 42 24 abc ship 0", "ship", "not finite"),
-        ("30 10 62 34 56 42 24 1e999 ship 0", "ship", "not finite"),
-        ("30 10 62 34 56 42 ship 0", "label row", "not four corners"),
-        ("30 10 62 34 56 42 24 18 ship 0 extra", "label row", "not four corners"),
-    ],
-    ids=[
-        "skewed",
-        "trapezoid",
-        "parallelogram",
-        "collinear",
-        "trapezoid-45-pixels",
-        "parallelogram-30-degrees",
-        "small-box-corner-4-pixels-off",
-        "small-box-corner-4-pixels-off-padded",
-        "wholly-outside",
-        "not-a-number",
-        "overflow",
-        "short",
-        "long",
-    ],
-)
-def test_a_row_the_format_cannot_hold_is_a_label_loss(
-    tmp_path: Path, row: str, subject: str, reason: str
-) -> None:
-    dataset = _read(_source(tmp_path, f"{row}\n{_corners(RECTANGLE)} plane 0\n"))
+def test_a_row_the_format_cannot_hold_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, (row, subject, reason) in enumerate(
+        [
+            ("30 10 62 34 50 42 24 18 ship 0", "ship", "not a rectangle"),
+            ("20 10 60 10 54 20 26 20 ship 0", "ship", "not a rectangle"),
+            ("20 10 60 10 66 20 26 20 ship 0", "ship", "not a rectangle"),
+            ("10 10 20 10 30 10 40 10 ship 0", "ship", "no area"),
+            ("0 0 60 0 44 45 16 45 ship 0", "ship", "not a rectangle"),
+            ("0.0 0.0 40.0 0.0 63.0 40.0 23.0 40.0 ship 0", "ship", "not a rectangle"),
+            ("41 18 62 25 59 32 34 25 ship 0", "ship", "not a rectangle"),
+            ("41.0 18.0 62.0 25.0 59.0 32.0 34.0 25.0 ship 0", "ship", "not a rectangle"),
+            ("530 510 562 534 556 542 524 518 ship 0", "ship", "wholly outside"),
+            ("30 10 62 34 56 42 24 abc ship 0", "ship", "not finite"),
+            ("30 10 62 34 56 42 24 1e999 ship 0", "ship", "not finite"),
+            ("30 10 62 34 56 42 ship 0", "label row", "not four corners"),
+            ("30 10 62 34 56 42 24 18 ship 0 extra", "label row", "not four corners"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = _read(_source(case_dir, f"{row}\n{_corners(RECTANGLE)} plane 0\n"))
 
-    ((kind, found, why, count),) = _losses(dataset)
-    assert (kind, found, count) == (ImportLossKind.LABEL, subject, 1)
-    assert reason in why
-    assert [label.class_name for label in dataset.images[0].labels] == ["plane"]
-    assert [c.name for c in dataset.classes] == ["plane"]
+        ((kind, found, why, count),) = _losses(dataset)
+        assert (kind, found, count) == (ImportLossKind.LABEL, subject, 1)
+        assert reason in why
+        assert [label.class_name for label in dataset.images[0].labels] == ["plane"]
+        assert [c.name for c in dataset.classes] == ["plane"]
 
 
 @pytest.mark.parametrize(
@@ -366,19 +350,23 @@ def _spelled(points: Any, spelling: str) -> str:
     return " ".join(spelling.format(value) for point in points for value in point)
 
 
-@pytest.mark.parametrize(
-    "spelling", ["{}", "{:.1f}", "{:.2f}"], ids=["whole", "padded-tenth", "padded-hundredth"]
-)
-def test_a_small_box_on_whole_pixels_is_kept_however_its_zeros_are_padded(
-    tmp_path: Path, spelling: str
-) -> None:
-    dataset = _read(_source(tmp_path, f"{_spelled(VEHICLE, spelling)} small-vehicle 0\n"))
+def test_a_small_box_on_whole_pixels_is_kept_however_its_zeros_are_padded(tmp_path: Path) -> None:
+    for case0, spelling in enumerate(
+        [
+            "{}",
+            "{:.1f}",
+            "{:.2f}",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = _read(_source(case_dir, f"{_spelled(VEHICLE, spelling)} small-vehicle 0\n"))
 
-    assert _losses(dataset) == [(ImportLossKind.GEOMETRY, "small-vehicle", FITTED, 1)]
-    (label,) = dataset.images[0].labels
-    fitted = label.geometry
-    assert isinstance(fitted, ObbGeometry)
-    assert sorted((fitted.width, fitted.height)) == pytest.approx([7.07, 22.09], abs=0.01)
+        assert _losses(dataset) == [(ImportLossKind.GEOMETRY, "small-vehicle", FITTED, 1)]
+        (label,) = dataset.images[0].labels
+        fitted = label.geometry
+        assert isinstance(fitted, ObbGeometry)
+        assert sorted((fitted.width, fitted.height)) == pytest.approx([7.07, 22.09], abs=0.01)
 
 
 def test_a_small_box_whose_row_claims_finer_precision_is_judged_by_it(tmp_path: Path) -> None:

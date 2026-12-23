@@ -82,18 +82,6 @@ def connections(tmp_path: Path):  # noqa: ANN201 - a fixture handing back two ob
 # --- where the weights come from ------------------------------------------------
 
 
-def test_a_connection_records_where_its_weights_come_from_by_default() -> None:
-    """Derived from the kind when nobody says: today's only local path is the
-    hub, and an endpoint somebody stood up is their own."""
-    assert InferenceConnection(name="x", **LOCAL).origin is ModelOrigin.HUGGINGFACE
-    assert InferenceConnection(name="x", **HTTP).origin is ModelOrigin.CUSTOM
-
-
-def test_an_origin_somebody_states_is_kept() -> None:
-    stated = InferenceConnection(name="x", **LOCAL, origin=ModelOrigin.ROBOMOUS)
-    assert stated.origin is ModelOrigin.ROBOMOUS
-
-
 def test_the_service_derives_and_honours_the_origin(connections) -> None:  # noqa: ANN001
     local = connections.create("local", **LOCAL)
     assert local.origin is ModelOrigin.HUGGINGFACE
@@ -129,6 +117,8 @@ def test_each_kind_refuses_the_others_parameters() -> None:
     """
     with pytest.raises(ValidationError, match="local connection cannot carry endpoint_url"):
         InferenceConnection(name="x", **LOCAL, endpoint_url="https://example.invalid")
+    with pytest.raises(ValidationError, match="local connection cannot carry credential_env"):
+        InferenceConnection(name="x", **LOCAL, credential_env="ACME_TOKEN")
     with pytest.raises(ValidationError, match="http connection cannot carry device"):
         InferenceConnection(name="x", **HTTP, device="cpu")
 
@@ -175,71 +165,56 @@ def test_the_service_refuses_in_the_kernels_own_vocabulary(connections) -> None:
 # --- the two closed vocabularies ----------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("written", "stored"),
-    [
-        ("cpu", "cpu"),
-        ("cuda", "cuda"),
-        ("cuda:1", "cuda:1"),
-        (" CUDA ", "cuda"),
-        ("mps", "mps"),
-        (" MPS ", "mps"),
-    ],
-)
-def test_a_device_this_build_can_address_is_kept_and_normalized(written: str, stored: str) -> None:
+def test_a_device_this_build_can_address_is_kept_and_normalized() -> None:
     """Case and surrounding space are forgiven; `cuda:N` is a device, not a typo."""
-    made = InferenceConnection(name="x", **(dict(LOCAL) | {"device": written, "precision": "fp32"}))
-    assert made.device == stored
+    for written, stored in {
+        "cpu": "cpu",
+        "cuda": "cuda",
+        "cuda:1": "cuda:1",
+        " CUDA ": "cuda",
+        "mps": "mps",
+        " MPS ": "mps",
+    }.items():
+        assert InferenceConnection(name="x", **(LOCAL | {"device": written})).device == stored
 
 
-@pytest.mark.parametrize(
-    "written", ["gpu", "auto", "cuda:", "cuda:x", "cuda 1", "", "cpu0", "mps:0"]
-)
-def test_a_device_nothing_here_could_address_is_refused(written: str) -> None:
+def test_a_device_nothing_here_could_address_is_refused() -> None:
     """The gap this closes: every one of these was accepted and then ignored.
 
     The adapters resolve anything they cannot honour onto the CPU in full
     precision, so a connection saying `gpu` used to describe a run that never
-    happened and went on displaying `gpu` while it did not happen. `mps` used to
-    be refused for that same reason and is a device now, because the adapters
-    resolve it; `gpu` and `auto` still name nothing they could resolve. There is
-    only ever one Metal GPU, so `mps:0` is a typo rather than the second-device
-    escape `cuda:N` is.
+    happened. There is only ever one Metal GPU, so `mps:0` is a typo rather than
+    the second-device escape `cuda:N` is.
     """
-    with pytest.raises(ValidationError, match="not a device this build can run on"):
-        InferenceConnection(name="x", **(dict(LOCAL) | {"device": written}))
+    for written in ("gpu", "auto", "cuda:", "cuda:x", "cuda 1", "", "cpu0", "mps:0"):
+        with pytest.raises(ValidationError, match="not a device this build can run on"):
+            made = InferenceConnection(name="x", **(LOCAL | {"device": written}))
+            pytest.fail(f"{written!r} was accepted as {made.device!r}")
 
 
-@pytest.mark.parametrize(
-    ("written", "stored"),
-    [
-        ("fp16", Precision.FP16),
-        ("FP16", Precision.FP16),
-        (" float16 ", Precision.FP16),
-        ("half", Precision.FP16),
-        ("fp32", Precision.FP32),
-        ("float32", Precision.FP32),
-        ("full", Precision.FP32),
-    ],
-)
-def test_the_spellings_this_build_has_honoured_normalize_onto_the_vocabulary(
-    written: str, stored: Precision
-) -> None:
+def test_a_precision_normalizes_onto_the_vocabulary_or_is_refused() -> None:
     """A row written under the free-text field stays readable.
 
     `_fp16.HALF_PRECISION_NAMES` has accepted `float16` and `half` for as long as
-    the field has existed, so those rows were written by somebody following the
-    product. A vocabulary that closed around them by refusing them would refuse
-    them on the way *out* of the store, which is a workspace that will not list.
+    the field has existed. A vocabulary that refused them would refuse them on the
+    way *out* of the store, which is a workspace that will not list.
     """
-    made = InferenceConnection(name="x", **(dict(LOCAL) | {"device": "cuda", "precision": written}))
-    assert made.precision is stored
-
-
-@pytest.mark.parametrize("written", ["fp8", "bf16", "float64", "int8", "auto", ""])
-def test_a_precision_outside_the_vocabulary_is_refused(written: str) -> None:
-    with pytest.raises(ValidationError):
-        InferenceConnection(name="x", **(dict(LOCAL) | {"precision": written}))
+    cuda = LOCAL | {"device": "cuda"}
+    for written, stored in {
+        "fp16": Precision.FP16,
+        "FP16": Precision.FP16,
+        " float16 ": Precision.FP16,
+        "half": Precision.FP16,
+        "fp32": Precision.FP32,
+        "float32": Precision.FP32,
+        "full": Precision.FP32,
+    }.items():
+        made = InferenceConnection(name="x", **(cuda | {"precision": written}))
+        assert made.precision is stored, written
+    for written in ("fp8", "bf16", "float64", "int8", "auto", ""):
+        with pytest.raises(ValidationError):
+            made = InferenceConnection(name="x", **(cuda | {"precision": written}))
+            pytest.fail(f"{written!r} was accepted as {made.precision!r}")
 
 
 def test_half_precision_is_refused_on_a_cpu_and_offered_on_a_gpu() -> None:
@@ -347,15 +322,10 @@ def test_renaming_a_connection_to_its_own_name_is_allowed(connections) -> None: 
     assert connections.update(made.id, name="local").name == "local"
 
 
-def test_a_connection_resolves_by_name_case_insensitively(connections) -> None:  # noqa: ANN001
-    made = connections.create("Local", **LOCAL)
-    assert connections.get_by_name("lOcAl").id == made.id
-
-
 def test_a_connection_resolves_by_id_or_by_name(connections) -> None:  # noqa: ANN001
     made = connections.create("Local", **LOCAL)
     assert connections.resolve(str(made.id)) == made
-    assert connections.resolve("lOcAl") == made
+    assert connections.resolve("lOcAl") == connections.get_by_name("lOcAl") == made
 
 
 def test_resolving_an_unknown_connection_is_refused(connections) -> None:  # noqa: ANN001
@@ -376,18 +346,6 @@ def test_the_kind_decides_the_state_a_connection_is_born_in(connections) -> None
     assert connections.create("h", **HTTP).setup_state is ConnectionSetupState.READY
 
 
-def test_creating_a_connection_does_not_move_the_setup_state_a_caller_asks_for(
-    connections,  # noqa: ANN001
-) -> None:
-    """A caller cannot declare weights present that were never fetched.
-
-    `ConnectionCreate` has no `setup_state` field and the service takes no such
-    argument; this pins the consequence rather than the shape, so a later slice
-    that adds the parameter has to decide to.
-    """
-    assert connections.create("l", **LOCAL).setup_state is ConnectionSetupState.NOT_SET_UP
-
-
 # --- deleting -----------------------------------------------------------------
 
 
@@ -396,15 +354,9 @@ def test_deleting_a_connection_removes_only_that_row(connections) -> None:  # no
     connections.create("two", **HTTP)
     connections.delete(made.id)
     assert [one.name for one in connections.list()] == ["two"]
-    with pytest.raises(InferenceConnectionNotFound):
-        connections.get(made.id)
-
-
-def test_deleting_an_unknown_connection_is_refused(connections) -> None:  # noqa: ANN001
-    made = connections.create("one", **LOCAL)
-    connections.delete(made.id)
-    with pytest.raises(InferenceConnectionNotFound):
-        connections.delete(made.id)
+    for gone in (connections.get, connections.delete):
+        with pytest.raises(InferenceConnectionNotFound):
+            gone(made.id)
 
 
 # --- the boundary this slice exists to draw -----------------------------------
@@ -447,53 +399,24 @@ def test_configuring_a_connection_reaches_no_model_runtime() -> None:
 # --- what kind of model a connection points at --------------------------------
 
 
-def test_a_new_connection_knows_nothing_about_its_model_yet(connections) -> None:  # noqa: ANN001
-    """Nothing is fetched at creation, so nothing has been read at creation.
-
-    NULL here is "nobody has looked", which is exactly true of a connection
-    nobody has downloaded — and telling it apart from "looked and found nothing"
-    is what stops the look from being repeated forever.
-    """
-    assert connections.create("local", **LOCAL).model_family is None
-
-
 def test_recording_the_weights_ready_records_what_they_turned_out_to_be(
     connections,  # noqa: ANN001
 ) -> None:
-    """The two things the caller has learned, written together.
+    """NULL is "nobody has looked", and silence never erases what somebody read.
 
-    The state and the family are one commit because they are one finding: the
-    weights are here, and this is what they are.
+    The idempotent early return compares the fields, never the state alone: a row
+    written before the column existed is `ready` already, so a guard on the state
+    would drop the one thing the caller came to record.
     """
     made = connections.create("local", **LOCAL)
-    ready = connections.record_weights_ready(made.id, model_family="sam2")
-    assert ready.setup_state is ConnectionSetupState.READY
-    assert ready.model_family == "sam2"
+    assert made.model_family is None
 
+    bare = connections.record_weights_ready(made.id)
+    assert (bare.setup_state, bare.model_family) == (ConnectionSetupState.READY, None)
 
-def test_a_caller_that_did_not_find_out_leaves_the_answer_alone(connections) -> None:  # noqa: ANN001
-    """`None` means *I did not find out*, on `update`'s convention.
-
-    A caller that cannot read a config must not be able to erase an answer
-    somebody else read — silence is not a finding.
-    """
-    made = connections.create("local", **LOCAL)
-    connections.record_weights_ready(made.id, model_family="sam2")
+    read = connections.record_weights_ready(made.id, model_family="sam2")
+    assert (read.setup_state, read.model_family) == (ConnectionSetupState.READY, "sam2")
     assert connections.record_weights_ready(made.id).model_family == "sam2"
-
-
-def test_recording_a_family_on_an_already_ready_connection_writes_it(
-    connections,  # noqa: ANN001
-) -> None:
-    """The idempotent early return compares the fields, never the state alone.
-
-    This is the whole backfill path: a row written before the column existed is
-    `ready` already, so a guard that returned on the state would silently drop
-    the one thing the caller came to record.
-    """
-    made = connections.create("local", **LOCAL)
-    connections.record_weights_ready(made.id)
-    assert connections.record_weights_ready(made.id, model_family="sam2").model_family == "sam2"
     assert connections.get(made.id).model_family == "sam2"
 
 
@@ -519,12 +442,27 @@ def test_pointing_a_connection_at_another_model_forgets_what_kind_it_was(
     assert connections.update(made.id, model_id="other/model").model_family is None
 
 
-def test_editing_anything_else_keeps_the_family(connections) -> None:  # noqa: ANN001
-    """Renaming a connection or moving it to another device changes no weights."""
+def test_an_edit_that_moves_no_model_keeps_the_family_and_the_setup(
+    connections,  # noqa: ANN001
+) -> None:
+    """The only client there is sends the whole shape on every edit.
+
+    A rename arrives carrying the model id the row already has; read as a move it
+    would send a set-up connection back for weights that never left, so the rule
+    compares values and a mention is not a move.
+    """
     made = connections.create("local", **LOCAL)
     connections.record_weights_ready(made.id, model_family="sam2")
-    assert connections.update(made.id, name="renamed").model_family == "sam2"
-    assert connections.update(made.id, device="cpu", precision="fp32").model_family == "sam2"
+    reference = {key: LOCAL[key] for key in ("model_id", "model_revision")}
+    for edit in (
+        {"name": "renamed"},
+        {"device": CUDA, "precision": Precision.FP16},
+        {"name": "again", **reference},
+    ):
+        edited = connections.update(made.id, **edit)
+        assert edited.setup_state is ConnectionSetupState.READY, edit
+        assert edited.model_family == "sam2", edit
+    assert edited.name == "again"
 
 
 def test_a_set_up_connections_model_is_fixed(connections) -> None:  # noqa: ANN001
@@ -571,44 +509,6 @@ def test_a_connection_still_waiting_for_weights_may_change_its_model(
     assert edited.model_family is None
 
 
-def test_editing_anything_else_leaves_a_connection_set_up(connections) -> None:  # noqa: ANN001
-    """Renaming or moving devices changes nothing about which weights are meant.
-
-    The companion of the two above, and the reason the reset is conditioned on
-    the model reference rather than on "something was edited": sending a renamed
-    connection back for a download it does not need would be its own defect.
-    """
-    made = connections.create("local", **LOCAL)
-    connections.record_weights_ready(made.id, model_family="sam2")
-
-    assert connections.update(made.id, name="renamed").setup_state is ConnectionSetupState.READY
-    assert (
-        connections.update(made.id, device=CUDA, precision=Precision.FP16).setup_state
-        is ConnectionSetupState.READY
-    )
-
-
-def test_resupplying_the_same_model_reference_is_not_a_change(connections) -> None:  # noqa: ANN001
-    """A mention is not an edit, and the only client there is mentions every field.
-
-    The app's edit form PATCHes the whole shape — a rename arrives carrying the
-    model id it already had. Reading "was this field supplied" as "did the model
-    move" would send a renamed connection back for a download of weights that
-    never left, so the reset compares values.
-    """
-    made = connections.create("local", **LOCAL)
-    connections.record_weights_ready(made.id, model_family="sam2")
-
-    renamed = connections.update(
-        made.id,
-        name="renamed",
-        model_id=LOCAL["model_id"],
-        model_revision=LOCAL["model_revision"],
-    )
-    assert renamed.setup_state is ConnectionSetupState.READY
-    assert renamed.model_family == "sam2"
-
-
 def test_an_endpoints_model_is_fixed_at_creation(connections) -> None:  # noqa: ANN001
     """Born `ready`, so never retargetable: the rule read through the declaration.
 
@@ -622,26 +522,6 @@ def test_an_endpoints_model_is_fixed_at_creation(connections) -> None:  # noqa: 
         connections.update(made.id, model_id="other/model", model_revision="beef1234")
     moved = connections.update(made.id, endpoint_url="https://elsewhere.invalid/predict")
     assert moved.endpoint_url == "https://elsewhere.invalid/predict"
-
-
-def test_the_model_a_row_already_names_is_not_a_move(connections) -> None:  # noqa: ANN001
-    """The only client there is sends the whole shape on every edit.
-
-    A rename arrives carrying the model id the row already has; read as a move it
-    would be refused on a set-up connection, so the rule compares values and a
-    mention is not a move.
-    """
-    made = connections.create("local", **LOCAL)
-    connections.record_weights_ready(made.id, model_family="sam2")
-    renamed = connections.update(
-        made.id,
-        name="renamed",
-        model_id=LOCAL["model_id"],
-        model_revision=LOCAL["model_revision"],
-    )
-    assert renamed.name == "renamed"
-    assert renamed.setup_state is ConnectionSetupState.READY
-    assert renamed.model_family == "sam2"
 
 
 def test_a_pre_label_payload_round_trips_its_three_facts() -> None:
@@ -672,26 +552,23 @@ def test_a_pre_label_payload_keeps_the_shape_selection_sorted_and_json_plain() -
 # --- which driver serves a connection ----------------------------------------
 
 
-def test_a_provider_is_recorded_as_given_without_asking_what_is_installed(
+def test_a_provider_is_recorded_as_given_and_kept_until_the_model_moves(
     connections,  # noqa: ANN001
 ) -> None:
     """The kernel cannot see the entry-point scan, so it does not pretend to.
 
     A driver nobody has installed is accepted here and refused where the
     registry is visible — the same treatment a model id pointing at nothing
-    gets.
+    gets. ``None`` is the honest answer for a model no catalog offered.
     """
+    assert connections.create("bare", **LOCAL).provider_id is None
     made = connections.create("local", **LOCAL, provider_id="nobody-ships-this")
-
     assert made.provider_id == "nobody-ships-this"
 
-
-def test_a_connection_records_no_provider_unless_one_is_given(
-    connections,  # noqa: ANN001
-) -> None:
-    """``None`` is the honest answer for a model no catalog offered, and is what
-    every row written before the column existed holds."""
-    assert connections.create("local", **LOCAL).provider_id is None
+    renamed = connections.update(made.id, name="renamed", model_id=LOCAL["model_id"])
+    assert renamed.provider_id == "nobody-ships-this"
+    rechecked = connections.record_weights_ready(made.id, model_family="sam2")
+    assert rechecked.provider_id == "nobody-ships-this"
 
 
 def test_a_blank_provider_is_refused_because_it_says_what_absent_already_says() -> None:
@@ -699,47 +576,21 @@ def test_a_blank_provider_is_refused_because_it_says_what_absent_already_says() 
         InferenceConnection(**LOCAL, name="local", provider_id="   ")
 
 
-def test_pointing_at_another_model_forgets_which_driver_served_the_old_one(
+def test_pointing_at_another_model_forgets_the_driver_unless_the_edit_names_one(
     connections,  # noqa: ANN001
 ) -> None:
     """The recorded driver was recorded for the model this row used to name.
 
-    It travels with ``model_family`` for the same reason: which driver serves
-    the *new* model is a question nobody has answered yet, and keeping the old
-    answer would resolve the connection through a driver that never saw it.
+    Keeping it would resolve the connection through a driver that never saw the
+    new one; an edit that names a new owner is newer than the rule that clears it.
     """
     made = connections.create("local", **LOCAL, provider_id="sam")
 
     moved = connections.update(made.id, model_id="other/model")
+    assert (moved.provider_id, moved.model_family) == (None, None)
 
-    assert moved.provider_id is None
-    assert moved.model_family is None
-
-
-def test_a_repin_that_names_a_driver_keeps_the_one_it_named(
-    connections,  # noqa: ANN001
-) -> None:
-    """Moving from one offered checkpoint to another carries the new owner, and
-    that answer is newer than the rule that clears it."""
-    made = connections.create("local", **LOCAL, provider_id="sam")
-
-    moved = connections.update(made.id, model_id="other/model", provider_id="grounding-dino")
-
-    assert moved.provider_id == "grounding-dino"
-    # The family still goes: it is read from a config nothing has looked at yet.
-    assert moved.model_family is None
-
-
-def test_an_edit_that_moves_nothing_leaves_the_recorded_driver_alone(
-    connections,  # noqa: ANN001
-) -> None:
-    """The only client there is sends the whole shape on every edit, so a rename
-    arrives carrying the model id it already had."""
-    made = connections.create("local", **LOCAL, provider_id="sam")
-
-    renamed = connections.update(made.id, name="renamed", model_id=LOCAL["model_id"])
-
-    assert renamed.provider_id == "sam"
+    named = connections.update(made.id, model_id="third/model", provider_id="grounding-dino")
+    assert (named.provider_id, named.model_family) == ("grounding-dino", None)
 
 
 def test_a_download_records_the_driver_for_a_connection_that_named_none(
@@ -755,16 +606,6 @@ def test_a_download_records_the_driver_for_a_connection_that_named_none(
     ready = connections.record_weights_ready(made.id, model_family="sam2", provider_id="sam")
 
     assert ready.provider_id == "sam"
-
-
-def test_a_re_download_that_names_no_driver_leaves_the_recorded_one(
-    connections,  # noqa: ANN001
-) -> None:
-    made = connections.create("local", **LOCAL, provider_id="sam")
-
-    rechecked = connections.record_weights_ready(made.id, model_family="sam2")
-
-    assert rechecked.provider_id == "sam"
 
 
 # --- asking an endpoint what it answers ----------------------------------------
@@ -834,20 +675,11 @@ def test_moving_the_endpoint_forgets_what_the_old_one_declared(connections) -> N
 # --- the credential: a variable's name, never the secret -----------------------
 
 
-def test_an_http_connection_names_the_variable_holding_its_credential() -> None:
-    made = InferenceConnection(name="x", **HTTP, credential_env="ACME_TOKEN")
-    assert made.credential_env == "ACME_TOKEN"
-
-
-def test_a_local_connection_cannot_carry_a_credential_variable() -> None:
-    with pytest.raises(ValidationError, match="local connection cannot carry credential_env"):
-        InferenceConnection(name="x", **LOCAL, credential_env="ACME_TOKEN")
-
-
-@pytest.mark.parametrize("written", ["", "  ", "9TOKEN", "ACME-TOKEN", "ACME TOKEN", "a.b"])
-def test_a_name_no_shell_would_accept_as_a_variable_is_refused(written: str) -> None:
-    with pytest.raises(ValidationError, match="credential_env"):
-        InferenceConnection(name="x", **HTTP, credential_env=written)
+def test_a_name_no_shell_would_accept_as_a_variable_is_refused() -> None:
+    for written in ("", "  ", "9TOKEN", "ACME-TOKEN", "ACME TOKEN", "a.b"):
+        with pytest.raises(ValidationError, match="credential_env"):
+            InferenceConnection(name="x", **HTTP, credential_env=written)
+            pytest.fail(f"{written!r} was accepted")
 
 
 def test_the_credential_variable_is_stored_and_cleared_by_the_empty_string(
@@ -877,9 +709,10 @@ def test_changing_the_credential_variable_forgets_nothing(connections) -> None: 
 # --- write-time rules on the reference and the endpoint (#961) -----------------
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
+def test_an_endpoint_that_is_not_an_http_url_is_refused_on_create(
+    connections,  # noqa: ANN001
+) -> None:
+    for url in (
         "file:///etc/hosts",
         "not a url",
         "javascript:alert(1)",
@@ -887,15 +720,11 @@ def test_changing_the_credential_variable_forgets_nothing(connections) -> None: 
         "https://",
         "https://example.invalid:port/",
         "http://h\x00",
-    ],
-)
-def test_an_endpoint_that_is_not_an_http_url_is_refused_on_create(
-    connections,  # noqa: ANN001
-    url: str,
-) -> None:
-    with pytest.raises(InferenceConnectionInvalid, match="endpoint"):
-        connections.create("remote", **(HTTP | {"endpoint_url": url}))
-    assert connections.list() == []
+    ):
+        with pytest.raises(InferenceConnectionInvalid, match="endpoint"):
+            connections.create("remote", **(HTTP | {"endpoint_url": url}))
+            pytest.fail(f"{url!r} was accepted")
+        assert connections.list() == [], url
 
 
 def test_a_credential_in_the_endpoint_is_refused_and_never_echoed(connections) -> None:  # noqa: ANN001
@@ -911,13 +740,14 @@ def test_a_credential_in_the_endpoint_is_refused_and_never_echoed(connections) -
     assert connections.get(made.id).endpoint_url == HTTP["endpoint_url"]
 
 
-@pytest.mark.parametrize("revision", ["main", "MAIN", "master", "HEAD", "latest"])
-def test_a_moving_pointer_is_not_a_pinned_revision(connections, revision: str) -> None:  # noqa: ANN001
-    with pytest.raises(InferenceConnectionInvalid, match="moving pointer"):
-        connections.create("local", **(LOCAL | {"model_revision": revision}))
+def test_a_moving_pointer_is_not_a_pinned_revision(connections) -> None:  # noqa: ANN001
     made = connections.create("local", **LOCAL)
-    with pytest.raises(InferenceConnectionInvalid, match="moving pointer"):
-        connections.update(made.id, model_revision=revision)
+    for revision in ("main", "MAIN", "master", "HEAD", "latest"):
+        with pytest.raises(InferenceConnectionInvalid, match="moving pointer"):
+            connections.create("other", **(LOCAL | {"model_revision": revision}))
+            pytest.fail(f"{revision!r} was accepted")
+        with pytest.raises(InferenceConnectionInvalid, match="moving pointer"):
+            connections.update(made.id, model_revision=revision)
 
 
 def test_a_row_stored_before_the_rules_still_loads_and_can_be_renamed(
@@ -957,9 +787,8 @@ def test_a_name_stored_before_the_rules_does_not_block_another_edit(
 # --- the endpoint host policy and the credential variable (#1331) ---------------
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
+def test_loopback_private_ranges_and_names_are_endpoints_by_default() -> None:
+    for url in (
         "http://127.0.0.1:8000/predict",
         "http://localhost:8000/predict",
         "http://[::1]:8000/predict",
@@ -968,15 +797,13 @@ def test_a_name_stored_before_the_rules_does_not_block_another_edit(
         "http://192.168.1.20/predict",
         "http://[fd00::5]/predict",
         "https://models.example.com/predict",
-    ],
-)
-def test_loopback_private_ranges_and_names_are_endpoints_by_default(url: str) -> None:
-    assert endpoint_host_problem(url, carries_credential=False, allowed_hosts=frozenset()) is None
+    ):
+        problem = endpoint_host_problem(url, carries_credential=False, allowed_hosts=frozenset())
+        assert problem is None, url
 
 
-@pytest.mark.parametrize(
-    ("url", "said"),
-    [
+def test_unspecified_and_link_local_hosts_are_refused_in_every_spelling() -> None:
+    for url, said in (
         ("http://169.254.169.254/latest/meta-data", "link-local"),
         ("http://[fe80::1]/predict", "link-local"),
         ("http://[fe80::1%25eth0]/predict", "link-local"),
@@ -997,19 +824,14 @@ def test_loopback_private_ranges_and_names_are_endpoints_by_default(url: str) ->
         ("http://[2002:a9fe:a9fe::1]/predict", "link-local"),
         ("http://[fd00:ec2::254]/predict", "metadata"),
         ("http://100.100.100.200/latest/meta-data", "metadata"),
-    ],
-)
-def test_unspecified_and_link_local_hosts_are_refused_in_every_spelling(
-    url: str, said: str
-) -> None:
-    problem = endpoint_host_problem(url, carries_credential=False, allowed_hosts=frozenset())
-    assert problem is not None and said in problem
-    assert ALLOWED_HOSTS_ENV_VAR in problem
+    ):
+        problem = endpoint_host_problem(url, carries_credential=False, allowed_hosts=frozenset())
+        assert problem is not None and said in problem, url
+        assert ALLOWED_HOSTS_ENV_VAR in problem, url
 
 
-@pytest.mark.parametrize(
-    ("url", "refused"),
-    [
+def test_a_credential_goes_over_plain_http_only_to_loopback() -> None:
+    for url, refused in (
         ("http://192.168.1.20/predict", True),
         ("http://models.example.com/predict", True),
         ("http://127.0.0.1:8000/predict", False),
@@ -1017,13 +839,10 @@ def test_unspecified_and_link_local_hosts_are_refused_in_every_spelling(
         ("http://[::1]/predict", False),
         ("https://192.168.1.20/predict", False),
         ("https://models.example.com/predict", False),
-    ],
-)
-def test_a_credential_goes_over_plain_http_only_to_loopback(url: str, refused: bool) -> None:
-    problem = endpoint_host_problem(url, carries_credential=True, allowed_hosts=frozenset())
-    assert (problem is not None) is refused
-    if refused:
-        assert "https" in (problem or "")
+    ):
+        problem = endpoint_host_problem(url, carries_credential=True, allowed_hosts=frozenset())
+        assert (problem is not None) is refused, url
+        assert not refused or "https" in (problem or ""), url
 
 
 def test_an_allowed_host_is_exempt_in_any_spelling_and_only_that_host() -> None:
@@ -1046,13 +865,19 @@ def test_an_allowed_host_is_exempt_in_any_spelling_and_only_that_host() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "entry", ["*.example.com", "example.com:8080", "http://example.com", "a/b", "[example]", "a b"]
-)
-def test_a_malformed_allow_list_entry_fails_loudly(entry: str) -> None:
-    with pytest.raises(ValueError, match=ALLOWED_HOSTS_ENV_VAR) as refused:
-        parse_allowed_hosts(f"ok.example.com,{entry}")
-    assert repr(entry) in str(refused.value)
+def test_a_malformed_allow_list_entry_fails_loudly() -> None:
+    for entry in (
+        "*.example.com",
+        "example.com:8080",
+        "http://example.com",
+        "a/b",
+        "[example]",
+        "a b",
+    ):
+        with pytest.raises(ValueError, match=ALLOWED_HOSTS_ENV_VAR) as refused:
+            parse_allowed_hosts(f"ok.example.com,{entry}")
+            pytest.fail(f"{entry!r} was accepted")
+        assert repr(entry) in str(refused.value)
 
 
 def test_an_unset_or_blank_allow_list_allows_nothing_extra() -> None:
@@ -1060,59 +885,41 @@ def test_an_unset_or_blank_allow_list_allows_nothing_extra() -> None:
     assert parse_allowed_hosts("  ") == frozenset()
 
 
-@pytest.mark.parametrize("name", ["PATH", "HOME", "SSH_AUTH_SOCK", "path", "LD_PRELOAD"])
-def test_a_process_variable_is_never_a_credential(name: str) -> None:
-    assert name.upper() in NON_CREDENTIAL_ENV_NAMES
-    problem = credential_env_problem(name, allowed=None)
-    assert problem is not None and "is reserved" in problem
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
+def test_a_process_variable_or_another_services_secret_is_never_a_credential() -> None:
+    process = ("PATH", "HOME", "SSH_AUTH_SOCK", "path", "LD_PRELOAD")
+    services = (
         "MLFLOW_TRACKING_PASSWORD",
         "AWS_SECRET_ACCESS_KEY",
         "aws_session_token",
         "VISIONSET_INFERENCE_ALLOWED_HOSTS",
         "Mlflow_Tracking_Token",
-    ],
-)
-def test_another_services_secret_is_never_an_endpoints_credential(name: str) -> None:
-    problem = credential_env_problem(name, allowed=None)
-    assert problem is not None and "is reserved" in problem
+    )
+    assert {name.upper() for name in process} <= set(NON_CREDENTIAL_ENV_NAMES)
+    for name in (*process, *services):
+        problem = credential_env_problem(name, allowed=None)
+        assert problem is not None and "is reserved" in problem, name
+    for name in ("HF_TOKEN", "ACME_TOKEN", "AWSOME_TOKEN", "MY_AWS_TOKEN"):
+        assert credential_env_problem(name, allowed=None) is None, name
 
 
-@pytest.mark.parametrize("name", ["HF_TOKEN", "ACME_TOKEN", "AWSOME_TOKEN", "MY_AWS_TOKEN"])
-def test_a_name_outside_the_reserved_list_is_accepted(name: str) -> None:
-    assert credential_env_problem(name, allowed=None) is None
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://%31%36%39.254.169.254/latest/meta-data",
-        "http://169.254.169.254%2e/",
-        "http://metadat%61.google.internal/",
-        "http://%30.0.0.0:8000/",
-        "http://[fe80::1%25eth0]/predict",
-    ],
-)
-def test_a_percent_encoded_host_is_refused_before_it_is_judged(url: str) -> None:
-    problem = endpoint_url_problem(url)
-    assert problem is not None and "percent-encoded" in problem
-
-
-@pytest.mark.parametrize("url", ["http://münchen.example/p", "http://a*b.example/p"])
-def test_a_host_that_is_not_plain_ascii_is_refused(url: str) -> None:
-    problem = endpoint_url_problem(url)
-    assert problem is not None and "xn--" in problem
-
-
-@pytest.mark.parametrize(
-    "url", ["http://xn--mnchen-3ya.example/p", "http://model_server.lan/p", "http://[fd00::5]/p"]
-)
-def test_a_plain_host_passes_the_url_check(url: str) -> None:
-    assert endpoint_url_problem(url) is None
+def test_a_percent_encoded_or_non_ascii_host_is_refused_before_it_is_judged() -> None:
+    for url, said in (
+        ("http://%31%36%39.254.169.254/latest/meta-data", "percent-encoded"),
+        ("http://169.254.169.254%2e/", "percent-encoded"),
+        ("http://metadat%61.google.internal/", "percent-encoded"),
+        ("http://%30.0.0.0:8000/", "percent-encoded"),
+        ("http://[fe80::1%25eth0]/predict", "percent-encoded"),
+        ("http://münchen.example/p", "xn--"),
+        ("http://a*b.example/p", "xn--"),
+    ):
+        problem = endpoint_url_problem(url)
+        assert problem is not None and said in problem, url
+    for url in (
+        "http://xn--mnchen-3ya.example/p",
+        "http://model_server.lan/p",
+        "http://[fd00::5]/p",
+    ):
+        assert endpoint_url_problem(url) is None, url
 
 
 def test_an_ipv4_compatible_spelling_of_loopback_is_not_loopback() -> None:

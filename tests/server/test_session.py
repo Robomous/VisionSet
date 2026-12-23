@@ -32,7 +32,8 @@ from typing import Final
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from tests.server._probe import PROBE_PATH, counting_handle, handle_for, probe_app
+from tests.server._probe import PROBE_PATH, counting_handle, workspace_app
+from tests.server._shared_probe import shared_probe
 
 from visionset.kernel.services import TokenService, WorkspaceService
 from visionset.server.main import app as exported_app
@@ -64,7 +65,13 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     yield root
 
 
-def served(root: Path, *, client: tuple[str, int] = LOOPBACK, https: bool = False) -> TestClient:
+def served(
+    root: Path,
+    *,
+    client: tuple[str, int] = LOOPBACK,
+    https: bool = False,
+    app: FastAPI | None = None,
+) -> TestClient:
     """A probe application over ``root``, reached from ``client``.
 
     ``base_url`` is ``localhost`` rather than the ``testserver`` a ``TestClient``
@@ -73,13 +80,7 @@ def served(root: Path, *, client: tuple[str, int] = LOOPBACK, https: bool = Fals
     would make every test here assert the rebinding refusal by accident.
     """
     base = LOCAL_URL.replace("http://", "https://") if https else LOCAL_URL
-    return TestClient(_app(root), client=client, base_url=base)
-
-
-def _app(root: Path) -> FastAPI:
-    app = probe_app()
-    app.state.workspace_handle = handle_for(root)
-    return app
+    return TestClient(app or shared_probe(root), client=client, base_url=base)
 
 
 # --- who gets one ------------------------------------------------------------
@@ -175,7 +176,7 @@ def test_a_server_with_no_workspace_issues_nothing(
     """There is nowhere to keep the secret, which is the same answer as "no"."""
     monkeypatch.setenv("VISIONSET_WORKSPACE", str(tmp_path / "nothing-here"))
     monkeypatch.delenv(MODE_ENV_VAR, raising=False)
-    app = probe_app()
+    app = shared_probe()
     with TestClient(app, client=LOOPBACK, base_url=LOCAL_URL) as client:
         assert client.get(SESSION_PATH).json() == {"issued": False}
 
@@ -224,7 +225,7 @@ def test_a_restart_keeps_the_session(workspace: Path) -> None:
     with served(workspace) as first:
         first.get(SESSION_PATH)
         cookie = first.cookies[COOKIE_NAME]
-    with served(workspace) as second:
+    with served(workspace, app=workspace_app(workspace)) as second:
         assert second.get(SESSION_PATH).cookies[COOKIE_NAME] == cookie
         assert second.get(PROBE_PATH).status_code == 200
 
@@ -292,7 +293,7 @@ def test_a_token_still_authenticates_when_the_browser_holds_a_session(
 def test_asking_for_a_session_opens_no_workspace(workspace: Path) -> None:
     """A public route that opened the database could be made to run a migration —
     or to answer 500 `NOT_A_WORKSPACE` — by anyone who can reach the port."""
-    app = probe_app()
+    app = shared_probe()
     handle, opens = counting_handle(lambda: WorkspaceService.open(workspace))
     app.state.workspace_handle = handle
     with TestClient(app, client=LOOPBACK, base_url=LOCAL_URL) as client:

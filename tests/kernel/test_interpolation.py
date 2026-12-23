@@ -58,9 +58,8 @@ def test_the_same_inputs_give_the_same_geometry() -> None:
     assert interpolate_geometry(BOX_A, BOX_B, 1 / 3) == interpolate_geometry(BOX_A, BOX_B, 1 / 3)
 
 
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [
+def test_geometry_with_no_linear_correspondence_is_refused() -> None:
+    for start, end in (
         (BOX_A, KeypointsGeometry(points=[(1.0, 1.0)])),
         (BOX_A, ObbGeometry(cx=4.0, cy=4.0, width=2.0, height=2.0, angle=0.0)),
         (
@@ -80,22 +79,13 @@ def test_the_same_inputs_give_the_same_geometry() -> None:
             KeypointsGeometry(points=[(1.0, 1.0)]),
             KeypointsGeometry(points=[(2.0, 2.0)], visibility=(VertexVisibility.VISIBLE,)),
         ),
-    ],
-    ids=[
-        "box-to-keypoints",
-        "box-to-rotated-box",
-        "polygon",
-        "mask",
-        "keypoint-count",
-        "keypoint-visibility",
-        "keypoint-visibility-unknown",
-    ],
-)
-def test_geometry_with_no_linear_correspondence_is_refused(start: object, end: object) -> None:
-    with pytest.raises(KeyframesNotInterpolable):
-        require_interpolable(start, end)  # type: ignore[arg-type]
-    with pytest.raises(KeyframesNotInterpolable):
-        interpolate_geometry(start, end, 0.5)  # type: ignore[arg-type]
+    ):
+        with pytest.raises(KeyframesNotInterpolable):
+            require_interpolable(start, end)  # type: ignore[arg-type]
+            pytest.fail(f"{(start, end)!r} was accepted")
+        with pytest.raises(KeyframesNotInterpolable):
+            interpolate_geometry(start, end, 0.5)  # type: ignore[arg-type]
+            pytest.fail(f"{(start, end)!r} was accepted")
 
 
 def test_rising_timestamps_are_read_as_time_even_when_the_steps_vary() -> None:
@@ -105,18 +95,17 @@ def test_rising_timestamps_are_read_as_time_even_when_the_steps_vary() -> None:
     assert interpolation_fraction(span[0], span[-1], span[2], timing) == pytest.approx(0.15)
 
 
-@pytest.mark.parametrize(
-    "stamps",
-    [(0.0, None, 2.0), (0.0, 1.5, 1.0), (0.0, 0.0, 1.0), (None, None, None)],
-    ids=["one-missing", "falling", "repeated", "none"],
-)
-def test_without_rising_timestamps_the_position_is_read(
-    stamps: tuple[float | None, ...],
-) -> None:
-    span = [_at(position * 2, stamp) for position, stamp in enumerate(stamps)]
-    timing = interpolation_timing(span)
-    assert timing is InterpolationTiming.POSITION
-    assert interpolation_fraction(span[0], span[-1], span[1], timing) == 0.5
+def test_without_rising_timestamps_the_position_is_read() -> None:
+    for stamps in (
+        (0.0, None, 2.0),
+        (0.0, 1.5, 1.0),
+        (0.0, 0.0, 1.0),
+        (None, None, None),
+    ):
+        span = [_at(position * 2, stamp) for position, stamp in enumerate(stamps)]
+        timing = interpolation_timing(span)
+        assert timing is InterpolationTiming.POSITION, stamps
+        assert interpolation_fraction(span[0], span[-1], span[1], timing) == 0.5, stamps
 
 
 def test_a_gap_widens_the_distance_without_adding_a_frame() -> None:

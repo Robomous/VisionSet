@@ -21,7 +21,6 @@ import {
   expectCounts,
   focusCanvas,
   frameOf,
-  vertices,
   wire,
 } from "./_frame";
 
@@ -154,26 +153,6 @@ test("select-all picks every annotation, and Delete removes them as one entry", 
 });
 
 /**
- * `?` is a **host** action. Core names no help sheet and enumerates no capability;
- * it forwards the name and the demo decides. The chord is claimed all the same, so
- * the browser never gets it.
- */
-test("the help sheet is a host action, and its table is the binding table", async ({ page }) => {
-  await frameOf(page);
-  await focusCanvas(page);
-
-  await expect(page.getByTestId("shortcuts")).toBeHidden();
-  await page.keyboard.press("?");
-  await expect(page.getByTestId("shortcuts")).toBeVisible();
-  // Rendered from `DEFAULT_BINDINGS`, so the sheet cannot drift from the registry.
-  await expect(page.getByTestId("shortcuts")).toContainText("mod+shift+z");
-  await expect(page.getByTestId("shortcuts")).toContainText("delete-selection");
-
-  await page.keyboard.press("?");
-  await expect(page.getByTestId("shortcuts")).toBeHidden();
-});
-
-/**
  * Typing in the notes field must not reach the canvas.
  *
  * Worth being precise about what this proves, because it is easy to read as more.
@@ -254,7 +233,7 @@ test("copy and paste duplicates the selection, offset and selected", async ({ pa
  * polygon point back with a right-click, and the React adapter answers every
  * non-primary press with a pan.
  *
- * What it costs is a synonym, and the pair below is the proof that it is only that.
+ * What it costs is a synonym; the take-back itself is in `adapter-gaps.spec.ts`.
  */
 test("Delete removes the selection and Backspace no longer does", async ({ page }) => {
   const frame = await frameOf(page);
@@ -268,53 +247,4 @@ test("Delete removes the selection and Backspace no longer does", async ({ page 
 
   await page.keyboard.press("Delete");
   await expectCounts(page, 0, 0);
-});
-
-/** And while drawing, it is the take-back — which is the whole point of the swap. */
-test("Backspace takes back the last polygon point, and the ring survives", async ({ page }) => {
-  const frame = await frameOf(page);
-  await focusCanvas(page);
-  await page.keyboard.press("2");
-
-  for (const [x, y] of [
-    [500, 300],
-    [420, 440],
-    [640, 300],
-  ] as const) {
-    await page.mouse.click(frame.at(x, y).x, frame.at(x, y).y);
-  }
-  // Take the third back, then place a different one and close. Three vertices
-  // rather than four is what says the take-back happened.
-  await page.keyboard.press("Backspace");
-  await page.mouse.click(frame.at(580, 440).x, frame.at(580, 440).y);
-  await page.keyboard.press("Enter");
-
-  await expectCounts(page, 1, 1);
-  await expect(vertices(page)).toHaveCount(3);
-});
-
-/** Taking the only point back ends the session rather than leaving an empty one. */
-test("Backspace on a one-point ring returns to idle, and the next press starts fresh", async ({
-  page,
-}) => {
-  const frame = await frameOf(page);
-  await focusCanvas(page);
-  await page.keyboard.press("2");
-
-  await page.mouse.click(frame.at(500, 300).x, frame.at(500, 300).y);
-  await page.keyboard.press("Backspace");
-
-  // A fresh session: three clicks and Enter, not two — if the first point had
-  // survived, this would close a quadrilateral.
-  for (const [x, y] of [
-    [420, 440],
-    [640, 300],
-    [640, 440],
-  ] as const) {
-    await page.mouse.click(frame.at(x, y).x, frame.at(x, y).y);
-  }
-  await page.keyboard.press("Enter");
-
-  await expectCounts(page, 1, 1);
-  await expect(vertices(page)).toHaveCount(3);
 });

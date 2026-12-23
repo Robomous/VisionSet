@@ -554,18 +554,15 @@ def random_scene(rng: random.Random) -> tuple[list[EvaluatedTrack], list[Evaluat
     return side("g", rng.randint(0, 3)), side("t", rng.randint(0, 3))
 
 
-@pytest.mark.parametrize("seed", range(40))
-def test_random_scenes_agree_with_the_trackeval_reference(seed: int) -> None:
-    truth, predicted = random_scene(random.Random(seed))
+def test_random_scenes_agree_with_the_trackeval_reference() -> None:
+    for seed in range(40):
+        truth, predicted = random_scene(random.Random(seed))
 
-    agrees(score_tracking(truth, predicted), reference(truth, predicted))
+        agrees(score_tracking(truth, predicted), reference(truth, predicted))
 
 
-@pytest.mark.parametrize("seed", range(6))
-def test_crowded_frames_agree_with_the_reference(seed: int) -> None:
-    rng = random.Random(seed)
-
-    def crowd(prefix: str, count: int) -> list[EvaluatedTrack]:
+def test_crowded_frames_agree_with_the_reference() -> None:
+    def crowd(rng: random.Random, prefix: str, count: int) -> list[EvaluatedTrack]:
         return [
             EvaluatedTrack(
                 id=f"{prefix}{i}",
@@ -583,9 +580,10 @@ def test_crowded_frames_agree_with_the_reference(seed: int) -> None:
             for i in range(count)
         ]
 
-    truth, predicted = crowd("g", rng.randint(4, 5)), crowd("t", rng.randint(4, 5))
-
-    agrees(score_tracking(truth, predicted), reference(truth, predicted))
+    for rng in map(random.Random, range(6)):
+        truth = crowd(rng, "g", rng.randint(4, 5))
+        predicted = crowd(rng, "t", rng.randint(4, 5))
+        agrees(score_tracking(truth, predicted), reference(truth, predicted))
 
 
 def test_a_tracker_that_copies_the_truth_with_noise_agrees_with_the_reference() -> None:

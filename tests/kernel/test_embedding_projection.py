@@ -84,9 +84,8 @@ def test_the_defaults_are_the_documented_ones() -> None:
     assert ProjectionParameters.overriding(limit=None, seed=4) == ProjectionParameters(seed=4)
 
 
-@pytest.mark.parametrize(
-    ("given", "message"),
-    [
+def test_parameters_out_of_range_are_refused_naming_the_numbers() -> None:
+    for given, message in (
         ({"limit": 2}, "limit must be between 3 and 500, not 2"),
         ({"limit": 501}, "limit must be between 3 and 500, not 501"),
         ({"k": 0}, "k must be between 1 and 50, not 0"),
@@ -94,13 +93,10 @@ def test_the_defaults_are_the_documented_ones() -> None:
         ({"seed": -1}, "seed must be between 0 and 2147483647, not -1"),
         ({"min_per_class": -1}, "min_per_class must be between 0 and 500, not -1"),
         ({"limit": 10, "k": 5}, "k=5 needs limit of at least 11, not 10"),
-    ],
-)
-def test_parameters_out_of_range_are_refused_naming_the_numbers(
-    given: dict[str, int], message: str
-) -> None:
-    with pytest.raises(InvalidProjectionParameters, match=message):
-        ProjectionParameters(**given)
+    ):
+        with pytest.raises(InvalidProjectionParameters, match=message):
+            ProjectionParameters(**given)
+            pytest.fail(f"{(given, message)!r} was accepted")
 
 
 def test_a_class_minimum_needs_region_vectors() -> None:

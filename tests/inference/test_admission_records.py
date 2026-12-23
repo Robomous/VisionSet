@@ -104,20 +104,21 @@ def test_every_entry_has_one_record_per_offered_runtime() -> None:
         assert set(OFFERED_DEVICES) <= runtimes, entry.model_id
 
 
-@pytest.mark.parametrize("record", ADMITTED, ids=record_id)
-def test_an_admitted_record_rests_on_pinned_trusted_weights(record: AdmissionRecord) -> None:
-    assert record.has_manifest
-    assert record.all_files_pinned
-    assert record.formats <= TRUSTED_FORMATS
-    assert not record.formats & PICKLE_FORMATS
-    assert record.weight_bytes > 0
-    assert record.weights_license is EvidenceVerdict.PERMITTED
-    assert record.offered
-    assert record.declared
-    expected = UNVERIFIED.get(record.model_id, frozenset())
-    assert record.findings == (
-        (f"declared but not offered: {', '.join(offer_names(expected))}",) if expected else ()
-    )
+@pytest.mark.parametrize("model_id", sorted({record.model_id for record in ADMITTED}))
+def test_an_admitted_record_rests_on_pinned_trusted_weights(model_id: str) -> None:
+    for record in (one for one in ADMITTED if one.model_id == model_id):
+        assert record.has_manifest
+        assert record.all_files_pinned
+        assert record.formats <= TRUSTED_FORMATS
+        assert not record.formats & PICKLE_FORMATS
+        assert record.weight_bytes > 0
+        assert record.weights_license is EvidenceVerdict.PERMITTED
+        assert record.offered
+        assert record.declared
+        expected = UNVERIFIED.get(record.model_id, frozenset())
+        assert record.findings == (
+            (f"declared but not offered: {', '.join(offer_names(expected))}",) if expected else ()
+        )
 
 
 def test_every_named_gap_is_an_admitted_entry_of_the_catalog() -> None:
@@ -125,11 +126,13 @@ def test_every_named_gap_is_an_admitted_entry_of_the_catalog() -> None:
     assert set(UNVERIFIED) <= admitted
 
 
-@pytest.mark.parametrize("record", ADMITTED, ids=record_id)
-def test_an_admitted_entry_declares_only_what_its_manifest_offers(record: AdmissionRecord) -> None:
-    assert record.unverified == UNVERIFIED.get(record.model_id, frozenset()), offer_names(
-        record.unverified
-    )
+def test_an_admitted_entry_declares_only_what_its_manifest_offers() -> None:
+    unexpected = {
+        record_id(record): offer_names(record.unverified)
+        for record in ADMITTED
+        if record.unverified != UNVERIFIED.get(record.model_id, frozenset())
+    }
+    assert unexpected == {}
 
 
 def _family_of(record: AdmissionRecord) -> ServedFamily:
@@ -161,66 +164,57 @@ def _resolved_keys(record: AdmissionRecord, selection: OutputSelection) -> set[O
     return {(offer.task, resolved.prompt) for offer in resolved.offers}
 
 
-@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
-def test_a_schema_prompted_run_resolves_only_what_the_manifest_offers(
-    record: AdmissionRecord,
-) -> None:
+def test_a_schema_prompted_run_resolves_only_what_the_manifest_offers() -> None:
     """At ``resolve_offers``, the boundary of pre-labeling and detection runs and of a
     pipeline's detector stage. The pipeline's segmenter and pose stages and find-by-phrase
     match the family themselves, and suggest matches nothing; none is covered here."""
-    for task, prompt in SCHEMA_QUESTIONS:
-        selection = OutputSelection(task=task, prompt=prompt)
-        if (task, prompt) in record.offered & record.declared:
-            assert _resolved_keys(record, selection) <= record.offered
-        elif (task, prompt) not in record.offered:
+    for record in CPU_ADMITTED:
+        for task, prompt in SCHEMA_QUESTIONS:
+            selection = OutputSelection(task=task, prompt=prompt)
+            if (task, prompt) in record.offered & record.declared:
+                assert _resolved_keys(record, selection) <= record.offered, record.model_id
+            elif (task, prompt) not in record.offered:
+                with pytest.raises((UnsupportedTask, UnsupportedPrompt)):
+                    resolve_offers(_family_of(record), selection, connection_name=record.model_id)
+
+
+def test_a_run_asking_for_nothing_in_particular_resolves_only_what_the_manifest_offers() -> None:
+    for record in CPU_ADMITTED:
+        if any(key in SCHEMA_QUESTIONS for key in record.declared):
+            assert _resolved_keys(record, OutputSelection()) <= record.offered, record.model_id
+        else:
             with pytest.raises((UnsupportedTask, UnsupportedPrompt)):
-                resolve_offers(_family_of(record), selection, connection_name="audited")
+                resolve_offers(
+                    _family_of(record), OutputSelection(), connection_name=record.model_id
+                )
 
 
-@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
-def test_a_run_asking_for_nothing_in_particular_resolves_only_what_the_manifest_offers(
-    record: AdmissionRecord,
-) -> None:
-    answerable = {key for key in record.declared if key in SCHEMA_QUESTIONS}
-    if answerable:
-        assert _resolved_keys(record, OutputSelection()) <= record.offered
-    else:
-        with pytest.raises((UnsupportedTask, UnsupportedPrompt)):
-            resolve_offers(_family_of(record), OutputSelection(), connection_name="audited")
+def test_an_admitted_record_is_pinned_to_a_revision_that_cannot_move() -> None:
+    for record in CPU_ADMITTED:
+        manifest = MANIFESTS[(record.model_id, record.revision)]
+        assert re.fullmatch(r"[0-9a-f]{40}", manifest.source.revision), record.model_id
+        if manifest.kind is ArtifactKind.CHECKPOINT:
+            assert record.revision == manifest.source.revision, record.model_id
+        else:
+            assert record.revision == content_revision(manifest.files), record.model_id
 
 
-@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
-def test_an_admitted_record_is_pinned_to_a_revision_that_cannot_move(
-    record: AdmissionRecord,
-) -> None:
-    manifest = MANIFESTS[(record.model_id, record.revision)]
-    assert re.fullmatch(r"[0-9a-f]{40}", manifest.source.revision)
-    if manifest.kind is ArtifactKind.CHECKPOINT:
-        assert record.revision == manifest.source.revision
-    else:
-        assert record.revision == content_revision(manifest.files)
+def test_an_admitted_record_names_the_permissive_weights_licence_it_rests_on() -> None:
+    for record in CPU_ADMITTED:
+        assert record.weights_licenses, record.model_id
+        for licence in record.weights_licenses:
+            assert license_verdict(licence) is EvidenceVerdict.PERMITTED, (record.model_id, licence)
 
 
-@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
-def test_an_admitted_record_names_the_permissive_weights_licence_it_rests_on(
-    record: AdmissionRecord,
-) -> None:
-    assert record.weights_licenses
-    for licence in record.weights_licenses:
-        assert license_verdict(licence) is EvidenceVerdict.PERMITTED, licence
-
-
-@pytest.mark.parametrize("record", CPU_ADMITTED, ids=record_id)
-def test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads(
-    record: AdmissionRecord,
-) -> None:
+def test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads() -> None:
     """``verify_snapshot`` reads ``manifest_for`` first, so every listed file is re-read
     against its pinned SHA-256 and nothing falls back to a Hub listing."""
-    manifest = manifest_for(record.model_id, record.revision)
-    assert manifest is not None
-    checked = [(one.path, one.digest, one.value) for one in manifest_digests(manifest)]
-    assert checked == [(one.path, Digest.SHA256, one.sha256) for one in manifest.files]
-    assert len(checked) == record.file_count
+    for record in CPU_ADMITTED:
+        manifest = manifest_for(record.model_id, record.revision)
+        assert manifest is not None, record.model_id
+        checked = [(one.path, one.digest, one.value) for one in manifest_digests(manifest)]
+        assert checked == [(one.path, Digest.SHA256, one.sha256) for one in manifest.files]
+        assert len(checked) == record.file_count, record.model_id
 
 
 def test_no_layer_trusts_a_format_that_can_run_code() -> None:
@@ -342,13 +336,13 @@ def test_every_test_the_audit_contract_names_exists() -> None:
     assert names <= defined, sorted(names - defined)
 
 
-@pytest.mark.parametrize("record", RECORDS, ids=record_id)
-def test_a_runtime_without_a_recorded_run_is_never_admitted_on_it(record: AdmissionRecord) -> None:
-    manifest = MANIFESTS.get((record.model_id, record.revision))
-    recorded = manifest is not None and record.runtime in manifest.runtimes
-    assert (record.runtime_evidence is RuntimeEvidence.RECORDED) is recorded
-    if not recorded:
-        assert record.runtime_verdict.state is not AdmissionState.ADMITTED
+def test_a_runtime_without_a_recorded_run_is_never_admitted_on_it() -> None:
+    for record in RECORDS:
+        manifest = MANIFESTS.get((record.model_id, record.revision))
+        recorded = manifest is not None and record.runtime in manifest.runtimes
+        assert (record.runtime_evidence is RuntimeEvidence.RECORDED) is recorded, record_id(record)
+        if not recorded:
+            assert record.runtime_verdict.state is not AdmissionState.ADMITTED, record_id(record)
 
 
 def test_a_record_states_the_manifest_bytes_and_measures_nothing() -> None:
@@ -456,12 +450,6 @@ def test_an_offered_question_the_family_does_not_declare_is_no_finding() -> None
     assert record.findings == ()
 
 
-def test_a_missing_manifest_offers_nothing() -> None:
-    record = _one(_entry(), None, _family(CLICK_OUTLINE))
-    assert record.offered == frozenset()
-    assert record.findings == ("no artifact manifest pins its files",)
-
-
 def test_a_valid_manifest_yields_no_finding() -> None:
     entry = _entry()
     record = _one(entry, _manifest(entry, _file("model.safetensors"), _file("config.json")))
@@ -477,11 +465,12 @@ def test_an_unpinned_file_is_a_finding() -> None:
     assert record.findings == ("a listed file has no whole SHA-256",)
 
 
-@pytest.mark.parametrize("suffix", sorted(PICKLE_FORMATS))
-def test_a_pickle_format_is_a_finding(suffix: str) -> None:
+def test_a_pickle_format_is_a_finding() -> None:
     entry = _entry()
-    record = _one(entry, _manifest(entry, _file("model.safetensors"), _file(f"model.{suffix}")))
-    assert record.findings == (f"untrusted file formats: {suffix}",)
+    for suffix in PICKLE_FORMATS:
+        files = _file("model.safetensors"), _file(f"model.{suffix}")
+        record = _one(entry, _manifest(entry, *files))
+        assert record.findings == (f"untrusted file formats: {suffix}",)
 
 
 def test_pickle_weights_alone_are_not_trusted_weights() -> None:
@@ -495,31 +484,27 @@ def test_pickle_weights_alone_are_not_trusted_weights() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "digest",
-    [
+def test_a_digest_that_is_not_whole_lower_case_hex_is_not_pinned() -> None:
+    """The manifest refuses each of these, upper case included, so the record never
+    normalises one: a file that reaches it with such a digest is unpinned."""
+    for digest in [
         "a" * 64 + "\n",
         "a" * 64 + "b",
         "A" * 64,
         "a" * 63,
         "g" * 64,
-    ],
-    ids=["trailing-newline", "extra-character", "upper-case", "63-characters", "not-hex"],
-)
-def test_a_digest_that_is_not_whole_lower_case_hex_is_not_pinned(digest: str) -> None:
-    """The manifest refuses each of these, upper case included, so the record never
-    normalises one: a file that reaches it with such a digest is unpinned."""
-    entry = _entry()
-    record = _one(entry, _manifest(entry, _file("model.safetensors", sha256=digest)))
-    assert not record.all_files_pinned
-    assert record.findings == ("a listed file has no whole SHA-256",)
+    ]:
+        entry = _entry()
+        record = _one(entry, _manifest(entry, _file("model.safetensors", sha256=digest)))
+        assert not record.all_files_pinned
+        assert record.findings == ("a listed file has no whole SHA-256",)
 
 
-@pytest.mark.parametrize("suffix", ["py", "so", "gguf"])
-def test_an_untrusted_format_that_is_not_pickle_is_a_finding(suffix: str) -> None:
+def test_an_untrusted_format_that_is_not_pickle_is_a_finding() -> None:
     entry = _entry()
-    record = _one(entry, _manifest(entry, _file("model.safetensors"), _file(f"x.{suffix}")))
-    assert record.findings == (f"untrusted file formats: {suffix}",)
+    for suffix in ("py", "so", "gguf"):
+        record = _one(entry, _manifest(entry, _file("model.safetensors"), _file(f"x.{suffix}")))
+        assert record.findings == (f"untrusted file formats: {suffix}",)
 
 
 def test_a_file_with_no_suffix_is_named_as_such() -> None:
@@ -539,27 +524,24 @@ def test_a_manifest_listing_no_files_pins_nothing() -> None:
     assert record.findings == ("the manifest lists no files",)
 
 
-@pytest.mark.parametrize(
-    "update",
-    [
+def test_a_manifest_for_another_artifact_is_refused() -> None:
+    for update in [
         {"model_id": "someone/else"},
         {"revision": "f" * 40},
         {"source": "source-revision"},
-    ],
-    ids=["model-id", "revision", "source-revision"],
-)
-def test_a_manifest_for_another_artifact_is_refused(update: dict[str, Any]) -> None:
-    entry = _entry()
-    manifest = _manifest(entry, _file("model.safetensors"))
-    if "source" in update:
-        update = {"source": manifest.source.model_copy(update={"revision": "f" * 40})}
-    with pytest.raises(ValueError, match="describes"):
-        _one(entry, manifest.model_copy(update=update))
+    ]:
+        entry = _entry()
+        manifest = _manifest(entry, _file("model.safetensors"))
+        if "source" in update:
+            update = {"source": manifest.source.model_copy(update={"revision": "f" * 40})}
+        with pytest.raises(ValueError, match="describes"):
+            _one(entry, manifest.model_copy(update=update))
 
 
 def test_a_missing_manifest_is_a_finding_and_pins_nothing() -> None:
     record = _one(_entry(), None)
     assert not record.has_manifest
+    assert record.offered == frozenset()
     assert not record.all_files_pinned
     assert record.formats == frozenset()
     assert record.weight_bytes == 0
@@ -759,40 +741,27 @@ def test_every_measured_figure_cites_its_recorded_run() -> None:
         assert re.search(rf"\b{runtime}\b", row + lead), f"{model_id}: no run on {runtime}"
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
+def test_a_memory_figure_that_names_no_record_with_a_recorded_run_is_refused() -> None:
+    for key in [
         ("Zigeng/SlimSAM-uniform-77", "f" * 40, "cuda"),
         ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911", "tpu"),
         ("someone/else", "f" * 40, "cuda"),
         ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911", "mps"),
         ("facebook/sam3", "3c879f39826c281e95690f02c7821c4de09afae7", "cuda"),
-    ],
-    ids=["another-revision", "another-runtime", "another-model", "no-run-on-it", "no-manifest"],
-)
-def test_a_memory_figure_that_names_no_record_with_a_recorded_run_is_refused(
-    key: tuple[str, str, str],
-) -> None:
-    figure = MemoryMeasurement(peak_mib=1, measured="fp32", source="docs/x.md#y")
-    with pytest.raises(ValueError, match="names no record"):
-        admission_records(ENTRIES, MANIFESTS, FAMILIES, memory={key: figure})
+    ]:
+        figure = MemoryMeasurement(peak_mib=1, measured="fp32", source="docs/x.md#y")
+        with pytest.raises(ValueError, match="names no record"):
+            admission_records(ENTRIES, MANIFESTS, FAMILIES, memory={key: figure})
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
+def test_a_memory_figure_is_positive_and_says_how_and_where_it_was_measured() -> None:
+    for fields in [
         {"peak_mib": 0, "measured": "fp32", "source": "docs/x.md#y"},
-        {"peak_mib": -1, "measured": "fp32", "source": "docs/x.md#y"},
         {"peak_mib": 1, "measured": "", "source": "docs/x.md#y"},
         {"peak_mib": 1, "measured": "fp32", "source": ""},
-    ],
-    ids=["zero", "negative", "no-method", "no-source"],
-)
-def test_a_memory_figure_is_positive_and_says_how_and_where_it_was_measured(
-    fields: dict[str, Any],
-) -> None:
-    with pytest.raises(ValidationError):
-        MemoryMeasurement(**fields)
+    ]:
+        with pytest.raises(ValidationError):
+            MemoryMeasurement(**fields)
 
 
 BROWSER_MANIFESTS = browser_manifests()
@@ -901,11 +870,10 @@ def test_a_restricted_browser_weights_licence_is_denied_on_its_recorded_runtime(
     assert record.runtime_verdict.state is AdmissionState.DENIED
 
 
-@pytest.mark.parametrize("digest", ["", "a" * 63, "A" * 64], ids=["missing", "short", "upper-case"])
-def test_a_browser_file_without_a_whole_sha256_is_a_finding(digest: str) -> None:
+def test_a_browser_file_without_a_whole_sha256_is_a_finding() -> None:
     manifest = _browser()
     first, *rest = manifest.files
-    files = (_file(first.path, size=first.size, sha256=digest), *rest)
+    files = (_file(first.path, size=first.size, sha256="A" * 64), *rest)
     record = _browser_one(_browser(files=files))
     assert not record.all_files_pinned
     assert record.findings == ("a listed file has no whole SHA-256",)

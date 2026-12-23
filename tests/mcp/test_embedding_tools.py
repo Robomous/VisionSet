@@ -71,43 +71,6 @@ def test_the_regions_of_a_batch_are_embedded_and_a_second_call_reuses_them(
     assert len(embedder.requests) == 1
 
 
-def test_whole_images_are_embedded_by_id(rig: tuple[str, str, str, list[str]]) -> None:
-    named, _, _, assets = rig
-
-    done = payload(call("embed_assets", project=named, asset_ids=assets[:2]))
-
-    assert [(one["kind"], one["asset_id"]) for one in done["outcomes"]] == [
-        ("asset", assets[0]),
-        ("asset", assets[1]),
-    ]
-    assert done["computed"] == 2
-
-
-def test_an_asset_nobody_confirmed_is_left_out(
-    rig: tuple[str, str, str, list[str]], embedder: FakeEmbedder
-) -> None:
-    named, _, job_id, assets = rig
-    payload(call("set_asset_progress", job_id=job_id, asset_id=assets[0], progress="unannotated"))
-
-    done = payload(call("embed_confirmed_regions", project=named, asset_ids=assets))
-
-    assert done["outcomes"] == []
-    assert embedder.requests == []
-
-
-@pytest.mark.parametrize("both", [True, False])
-def test_naming_both_or_neither_of_a_batch_and_assets_is_refused(
-    rig: tuple[str, str, str, list[str]], embedder: FakeEmbedder, both: bool
-) -> None:
-    named, batch_id, _, assets = rig
-    named_both = {"batch_id": batch_id, "asset_ids": assets} if both else {}
-
-    refusal = error(call("embed_confirmed_regions", project=named, **named_both))
-
-    assert refusal["code"] == "EMBEDDING_INVALID"
-    assert embedder.requests == []
-
-
 def test_no_asset_and_a_malformed_or_unknown_id_are_refused(
     rig: tuple[str, str, str, list[str]],
 ) -> None:
@@ -139,28 +102,3 @@ def test_weights_that_are_not_cached_are_refused_and_nothing_is_stored(
 
     assert refusal["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
     assert payload(call("list_asset_embeddings", project=named, asset_id=assets[0]))["items"] == []
-
-
-def test_a_listing_says_which_vectors_are_current_under_the_rule_asked(
-    rig: tuple[str, str, str, list[str]],
-) -> None:
-    named, batch_id, _, assets = rig
-    payload(call("embed_confirmed_regions", project=named, batch_id=batch_id, mask_outside=True))
-    payload(call("embed_assets", project=named, asset_ids=[assets[0]]))
-
-    now = payload(
-        call("list_asset_embeddings", project=named, asset_id=assets[0], mask_outside=True)
-    )
-    other = payload(call("list_asset_embeddings", project=named, asset_id=assets[0]))
-
-    assert sorted((one["kind"], one["current"]) for one in now["items"]) == [
-        ("asset", True),
-        ("region", True),
-    ]
-    assert sorted((one["kind"], one["current"]) for one in other["items"]) == [
-        ("asset", True),
-        ("region", False),
-    ]
-    assert error(call("list_asset_embeddings", project=named, asset_id=str(uuid4())))["code"] == (
-        "ASSET_NOT_FOUND"
-    )

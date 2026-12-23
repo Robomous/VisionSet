@@ -116,7 +116,7 @@ def _grouped_capture(tmp_path: Path, name: str = "ws") -> tuple[Fixture, UUID]:
 # --- what a preview says -----------------------------------------------------
 
 
-def test_a_preview_describes_the_dataset_and_cuts_it(tmp_path: Path) -> None:
+def test_a_preview_describes_the_dataset_and_cuts_it_the_same_every_time(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path, assets=12)
     dataset_id = fixture.ready()
 
@@ -132,17 +132,10 @@ def test_a_preview_describes_the_dataset_and_cuts_it(tmp_path: Path) -> None:
     assert preview.report.assets == 12
     assert sum(_fold_sizes(preview)) == 12
     assert preview.report.warnings == ()
-    fixture.close()
-
-
-def test_a_repeated_preview_is_the_same_answer(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path, assets=12)
-    dataset_id = fixture.ready()
-
-    first = fixture.releases.preview_split(dataset_id, RECIPE)
-
-    assert fixture.releases.preview_split(dataset_id, RECIPE) == first
-    assert fixture.releases.preview_split(dataset_id, RECIPE) == first
+    assert fixture.releases.preview_split(dataset_id, RECIPE) == preview
+    assert fixture.releases.preview_split(dataset_id, RECIPE) == preview
+    consented = fixture.releases.preview_split(dataset_id, RECIPE, allow_unreviewed=True)
+    assert consented.unreviewed_asset_count == 0
     fixture.close()
 
 
@@ -247,19 +240,13 @@ def test_a_sequence_preview_reports_the_boundaries_for_each_block_size(world: Re
 # --- what a preview refuses --------------------------------------------------
 
 
-def test_a_dataset_with_nothing_in_it_is_refused(tmp_path: Path) -> None:
+def test_a_project_without_a_schema_or_without_assets_is_refused(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
-    fixture.schemas.create_version(fixture.project.id, [SIGN])
-
-    with pytest.raises(EmptyRelease, match="no assets"):
-        fixture.releases.preview_split(fixture.dataset_id, RECIPE)
-    fixture.close()
-
-
-def test_a_project_without_a_schema_is_refused(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-
     with pytest.raises(SchemaNotFound):
+        fixture.releases.preview_split(fixture.dataset_id, RECIPE)
+
+    fixture.schemas.create_version(fixture.project.id, [SIGN])
+    with pytest.raises(EmptyRelease, match="no assets"):
         fixture.releases.preview_split(fixture.dataset_id, RECIPE)
     fixture.close()
 
@@ -300,16 +287,6 @@ def test_unreviewed_work_is_refused_then_allowed_with_consent(tmp_path: Path) ->
     assert preview.unreviewed_asset_count == 3
     assert release.unreviewed_asset_count == preview.unreviewed_asset_count
     assert preview.report == fixture.releases.split_report(release.id)
-    fixture.close()
-
-
-def test_a_clean_dataset_reports_no_unreviewed_assets_even_with_consent(tmp_path: Path) -> None:
-    fixture = Fixture(tmp_path)
-    dataset_id = fixture.ready()
-
-    preview = fixture.releases.preview_split(dataset_id, RECIPE, allow_unreviewed=True)
-
-    assert preview.unreviewed_asset_count == 0
     fixture.close()
 
 

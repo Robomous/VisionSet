@@ -9,6 +9,13 @@ the scenario's one operation goes through.
 
 from __future__ import annotations
 
+import atexit
+import copy
+import json
+import shutil
+import sqlite3
+import tempfile
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,6 +36,7 @@ from visionset.kernel.domain import (
     pre_label_job_payload,
 )
 from visionset.kernel.services import (
+    DB_FILENAME,
     AnnotationService,
     BatchService,
     DatasetService,
@@ -90,8 +98,62 @@ def _reached(stage: str, at: str) -> bool:
     return STAGES.index("open" if stage in (PRE_LABELED, DRAFT) else stage) >= STAGES.index(at)
 
 
+@dataclass(frozen=True)
+class _Snapshot:
+    """A built world on disk, and the columns of its database that hold its location."""
+
+    world: World
+    located: tuple[tuple[str, str], ...]
+
+
+_snapshots: Final[dict[tuple[str, str], _Snapshot]] = {}
+
+
 def build(root: Path, stage: str, classes: tuple[dict[str, Any], ...] = (SIGN,)) -> World:
-    """A workspace at ``root`` walked up to ``stage``, its schema made of ``classes``."""
+    """A workspace at ``root`` walked up to ``stage``, its schema made of ``classes``.
+
+    Walked once per process, then copied and moved to ``root``: the walk is most of what a
+    scenario costs, and every surface gets a workspace of its own either way.
+    """
+    key = (stage, json.dumps(classes, sort_keys=True))
+    if key not in _snapshots:
+        base = Path(tempfile.mkdtemp(prefix="visionset-world-"))
+        atexit.register(shutil.rmtree, base, ignore_errors=True)
+        made = _walk(base / "ws", stage, classes)
+        _snapshots[key] = _Snapshot(made, _located(made.root / DB_FILENAME, base))
+    snapshot = _snapshots[key]
+    source, target = snapshot.world.root.parent, root.parent
+    shutil.copytree(snapshot.world.root, root)
+    if (source / "incoming").is_dir():
+        shutil.copytree(source / "incoming", target / "incoming", dirs_exist_ok=True)
+    with closing(sqlite3.connect(root / DB_FILENAME)) as database, database:
+        for table, column in snapshot.located:
+            database.execute(
+                f'UPDATE "{table}" SET "{column}" = replace("{column}", ?, ?)',
+                (str(source), str(target)),
+            )
+    world = copy.deepcopy(snapshot.world)
+    world.root = root
+    return world
+
+
+def _located(database: Path, base: Path) -> tuple[tuple[str, str], ...]:
+    with closing(sqlite3.connect(database)) as connection:
+        tables = [
+            name
+            for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        ]
+        return tuple(
+            (table, row[1])
+            for table in tables
+            for row in connection.execute(f'PRAGMA table_info("{table}")').fetchall()
+            if connection.execute(
+                f'SELECT 1 FROM "{table}" WHERE instr("{row[1]}", ?) LIMIT 1', (str(base),)
+            ).fetchone()
+        )
+
+
+def _walk(root: Path, stage: str, classes: tuple[dict[str, Any], ...]) -> World:
     world = World(root)
     workspace = WorkspaceService.init(root)
     try:

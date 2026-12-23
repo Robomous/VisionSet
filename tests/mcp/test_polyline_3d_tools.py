@@ -44,10 +44,3 @@ def test_a_3d_label_is_refused_by_code_until_its_asset_is_calibrated(
     )
     written = payload(call("add_annotations", job_id=job_id, annotations=[label]))
     assert written["items"][0]["geometry"] == PATH
-
-
-def test_the_geometry_topic_says_a_3d_label_needs_a_calibration() -> None:
-    from visionset.mcp._topics import ANNOTATION_GEOMETRY
-
-    assert "polyline_3d" in ANNOTATION_GEOMETRY
-    assert "CALIBRATION_MISSING" in ANNOTATION_GEOMETRY

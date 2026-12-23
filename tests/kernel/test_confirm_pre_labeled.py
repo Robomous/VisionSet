@@ -169,13 +169,16 @@ def test_a_batch_not_in_annotation_is_refused(fx: Fixture) -> None:
         fx.jobs.confirm_pre_labeled(job.id)
 
 
-@pytest.mark.parametrize("threshold", [-0.1, 1.5])
-def test_a_threshold_outside_the_unit_interval_is_refused(fx: Fixture, threshold: float) -> None:
+def test_a_threshold_outside_the_unit_interval_is_refused(fx: Fixture) -> None:
     (asset,) = fx.assets(1)
     _, job = fx.open_batch([asset])
-
-    with pytest.raises(ValueError, match="min_confidence"):
-        fx.jobs.confirm_pre_labeled(job, min_confidence=threshold)
+    for threshold in (
+        -0.1,
+        1.5,
+    ):
+        with pytest.raises(ValueError, match="min_confidence"):
+            fx.jobs.confirm_pre_labeled(job, min_confidence=threshold)
+            pytest.fail(f"{threshold!r} was accepted")
 
 
 def _open(fx: Fixture, name: str, assets: list[UUID]) -> tuple[UUID, UUID]:

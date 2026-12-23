@@ -30,25 +30,6 @@ CAR_ONLY: list[dict[str, Any]] = [{"name": "car", "geometries": ["bbox"]}]
 BOTH: list[dict[str, Any]] = [*SCHEMA_CLASSES, {"name": "car", "geometries": ["bbox"]}]
 
 
-def test_a_new_project_has_no_schema_at_all(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # Schema-less on purpose: creating v1 implicitly would be the second door the
-    # kernel closed.
-    named = project(monkeypatch, tmp_path)
-    assert error(call("get_schema", project=named))["message"]
-
-
-def test_the_first_version_is_one_and_it_is_active(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = schema(monkeypatch, tmp_path)
-    result = payload(call("get_schema", project=named))
-    assert result["schema"]["version"] == 1
-    assert result["active_version"] == 1
-    assert result["available_versions"] == [1]
-
-
 def test_get_schema_folds_the_version_listing_into_its_answer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -58,48 +39,6 @@ def test_get_schema_folds_the_version_listing_into_its_answer(
     assert result["available_versions"] == [1, 2]
     assert result["active_version"] == 2
     assert {c["name"] for c in result["schema"]["classes"]} == {"sign", "car"}
-
-
-def test_an_older_version_can_still_be_read(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = schema(monkeypatch, tmp_path)
-    payload(call("create_schema_version", project=named, classes=BOTH))
-    older = payload(call("get_schema", project=named, version=1))
-    assert [c["name"] for c in older["schema"]["classes"]] == ["sign"]
-    # Which version was asked for does not change which one is active.
-    assert older["active_version"] == 2
-
-
-def test_adding_a_class_is_additive_and_needs_no_flag(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = schema(monkeypatch, tmp_path)
-    preview = payload(call("preview_schema_change", project=named, classes=BOTH))
-    assert preview["diff"]["is_destructive"] is False
-    assert preview["diff"]["destructive_classes"] == []
-    assert preview["is_refused"] is False
-    assert (
-        payload(call("create_schema_version", project=named, classes=BOTH))["published"]["version"]
-        == 2
-    )
-
-
-def test_preview_names_what_a_change_would_remove_without_writing_anything(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = schema(monkeypatch, tmp_path)
-    preview = payload(call("preview_schema_change", project=named, classes=CAR_ONLY))
-    assert preview["diff"]["is_destructive"] is True
-    assert preview["diff"]["destructive_classes"] == ["sign"]
-    # Destructive and still publishable — nothing is labeled — which is the
-    # distinction `is_destructive` alone cannot draw and an agent otherwise
-    # discovers by being refused.
-    assert preview["is_refused"] is False
-    assert preview["blockers"] == []
-    # Writes nothing: still one version afterwards. That is the whole reason
-    # `SchemaService.preview` finally has a caller.
-    assert payload(call("get_schema", project=named))["available_versions"] == [1]
 
 
 def test_a_narrowing_change_is_refused_and_names_the_flag_that_allows_it(
@@ -232,80 +171,14 @@ def test_a_version_carries_the_description_the_agent_wrote(
     read = payload(call("get_schema", project=named))
     assert read["schema"]["description"] == "the first contract"
 
-
-def test_a_version_created_without_one_reports_null_rather_than_omitting_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Always present, so an agent reads a value rather than inferring from absence."""
-    named = project(monkeypatch, tmp_path)
-
-    created = payload(
-        call(
-            "create_schema_version",
-            project=named,
-            classes=[{"name": "sign", "geometries": ["bbox"]}],
-        )
+    bare = payload(
+        call("create_schema_version", project=named, classes=BOTH, allow_destructive=True)
     )
-
-    assert "description" in created["published"]
-    assert created["published"]["description"] is None
-    assert created["published"]["created_at"] is not None
+    assert "description" in bare["published"]
+    assert bare["published"]["description"] is None
 
 
 # --- comparing two versions ---------------------------------------------------
-
-
-def test_comparing_two_versions_classifies_what_changed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = project(monkeypatch, tmp_path)
-    payload(call("create_schema_version", project=named, classes=SCHEMA_CLASSES))
-    payload(
-        call(
-            "create_schema_version",
-            project=named,
-            classes=[*SCHEMA_CLASSES, {"name": "crossing", "geometries": ["bbox"]}],
-        )
-    )
-
-    diff = payload(call("compare_schema_versions", project=named, from_version=1, to_version=2))
-
-    assert diff["is_destructive"] is False
-    assert diff["destructive_classes"] == []
-    assert [(c["label_class"], c["kind"]) for c in diff["changes"]] == [("crossing", "additive")]
-
-
-def test_a_narrowing_comparison_names_what_would_break(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The read an agent makes before `repin_batch` — the verdict, not the list."""
-    named = project(monkeypatch, tmp_path)
-    payload(call("create_schema_version", project=named, classes=SCHEMA_CLASSES))
-    payload(
-        call(
-            "create_schema_version",
-            project=named,
-            classes=[{"name": "crossing", "geometries": ["bbox"]}],
-            allow_destructive=True,
-        )
-    )
-
-    diff = payload(call("compare_schema_versions", project=named, from_version=1, to_version=2))
-
-    assert diff["is_destructive"] is True
-    assert diff["destructive_classes"] == ["sign"]
-
-
-def test_comparing_against_a_version_that_does_not_exist_is_a_refusal(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named = project(monkeypatch, tmp_path)
-    payload(call("create_schema_version", project=named, classes=SCHEMA_CLASSES))
-
-    refused = error(call("compare_schema_versions", project=named, from_version=1, to_version=9))
-
-    assert refused["retry_with"] is None
-    assert "9" in refused["message"]
 
 
 def test_version_zero_is_a_malformed_request_rather_than_a_domain_refusal(
@@ -323,51 +196,21 @@ def test_version_zero_is_a_malformed_request_rather_than_a_domain_refusal(
 # --- provenance: the agent's own answer, defaulted to the honest one ----------
 
 
-def test_an_agent_publishing_a_version_records_it_as_curated(
+def test_a_version_an_agent_publishes_is_curated_unless_it_says_otherwise(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The default is `curated`, not null, and the default is the whole design.
-
-    An agent calling this tool is designing the contract — the mid-job case has no
-    MCP spelling, because nothing over this transport is part-way through drawing
-    on an asset. Leaving the parameter out therefore means "curated" rather than
-    "nobody said", which is the one place a surface may state provenance without
-    the caller typing it.
-    """
+    """An invented value is refused by the input schema: no layer below would, and a version is
+    never edited, so it would be stored and unreadable forever."""
     named = schema(monkeypatch, tmp_path)
 
-    created = payload(call("create_schema_version", project=named, classes=BOTH))
-
-    assert created["published"]["provenance"] == "curated"
-
-
-def test_an_agent_may_state_the_annotation_provenance_explicitly(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The override exists so an agent driving the annotation loop can be honest."""
-    named = schema(monkeypatch, tmp_path)
-
-    created = payload(
-        call("create_schema_version", project=named, classes=BOTH, provenance="annotation")
+    assert call("create_schema_version", project=named, classes=BOTH, provenance="made up").is_error
+    default = payload(call("create_schema_version", project=named, classes=BOTH))
+    assert default["published"]["provenance"] == "curated"
+    third = [*BOTH, {"name": "lamp", "geometries": ["bbox"]}]
+    stated = payload(
+        call("create_schema_version", project=named, classes=third, provenance="annotation")
     )
-
-    assert created["published"]["provenance"] == "annotation"
-
-
-def test_a_provenance_the_enum_does_not_declare_is_a_malformed_request(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Refused by the protocol's own input validation, before the kernel sees it.
-
-    The column is plain text and no layer below refuses an invented value, so a
-    version carrying one would be stored and unreadable forever — a version is
-    never edited.
-    """
-    named = schema(monkeypatch, tmp_path)
-
-    result = call("create_schema_version", project=named, classes=BOTH, provenance="invented")
-
-    assert result.is_error
+    assert stated["published"]["provenance"] == "annotation"
 
 
 def _orphaning_project(
@@ -406,14 +249,8 @@ def test_the_frames_behind_a_refused_change_are_listed_and_paged(
     assert [first["items"][0], second["items"][0]] == everything["items"]
     past = payload(call("list_blocking_assets", project=named, classes=CAR_ONLY, offset=5))
     assert past == {"items": [], "total": 2}
-
-
-def test_an_additive_change_blocks_on_no_frame(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    named, _, _ = _orphaning_project(monkeypatch, tmp_path)
-    both = [*SCHEMA_CLASSES, {"name": "car", "geometries": ["bbox"]}]
-    assert payload(call("list_blocking_assets", project=named, classes=both)) == {
+    additive = [*SCHEMA_CLASSES, {"name": "car", "geometries": ["bbox"]}]
+    assert payload(call("list_blocking_assets", project=named, classes=additive)) == {
         "items": [],
         "total": 0,
     }

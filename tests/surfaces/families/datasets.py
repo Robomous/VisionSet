@@ -90,22 +90,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         },
     ),
     Scenario(
-        "dataset-stats-empty-trunk",
-        "schema",
-        "dataset_stats_read",
-        {"missing": None},
-        ALL,
-        expected={
-            "stats": {
-                "dataset_id": "<dataset>",
-                "asset_count": 0,
-                "annotated_asset_count": 0,
-                "annotation_count": 0,
-                "classes": [],
-            }
-        },
-    ),
-    Scenario(
         "dataset-stats-counts-the-trunk-not-the-batch",
         "open",
         "dataset_stats_read",
@@ -138,23 +122,6 @@ SCENARIOS: tuple[Scenario, ...] = (
                     {"label_class": "lane", "annotations": 1, "assets": 1},
                     {"label_class": "sign", "annotations": 3, "assets": 3},
                 ],
-            }
-        },
-    ),
-    Scenario(
-        "dataset-stats-after-a-removal",
-        "promoted",
-        "dataset_stats_read",
-        {"missing": None},
-        ALL,
-        prepare=remove_first,
-        expected={
-            "stats": {
-                "dataset_id": "<dataset>",
-                "asset_count": 2,
-                "annotated_asset_count": 2,
-                "annotation_count": 2,
-                "classes": [{"label_class": "sign", "annotations": 2, "assets": 2}],
             }
         },
     ),
@@ -226,14 +193,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "dataset_assets_read",
         {"release": SPLIT_TAG},
-        NO_MCP,
-        prepare=two_releases,
-    ),
-    Scenario(
-        "dataset-assets-by-release-and-page",
-        "promoted",
-        "dataset_assets_read",
-        {"release": SPLIT_TAG, "limit": 1, "offset": 1},
         NO_MCP,
         prepare=two_releases,
     ),

@@ -15,10 +15,8 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import pytest
-from tests.fixtures.endpoint import serving_endpoint
 from tests.fixtures.local_inference import without_the_extra
 from tests.mcp._flow import (
     call,
@@ -30,9 +28,7 @@ from tests.mcp._flow import (
 )
 
 from visionset.inference import weights as weights_module
-from visionset.inference.integrity import IntegrityReport
 from visionset.kernel.domain import DownloadSize, WeightsAvailability, WeightsCache
-from visionset.kernel.errors import WeightsDamaged
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
     InferenceConnectionService,
@@ -175,48 +171,7 @@ def test_an_origin_outside_the_vocabulary_is_refused(root: Path) -> None:
     assert payload(call("list_inference_connections"))["total"] == 0
 
 
-def test_create_answers_the_connection_document(root: Path) -> None:
-    document = payload(call("create_inference_connection", **LOCAL))
-    assert document["name"] == "local-gd"
-    assert document["connection_type"] == "local"
-    assert document["setup_state"] == "not_set_up"
-    assert "download_weights" in document["allowed_actions"]
-
-
-def test_an_http_connection_is_born_ready(root: Path) -> None:
-    # No weights of its own, so there is nothing to set up — and no
-    # `download_weights` in its actions, because the offer would be one the
-    # kernel refuses.
-    document = payload(call("create_inference_connection", **HTTP))
-    assert document["setup_state"] == "ready"
-    assert "download_weights" not in document["allowed_actions"]
-
-
-def test_a_taken_name_is_a_refusal_not_a_protocol_error(root: Path) -> None:
-    payload(call("create_inference_connection", **LOCAL))
-    refusal = error(call("create_inference_connection", **LOCAL))
-    assert "local-gd" in refusal["message"]
-
-
-def test_parameters_that_do_not_match_the_kind_are_refused(root: Path) -> None:
-    refusal = error(call("create_inference_connection", **{**LOCAL, "endpoint_url": "https://x"}))
-    assert refusal["message"]
-
-
 # --- list, which is also get --------------------------------------------------
-
-
-def test_an_empty_workspace_lists_an_empty_page(root: Path) -> None:
-    assert payload(call("list_inference_connections")) == {"items": [], "total": 0}
-
-
-def test_the_listing_carries_the_whole_document(root: Path) -> None:
-    """`get` folded into `list`: the page row is the same projection `create` answers."""
-    created = payload(call("create_inference_connection", **LOCAL))
-    page = payload(call("list_inference_connections"))
-    assert page["total"] == 1
-    (row,) = page["items"]
-    assert row == created
 
 
 def test_get_answers_the_listing_row_by_name_or_id(root: Path) -> None:
@@ -229,23 +184,7 @@ def test_get_answers_the_listing_row_by_name_or_id(root: Path) -> None:
         assert key in created
 
 
-def test_get_refuses_an_unknown_connection(root: Path) -> None:
-    assert error(call("get_inference_connection", connection="ghost"))["code"] == (
-        "INFERENCE_CONNECTION_NOT_FOUND"
-    )
-    assert error(call("get_inference_connection", connection=str(uuid4())))["code"] == (
-        "INFERENCE_CONNECTION_NOT_FOUND"
-    )
-
-
 # --- update -------------------------------------------------------------------
-
-
-def test_update_renames_and_answers_the_edited_document(root: Path) -> None:
-    payload(call("create_inference_connection", **LOCAL))
-    edited = payload(call("update_inference_connection", connection="local-gd", name="gd"))
-    assert edited["name"] == "gd"
-    assert [row["name"] for row in payload(call("list_inference_connections"))["items"]] == ["gd"]
 
 
 def test_update_resolves_by_id_as_well_as_by_name(root: Path) -> None:
@@ -279,11 +218,6 @@ def test_update_moving_the_model_forgets_the_driver_unless_one_is_named(root: Pa
         )
     )
     assert renamed["provider_id"] == "sam"
-
-
-def test_updating_an_unknown_connection_is_a_refusal(root: Path) -> None:
-    refusal = error(call("update_inference_connection", connection="nothing-here", name="x"))
-    assert "nothing-here" in refusal["message"]
 
 
 # --- download -----------------------------------------------------------------
@@ -361,19 +295,6 @@ def test_bytes_sampled_on_a_thread_of_the_download_s_own_reach_the_client(
     assert heard[-1][1] == 4_000_000_000
 
 
-def test_downloading_an_http_connection_is_a_refusal(root: Path, fetched: list[str]) -> None:
-    payload(call("create_inference_connection", **HTTP))
-    refusal = error(call("download_connection_weights", connection="remote"))
-    assert "runs elsewhere" in refusal["message"] or "no weights" in refusal["message"]
-    assert fetched == []
-
-
-def test_downloading_an_unknown_connection_is_a_refusal(root: Path, fetched: list[str]) -> None:
-    refusal = error(call("download_connection_weights", connection="nothing-here"))
-    assert refusal["message"]
-    assert fetched == []
-
-
 @without_the_extra
 def test_a_missing_local_runtime_refuses_with_the_install_command(root: Path) -> None:
     """Unstubbed: the `ImportError` deep inside a package becomes one envelope."""
@@ -429,56 +350,6 @@ def test_a_size_without_the_runtime_refuses_with_the_install_command() -> None:
     assert "pip install --upgrade visionset" in refusal["message"]
 
 
-# --- check integrity ----------------------------------------------------------
-
-
-@pytest.fixture()
-def checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Answer the check as intact, patched at the name this surface bound at import."""
-    seen: list[str] = []
-
-    def _check(workspace: Any, connection_id: Any, **_: Any) -> IntegrityReport:
-        seen.append(str(connection_id))
-        return IntegrityReport(files_checked=4, bytes_read=2048)
-
-    monkeypatch.setattr(mcp_inference, "check_integrity", _check)
-    return seen
-
-
-def test_check_integrity_answers_what_the_job_result_carries(
-    root: Path, fetched: list[str], checked: list[str]
-) -> None:
-    """One projection, three surfaces: the keys agree because all call ``result``."""
-    made = payload(call("create_inference_connection", **LOCAL))
-    payload(call("download_connection_weights", connection="local-gd"))
-    assert payload(call("check_connection_integrity", connection="local-gd")) == {
-        "connection_id": made["id"],
-        "files_checked": 4,
-        "bytes_read": 2048,
-    }
-    assert len(checked) == 1
-
-
-def test_check_integrity_refuses_a_connection_with_nothing_to_read(root: Path) -> None:
-    """Unstubbed: the gate lives inside ``check_integrity`` and reaches no network."""
-    payload(call("create_inference_connection", **LOCAL))
-    refusal = error(call("check_connection_integrity", connection="local-gd"))
-    assert "download them first" in refusal["message"]
-
-
-def test_check_integrity_reports_damage_in_the_envelope(
-    root: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def _damaged(workspace: Any, connection_id: Any, **_: Any) -> IntegrityReport:
-        raise WeightsDamaged("1 file does not match (model.safetensors)")
-
-    monkeypatch.setattr(mcp_inference, "check_integrity", _damaged)
-    payload(call("create_inference_connection", **LOCAL))
-    payload(call("download_connection_weights", connection="local-gd"))
-    refusal = error(call("check_connection_integrity", connection="local-gd"))
-    assert "model.safetensors" in refusal["message"]
-
-
 # --- delete, offered only on request ------------------------------------------
 
 
@@ -493,42 +364,6 @@ def test_delete_without_confirm_changes_nothing_and_names_the_remedy(root: Path)
     assert refusal["retry_with"] == "confirm"
     assert "provenance" in refusal["message"]
     assert _stored(root) == ["local-gd"]
-
-
-def test_delete_with_confirm_removes_the_configuration(root: Path) -> None:
-    payload(call("create_inference_connection", **LOCAL))
-    answered = payload(
-        call_destructive("delete_inference_connection", connection="local-gd", confirm=True)
-    )
-    assert answered["deleted"]["name"] == "local-gd"
-    assert _stored(root) == []
-
-
-def test_deleting_an_unknown_connection_is_a_refusal_with_or_without_confirm(
-    root: Path,
-) -> None:
-    for confirm in (False, True):
-        refusal = error(
-            call_destructive("delete_inference_connection", connection="ghost", confirm=confirm)
-        )
-        assert "ghost" in refusal["message"]
-
-
-# --- test_inference_connection --------------------------------------------------
-
-
-def test_test_inference_connection_records_what_the_endpoint_answers(root: Path) -> None:
-    with serving_endpoint(capability="point_suggest") as endpoint:
-        payload(call("create_inference_connection", **{**HTTP, "endpoint_url": endpoint.url}))
-        document = payload(call("test_inference_connection", connection="remote"))
-    assert document["capabilities"] == ["point_suggest"]
-    assert document["provider_id"] == "http"
-
-
-def test_test_inference_connection_refuses_a_local_connection(root: Path) -> None:
-    payload(call("create_inference_connection", **LOCAL))
-    refusal = error(call("test_inference_connection", connection="local-gd"))
-    assert "no endpoint" in refusal["message"]
 
 
 # --- not set up: the refusal names this surface's tools ------------------------

@@ -8,8 +8,9 @@ two pose writers put on disk is ``test_coco_keypoints.py``'s and ``test_yolo_pos
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tests.fixtures.exporting import export_or_refused
@@ -77,19 +78,19 @@ WRITING_NO_LABEL = frozenset(
 )
 
 
-@pytest.fixture
-def labelled(tmp_path: Path) -> Fixture:
-    fixture = Fixture(tmp_path, classes=(*CLASSES, FACE))
+@pytest.fixture(scope="module")
+def released(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    fixture = Fixture(tmp_path_factory.mktemp("released"), classes=(*CLASSES, FACE))
     fixture.label({0: [_box(x=8, y=6, width=20, height=22), _face()], 1: [_face()]})
-    return fixture
+    yield fixture, fixture.publish()
+    fixture.close()
 
 
 def test_keypoints_and_the_spec_survive_the_store_and_the_release_unchanged(
-    labelled: Fixture,
+    released: tuple[Fixture, UUID],
 ) -> None:
-    release_id = labelled.publish()
-    manifest = labelled.releases.manifest(release_id)
-    labelled.close()
+    fixture, release_id = released
+    manifest = fixture.releases.manifest(release_id)
 
     assert manifest.manifest_version == KEYPOINTS_MANIFEST_VERSION
     assert FACE in manifest.classes
@@ -97,27 +98,21 @@ def test_keypoints_and_the_spec_survive_the_store_and_the_release_unchanged(
     assert held.count(KEYPOINTS) == 2
 
 
-@pytest.mark.parametrize("format_name", sorted(WRITING_KEYPOINTS))
-def test_the_keypoint_writers_declare_keypoints_written_whole(format_name: str) -> None:
-    plugin = exporters()[format_name]
-    assert GeometryType.KEYPOINTS in plugin.supported_geometries
-    assert GeometryType.KEYPOINTS not in plugin.degraded_geometries
-
-
-@pytest.mark.parametrize("format_name", sorted(set(SHIPPED) - WRITING_KEYPOINTS))
-def test_no_other_exporter_declares_keypoints(format_name: str) -> None:
-    plugin = exporters()[format_name]
-    assert GeometryType.KEYPOINTS not in plugin.supported_geometries | plugin.degraded_geometries
+def test_only_the_keypoint_writers_declare_keypoints_and_written_whole() -> None:
+    for format_name in SHIPPED:
+        plugin = exporters()[format_name]
+        written = GeometryType.KEYPOINTS in plugin.supported_geometries
+        assert written is (format_name in WRITING_KEYPOINTS), format_name
+        assert GeometryType.KEYPOINTS not in plugin.degraded_geometries, format_name
 
 
 def test_coco_writes_every_keypoints_label_and_reports_the_class_supported(
-    tmp_path: Path, labelled: Fixture
+    tmp_path: Path, released: tuple[Fixture, UUID]
 ) -> None:
-    release_id = labelled.publish()
+    fixture, release_id = released
     dest = tmp_path / "out"
-    report = labelled.releases.export(release_id, exporters()["coco"], dest).compatibility
+    report = fixture.releases.export(release_id, exporters()["coco"], dest).compatibility
     written = COUNTERS["coco"](dest)
-    labelled.close()
 
     (face,) = [one for one in report.classes if one.label_class == "face"]
     assert face.status is ClassExportStatus.SUPPORTED
@@ -125,46 +120,37 @@ def test_coco_writes_every_keypoints_label_and_reports_the_class_supported(
     assert report.compatible
 
 
-@pytest.mark.parametrize("format_name", sorted(set(COUNTERS) - WRITING_KEYPOINTS))
-def test_every_writing_exporter_drops_the_keypoints_and_says_so(
-    tmp_path: Path, labelled: Fixture, format_name: str
+def test_every_other_exporter_drops_the_keypoints_and_says_so(
+    tmp_path: Path, released: tuple[Fixture, UUID]
 ) -> None:
-    release_id = labelled.publish()
-    dest = tmp_path / f"out-{format_name}"
-    report = export_or_refused(labelled.releases, release_id, exporters()[format_name], dest)
-    written = COUNTERS[format_name](dest) if dest.exists() else Counter()
-    assert dest.exists() is (format_name not in WRITING_NO_LABEL)
-    labelled.close()
+    fixture, release_id = released
+    for format_name in sorted(set(SHIPPED) - WRITING_KEYPOINTS):
+        plugin = exporters()[format_name]
+        if format_name not in COUNTERS:
+            report = fixture.releases.check_export(release_id, plugin)
+        else:
+            dest = tmp_path / f"out-{format_name}"
+            report = export_or_refused(fixture.releases, release_id, plugin, dest)
+            written = COUNTERS[format_name](dest) if dest.exists() else Counter()
+            assert dest.exists() is (format_name not in WRITING_NO_LABEL), format_name
+            assert written["face"] == 0, format_name
+            assert report.excluded_annotations >= 2, format_name
 
-    (face,) = [one for one in report.classes if one.label_class == "face"]
-    assert face.annotations == 2
-    assert face.status is ClassExportStatus.DROPPED
-    assert face.reason is not None and "keypoints" in face.reason
-    assert written["face"] == 0
-    assert report.excluded_annotations >= 2
-
-
-@pytest.mark.parametrize("format_name", sorted(set(SHIPPED) - set(COUNTERS) - WRITING_KEYPOINTS))
-def test_every_other_exporter_reports_the_keypoints_dropped(
-    labelled: Fixture, format_name: str
-) -> None:
-    release_id = labelled.publish()
-    report = labelled.releases.check_export(release_id, exporters()[format_name])
-    labelled.close()
-
-    (face,) = [one for one in report.classes if one.label_class == "face"]
-    assert face.status is ClassExportStatus.DROPPED
+        (face,) = [one for one in report.classes if one.label_class == "face"]
+        assert face.status is ClassExportStatus.DROPPED, format_name
+        if format_name in COUNTERS:
+            assert face.annotations == 2, format_name
+            assert face.reason is not None and "keypoints" in face.reason, format_name
 
 
 def test_an_export_dropping_keypoints_is_refused_without_consent(
-    tmp_path: Path, labelled: Fixture
+    tmp_path: Path, released: tuple[Fixture, UUID]
 ) -> None:
-    release_id = labelled.publish()
+    fixture, release_id = released
     dest = tmp_path / "out"
 
     with pytest.raises(LossyExportNotConsented) as refused:
-        labelled.releases.export(release_id, exporters()["voc"], dest)
-    labelled.close()
+        fixture.releases.export(release_id, exporters()["voc"], dest)
 
     assert not dest.exists()
     compatibility = refused.value.compatibility

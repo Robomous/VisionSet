@@ -56,36 +56,36 @@ def test_permissive_evidence_on_every_axis_is_admitted() -> None:
     assert verdict.curatable
 
 
-@pytest.mark.parametrize(
-    "spelling",
-    ["Apache-2.0", "apache-2.0", " APACHE-2.0\n", "MIT", "BSD-3-Clause", "(MIT AND ISC)"],
-)
-def test_case_and_surrounding_whitespace_are_not_part_of_an_spdx_id(spelling: str) -> None:
-    assert license_verdict(spelling) is EvidenceVerdict.PERMITTED
+def test_case_and_surrounding_whitespace_are_not_part_of_an_spdx_id() -> None:
+    for spelling in (
+        "Apache-2.0",
+        "apache-2.0",
+        " APACHE-2.0\n",
+        "MIT",
+        "BSD-3-Clause",
+        "(MIT AND ISC)",
+    ):
+        assert license_verdict(spelling) is EvidenceVerdict.PERMITTED, spelling
 
 
-@pytest.mark.parametrize(
-    "spelling",
-    [
-        pytest.param(None, id="none"),
-        pytest.param("", id="empty"),
-        pytest.param("   ", id="blank"),
-        pytest.param("other", id="the Hub's other"),
-        pytest.param("Apache 2.0", id="not an SPDX id"),
-        pytest.param("Apache-2.0+", id="a suffix"),
-        pytest.param("MIT​", id="a zero-width space"),
-        pytest.param("unknown", id="unknown"),
-        pytest.param("MIT AND other", id="an unknown term"),
-        pytest.param("SAM License", id="a custom licence by name"),
-    ],
-)
-def test_a_licence_nobody_can_name_is_unknown(spelling: str | None) -> None:
-    assert license_verdict(spelling) is EvidenceVerdict.UNKNOWN
+def test_a_licence_nobody_can_name_is_unknown() -> None:
+    for spelling in (
+        None,
+        "",
+        "   ",
+        "other",
+        "Apache 2.0",
+        "Apache-2.0+",
+        "MIT​",
+        "unknown",
+        "MIT AND other",
+        "SAM License",
+    ):
+        assert license_verdict(spelling) is EvidenceVerdict.UNKNOWN, spelling
 
 
-@pytest.mark.parametrize(
-    "spelling",
-    [
+def test_copyleft_non_commercial_and_use_restricted_licences_are_restricted() -> None:
+    for spelling in (
         "GPL-3.0-only",
         "AGPL-3.0-or-later",
         "LGPL-2.1",
@@ -98,33 +98,29 @@ def test_a_licence_nobody_can_name_is_unknown(spelling: str | None) -> None:
         "BUSL-1.1",
         "MIT AND GPL-2.0",
         "MIT OR GPL-2.0",
-    ],
-)
-def test_copyleft_non_commercial_and_use_restricted_licences_are_restricted(
-    spelling: str,
-) -> None:
-    assert license_verdict(spelling) is EvidenceVerdict.RESTRICTED
+    ):
+        assert license_verdict(spelling) is EvidenceVerdict.RESTRICTED, spelling
 
 
-@pytest.mark.parametrize("axis", AXES)
-def test_an_axis_with_nothing_recorded_leaves_the_checkpoint_pending(axis: str) -> None:
-    verdict = admission_verdict(evidence(**{axis: ()}), revision=REVISION)
-    assert verdict.state is AdmissionState.PENDING
-    assert verdict.reason is not None and axis in verdict.reason
+def test_an_axis_with_nothing_recorded_leaves_the_checkpoint_pending() -> None:
+    for axis in AXES:
+        verdict = admission_verdict(evidence(**{axis: ()}), revision=REVISION)
+        assert verdict.state is AdmissionState.PENDING, axis
+        assert verdict.reason is not None and axis in verdict.reason, axis
 
 
-@pytest.mark.parametrize("axis", AXES)
-def test_one_unknown_axis_is_pending_and_never_admitted(axis: str) -> None:
-    assert state(evidence(**{axis: (item("unknown"),)})) is AdmissionState.PENDING
+def test_one_unknown_axis_is_pending_and_never_admitted() -> None:
+    for axis in AXES:
+        assert state(evidence(**{axis: (item("unknown"),)})) is AdmissionState.PENDING, axis
 
 
-@pytest.mark.parametrize("axis", AXES)
-def test_one_restricted_axis_denies_and_outranks_unknown(axis: str) -> None:
-    other = next(name for name in AXES if name != axis)
-    record = evidence(**{axis: (item("restricted"),), other: ()})
-    verdict = admission_verdict(record, revision=REVISION)
-    assert verdict.state is AdmissionState.DENIED
-    assert verdict.reason is not None and axis in verdict.reason
+def test_one_restricted_axis_denies_and_outranks_unknown() -> None:
+    for axis in AXES:
+        other = next(name for name in AXES if name != axis)
+        record = evidence(**{axis: (item("restricted"),), other: ()})
+        verdict = admission_verdict(record, revision=REVISION)
+        assert verdict.state is AdmissionState.DENIED, axis
+        assert verdict.reason is not None and axis in verdict.reason, axis
 
 
 def test_the_strictest_item_of_an_axis_decides_it() -> None:
@@ -132,16 +128,20 @@ def test_the_strictest_item_of_an_axis_decides_it() -> None:
     assert state(record) is AdmissionState.DENIED
 
 
-@pytest.mark.parametrize(
-    "axis", ["implementation_license", "weights_license", "runtime_dependencies"]
-)
-@pytest.mark.parametrize("license", [None, "other", "Apache 2.0"])
-def test_a_licence_axis_recorded_permitted_without_a_permissive_licence_is_pending(
-    axis: str, license: str | None
-) -> None:
+def test_a_licence_axis_recorded_permitted_without_a_permissive_licence_is_pending() -> None:
     """The recorded word is not trusted over the licence it was recorded for."""
-    record = evidence(**{axis: (item("permitted", license=license),)})
-    assert state(record) is AdmissionState.PENDING
+    for axis in (
+        "implementation_license",
+        "weights_license",
+        "runtime_dependencies",
+    ):
+        for license in (
+            None,
+            "other",
+            "Apache 2.0",
+        ):
+            record = evidence(**{axis: (item("permitted", license=license),)})
+            assert state(record) is AdmissionState.PENDING, (axis, license)
 
 
 def test_a_restrictive_licence_recorded_on_any_axis_restricts_it() -> None:
@@ -167,18 +167,30 @@ def test_weights_evidence_read_at_another_revision_is_stale() -> None:
     assert state(record) is AdmissionState.PENDING
 
 
-@pytest.mark.parametrize("missing", ["source", "revision", "verified_on", "verdict"])
-def test_evidence_states_its_source_revision_date_and_verdict(missing: str) -> None:
-    fields = item().model_dump()
-    del fields[missing]
-    with pytest.raises(ValidationError):
-        Evidence.model_validate(fields)
+def test_evidence_states_its_source_revision_date_and_verdict() -> None:
+    for missing in (
+        "source",
+        "revision",
+        "verified_on",
+        "verdict",
+    ):
+        fields = item().model_dump()
+        del fields[missing]
+        with pytest.raises(ValidationError):
+            Evidence.model_validate(fields)
+            pytest.fail(f"{missing!r} was accepted")
 
 
-@pytest.mark.parametrize("verdict", ["Permitted", "approved", "", "yes"])
-def test_a_verdict_outside_the_vocabulary_is_refused(verdict: str) -> None:
-    with pytest.raises(ValidationError):
-        item(verdict)
+def test_a_verdict_outside_the_vocabulary_is_refused() -> None:
+    for verdict in (
+        "Permitted",
+        "approved",
+        "",
+        "yes",
+    ):
+        with pytest.raises(ValidationError):
+            item(verdict)
+            pytest.fail(f"{verdict!r} was accepted")
 
 
 def test_every_axis_must_be_stated_even_if_empty() -> None:
@@ -211,12 +223,14 @@ NVIDIA = "LicenseRef-NVIDIA-Proprietary"
 CUDA_WHEEL = "https://pypi.org/project/nvidia-cublas/13.1.0.3/"
 
 
-@pytest.mark.parametrize(
-    "spelling",
-    ["MIT-CMU", "CC0-1.0", "BSD-1-Clause", "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"],
-)
-def test_the_policys_permissive_dependency_licences_are_permitted(spelling: str) -> None:
-    assert license_verdict(spelling) is EvidenceVerdict.PERMITTED
+def test_the_policys_permissive_dependency_licences_are_permitted() -> None:
+    for spelling in (
+        "MIT-CMU",
+        "CC0-1.0",
+        "BSD-1-Clause",
+        "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+    ):
+        assert license_verdict(spelling) is EvidenceVerdict.PERMITTED, spelling
 
 
 def test_the_cuda_exception_admits_nvidias_licence_as_a_runtime_dependency() -> None:
@@ -226,16 +240,22 @@ def test_the_cuda_exception_admits_nvidias_licence_as_a_runtime_dependency() -> 
     assert state(evidence(runtime_dependencies=(unmarked,))) is AdmissionState.PENDING
 
 
-@pytest.mark.parametrize("axis", [axis for axis in AXES if axis != "runtime_dependencies"])
-def test_the_cuda_exception_is_honoured_on_the_runtime_axis_only(axis: str) -> None:
-    cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA, source=CUDA_WHEEL)
-    assert state(evidence(**{axis: (cuda,)})) is AdmissionState.PENDING
+def test_the_cuda_exception_is_honoured_on_the_runtime_axis_only() -> None:
+    for axis in [axis for axis in AXES if axis != "runtime_dependencies"]:
+        cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA, source=CUDA_WHEEL)
+        assert state(evidence(**{axis: (cuda,)})) is AdmissionState.PENDING, axis
 
 
-@pytest.mark.parametrize("license", ["CC-BY-NC-4.0", "SAM License", "MIT AND other"])
-def test_the_cuda_exception_permits_no_other_licence(license: str) -> None:
-    marked = item("permitted", license=license, exception=NVIDIA_CUDA, source=CUDA_WHEEL)
-    assert state(evidence(runtime_dependencies=(marked,))) is not AdmissionState.ADMITTED
+def test_the_cuda_exception_permits_no_other_licence() -> None:
+    for license in (
+        "CC-BY-NC-4.0",
+        "SAM License",
+        "MIT AND other",
+    ):
+        marked = item("permitted", license=license, exception=NVIDIA_CUDA, source=CUDA_WHEEL)
+        assert state(evidence(runtime_dependencies=(marked,))) is not AdmissionState.ADMITTED, (
+            license
+        )
 
 
 def test_an_exception_outside_the_approved_categories_is_refused() -> None:
@@ -243,18 +263,16 @@ def test_an_exception_outside_the_approved_categories_is_refused() -> None:
         item(license=NVIDIA, exception="nvidia", source=CUDA_WHEEL)
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_the_cuda_exception_is_refused_on_a_package_that_is_not_nvidias() -> None:
+    for source in (
         "https://example.org/LICENSE",
         "https://pypi.org/project/torch/2.15.0/",
         "https://pypi.org/project/not-nvidia-cublas/1.0/",
         "https://evil.example/https://pypi.org/project/nvidia-cublas/1.0/",
-    ],
-)
-def test_the_cuda_exception_is_refused_on_a_package_that_is_not_nvidias(source: str) -> None:
-    with pytest.raises(ValidationError, match="nvidia-cuda exception"):
-        item(license=NVIDIA, exception=NVIDIA_CUDA, source=source)
+    ):
+        with pytest.raises(ValidationError, match="nvidia-cuda exception"):
+            item(license=NVIDIA, exception=NVIDIA_CUDA, source=source)
+            pytest.fail(f"{source!r} was accepted")
 
 
 def test_evidence_cannot_be_verified_in_the_future() -> None:

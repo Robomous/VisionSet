@@ -101,15 +101,28 @@ def test_a_target_carries_its_whole_declaration() -> None:
     assert target.hints.recommended_size == (640, 640)
 
 
-@pytest.mark.parametrize("name", ["YOLO11", "-lead", "a_b", "", "yolo 11", "über"])
-def test_a_target_name_must_be_a_slug(name: str) -> None:
-    with pytest.raises(ValidationError):
-        _target(name=name)
+def test_a_target_name_must_be_a_slug() -> None:
+    for name in (
+        "YOLO11",
+        "-lead",
+        "a_b",
+        "",
+        "yolo 11",
+        "über",
+    ):
+        with pytest.raises(ValidationError):
+            _target(name=name)
+            pytest.fail(f"{name!r} was accepted")
 
 
-@pytest.mark.parametrize("name", ["yolo11", "bdd100k-lane", "26", "a"])
-def test_slug_names_are_accepted(name: str) -> None:
-    assert _target(name=name).name == name
+def test_slug_names_are_accepted() -> None:
+    for name in (
+        "yolo11",
+        "bdd100k-lane",
+        "26",
+        "a",
+    ):
+        assert _target(name=name).name == name, name
 
 
 def test_a_target_must_carry_at_least_one_geometry() -> None:

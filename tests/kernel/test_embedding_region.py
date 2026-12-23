@@ -115,18 +115,14 @@ def test_a_region_with_no_labeled_vertex_is_refused() -> None:
         _crop(nothing)
 
 
-@pytest.mark.parametrize(
-    ("geometry", "window"),
-    [
+def test_every_pixel_geometry_has_the_window_of_its_extent() -> None:
+    for geometry, window in (
         (PolygonGeometry(points=[(10, 10), (30, 12), (20, 40)]), (10, 10, 20, 30)),
         (PolylineGeometry(points=[(5, 50), (25, 50), (25, 70)]), (5, 50, 20, 20)),
         (KeypointsGeometry(points=[(10, 10), (14, 20), (12, 16)]), (10, 10, 4, 10)),
         (ObbGeometry(cx=50, cy=50, width=20, height=10, angle=0.0), (40, 45, 20, 10)),
-    ],
-    ids=["polygon", "polyline", "keypoints", "obb"],
-)
-def test_every_pixel_geometry_has_the_window_of_its_extent(geometry, window) -> None:
-    assert _window(_crop(geometry)) == window
+    ):
+        assert _window(_crop(geometry)) == window, (geometry, window)
 
 
 def test_a_mask_window_follows_the_foreground_not_the_whole_asset() -> None:

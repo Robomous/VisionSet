@@ -414,13 +414,14 @@ def test_a_view_side_is_reserved(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "side",
-    [{}, {"scope": {"kind": "dataset", "id": str(uuid4())}, "selection": "t"}],
-)
-def test_a_side_names_exactly_one_scope_or_selection(side: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError):
-        AnalyticsComparisonSide.model_validate(side)
+def test_a_side_names_exactly_one_scope_or_selection() -> None:
+    for side in (
+        {},
+        {"scope": {"kind": "dataset", "id": str(uuid4())}, "selection": "t"},
+    ):
+        with pytest.raises(ValidationError):
+            AnalyticsComparisonSide.model_validate(side)
+            pytest.fail(f"{side!r} was accepted")
 
 
 def test_a_comparison_is_deterministic(tmp_path: Path) -> None:

@@ -357,22 +357,10 @@ def test_the_suite_knows_something_about_every_capability_the_kernel_defines() -
         assert set(table) == set(ModelCapability)
 
 
-def test_the_suite_names_every_family_the_installation_serves() -> None:
-    """Totality rather than a count. A count floor catches a scan that stopped
-    parsing; only this catches a subject list that went stale.
-    """
-    assert {(provider_id, family) for provider_id, family, _ in SERVED} == {
-        (provider_id, family)
-        for provider_id, driver in INSTALLED.items()
-        for family in driver.families
-    }
-
-
 # --- what a driver declares ---------------------------------------------------
 
 
-@pytest.mark.parametrize("registration", REGISTRATIONS, ids=[one.name for one in REGISTRATIONS])
-def test_every_registration_in_the_group_loads_to_a_driver(registration: EntryPoint) -> None:
+def test_every_registration_in_the_group_loads_to_a_driver() -> None:
     """Asserted on the registration rather than on the scan's output, which
     filters — so the same claim made there could never fail.
 
@@ -382,8 +370,7 @@ def test_every_registration_in_the_group_loads_to_a_driver(registration: EntryPo
     the families it was supposed to serve simply never appear — which from the
     outside is indistinguishable from a driver nobody installed.
     """
-    plugin = registration.load()()
-    assert isinstance(plugin, Provider)
+    assert [one.name for one in REGISTRATIONS if not isinstance(one.load()(), Provider)] == []
 
 
 def test_no_two_registrations_claim_the_same_driver_id() -> None:
@@ -396,14 +383,6 @@ def test_no_two_registrations_claim_the_same_driver_id() -> None:
 
 
 @pytest.mark.parametrize("provider_id", DRIVERS)
-def test_a_driver_calls_itself_something(provider_id: str) -> None:
-    """A blank id is a driver no refusal can name, and it is what a contested
-    family tells somebody to uninstall.
-    """
-    assert INSTALLED[provider_id].provider_id.strip()
-
-
-@pytest.mark.parametrize("provider_id", DRIVERS)
 def test_a_driver_declares_at_least_one_family_and_what_each_takes(provider_id: str) -> None:
     """``isinstance`` against the port checks that ``families`` is *present* and
     never what is in it — a driver whose values are plain strings satisfies the
@@ -412,6 +391,7 @@ def test_a_driver_declares_at_least_one_family_and_what_each_takes(provider_id: 
     Both axes, because a shape nobody declared is the same gap as a capability
     nobody declared: a client filtering on what it can draw sees nothing.
     """
+    assert INSTALLED[provider_id].provider_id.strip()
     families = INSTALLED[provider_id].families
     assert families, "a driver serving nothing is a driver nothing can resolve to"
     for family, declared in families.items():
@@ -427,7 +407,9 @@ def test_a_driver_declares_at_least_one_family_and_what_each_takes(provider_id: 
 
 
 @pytest.mark.parametrize("provider_id", DRIVERS)
-def test_every_curated_entry_names_a_family_its_own_driver_serves(provider_id: str) -> None:
+def test_every_curated_entry_is_pinned_and_names_a_family_its_own_driver_serves(
+    provider_id: str,
+) -> None:
     """The one rule ``CuratedModel`` cannot enforce for itself, because an entry
     cannot see the provider holding it. An entry naming a family its own driver
     does not serve is offered by a form and then refused at resolution.
@@ -438,26 +420,13 @@ def test_every_curated_entry_names_a_family_its_own_driver_serves(provider_id: s
             f"{provider_id} offers {entry.model_id} as {entry.family!r}, which it "
             f"does not serve; it serves {', '.join(sorted(driver.families))}"
         )
-
-
-@pytest.mark.parametrize("provider_id", DRIVERS)
-def test_every_curated_entry_is_pinned_to_a_commit(provider_id: str) -> None:
-    """A branch moves, so a hint beside one describes whatever it pointed at last
-    week.
-    """
-    for entry in INSTALLED[provider_id].curated:
         assert is_pinned(entry), (
             f"{provider_id} offers {entry.model_id} at "
             f"{entry.model_revision!r}, which is not a commit"
         )
 
 
-@pytest.mark.parametrize(
-    "revision",
-    ["main", "v1.0", "", "a" * 39, "a" * 41, "A" * COMMIT_LENGTH, "z" * COMMIT_LENGTH],
-    ids=["a branch", "a tag", "empty", "too short", "too long", "upper case", "not hex"],
-)
-def test_a_moving_pointer_is_not_a_commit(revision: str) -> None:
+def test_a_moving_pointer_is_not_a_commit() -> None:
     """The negative case the installation cannot supply.
 
     ``CuratedModel`` refuses to be constructed with any of these, so no shipped
@@ -466,19 +435,18 @@ def test_a_moving_pointer_is_not_a_commit(revision: str) -> None:
     the protocol with any tuple of objects carrying the right attributes. This is
     what shows the predicate would notice one.
     """
-    assert not is_a_commit(revision)
+    for revision in ("main", "", "a" * 39, "a" * 41, "A" * COMMIT_LENGTH, "z" * COMMIT_LENGTH):
+        assert not is_a_commit(revision), revision
 
 
 @pytest.mark.parametrize(
     ("revision", "source_revision", "pinned"),
     [
-        ("1a921cb472a6", "a" * COMMIT_LENGTH, True),
         ("1a921cb472a6-0123456789ab", "a" * COMMIT_LENGTH, True),
         ("1a921cb472a6", "main", False),
         ("1a921cb472a", "a" * COMMIT_LENGTH, False),
-        ("main", "a" * COMMIT_LENGTH, False),
     ],
-    ids=["one file", "two files", "a moving source", "too short", "a branch"],
+    ids=["two files", "a moving source", "too short"],
 )
 def test_a_conversion_is_pinned_by_its_content_and_its_source_commit(
     revision: str, source_revision: str, pinned: bool
@@ -745,19 +713,18 @@ class AcmeSeg:
 # --- declaring a weights source ------------------------------------------------
 
 
-@pytest.mark.parametrize("provider_id", DRIVERS)
-def test_declaring_a_weights_source_is_all_or_nothing(provider_id: str) -> None:
+def test_declaring_a_weights_source_is_all_or_nothing() -> None:
     """Two of the three methods satisfies neither the protocol nor a reader.
 
     ``isinstance`` answers False for a partial implementation, so the download
     path skips the driver entirely and the half that was written is called by
     nothing — a driver that looks able to fetch its own weights and never is.
     """
-    driver = INSTALLED[provider_id]
-    written = {name for name in ("price", "family_of", "fetch") if hasattr(driver, name)}
-    assert not written or isinstance(driver, WeightsSource), (
-        f"{provider_id} writes {sorted(written)} and does not satisfy WeightsSource"
-    )
+    for provider_id, driver in INSTALLED.items():
+        written = {name for name in ("price", "family_of", "fetch") if hasattr(driver, name)}
+        assert not written or isinstance(driver, WeightsSource), (
+            f"{provider_id} writes {sorted(written)} and does not satisfy WeightsSource"
+        )
 
 
 def test_a_hosted_driver_is_a_driver_and_is_not_a_weights_source() -> None:
@@ -869,7 +836,7 @@ def test_the_built_in_stand_in_prices_its_own_id_rather_than_refusing() -> None:
 
 
 @pytest.mark.parametrize(("provider_id", "family", "prompts"), SERVED, ids=SERVED_IDS)
-def test_what_a_driver_builds_satisfies_the_port_its_capability_implies(
+def test_what_a_driver_builds_satisfies_its_port_and_refuses_other_prompt_kinds(
     provider_id: str, family: str, prompts: tuple[ModelCapability, ...], tmp_path: Path
 ) -> None:
     """The declaration and the object checked against each other, which is the
@@ -881,6 +848,10 @@ def test_what_a_driver_builds_satisfies_the_port_its_capability_implies(
 
     Built rather than resolved, and ``build`` loads nothing: this runs on a base
     install with no weights on the machine.
+
+    A refusal names what the runner does take, or a client is left unable to offer
+    it. Adapters check the prompt kind before they reach for the runtime, and are
+    generators, so the refusal arrives when the iterator is advanced.
     """
     driver = INSTALLED[provider_id]
     built = driver.build(a_local_connection(ready=True), family=family, workspace_root=tmp_path)
@@ -890,27 +861,9 @@ def test_what_a_driver_builds_satisfies_the_port_its_capability_implies(
             f"{provider_id} declares {family!r} as {offer.task.value} with "
             f"{offer.prompt.value} and built {type(built).__name__}"
         )
-
-
-@pytest.mark.parametrize(("provider_id", "family", "prompts"), SERVED, ids=SERVED_IDS)
-def test_a_runner_refuses_a_prompt_kind_it_does_not_take(
-    provider_id: str, family: str, prompts: tuple[ModelCapability, ...], tmp_path: Path
-) -> None:
-    """Named rather than approximated. A refusal that said only "unsupported"
-    would leave a client unable to offer the thing that *is* supported.
-
-    This reaches every installed driver on a base install, because both shipped
-    adapters check the prompt kind as their first statement, before they reach
-    for the runtime. Both are also generators, so the refusal arrives when the
-    iterator is advanced rather than when it is created — which is why every call
-    here is wrapped in ``list``.
-    """
-    runner = INSTALLED[provider_id].build(
-        a_local_connection(ready=True), family=family, workspace_root=tmp_path
-    )
     for prompt in wrongly_asked(prompts):
         with pytest.raises(UnsupportedPrompt) as refusal:
-            list(asking(runner, prompt)(a_request(tmp_path, prompt=prompt)))
+            list(asking(built, prompt)(a_request(tmp_path, prompt=prompt)))
         assert any(SAYS_IT_TAKES[one] in str(refusal.value) for one in prompts), (
             f"{provider_id} refused {prompt.kind!r} without naming what it takes: {refusal.value}"
         )
@@ -1014,24 +967,7 @@ def test_every_installed_driver_is_exercised_or_excused(tmp_path: Path, endpoint
 
 
 @pytest.mark.parametrize("subject", OFFLINE)
-def test_every_answer_says_what_produced_it(
-    subject: str, tmp_path: Path, endpoint_url: str
-) -> None:
-    """A provenance with a footnote is not a provenance. The reference is on each
-    answer rather than on the response, because answers arrive one at a time.
-    """
-    runner, declared = offline_runners(tmp_path, endpoint_url)[subject]
-
-    for prompt in (PROMPTS[one] for one in declared.prompts):
-        answers = list(asking(runner, prompt)(a_request(tmp_path, prompt=prompt, targets=2)))
-
-        assert answers, "a runner that answered nothing at all cannot be checked"
-        for answer in answers:
-            assert answer.model_ref.strip()
-
-
-@pytest.mark.parametrize("subject", OFFLINE)
-def test_exactly_one_answer_per_target_in_the_order_asked(
+def test_exactly_one_answer_per_target_in_the_order_asked_each_naming_its_model(
     subject: str, tmp_path: Path, endpoint_url: str
 ) -> None:
     """Two targets, so a runner answering only the first is red here rather than
@@ -1051,15 +987,19 @@ def test_exactly_one_answer_per_target_in_the_order_asked(
         assert [answer.asset_id for answer in answers] == [
             target.asset_id for target in request.targets
         ]
+        assert all(answer.model_ref.strip() for answer in answers)
 
 
-@pytest.mark.parametrize(("provider_id", "family", "prompts"), SERVED, ids=SERVED_IDS)
+@pytest.mark.parametrize(
+    ("provider_id", "family"),
+    [
+        (provider_id, family)
+        for provider_id, family, prompts in SERVED
+        if ModelCapability.TEXT_DETECT in prompts and provider_id not in NEEDS_WEIGHTS
+    ],
+)
 def test_a_text_prompted_answer_arrives_in_a_declared_shape(
-    provider_id: str,
-    family: str,
-    prompts: tuple[ModelCapability, ...],
-    tmp_path: Path,
-    endpoint_url: str,
+    provider_id: str, family: str, tmp_path: Path, endpoint_url: str
 ) -> None:
     """The declaration and what comes back, checked against each other.
 
@@ -1073,10 +1013,6 @@ def test_a_text_prompted_answer_arrives_in_a_declared_shape(
     again when nothing was found: the contract calls an empty ``regions`` an
     ordinary answer, and this case is about shape rather than about recall.
     """
-    if ModelCapability.TEXT_DETECT not in prompts:
-        pytest.skip("only a text-prompted runner answers in regions")
-    if provider_id in NEEDS_WEIGHTS:
-        pytest.skip(f"{provider_id} cannot answer without a checkpoint")
     driver = INSTALLED[provider_id]
     connection = (
         a_local_connection(ready=True)

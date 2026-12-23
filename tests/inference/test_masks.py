@@ -217,12 +217,8 @@ def test_two_equally_large_pointed_pieces_are_settled_by_reading_order() -> None
     """
     pieces = components(tied(), at=[(12.0, 2.0), (2.0, 3.0)])
     assert pieces[0].x == 12, "the earlier component leads when the areas are equal"
-
-
-def test_the_tie_is_broken_by_reading_order_whichever_way_the_points_arrive() -> None:
-    """Point order is not a tie-break either — only the pieces decide."""
-    reversed_points = components(tied(), at=[(2.0, 3.0), (12.0, 2.0)])
-    assert reversed_points[0].x == 12
+    # Point order is not a tie-break either: only the pieces decide.
+    assert components(tied(), at=[(2.0, 3.0), (12.0, 2.0)])[0].x == 12
 
 
 def test_without_a_point_the_noise_filter_still_answers_with_the_object() -> None:
@@ -234,6 +230,7 @@ def test_without_a_point_the_noise_filter_still_answers_with_the_object() -> Non
     """
     pieces = components(speckled())
     assert len(pieces) == 1
+    assert lit(list(pieces[0].mask)) == 36
     assert (pieces[0].x, pieces[0].y) == (1, 3)
 
 
@@ -247,17 +244,6 @@ def test_the_piece_under_the_click_leads_even_when_it_is_not_the_biggest() -> No
     """The ordering the two geometries both read: head for a polygon, all of it for a box."""
     pieces = components(islands(), at=[(15.0, 4.0)])
     assert [lit(list(piece.mask)) for piece in pieces] == [16, 25]
-
-
-def test_a_speck_is_dropped_before_anything_else_looks_at_the_mask() -> None:
-    """One click must not become a cleanup job.
-
-    The speck is 1 px against a 36-px object — far under the share — so it never
-    reaches a shape, whichever geometry asked.
-    """
-    pieces = components(speckled())
-    assert len(pieces) == 1
-    assert lit(list(pieces[0].mask)) == 36
 
 
 def test_a_piece_is_kept_when_it_clears_the_share() -> None:
@@ -491,21 +477,23 @@ def test_a_contour_too_thin_to_be_a_polygon_is_refused() -> None:
 TOLERANCES = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0]
 
 
-@pytest.mark.parametrize("tolerance", TOLERANCES)
-@pytest.mark.parametrize("shape", ["disc", "blob", "rectangle"])
-def test_every_contour_point_is_within_the_tolerance_of_the_polygon(
-    shape: str, tolerance: float
-) -> None:
+def test_every_contour_point_is_within_the_tolerance_of_the_polygon() -> None:
     """The promise the setting makes, asserted as a bound rather than a count."""
-    if shape == "rectangle":
-        mask = rect(10, 10, 60, 60)
-    else:
-        mask = disc(250) if shape == "disc" else blob(250, 7)
-    traced = contour(filled(mask))
-    polygon = polygon_at(traced, tolerance=tolerance)
-    assert polygon is not None
-    for point in traced:
-        assert distance_to_ring(point, polygon.points) <= tolerance + 1e-9
+    for shape in [
+        "disc",
+        "blob",
+        "rectangle",
+    ]:
+        if shape == "rectangle":
+            mask = rect(10, 10, 60, 60)
+        else:
+            mask = disc(250) if shape == "disc" else blob(250, 7)
+        traced = contour(filled(mask))
+        for tolerance in TOLERANCES:
+            polygon = polygon_at(traced, tolerance=tolerance)
+            assert polygon is not None
+            for point in traced:
+                assert distance_to_ring(point, polygon.points) <= tolerance + 1e-9, tolerance
 
 
 def test_a_tighter_tolerance_keeps_more_of_the_outline() -> None:
@@ -565,11 +553,11 @@ def test_a_box_class_gets_the_extent_and_not_a_reduced_outlines_corners() -> Non
     assert shaped[0].contour == (), "there is nothing for a client to re-derive"
 
 
-@pytest.mark.parametrize("tolerance", TOLERANCES)
-def test_a_box_does_not_move_when_the_tolerance_does(tolerance: float) -> None:
+def test_a_box_does_not_move_when_the_tolerance_does() -> None:
     """ "Applies to polygon only", asserted as behaviour rather than as a table row."""
-    shaped = shapes_from(disc(40), allowed=BOX_ONLY, tolerance=tolerance)
-    assert shaped[0].geometry == shapes_from(disc(40), allowed=BOX_ONLY)[0].geometry
+    for tolerance in TOLERANCES:
+        shaped = shapes_from(disc(40), allowed=BOX_ONLY, tolerance=tolerance)
+        assert shaped[0].geometry == shapes_from(disc(40), allowed=BOX_ONLY)[0].geometry
 
 
 def test_a_class_admitting_neither_is_offered_nothing() -> None:
@@ -684,15 +672,17 @@ def in_bytes(mask: list[list[bool]] | list[list[int]]) -> list[bytes]:
     return rows
 
 
-@pytest.mark.parametrize("allowed", [BOTH, BOX_ONLY, POLYGON_ONLY], ids=["both", "box", "polygon"])
-def test_bytes_rows_and_boolean_rows_propose_the_same_shapes(
-    allowed: list[GeometryType],
-) -> None:
+def test_bytes_rows_and_boolean_rows_propose_the_same_shapes() -> None:
     """The whole pipeline, over a mask holding several pieces and a prompt."""
-    at = [(3.0, 5.0)]
-    assert shapes_from(in_bytes(speckled()), allowed=allowed, at=at) == shapes_from(
-        speckled(), allowed=allowed, at=at
-    )
+    for allowed in [
+        BOTH,
+        BOX_ONLY,
+        POLYGON_ONLY,
+    ]:
+        at = [(3.0, 5.0)]
+        assert shapes_from(in_bytes(speckled()), allowed=allowed, at=at) == shapes_from(
+            speckled(), allowed=allowed, at=at
+        )
 
 
 def test_bytes_rows_survive_the_close_that_rebuilds_the_mask() -> None:

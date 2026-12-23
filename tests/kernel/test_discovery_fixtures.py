@@ -121,20 +121,16 @@ def test_a_denominator_that_is_not_the_reference_count_is_refused() -> None:
         fixture(image(1), denominators={**good.denominators, Partition.HELD_OUT: wrong})
 
 
-@pytest.mark.parametrize(
-    ("over", "match"),
-    [
+def test_a_held_out_image_that_is_not_trustworthy_is_refused() -> None:
+    for over, match in (
         ({"complete": False}, "must be complete"),
         ({"references": (ref("a", box(0, 0), Verification.UNVERIFIED),)}, "unverified"),
         ({"references": (ref("a", box(0, 0)), ref("a", box(60, 0)))}, "distinct"),
         ({"scenarios": (Scenario.DENSE, Scenario.SPARSE)}, "exclude"),
-    ],
-)
-def test_a_held_out_image_that_is_not_trustworthy_is_refused(
-    over: dict[str, Any], match: str
-) -> None:
-    with pytest.raises(ValidationError, match=match):
-        image(1, **over)
+    ):
+        with pytest.raises(ValidationError, match=match):
+            image(1, **over)
+            pytest.fail(f"{(over, match)!r} was accepted")
 
 
 def test_verification_and_geometry_must_agree_with_the_reference() -> None:
@@ -173,18 +169,18 @@ def test_provenance_is_reproducible_or_cited() -> None:
         fixture(image(1), provenance={"origin": "public", "licence": "x", "description": "d"})
 
 
-@pytest.mark.parametrize(
-    ("shared", "what"),
-    [("group", "group"), ("source_id", "source"), ("content_hash", "content hash")],
-)
-def test_a_held_out_image_sharing_anything_with_an_adaptive_one_leaks(
-    shared: str, what: str
-) -> None:
-    adaptive = image(1, Partition.ADAPTIVE)
-    held = image(2, **{shared: getattr(adaptive, shared)})
-    with pytest.raises(BenchmarkLeakage, match=f"share a {what}"):
-        fixture(adaptive, held).assert_isolated()
-    fixture(adaptive, image(2)).assert_isolated()
+def test_a_held_out_image_sharing_anything_with_an_adaptive_one_leaks() -> None:
+    for shared, what in (
+        ("group", "group"),
+        ("source_id", "source"),
+        ("content_hash", "content hash"),
+    ):
+        adaptive = image(1, Partition.ADAPTIVE)
+        held = image(2, **{shared: getattr(adaptive, shared)})
+        with pytest.raises(BenchmarkLeakage, match=f"share a {what}"):
+            fixture(adaptive, held).assert_isolated()
+            pytest.fail(f"{(shared, what)!r} was accepted")
+        fixture(adaptive, image(2)).assert_isolated()
 
 
 def test_groups_leak_regardless_of_case() -> None:

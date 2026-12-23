@@ -25,7 +25,8 @@ number of cases here without anybody editing a list.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from typing import Any, TypeVar
@@ -84,6 +85,7 @@ from visionset.kernel.domain import (
     ConnectionType,
     FrameOccurrence,
     GeometryType,
+    InferenceConnection,
     JobAction,
     LabelClass,
     Move,
@@ -151,15 +153,25 @@ class Fixture:
         self.tracks = TrackService(self.workspace)
         self.project = ProjectService(self.workspace).create("caps")
         SchemaService(self.workspace).create_version(self.project.id, [SIGN])
-        self.assets = [self._asset(f"a{index}") for index in range(3)]
+        self._made = 0
+        self.renew()
+
+    def renew(self) -> None:
+        """A fresh draft over assets of its own, beside whatever the last one became."""
+        self._made += 1
+        self.assets = [self._asset(f"a{self._made}-{index}") for index in range(3)]
         self.spare = self.assets[-1]
-        self.batch = self.batches.create(self.project.id, "b", self.assets[:2])
+        self.batch = self.batches.create(self.project.id, f"b{self._made}", self.assets[:2])
         self.source_id, self.occurrence_of = self._sequence()
 
     def _sequence(self) -> tuple[UUID, dict[UUID, UUID]]:
         with self.workspace.unit_of_work() as uow:
             source = uow.sources.add(
-                Source(project_id=self.project.id, kind=SourceKind.IMAGE_SEQUENCE, locator="seq")
+                Source(
+                    project_id=self.project.id,
+                    kind=SourceKind.IMAGE_SEQUENCE,
+                    locator=f"seq{self._made}",
+                )
             )
             occurrences = {
                 asset_id: uow.frame_occurrences.add(
@@ -265,6 +277,14 @@ _ROUTE_TO: dict[AssetProgress, tuple[AssetProgress, ...]] = {
 }
 
 
+@pytest.fixture(scope="module")
+def matrix(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Fixture]:
+    """One workspace for every square of a matrix; one that moves calls for ``renew``."""
+    fixture = Fixture(tmp_path_factory.mktemp("matrix"))
+    yield fixture
+    fixture.close()
+
+
 def _box(asset_id: UUID) -> Annotation:
     return Annotation(
         asset_id=asset_id,
@@ -323,28 +343,14 @@ def test_every_edge_is_named_by_an_action_or_deliberately_not(
     transitions: dict[Any, frozenset[Any]],
     unnamed: set[tuple[Any, Any]],
 ) -> None:
-    """A new edge cannot arrive with no capability and nobody noticing.
+    """No action invents an edge, no edge arrives unnamed, and none is named twice.
 
     An unnamed edge is legal and simply has no control — `annotated ->
     unannotated` is the only one, and it happens when the last label is deleted.
     Listing it is what makes the omission a decision instead of an oversight.
     """
-    assert set(_claimed(moves)) | unnamed == _edges(transitions), label
-
-
-@pytest.mark.parametrize(
-    ("label", "moves", "transitions"),
-    [
-        ("batch", BATCH_MOVES, BATCH_TRANSITIONS),
-        ("job", JOB_MOVES, JOB_TRANSITIONS),
-        ("asset", ASSET_MOVES, ASSET_PROGRESS_TRANSITIONS),
-    ],
-)
-def test_no_two_actions_claim_the_same_edge(
-    label: str, moves: dict[Any, Move[Any]], transitions: dict[Any, frozenset[Any]]
-) -> None:
-    """One edge, one name — otherwise a client is offered the same move twice."""
     claimed = _claimed(moves)
+    assert set(claimed) | unnamed == _edges(transitions), label
     assert len(claimed) == len(set(claimed)), label
 
 
@@ -435,32 +441,40 @@ def _invoke_batch(fixture: Fixture, action: BatchAction) -> Callable[[], None]:
     }[action]
 
 
+def _undeclared(action: Any, invoke: Callable[[], Any]) -> None:
+    invoke()
+    pytest.fail(f"{action} is undeclared here and was not refused")
+
+
 #: Every batch state with its work settled, plus the one state that can hold
 #: unsettled work — where `complete`'s refinement is the whole question.
 _BATCH_WALKS = [(state, False) for state in BatchState] + [(BatchState.IN_ANNOTATION, True)]
 
 
-@pytest.mark.parametrize("action", list(BatchAction), ids=lambda a: a.value)
 @pytest.mark.parametrize(
     ("state", "unsettled"),
     _BATCH_WALKS,
     ids=[f"{s.value}{'-unsettled' if u else ''}" for s, u in _BATCH_WALKS],
 )
 def test_a_batch_allows_exactly_what_it_declares(
-    tmp_path: Path, state: BatchState, unsettled: bool, action: BatchAction
+    matrix: Fixture, state: BatchState, unsettled: bool
 ) -> None:
     """Every square of `BatchState` x `BatchAction`, run against the real service."""
-    fixture = Fixture(tmp_path)
-    fixture.walk_batch(state, unsettled=unsettled)
-    invoke = _invoke_batch(fixture, action)
+    walked = False
+    for action in BatchAction:
+        if not walked:
+            matrix.renew()
+            matrix.walk_batch(state, unsettled=unsettled)
+        invoke = _invoke_batch(matrix, action)
 
-    if action in batch_actions(state, progress=fixture.jobs.batch_progress(fixture.batch.id)):
-        invoke()
-    else:
-        with pytest.raises(STATE_REFUSALS):
+        if action in batch_actions(state, progress=matrix.jobs.batch_progress(matrix.batch.id)):
             invoke()
-        assert fixture.batches.get(fixture.batch.id).state is state
-    fixture.close()
+            walked = False
+        else:
+            with pytest.raises(STATE_REFUSALS):
+                _undeclared(action, invoke)
+            assert matrix.batches.get(matrix.batch.id).state is state, action
+            walked = True
 
 
 def test_completing_a_batch_is_not_declared_while_an_asset_is_unsettled(
@@ -536,16 +550,13 @@ JOB_SCENARIOS: list[tuple[BatchState, AnnotationJobState, bool]] = [
 ]
 
 
-@pytest.mark.parametrize("action", list(JOB_MOVES), ids=lambda a: a.value)
 @pytest.mark.parametrize(
     "scenario",
     JOB_SCENARIOS,
     ids=lambda s: f"{s[0].value}-{s[1].value}-{'settled' if s[2] else 'open'}",
 )
 def test_a_job_allows_exactly_what_it_declares(
-    tmp_path: Path,
-    scenario: tuple[BatchState, AnnotationJobState, bool],
-    action: JobAction,
+    matrix: Fixture, scenario: tuple[BatchState, AnnotationJobState, bool]
 ) -> None:
     """Every reachable job state under every batch state, run for real.
 
@@ -554,46 +565,40 @@ def test_a_job_allows_exactly_what_it_declares(
     browser's mirror dropped.
     """
     batch_state, job_state, settled = scenario
-    fixture = Fixture(tmp_path)
-    fixture.batches.approve(fixture.batch.id)
-    if batch_state is not BatchState.APPROVED:
-        fixture.batches.start(fixture.batch.id)
-    job_id = fixture.walk_job(job_state, settled=settled)
-    if batch_state is BatchState.COMPLETED:
-        fixture.batches.complete(fixture.batch.id)
+    for action, move in JOB_MOVES.items():
+        matrix.renew()
+        matrix.batches.approve(matrix.batch.id)
+        if batch_state is not BatchState.APPROVED:
+            matrix.batches.start(matrix.batch.id)
+        job_id = matrix.walk_job(job_state, settled=settled)
+        if batch_state is BatchState.COMPLETED:
+            matrix.batches.complete(matrix.batch.id)
 
-    job = fixture.jobs.get(job_id)
-    declared = job_actions(job.state, batch_state=batch_state, progress=job.progress.values())
-    move = JOB_MOVES[action]
+        job = matrix.jobs.get(job_id)
+        declared = job_actions(job.state, batch_state=batch_state, progress=job.progress.values())
 
-    if action in declared:
-        assert _run_job(fixture, job_id, action).state is move.to
-    else:
-        with pytest.raises(STATE_REFUSALS):
-            _run_job(fixture, job_id, action)
-        assert fixture.jobs.get(job_id).state is job_state
-    fixture.close()
+        if action in declared:
+            assert _run_job(matrix, job_id, action).state is move.to
+        else:
+            with pytest.raises(STATE_REFUSALS):
+                _undeclared(action, partial(_run_job, matrix, job_id, action))
+            assert matrix.jobs.get(job_id).state is job_state, action
 
 
 def _run_job(fixture: Fixture, job_id: UUID, action: JobAction) -> Any:
     return (fixture.jobs.start if action is JobAction.START else fixture.jobs.complete)(job_id)
 
 
-@pytest.mark.parametrize(
-    ("batch_state", "job_state", "declared"),
-    [
+def test_pre_label_is_declared_on_an_open_job_of_an_open_batch() -> None:
+    for batch_state, job_state, declared in (
         (BatchState.APPROVED, AnnotationJobState.PENDING, False),
         (BatchState.IN_ANNOTATION, AnnotationJobState.PENDING, True),
         (BatchState.IN_ANNOTATION, AnnotationJobState.IN_PROGRESS, True),
         (BatchState.IN_ANNOTATION, AnnotationJobState.COMPLETED, False),
         (BatchState.COMPLETED, AnnotationJobState.COMPLETED, False),
-    ],
-)
-def test_pre_label_is_declared_on_an_open_job_of_an_open_batch(
-    batch_state: BatchState, job_state: AnnotationJobState, declared: bool
-) -> None:
-    actions = job_actions(job_state, batch_state=batch_state, progress=[])
-    assert (JobAction.PRE_LABEL in actions) is declared
+    ):
+        actions = job_actions(job_state, batch_state=batch_state, progress=[])
+        assert (JobAction.PRE_LABEL in actions) is declared, (batch_state, job_state)
 
 
 def test_job_actions_are_declared_in_display_order() -> None:
@@ -639,12 +644,10 @@ def _scenario_id(
     return f"{batch_state.value}-{job}-{where}"
 
 
-@pytest.mark.parametrize("action", list(AssetAction), ids=lambda a: a.value)
 @pytest.mark.parametrize("scenario", ASSET_SCENARIOS, ids=_scenario_id)
 def test_an_asset_allows_exactly_what_it_declares(
-    tmp_path: Path,
+    matrix: Fixture,
     scenario: tuple[BatchState, AnnotationJobState | None, AssetProgress | None],
-    action: AssetAction,
 ) -> None:
     """Every reachable ``(batch state, job state, progress)`` under every asset action.
 
@@ -655,18 +658,24 @@ def test_an_asset_allows_exactly_what_it_declares(
     this proves the kernel agrees on both.
     """
     batch_state, job_state, progress = scenario
-    fixture = Fixture(tmp_path)
-    job_id, asset_id = _reach(fixture, batch_state, job_state, progress)
     declared = asset_actions(progress, batch_state=batch_state, job_state=job_state)
+    reached: tuple[UUID | None, UUID] | None = None
+    for action in AssetAction:
+        if reached is None:
+            matrix.renew()
+            reached = _reach(matrix, batch_state, job_state, progress)
+        job_id, asset_id = reached
 
-    if action in declared:
-        _run_asset(fixture, job_id, asset_id, action)
-        assert _landed(fixture, job_id, asset_id, action, progress)
-    else:
-        _assert_undeclared_is_refused(
-            fixture, job_id, asset_id, action, progress, batch_state, job_state
-        )
-    fixture.close()
+        if action in declared:
+            _run_asset(matrix, job_id, asset_id, action)
+            assert _landed(matrix, job_id, asset_id, action, progress), action
+            reached = None
+        else:
+            _assert_undeclared_is_refused(
+                matrix, job_id, asset_id, action, progress, batch_state, job_state
+            )
+            if job_id is not None and matrix.state_of(job_id, asset_id) is not progress:
+                reached = None  # a legal edge another action's name claims
 
 
 def _reach(
@@ -913,23 +922,21 @@ def test_confirm_is_declared_on_pre_labeled_and_nowhere_else() -> None:
         assert (AssetAction.CONFIRM in declared) is (progress is AssetProgress.PRE_LABELED)
 
 
-@pytest.mark.parametrize("scenario", ASSET_SCENARIOS, ids=_scenario_id)
-def test_a_writable_asset_says_why_it_withholds_observe(
-    scenario: tuple[BatchState, AnnotationJobState | None, AssetProgress | None],
-) -> None:
+def test_a_writable_asset_says_why_it_withholds_observe() -> None:
     """`observe` is `annotate` less unjudged output, and the gap carries its refusal."""
-    batch_state, job_state, progress = scenario
-    declared = asset_actions(progress, batch_state=batch_state, job_state=job_state)
-    withheld = asset_withheld(progress, batch_state=batch_state, job_state=job_state)
-    if AssetAction.ANNOTATE not in declared:
-        assert AssetAction.OBSERVE not in declared
-        assert withheld == {}
-    elif progress is PRE_LABELED:
-        assert AssetAction.OBSERVE not in declared
-        assert withheld == {AssetNotJudged: [AssetAction.OBSERVE]}
-    else:
-        assert AssetAction.OBSERVE in declared
-        assert withheld == {}
+    for scenario in ASSET_SCENARIOS:
+        batch_state, job_state, progress = scenario
+        declared = asset_actions(progress, batch_state=batch_state, job_state=job_state)
+        withheld = asset_withheld(progress, batch_state=batch_state, job_state=job_state)
+        expected = (
+            {AssetNotJudged: [AssetAction.OBSERVE]}
+            if AssetAction.ANNOTATE in declared and progress is PRE_LABELED
+            else {}
+        )
+        assert withheld == expected, scenario
+        assert (AssetAction.OBSERVE in declared) is (
+            AssetAction.ANNOTATE in declared and not expected
+        ), scenario
 
 
 def test_a_pre_labeled_asset_refuses_observe_until_a_person_confirms_it(tmp_path: Path) -> None:
@@ -978,31 +985,19 @@ def test_delete_is_declared_from_the_kernels_own_gate_and_not_from_a_copy() -> N
 
 
 def _connection_in(
-    tmp_path: Path, connection_type: ConnectionType, setup_state: ConnectionSetupState
-) -> tuple[Any, Any] | None:
-    """A workspace holding one connection of that kind in that state, or `None`.
+    connections: InferenceConnectionService,
+    name: str,
+    connection_type: ConnectionType,
+    setup_state: ConnectionSetupState,
+) -> InferenceConnection:
+    """A connection of that kind in that state, walked there by real service calls.
 
-    Walked into by real service calls rather than written through the repository,
-    on this module's standing rule: a fixture that puts a row in a state no
-    service can produce proves the matrix against itself. The kind decides the
-    state a connection is *born* in, and `record_weights_ready` is the one thing
-    that moves it — so `(local, ready)` is reached by actually setting the
-    connection up, not by editing a column.
-
-    `None` is the honest answer for a square the domain cannot hold: an `http`
-    connection is born `ready` and nothing can put it back, so `(http,
-    not_set_up)` is unreachable rather than merely untested. Returning `None`
-    makes the parametrized test skip it out loud instead of the square quietly
-    not existing.
+    The kind decides the state a connection is *born* in, and
+    `record_weights_ready` is the one thing that moves it.
     """
-    workspace = WorkspaceService.init(tmp_path / "ws", name="caps")
-    connections = InferenceConnectionService(workspace)
     if connection_type is ConnectionType.HTTP:
-        if setup_state is ConnectionSetupState.NOT_SET_UP:
-            workspace.close()
-            return None
         made = connections.create(
-            "http-one",
+            name,
             connection_type=ConnectionType.HTTP,
             model_id="some/model",
             model_revision="abc123",
@@ -1010,7 +1005,7 @@ def _connection_in(
         )
     else:
         made = connections.create(
-            "local-one",
+            name,
             connection_type=ConnectionType.LOCAL,
             model_id="some/model",
             model_revision="abc123",
@@ -1021,7 +1016,7 @@ def _connection_in(
             made = connections.record_weights_ready(made.id)
     assert made.setup_state is setup_state
     assert made.connection_type is connection_type
-    return workspace, made
+    return made
 
 
 def _invoke_connection(
@@ -1126,22 +1121,22 @@ def _refuse_connection(
     return None
 
 
-@pytest.mark.parametrize("action", list(ConnectionAction), ids=lambda a: a.value)
-@pytest.mark.parametrize("state", list(ConnectionSetupState), ids=lambda s: s.value)
-@pytest.mark.parametrize("kind", list(ConnectionType), ids=lambda k: k.value)
+@pytest.mark.parametrize(
+    ("kind", "state"),
+    [
+        (ConnectionType.LOCAL, ConnectionSetupState.NOT_SET_UP),
+        (ConnectionType.LOCAL, ConnectionSetupState.READY),
+        (ConnectionType.HTTP, ConnectionSetupState.READY),
+    ],
+    ids=str,
+)
 def test_a_connection_allows_exactly_what_it_declares(
-    tmp_path: Path,
-    kind: ConnectionType,
-    state: ConnectionSetupState,
-    action: ConnectionAction,
+    tmp_path: Path, kind: ConnectionType, state: ConnectionSetupState
 ) -> None:
     """Every square of kind x `ConnectionSetupState` x `ConnectionAction`, for real.
 
-    Three dimensions rather than two, because
-    `download_weights` is the first connection action whose legality is not a
-    function of state alone: an `http` connection has no weights of its own in
-    any state, and a `local` one that already fetched them has nothing left to
-    do.
+    An `http` connection is born `ready` and nothing can put it back, so `(http,
+    not_set_up)` is a square the domain cannot hold.
 
     Both directions are walked. A declared action is performed and its effect
     asserted; an undeclared one is *refused*, which is the half that actually
@@ -1149,18 +1144,16 @@ def test_a_connection_allows_exactly_what_it_declares(
     the wire declares, so a declaration nothing enforces is a control that lies
     in the other direction.
     """
-    fixture = _connection_in(tmp_path, kind, state)
-    if fixture is None:
-        pytest.skip(f"the domain cannot hold a {kind.value} connection at {state.value}")
-    workspace, made = fixture
+    workspace = WorkspaceService.init(tmp_path / "ws", name="caps")
     connections = InferenceConnectionService(workspace)
-
-    if action in connection_actions(state, connection_type=kind):
-        _invoke_connection(connections, made.id, action)()
-    else:
-        refuse = _refuse_connection(connections, made.id, action)
-        assert refuse is not None, f"{action.value} is undeclared here with nothing to refuse it"
-        refuse()
+    for action in ConnectionAction:
+        made = _connection_in(connections, f"{action.value}-one", kind, state)
+        if action in connection_actions(state, connection_type=kind):
+            _invoke_connection(connections, made.id, action)()
+        else:
+            refuse = _refuse_connection(connections, made.id, action)
+            assert refuse is not None, f"{action.value} is undeclared with nothing to refuse it"
+            refuse()
     workspace.close()
 
 

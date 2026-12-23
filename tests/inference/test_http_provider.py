@@ -130,26 +130,19 @@ def test_describe_reads_the_endpoint_declaration() -> None:
     assert (answer.model_ref, answer.capability) == ("acme/detector@9", "text_detect")
 
 
-@pytest.mark.parametrize(
-    ("tweak", "said"),
-    [
-        ({"describe_status": 500}, "answered 500"),
-        ({"describe_body": "not json"}, "not JSON"),
-        ({"describe_body": {"capability": "point_suggest"}}, "model_ref"),
-        ({"describe_body": {"model_ref": "x", "capability": ""}}, "capability"),
-    ],
-    ids=["a 500", "not json", "no model_ref", "blank capability"],
-)
-def test_a_describe_outside_the_contract_names_the_endpoint_and_the_failure(
-    tweak: dict[str, object], said: str
-) -> None:
+def test_a_describe_outside_the_contract_names_the_endpoint_and_the_failure() -> None:
     with serving_endpoint() as endpoint:
-        for field, value in tweak.items():
-            setattr(endpoint, field, value)
-        with pytest.raises(InferenceEndpointUnavailable) as refused:
-            describe(hosted(endpoint.url))
-    assert urlsplit(endpoint.url).netloc in str(refused.value)
-    assert said in str(refused.value)
+        for status, body, said in (
+            (500, None, "answered 500"),
+            (200, "not json", "not JSON"),
+            (200, {"capability": "point_suggest"}, "model_ref"),
+            (200, {"model_ref": "x", "capability": ""}, "capability"),
+        ):
+            endpoint.describe_status, endpoint.describe_body = status, body
+            with pytest.raises(InferenceEndpointUnavailable) as refused:
+                describe(hosted(endpoint.url))
+            assert urlsplit(endpoint.url).netloc in str(refused.value)
+            assert said in str(refused.value)
 
 
 def test_an_endpoint_nothing_listens_on_is_unreachable_not_a_traceback() -> None:
@@ -301,72 +294,58 @@ def test_answers_are_yielded_in_target_order_whatever_order_they_arrived(tmp_pat
     assert [str(answer.asset_id) for answer in answers] == ids
 
 
-@pytest.mark.parametrize(
-    ("body", "said"),
-    [
-        ({"answers": []}, "0 of 2"),
-        (
-            {
-                "answers": [
-                    {
-                        "asset_id": "00000000-0000-0000-0000-000000000000",
-                        "model_ref": "r",
-                        "regions": [],
-                    }
-                ]
-                * 2
-            },
-            "targets it was not asked about",
-        ),
-        ({"nope": []}, "answers"),
-        ({"answers": [{"asset_id": "x"}]}, "cannot read"),
-    ],
-    ids=["too few", "wrong ids", "no answers key", "unreadable answer"],
-)
+OUTSIDE_THE_CONTRACT: list[tuple[dict[str, object], str]] = [
+    ({"answers": []}, "0 of 2"),
+    (
+        {
+            "answers": [
+                {
+                    "asset_id": "00000000-0000-0000-0000-000000000000",
+                    "model_ref": "r",
+                    "regions": [],
+                }
+            ]
+            * 2
+        },
+        "targets it was not asked about",
+    ),
+    ({"nope": []}, "answers"),
+    ({"answers": [{"asset_id": "x"}]}, "cannot read"),
+]
+
+
 def test_an_answer_outside_the_contract_is_one_sentence_naming_the_endpoint(
-    tmp_path: Path, body: dict[str, object], said: str
+    tmp_path: Path,
 ) -> None:
     with serving_endpoint(capability="text_detect") as endpoint:
-        endpoint.predict_body = body
         runner = RemoteDetector(hosted(endpoint.url))
-        with pytest.raises(InferenceEndpointUnavailable) as refused:
-            list(runner.predict(a_request(tmp_path, WORDS, targets=2)))
-    assert urlsplit(endpoint.url).netloc in str(refused.value)
-    assert said in str(refused.value)
+        for body, said in OUTSIDE_THE_CONTRACT:
+            endpoint.predict_body = body
+            with pytest.raises(InferenceEndpointUnavailable) as refused:
+                list(runner.predict(a_request(tmp_path, WORDS, targets=2)))
+            assert urlsplit(endpoint.url).netloc in str(refused.value)
+            assert said in str(refused.value)
 
 
-def test_a_mask_of_the_wrong_size_is_refused(tmp_path: Path) -> None:
+def test_a_mask_of_the_wrong_size_or_not_base64_is_refused(tmp_path: Path) -> None:
     with serving_endpoint() as endpoint:
         runner = RemoteSegmenter(hosted(endpoint.url))
         request = a_request(tmp_path, POINTS)
-        endpoint.predict_body = {
-            "answers": [
-                {
-                    "asset_id": str(request.targets[0].asset_id),
-                    "model_ref": "r",
-                    "segments": [{"score": 0.5, "mask": mask_png(5, 5, lit=(0, 0, 2, 2))}],
-                }
-            ]
-        }
-        with pytest.raises(InferenceEndpointUnavailable, match="20 by 16"):
-            list(runner.segment(request))
-
-
-def test_a_mask_that_is_not_base64_is_refused(tmp_path: Path) -> None:
-    with serving_endpoint() as endpoint:
-        runner = RemoteSegmenter(hosted(endpoint.url))
-        request = a_request(tmp_path, POINTS)
-        endpoint.predict_body = {
-            "answers": [
-                {
-                    "asset_id": str(request.targets[0].asset_id),
-                    "model_ref": "r",
-                    "segments": [{"score": 0.5, "mask": "not base64"}],
-                }
-            ]
-        }
-        with pytest.raises(InferenceEndpointUnavailable, match="cannot decode"):
-            list(runner.segment(request))
+        for mask, said in (
+            (mask_png(5, 5, lit=(0, 0, 2, 2)), "20 by 16"),
+            ("not base64", "cannot decode"),
+        ):
+            endpoint.predict_body = {
+                "answers": [
+                    {
+                        "asset_id": str(request.targets[0].asset_id),
+                        "model_ref": "r",
+                        "segments": [{"score": 0.5, "mask": mask}],
+                    }
+                ]
+            }
+            with pytest.raises(InferenceEndpointUnavailable, match=said):
+                list(runner.segment(request))
 
 
 def test_the_wrong_prompt_kind_is_refused_here_and_never_sent(tmp_path: Path) -> None:
@@ -604,25 +583,25 @@ def no_metadata_connections(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     return attempted
 
 
-@pytest.mark.parametrize(
-    "location",
-    [
-        "http://169.254.169.254/latest/meta-data",
-        "http://%31%36%39.254.169.254/latest/meta-data",
-        "http://metadat%61.google.internal/",
-        "http://100.100.100.200/latest/meta-data",
-    ],
-)
+REFUSED_REDIRECTS = [
+    "http://169.254.169.254/latest/meta-data",
+    "http://%31%36%39.254.169.254/latest/meta-data",
+    "http://metadat%61.google.internal/",
+    "http://100.100.100.200/latest/meta-data",
+]
+
+
 @pytest.mark.usefixtures("no_operator_policy")
 def test_a_redirect_to_a_refused_host_is_not_followed(
-    location: str, no_metadata_connections: list[object]
+    no_metadata_connections: list[object],
 ) -> None:
     with serving_endpoint() as endpoint:
         endpoint.describe_status = 302
-        endpoint.describe_location = location
-        with pytest.raises(InferenceEndpointUnavailable, match="answered 302"):
-            describe(hosted(endpoint.url))
-    assert no_metadata_connections == []
+        for location in REFUSED_REDIRECTS:
+            endpoint.describe_location = location
+            with pytest.raises(InferenceEndpointUnavailable, match="answered 302"):
+                describe(hosted(endpoint.url))
+            assert no_metadata_connections == [], location
 
 
 @pytest.mark.parametrize(
@@ -770,87 +749,81 @@ def test_offers_equal_to_a_single_capability_record_its_name(
     assert answered.model_family == "text_detect"
 
 
-@pytest.mark.parametrize(
-    ("body", "said"),
-    [
-        (
-            {"offers": [{"task": "tracking", "prompt": "point_suggest", "produces": ["bbox"]}]},
-            "task",
-        ),
-        ({"offers": [{"task": "detect", "prompt": "box_prompt", "produces": ["bbox"]}]}, "prompt"),
-        ({"offers": [{"task": "detect", "prompt": "text_detect", "produces": ["mask"]}]}, "detect"),
-        ({"offers": [{"task": "depth", "prompt": "text_detect", "produces": ["mask"]}]}, "depth"),
-        ({"offers": [{**TWO_OFFERS[1], "modality": "sequence"}]}, "modality"),
-        ({"offers": [TWO_OFFERS[1], {**TWO_OFFERS[1], "produces": ["bbox"]}]}, "once"),
-        ({"offers": []}, "offers"),
-        ({"capability": "point_suggest", "offers": [TWO_OFFERS[1]]}, "agree"),
-        (
-            {
-                "offers": [
-                    {"task": "detect", "prompt": "text_detect", "produces": ["bbox"]},
-                    {"task": "segment", "prompt": "point_suggest", "produces": ["polygon"]},
-                ]
-            },
-            "several prompts",
-        ),
-        (
-            {"offers": [{"task": "segment", "prompt": "point_suggest", "produces": ["mask"]}]},
-            "cannot be turned into",
-        ),
-        (
-            {"offers": [{"task": "pose", "prompt": "text_detect", "produces": ["keypoints"]}]},
-            "cannot be turned into",
-        ),
-        (
-            {"offers": [{"task": "semantic", "prompt": "text_detect", "produces": ["mask"]}]},
-            "cannot be turned into",
-        ),
-        (
-            {"offers": [{"task": "depth", "prompt": "unprompted", "produces": []}]},
-            "cannot be turned into",
-        ),
-    ],
-    ids=[
-        "unknown task",
-        "unknown prompt",
-        "pairing",
-        "depth",
-        "modality",
-        "duplicate",
-        "empty",
-        "contradiction",
-        "two prompts",
-        "point mask",
-        "pose",
-        "semantic",
-        "metric depth",
-    ],
-)
+UNSERVABLE_OFFERS: list[tuple[dict[str, Any], str]] = [
+    (
+        {"offers": [{"task": "tracking", "prompt": "point_suggest", "produces": ["bbox"]}]},
+        "task",
+    ),
+    ({"offers": [{"task": "detect", "prompt": "box_prompt", "produces": ["bbox"]}]}, "prompt"),
+    ({"offers": [{"task": "detect", "prompt": "text_detect", "produces": ["mask"]}]}, "detect"),
+    ({"offers": [{"task": "depth", "prompt": "text_detect", "produces": ["mask"]}]}, "depth"),
+    ({"offers": [{**TWO_OFFERS[1], "modality": "sequence"}]}, "modality"),
+    ({"offers": [TWO_OFFERS[1], {**TWO_OFFERS[1], "produces": ["bbox"]}]}, "once"),
+    ({"offers": []}, "offers"),
+    ({"capability": "point_suggest", "offers": [TWO_OFFERS[1]]}, "agree"),
+    (
+        {
+            "offers": [
+                {"task": "detect", "prompt": "text_detect", "produces": ["bbox"]},
+                {"task": "segment", "prompt": "point_suggest", "produces": ["polygon"]},
+            ]
+        },
+        "several prompts",
+    ),
+    (
+        {"offers": [{"task": "segment", "prompt": "point_suggest", "produces": ["mask"]}]},
+        "cannot be turned into",
+    ),
+    (
+        {"offers": [{"task": "pose", "prompt": "text_detect", "produces": ["keypoints"]}]},
+        "cannot be turned into",
+    ),
+    (
+        {"offers": [{"task": "semantic", "prompt": "text_detect", "produces": ["mask"]}]},
+        "cannot be turned into",
+    ),
+    (
+        {"offers": [{"task": "depth", "prompt": "unprompted", "produces": []}]},
+        "cannot be turned into",
+    ),
+]
+
+
 def test_an_offer_this_build_cannot_serve_is_refused_and_nothing_is_recorded(
-    workspace: WorkspaceService, body: dict[str, Any], said: str
+    workspace: WorkspaceService,
 ) -> None:
-    with pytest.raises(InferenceEndpointUnavailable, match=said):
-        asked(workspace, body)
+    connections = InferenceConnectionService(workspace)
+    with serving_endpoint() as endpoint:
+        made = connections.create(
+            "hosted",
+            connection_type=ConnectionType.HTTP,
+            model_id="acme/model",
+            model_revision="v1",
+            endpoint_url=endpoint.url,
+        )
+        for body, said in UNSERVABLE_OFFERS:
+            endpoint.describe_body = {"model_ref": "acme/two@1", **body}
+            with pytest.raises(InferenceEndpointUnavailable, match=said):
+                ask_endpoint(workspace, made.id)
+            row = connections.get(made.id)
+            assert (row.model_family, row.provider_id) == (None, None), body
 
-    (row,) = InferenceConnectionService(workspace).list()
-    assert (row.model_family, row.provider_id) == (None, None)
+
+NOT_CANONICAL = [
+    "segment/point_suggest:mask;detect/text_detect:bbox",
+    "detect/text_detect:bbox,mask",
+    "detect/telepathy:bbox",
+    "detect/text_detect",
+    "detect/text_detect:bbox;segment/point_suggest:polygon",
+    "segment/point_suggest:mask",
+    "",
+]
 
 
-@pytest.mark.parametrize(
-    "family",
-    [
-        "segment/point_suggest:mask;detect/text_detect:bbox",
-        "detect/text_detect:bbox,mask",
-        "detect/telepathy:bbox",
-        "detect/text_detect",
-        "detect/text_detect:bbox;segment/point_suggest:polygon",
-        "segment/point_suggest:mask",
-        "",
-    ],
-)
-def test_a_recorded_family_outside_the_canonical_spelling_is_not_served(family: str) -> None:
-    assert family not in http_provider.HTTP_FAMILIES
-    assert offers_of(family) == ()
+def test_a_recorded_family_outside_the_canonical_spelling_is_not_served() -> None:
+    for family in NOT_CANONICAL:
+        assert family not in http_provider.HTTP_FAMILIES, family
+        assert offers_of(family) == (), family
 
 
 def test_a_detector_answering_in_a_shape_it_did_not_declare_is_refused(tmp_path: Path) -> None:

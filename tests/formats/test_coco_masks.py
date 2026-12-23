@@ -141,35 +141,34 @@ def test_parts_are_unioned_not_cut_into_holes(tmp_path: Path) -> None:
     assert "several rings" in dataset.losses[0].reason
 
 
-@pytest.mark.parametrize(
-    ("segmentation", "image", "reason"),
-    [
-        ({"size": [WIDTH, HEIGHT], "counts": "PP"}, {}, "size is not its image's"),
-        ({"size": [HEIGHT, WIDTH], "counts": "zz"}, {}, "malformed"),
-        ({"size": [HEIGHT, WIDTH], "counts": [1, 2, 3]}, {}, "malformed"),
-        ({"size": [HEIGHT, WIDTH], "counts": [3.0, WIDTH * HEIGHT - 3]}, {}, "malformed"),
-        ({"size": [HEIGHT, WIDTH], "counts": 7}, {}, "malformed"),
-        ({"size": [True, WIDTH], "counts": "PP"}, {}, "malformed"),
-        ([[0, 0, 9, 0, 0, 9], [20, 20, 30, 20, 20, 30]], {"width": None}, "width and height"),
-        ([[0, 0, 9, 0, 0, 9], [1, "x", 2, 2, 3, 3]], {}, "malformed"),
-        ([[0.2, 0.2, 0.4, 0.2, 0.2, 0.4], [3, 3, 3.1, 3, 3, 3.1]], {}, "no pixel centre"),
-        ([[0, 0, 4, 4, 8, 8], [1, 1]], {}, "encloses no area"),
-    ],
-)
-def test_a_mask_that_cannot_be_read_loses_its_label(
-    tmp_path: Path, segmentation: Any, image: dict[str, Any], reason: str
-) -> None:
-    document = _document([{"category_id": 3, "segmentation": segmentation}], **image)
-    if image.get("width", WIDTH) is None:
-        del document["images"][0]["width"]
-    dataset = CocoImporter().read(_write(tmp_path, document))
+def test_a_mask_that_cannot_be_read_loses_its_label(tmp_path: Path) -> None:
+    for case0, (segmentation, image, reason) in enumerate(
+        [
+            ({"size": [WIDTH, HEIGHT], "counts": "PP"}, {}, "size is not its image's"),
+            ({"size": [HEIGHT, WIDTH], "counts": "zz"}, {}, "malformed"),
+            ({"size": [HEIGHT, WIDTH], "counts": [1, 2, 3]}, {}, "malformed"),
+            ({"size": [HEIGHT, WIDTH], "counts": [3.0, WIDTH * HEIGHT - 3]}, {}, "malformed"),
+            ({"size": [HEIGHT, WIDTH], "counts": 7}, {}, "malformed"),
+            ({"size": [True, WIDTH], "counts": "PP"}, {}, "malformed"),
+            ([[0, 0, 9, 0, 0, 9], [20, 20, 30, 20, 20, 30]], {"width": None}, "width and height"),
+            ([[0, 0, 9, 0, 0, 9], [1, "x", 2, 2, 3, 3]], {}, "malformed"),
+            ([[0.2, 0.2, 0.4, 0.2, 0.2, 0.4], [3, 3, 3.1, 3, 3, 3.1]], {}, "no pixel centre"),
+            ([[0, 0, 4, 4, 8, 8], [1, 1]], {}, "encloses no area"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        document = _document([{"category_id": 3, "segmentation": segmentation}], **image)
+        if image.get("width", WIDTH) is None:
+            del document["images"][0]["width"]
+        dataset = CocoImporter().read(_write(case_dir, document))
 
-    assert _labels(tmp_path) == []
-    ((kind, subject, count, why),) = [
-        (one.kind, one.subject, one.count, one.reason) for one in dataset.losses
-    ]
-    assert (kind, subject, count) == (ImportLossKind.LABEL, "road", 1)
-    assert reason in why
+        assert _labels(case_dir) == []
+        ((kind, subject, count, why),) = [
+            (one.kind, one.subject, one.count, one.reason) for one in dataset.losses
+        ]
+        assert (kind, subject, count) == (ImportLossKind.LABEL, "road", 1)
+        assert reason in why
 
 
 def test_parts_that_leave_one_drawable_ring_are_a_polygon_with_no_loss(tmp_path: Path) -> None:

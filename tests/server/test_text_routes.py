@@ -70,69 +70,39 @@ def test_the_transcription_alone_reads_back_with_the_other_roles_null(
     assert read["text"] == {"transcription": "text", "legibility": None, "reading_order": None}
 
 
-@pytest.mark.parametrize(
-    ("label_class", "wording"),
-    [
-        ({**WORD, "text": {"transcription": "missing"}}, "declares no such attribute"),
-        ({**WORD, "text": {"transcription": "legible"}}, "must be string and is a boolean"),
+def test_an_invalid_designation_is_422_and_publishes_nothing(
+    client: TestClient, project: str
+) -> None:
+    quality = {"name": "quality", "kind": "select", "options": ["a"]}
+    refusals: list[tuple[dict[str, Any], str]] = [
+        ({"text": {"transcription": "missing"}}, "declares no such attribute"),
+        ({"text": {"transcription": "legible"}}, "must be string and is a boolean"),
         (
-            {**WORD, "text": {"transcription": "text", "legibility": "order"}},
+            {"text": {"transcription": "text", "legibility": "order"}},
             "must be boolean and is a number",
         ),
         (
             {
-                **WORD,
-                "attributes": [
-                    *ATTRIBUTES,
-                    {"name": "quality", "kind": "select", "options": ["a"]},
-                ],
+                "attributes": [*ATTRIBUTES, quality],
                 "text": {"transcription": "text", "legibility": "quality"},
             },
             "which a select cannot say",
         ),
-        (
-            {**WORD, "text": {"transcription": "text", "reading_order": "legible"}},
-            "must be number",
-        ),
-        (
-            {**WORD, "text": {"transcription": "text", "legibility": "text"}},
-            "three different attributes",
-        ),
-        ({**WORD, "text": {"transcription": " "}}, "blank name is none"),
-        ({**WORD, "text": {}}, "transcription"),
-        ({**WORD, "geometries": ["obb", "mask"]}, "bbox, obb or polygon only"),
-        ({**WORD, "geometries": ["keypoints"]}, "bbox, obb or polygon only"),
-    ],
-    ids=[
-        "missing",
-        "wrong-transcription-kind",
-        "wrong-legibility-kind",
-        "select-legibility",
-        "wrong-order-kind",
-        "shared",
-        "blank",
-        "no-transcription",
-        "mask",
-        "keypoints",
-    ],
-)
-def test_an_invalid_designation_is_422_and_publishes_nothing(
-    client: TestClient, project: str, label_class: dict[str, Any], wording: str
-) -> None:
-    response = _publish(client, project, [label_class])
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
-    assert wording in response.text
+        ({"text": {"transcription": "text", "reading_order": "legible"}}, "must be number"),
+        ({"text": {"transcription": "text", "legibility": "text"}}, "three different attributes"),
+        ({"text": {"transcription": " "}}, "blank name is none"),
+        ({"text": {}}, "transcription"),
+        ({"geometries": ["obb", "mask"]}, "bbox, obb or polygon only"),
+        ({"geometries": ["keypoints"]}, "bbox, obb or polygon only"),
+        # A role the designation does not have.
+        ({"text": {**TEXT, "language": "lang"}}, "language"),
+    ]
+    for changed, wording in refusals:
+        response = _publish(client, project, [{**WORD, **changed}])
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "VALIDATION_ERROR"
+        assert wording in response.text
     assert client.get(f"/projects/{project}/schema/versions").json()["total"] == 0
-
-
-def test_a_text_designation_cannot_be_sent_with_an_unknown_role(
-    client: TestClient, project: str
-) -> None:
-    response = _publish(client, project, [{**WORD, "text": {**TEXT, "language": "lang"}}])
-
-    assert response.status_code == 422, response.text
 
 
 def test_dropping_the_designation_needs_no_destructive_flag(
@@ -169,8 +139,9 @@ def test_a_draft_holds_an_unfinished_designation_and_publish_refuses_it(
 
 
 def test_a_draft_designation_round_trips_and_publishes(client: TestClient, project: str) -> None:
-    saved = client.put(f"/projects/{project}/schema/drafts/curated", json={"classes": [WORD]})
+    saved = client.put(f"/projects/{project}/schema/drafts/curated", json={"classes": [WORD, SIGN]})
     assert saved.json()["classes"][0]["text"] == TEXT
+    assert saved.json()["classes"][1]["text"] is None
 
     published = client.post(
         f"/projects/{project}/schema/drafts/curated/publish",
@@ -179,9 +150,3 @@ def test_a_draft_designation_round_trips_and_publishes(client: TestClient, proje
 
     assert published.status_code == 201, published.text
     assert published.json()["published"]["classes"][0]["text"] == TEXT
-
-
-def test_a_draft_class_without_a_designation_answers_null(client: TestClient, project: str) -> None:
-    saved = client.put(f"/projects/{project}/schema/drafts/curated", json={"classes": [SIGN]})
-
-    assert saved.json()["classes"][0]["text"] is None

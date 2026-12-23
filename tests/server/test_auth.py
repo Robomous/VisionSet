@@ -18,10 +18,11 @@ from tests.server._probe import (
     PROBE_PATH,
     StubAuthProvider,
     stubbed_app,
-    workspace_app,
 )
+from tests.server._shared_probe import shared_probe
 
 from visionset.kernel.services import TokenService, WorkspaceService
+from visionset.server.dependencies import get_auth_provider
 from visionset.server.main import app
 
 
@@ -32,52 +33,44 @@ def provider() -> StubAuthProvider:
 
 @pytest.fixture()
 def client(provider: StubAuthProvider) -> Iterator[TestClient]:
-    with TestClient(stubbed_app(provider)) as made:
+    app = shared_probe()
+    app.dependency_overrides[get_auth_provider] = lambda: provider
+    with TestClient(app) as made:
         yield made
 
 
 # --- refusals: all of them identical ---------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("label", "headers"),
-    [
-        ("no header at all", {}),
-        ("an unknown token", {"Authorization": "Bearer vst_nope"}),
-        ("a bearer with no credential", {"Authorization": "Bearer"}),
-        ("a non-bearer scheme", {"Authorization": "Basic dXNlcjpwYXNz"}),
-        ("a bare token with no scheme", {"Authorization": KNOWN_TOKEN}),
-    ],
-)
-def test_a_request_without_a_valid_token_is_refused(
-    client: TestClient, label: str, headers: dict[str, str]
-) -> None:
-    assert client.get(PROBE_PATH, headers=headers).status_code == 401, label
-
-
-def test_every_refusal_gives_byte_identical_answers(client: TestClient) -> None:
+def test_every_way_of_lacking_a_valid_token_gets_the_same_401(client: TestClient) -> None:
     """The no-oracle rule: a 401 must not say *why* it refused.
 
     A body that distinguished "no such token" from "revoked" from "malformed"
     would let anyone probe which credentials a workspace holds, one request at a
     time. One answer, so there is nothing to learn from asking.
     """
-    missing = client.get(PROBE_PATH)
-    unknown = client.get(PROBE_PATH, headers={"Authorization": "Bearer vst_nope"})
-    malformed = client.get(PROBE_PATH, headers={"Authorization": "Basic nope"})
-
-    assert len({missing.text, unknown.text, malformed.text}) == 1
-    assert {missing.status_code, unknown.status_code, malformed.status_code} == {401}
-
-
-def test_the_401_is_an_error_body_with_the_challenge(client: TestClient) -> None:
-    response = client.get(PROBE_PATH)
-    assert response.json() == {
-        "code": "UNAUTHORIZED",
-        "message": "Invalid or missing bearer token",
-        "detail": None,
+    refusals = {
+        label: client.get(PROBE_PATH, headers=headers)
+        for label, headers in {
+            "no header at all": {},
+            "an unknown token": {"Authorization": "Bearer vst_nope"},
+            "a bearer with no credential": {"Authorization": "Bearer"},
+            "a non-bearer scheme": {"Authorization": "Basic dXNlcjpwYXNz"},
+            "a bare token with no scheme": {"Authorization": KNOWN_TOKEN},
+        }.items()
     }
-    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    assert {label: one.status_code for label, one in refusals.items()} == dict.fromkeys(
+        refusals, 401
+    )
+    assert len({one.text for one in refusals.values()}) == 1
+    for response in refusals.values():
+        assert response.json() == {
+            "code": "UNAUTHORIZED",
+            "message": "Invalid or missing bearer token",
+            "detail": None,
+        }
+        assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 # --- acceptance -------------------------------------------------------------
@@ -153,7 +146,7 @@ def test_a_persisted_token_authenticates(tmp_path: Path, workspace: WorkspaceSer
     issued = TokenService(workspace).create("ci")
     workspace.close()
 
-    with TestClient(workspace_app(tmp_path / "ws")) as client:
+    with TestClient(shared_probe(tmp_path / "ws")) as client:
         response = client.get(PROBE_PATH, headers={"Authorization": f"Bearer {issued.secret}"})
     assert response.status_code == 200
     assert response.json() == {"token": issued.secret}
@@ -171,7 +164,7 @@ def test_a_revoked_token_is_refused_immediately(
     issued = TokenService(workspace).create("ci")
     workspace.close()
 
-    with TestClient(workspace_app(tmp_path / "ws")) as client:
+    with TestClient(shared_probe(tmp_path / "ws")) as client:
         header = {"Authorization": f"Bearer {issued.secret}"}
         assert client.get(PROBE_PATH, headers=header).status_code == 200
 
@@ -189,6 +182,6 @@ def test_a_token_from_another_workspace_does_not_open_this_one(tmp_path: Path) -
     issued = TokenService(other).create("ci")
     other.close()
 
-    with TestClient(workspace_app(tmp_path / "served")) as client:
+    with TestClient(shared_probe(tmp_path / "served")) as client:
         response = client.get(PROBE_PATH, headers={"Authorization": f"Bearer {issued.secret}"})
     assert response.status_code == 401

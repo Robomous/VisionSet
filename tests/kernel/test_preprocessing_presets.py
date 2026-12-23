@@ -66,20 +66,13 @@ def test_every_preset_is_a_valid_recipe_that_resolves_for_what_it_claims(
         resolution = resolve_augmentation(preset.spec, _carried(preset), target_tasks=tasks)
         assert resolution.refusals() == (), [one.message for one in resolution.refusals()]
         assert all(one.verdict is not Verdict.REFUSED for one in resolution.entries)
+    ops = []
     for step in preset.spec.steps:
         assert isinstance(step, AugmentStep)
         assert set(preset.tasks) <= set(step.operation.tasks), (preset.name, step.op)
-
-
-@pytest.mark.parametrize("preset", RECIPE_PRESETS, ids=lambda one: one.name)
-def test_no_preset_recolors_or_cuts_after_its_holes(preset: RecipePreset) -> None:
-    ops = [step.op for step in preset.spec.steps if isinstance(step, AugmentStep)]
-    assert all(
-        AugmentOp(op) not in {AugmentOp.RANDOM_CROP, AugmentOp.RANDOM_RESIZED_CROP} for op in ops
-    )
-    for step in preset.spec.steps:
-        assert isinstance(step, AugmentStep)
         assert step.operation.semantics is not SemanticEffect.RECOLORS, (preset.name, step.op)
+        ops.append(AugmentOp(step.op))
+    assert not {AugmentOp.RANDOM_CROP, AugmentOp.RANDOM_RESIZED_CROP} & set(ops)
     if AugmentOp.COARSE_DROPOUT in ops:
         assert ops[-1] is AugmentOp.COARSE_DROPOUT
 

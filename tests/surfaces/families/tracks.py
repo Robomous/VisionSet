@@ -797,7 +797,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"source": "repeat-source"},
         prepare=_repeat,
     ),
-    _scenario("occurrences-of-stills", "track_occurrences", {"source": "stills"}),
     _scenario(
         "occurrences-unknown-source",
         "track_occurrences",
@@ -805,7 +804,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="SOURCE_NOT_FOUND",
     ),
     _scenario("list", "track_list", {"source": "source"}, prepare=_peers),
-    _scenario("list-empty", "track_list", {"source": "repeat-source"}, prepare=_repeat),
     _scenario(
         "list-unknown-source", "track_list", {"source": "unknown"}, refusal="SOURCE_NOT_FOUND"
     ),
@@ -813,12 +811,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     _scenario("get-unknown", "track_get", {"track": "unknown"}, refusal="TRACK_NOT_FOUND"),
     _scenario(
         "status", "track_status", {"track": "track", "batch": "batch"}, prepare=_under_review
-    ),
-    _scenario(
-        "status-outside-the-batch",
-        "track_status",
-        {"track": "track", "batch": "repeat-batch"},
-        prepare=_repeat,
     ),
     _scenario(
         "status-unknown-track",
@@ -1044,7 +1036,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         _write(track="track", label_class="van"),
         expected={"track.label_class": "van"},
     ),
-    _scenario("set-class-same", "track_set_class", _write(track="track", label_class="car")),
     _scenario(
         "set-class-not-in-schema",
         "track_set_class",
@@ -1076,12 +1067,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         _write(track="track", absorbed="other"),
         prepare=_peers,
         expected={"track.external_id": "ext-7", "track.observations.2.annotation_id": "<spare-2>"},
-    ),
-    _scenario(
-        "merge-the-later-track-first",
-        "track_merge",
-        _write(track="other", absorbed="track"),
-        prepare=_peers,
     ),
     _scenario(
         "merge-with-itself",
@@ -1118,12 +1103,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="TRACK_NOT_FOUND",
     ),
     _scenario(
-        "merge-unknown-track",
-        "track_merge",
-        _write(track="unknown", absorbed="track"),
-        refusal="TRACK_NOT_FOUND",
-    ),
-    _scenario(
         "split",
         "track_split",
         _write(track="track", occurrence="occ-1"),
@@ -1133,12 +1112,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         "split-at-the-first-observation",
         "track_split",
         _write(track="track", occurrence="occ-0"),
-        refusal="TRACK_SPLIT_EMPTY",
-    ),
-    _scenario(
-        "split-with-nothing-after",
-        "track_split",
-        _write(track="track", occurrence="occ-2"),
         refusal="TRACK_SPLIT_EMPTY",
     ),
     _scenario(

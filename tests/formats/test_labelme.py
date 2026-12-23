@@ -172,26 +172,28 @@ def test_unsupported_shape_types_are_label_losses_never_converted(tmp_path: Path
     assert [label.class_name for label in image.labels] == ["car"]
 
 
-@pytest.mark.parametrize(
-    ("shape", "reason"),
-    [
-        (_shape(points=[[1, 1], [1, 9]]), "its rectangle has no area"),
-        (_shape(points=[[1, 1], [4, 4], [6, 6]]), "a rectangle is not two points"),
-        (
-            _shape(points=[[1, 1], [4, 4]], shape_type="polygon"),
-            "a polygon has fewer than three points",
-        ),
-        (_shape(points=[[0, 0], [2, 2], [4, 4]], shape_type="polygon"), "its polygon has no area"),
-        (_shape(points=[[100, 100], [120, 130]]), "it lies wholly outside its picture"),
-    ],
-)
-def test_a_degenerate_shape_is_a_label_loss(
-    tmp_path: Path, shape: dict[str, Any], reason: str
-) -> None:
-    dataset = LabelmeImporter().read(_write(tmp_path, [shape]))
+def test_a_degenerate_shape_is_a_label_loss(tmp_path: Path) -> None:
+    for case0, (shape, reason) in enumerate(
+        [
+            (_shape(points=[[1, 1], [1, 9]]), "its rectangle has no area"),
+            (_shape(points=[[1, 1], [4, 4], [6, 6]]), "a rectangle is not two points"),
+            (
+                _shape(points=[[1, 1], [4, 4]], shape_type="polygon"),
+                "a polygon has fewer than three points",
+            ),
+            (
+                _shape(points=[[0, 0], [2, 2], [4, 4]], shape_type="polygon"),
+                "its polygon has no area",
+            ),
+            (_shape(points=[[100, 100], [120, 130]]), "it lies wholly outside its picture"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        dataset = LabelmeImporter().read(_write(case_dir, [shape]))
 
-    assert _losses(dataset) == {(ImportLossKind.LABEL, "car", reason): 1}
-    assert dataset.images[0].labels == ()
+        assert _losses(dataset) == {(ImportLossKind.LABEL, "car", reason): 1}
+        assert dataset.images[0].labels == ()
 
 
 def test_a_shape_without_a_label_is_a_label_loss(tmp_path: Path) -> None:
@@ -238,36 +240,41 @@ def test_a_source_without_a_document_is_refused(tmp_path: Path) -> None:
         LabelmeImporter().read(tmp_path)
 
 
-@pytest.mark.parametrize(
-    ("text", "match"),
-    [
-        ("{not json", "not readable JSON"),
-        ('{"shapes": [], "imagePath": "a.png", "imageWidth": NaN}', "not readable JSON"),
-        (
-            '{"shapes": [{"label": "car", "points": [[1e999, 1], [4, 4]]}], "imagePath": "a.png"}',
-            "non-finite",
-        ),
-        ('{"shapes": {}, "imagePath": "a.png"}', "shapes is not a list"),
-        ('{"shapes": [7], "imagePath": "a.png"}', "shapes is not a list"),
-        ('{"shapes": [{"label": 3, "points": []}], "imagePath": "a.png"}', "label is not a string"),
-        (
-            '{"shapes": [{"label": "car", "points": [[1, "2"]]}], "imagePath": "a.png"}',
-            "not a pair of numbers",
-        ),
-        (
-            '{"shapes": [{"label": "car", "points": [[1, true]]}], "imagePath": "a.png"}',
-            "not a pair of numbers",
-        ),
-        ('{"shapes": []}', "imagePath is not"),
-        ('{"shapes": [], "imagePath": "a.png", "imageWidth": -4}', "imageWidth is not"),
-        ('{"shapes": [], "imagePath": "a.png", "imageHeight": 2.5}', "imageHeight is not"),
-    ],
-)
-def test_a_malformed_document_is_refused_by_name(tmp_path: Path, text: str, match: str) -> None:
-    (tmp_path / "a.json").write_text(text, encoding="utf-8")
-    with pytest.raises(ImportSourceUnreadable, match=match) as refusal:
-        LabelmeImporter().read(tmp_path)
-    assert "a.json" in str(refusal.value)
+def test_a_malformed_document_is_refused_by_name(tmp_path: Path) -> None:
+    for case0, (text, match) in enumerate(
+        [
+            ("{not json", "not readable JSON"),
+            ('{"shapes": [], "imagePath": "a.png", "imageWidth": NaN}', "not readable JSON"),
+            (
+                '{"shapes": [{"label": "car", "points": [[1e999, 1], [4, 4]]}], '
+                '"imagePath": "a.png"}',
+                "non-finite",
+            ),
+            ('{"shapes": {}, "imagePath": "a.png"}', "shapes is not a list"),
+            ('{"shapes": [7], "imagePath": "a.png"}', "shapes is not a list"),
+            (
+                '{"shapes": [{"label": 3, "points": []}], "imagePath": "a.png"}',
+                "label is not a string",
+            ),
+            (
+                '{"shapes": [{"label": "car", "points": [[1, "2"]]}], "imagePath": "a.png"}',
+                "not a pair of numbers",
+            ),
+            (
+                '{"shapes": [{"label": "car", "points": [[1, true]]}], "imagePath": "a.png"}',
+                "not a pair of numbers",
+            ),
+            ('{"shapes": []}', "imagePath is not"),
+            ('{"shapes": [], "imagePath": "a.png", "imageWidth": -4}', "imageWidth is not"),
+            ('{"shapes": [], "imagePath": "a.png", "imageHeight": 2.5}', "imageHeight is not"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        (case_dir / "a.json").write_text(text, encoding="utf-8")
+        with pytest.raises(ImportSourceUnreadable, match=match) as refusal:
+            LabelmeImporter().read(case_dir)
+        assert "a.json" in str(refusal.value)
 
 
 def test_two_documents_naming_one_picture_are_refused(tmp_path: Path) -> None:
@@ -280,14 +287,21 @@ def test_two_documents_naming_one_picture_are_refused(tmp_path: Path) -> None:
 # --- paths --------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "image",
-    ["../outside.png", "sub/../../outside.png", "/etc/passwd", "C:\\data\\a.png", "..\\a.png"],
-)
-def test_an_image_path_leaving_the_source_is_refused(tmp_path: Path, image: str) -> None:
-    src = _write(tmp_path / "src", [_shape()], image=image, picture=False)
-    with pytest.raises(ImportSourceUnreadable, match="imagePath"):
-        LabelmeImporter().read(src)
+def test_an_image_path_leaving_the_source_is_refused(tmp_path: Path) -> None:
+    for case0, image in enumerate(
+        [
+            "../outside.png",
+            "sub/../../outside.png",
+            "/etc/passwd",
+            "C:\\data\\a.png",
+            "..\\a.png",
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        src = _write(case_dir / "src", [_shape()], image=image, picture=False)
+        with pytest.raises(ImportSourceUnreadable, match="imagePath"):
+            LabelmeImporter().read(src)
 
 
 def test_an_image_path_is_read_from_the_document_s_directory(tmp_path: Path) -> None:
@@ -343,19 +357,20 @@ def test_a_picture_held_only_as_image_data_is_an_image_loss(tmp_path: Path) -> N
     assert "1 label(s) would be lost" in reason
 
 
-@pytest.mark.parametrize(
-    ("data", "match"),
-    [
-        ("not base64!", "not valid base64"),
-        (base64.b64encode(b"plain text, no picture").decode(), "not a picture"),
-        (_png()[:40], "not valid base64|not a picture"),
-        (_png((16, 16)), "imageData is 16x16"),
-        (7, "not a base64 string"),
-    ],
-)
-def test_bad_image_data_refuses_the_import(tmp_path: Path, data: object, match: str) -> None:
-    with pytest.raises(ImportSourceUnreadable, match=match):
-        LabelmeImporter().read(_write(tmp_path, [_shape()], imageData=data))
+def test_bad_image_data_refuses_the_import(tmp_path: Path) -> None:
+    for case0, (data, match) in enumerate(
+        [
+            ("not base64!", "not valid base64"),
+            (base64.b64encode(b"plain text, no picture").decode(), "not a picture"),
+            (_png()[:40], "not valid base64|not a picture"),
+            (_png((16, 16)), "imageData is 16x16"),
+            (7, "not a base64 string"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        with pytest.raises(ImportSourceUnreadable, match=match):
+            LabelmeImporter().read(_write(case_dir, [_shape()], imageData=data))
 
 
 def test_oversized_image_data_is_refused_before_it_is_decoded(

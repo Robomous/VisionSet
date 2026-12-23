@@ -152,26 +152,24 @@ def test_the_split_lays_out_a_ground_truth_file_per_picture(tmp_path: Path) -> N
     assert len(_gt_lines(out)) == 1
 
 
-@pytest.mark.parametrize(
-    ("attributes", "wording"),
-    [
-        ({"text": "###"}, "reserves"),
-        ({"text": "two\nlines"}, "line break"),
-        ({"text": "carriage\rreturn"}, "line break"),
-        ({"text": "separator here"}, "line break"),
-        ({}, "no transcription and is not marked unreadable"),
-        ({"legible": True}, "no transcription and is not marked unreadable"),
-    ],
-    ids=["marker", "newline", "return", "line-separator", "unread", "unread-legible"],
-)
-def test_a_region_the_format_cannot_say_truthfully_refuses_the_export(
-    tmp_path: Path, attributes: dict[str, Any], wording: str
-) -> None:
-    fixture = Fixture(tmp_path, images=1, classes=(WORD,))
-    fixture.label({0: [_word(QUAD, **attributes)]})
-    with pytest.raises(ExportSourceUnreadable, match=wording):
-        _export(fixture, tmp_path / "out")
-    fixture.close()
+def test_a_region_the_format_cannot_say_truthfully_refuses_the_export(tmp_path: Path) -> None:
+    for case0, (attributes, wording) in enumerate(
+        [
+            ({"text": "###"}, "reserves"),
+            ({"text": "two\nlines"}, "line break"),
+            ({"text": "carriage\rreturn"}, "line break"),
+            ({"text": "separator here"}, "line break"),
+            ({}, "no transcription and is not marked unreadable"),
+            ({"legible": True}, "no transcription and is not marked unreadable"),
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        fixture = Fixture(case_dir, images=1, classes=(WORD,))
+        fixture.label({0: [_word(QUAD, **attributes)]})
+        with pytest.raises(ExportSourceUnreadable, match=wording):
+            _export(fixture, case_dir / "out")
+        fixture.close()
 
 
 def test_a_class_without_a_text_designation_is_dropped_and_reported(tmp_path: Path) -> None:
@@ -283,28 +281,32 @@ def test_the_check_names_regions_still_to_be_read(tmp_path: Path) -> None:
     assert any("await a transcription" in note for note in report.format_notes)
 
 
-@pytest.mark.parametrize(
-    "attributes",
-    [{}, {"text": "###"}, {"text": "a\nb"}, {"text": "a\u2028b"}, {"text": "ok"}],
-    ids=["unread", "marker", "newline", "line-separator", "writable"],
-)
-def test_the_check_refuses_what_the_export_refuses(
-    tmp_path: Path, attributes: dict[str, Any]
-) -> None:
-    fixture = Fixture(tmp_path, images=1, classes=(WORD,))
-    fixture.label({0: [_word(QUAD, **attributes)]})
-    release_id = fixture.publish()
-    report = fixture.releases.check_export(release_id, IcdarExporter())
-    try:
-        fixture.releases.export(release_id, IcdarExporter(), tmp_path / "out", allow_lossy=True)
-        raised = None
-    except ExportSourceUnreadable as refusal:
-        raised = str(refusal)
-    fixture.close()
+def test_the_check_refuses_what_the_export_refuses(tmp_path: Path) -> None:
+    for case0, attributes in enumerate(
+        [
+            {},
+            {"text": "###"},
+            {"text": "a\nb"},
+            {"text": "a\u2028b"},
+            {"text": "ok"},
+        ]
+    ):
+        case_dir = tmp_path / f"{case0}"
+        case_dir.mkdir()
+        fixture = Fixture(case_dir, images=1, classes=(WORD,))
+        fixture.label({0: [_word(QUAD, **attributes)]})
+        release_id = fixture.publish()
+        report = fixture.releases.check_export(release_id, IcdarExporter())
+        try:
+            fixture.releases.export(release_id, IcdarExporter(), case_dir / "out", allow_lossy=True)
+            raised = None
+        except ExportSourceUnreadable as refusal:
+            raised = str(refusal)
+        fixture.close()
 
-    assert report.refusal == raised
-    assert (raised is None) == (attributes == {"text": "ok"})
-    assert not report.consent_required or raised is None
+        assert report.refusal == raised
+        assert (raised is None) == (attributes == {"text": "ok"})
+        assert not report.consent_required or raised is None
 
 
 def _read_back(

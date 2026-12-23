@@ -155,24 +155,18 @@ def test_a_connection_not_set_up_is_refused_before_any_row(world: World) -> None
     assert _rows(world) == [] and world.pool.built == 0
 
 
-@pytest.mark.parametrize(
-    ("change", "refusal"),
-    [
+def test_a_request_refused_before_running_records_no_run(world: World) -> None:
+    for change, refusal in [
         ({"sequence": "reversed"}, InvalidSequenceRange),
         ({"direction": "sideways"}, InvalidSequenceRequest),
         ({"runtime": "transformers"}, ProposalStale),
-    ],
-    ids=["reversed-range", "unknown-direction", "another-runtime"],
-)
-def test_a_request_refused_before_running_records_no_run(
-    world: World, change: dict[str, Any], refusal: type[Exception]
-) -> None:
-    if change.get("sequence") == "reversed":
-        change = {"sequence": {"source_id": str(world.source_id), "start": 4, "end": 1}}
+    ]:
+        if change.get("sequence") == "reversed":
+            change = {"sequence": {"source_id": str(world.source_id), "start": 4, "end": 1}}
 
-    with pytest.raises(refusal):
-        _record(world, asked(world, **change))
-    assert _rows(world) == [] and world.pool.built == 0
+        with pytest.raises(refusal):
+            _record(world, asked(world, **change))
+        assert _rows(world) == [] and world.pool.built == 0
 
 
 def test_a_failed_run_is_settled_failed_with_its_code(world: World) -> None:

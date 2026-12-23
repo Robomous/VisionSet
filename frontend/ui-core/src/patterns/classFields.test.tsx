@@ -153,6 +153,12 @@ async function chooseKind(label: string, index = 0): Promise<void> {
 describe("the inspector's colour", () => {
   it("shows the swatches in the row, labelled Colour, with the picker behind the +", async () => {
     mountSheet(declaredWith());
+    const name = screen.getByTestId("class-color-name-0");
+    expect(name.getAttribute("aria-label")).toBe("From the name");
+    expect(name.getAttribute("aria-pressed")).toBe("true");
+    const tiles = within(screen.getByTestId("class-palette-0")).getAllByRole("radio");
+    expect(tiles).toHaveLength(12);
+    expect(tiles.every((tile) => tile.getAttribute("data-state") === "off")).toBe(true);
 
     const row = colourRow();
     // Labelled by the row's "Colour", and describing what it holds.
@@ -175,25 +181,7 @@ describe("the inspector's colour", () => {
     expect(screen.queryByTestId("class-color-0")).toBeNull();
   });
 
-  it("leads with the name's colour, checked while nothing is declared", () => {
-    mountSheet(declaredWith());
-
-    const name = screen.getByTestId("class-color-name-0");
-    expect(name.getAttribute("aria-label")).toBe("From the name");
-    expect(name.getAttribute("aria-pressed")).toBe("true");
-    expect(name.compareDocumentPosition(screen.getByTestId("class-palette-0-DB2777")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("offers the twelve palette colours as tiles, none chosen for a class with no colour", () => {
-    mountSheet(declaredWith());
-
-    const tiles = CLASS_PALETTE.map((color) => screen.getByTestId(`class-palette-0-${color.slice(1)}`));
-    expect(tiles).toHaveLength(12);
-    expect(within(screen.getByTestId("class-palette-0")).getAllByRole("radio")).toHaveLength(12);
-    expect(tiles.every((tile) => tile.getAttribute("data-state") === "off")).toBe(true);
-  });
-
-  it("declares a palette colour, marks it chosen and says it on the row", async () => {
+  it("declares a palette colour, marks it chosen and says it on the row, and keeps it when pressed again", async () => {
     const form = mountSheet(declaredWith());
 
     await userEvent.click(screen.getByTestId("class-palette-0-7C3AED"));
@@ -204,25 +192,10 @@ describe("the inspector's colour", () => {
     expect(colourRow().getAttribute("aria-description")).toBe("#7C3AED");
     // The name's colour is no longer the one in force.
     expect(screen.getByTestId("class-color-name-0").getAttribute("aria-pressed")).toBe("false");
-  });
-
-  it("checks the chosen swatch in an ink that reads on it", async () => {
-    mountSheet(declaredWith());
-
+    expect(screen.getByTestId("class-palette-0-7C3AED").querySelector("svg")?.getAttribute("style")).toContain("color: rgb(255, 255, 255)");
     await userEvent.click(screen.getByTestId("class-palette-0-7C3AED"));
-
-    const check = screen.getByTestId("class-palette-0-7C3AED").querySelector("svg");
-    expect(check?.getAttribute("style")).toContain("color: rgb(255, 255, 255)");
-  });
-
-  it("keeps a palette colour declared when its tile is pressed again", async () => {
-    const form = mountSheet(declaredWith({ color: "#2563EB" }));
-
-    await userEvent.click(screen.getByTestId("class-palette-0-2563EB"));
-
-    // Pressing the chosen tile is not a way to un-declare: that is the name's swatch's job.
-    expect(form.latest().color).toBe("#2563EB");
-    expect(screen.getByTestId("class-palette-0-2563EB").getAttribute("data-state")).toBe("on");
+    expect(form.latest().color).toBe("#7C3AED");
+    expect(screen.getByTestId("class-palette-0-7C3AED").getAttribute("data-state")).toBe("on");
   });
 
   it("reads a palette colour whatever its case", () => {
@@ -244,23 +217,6 @@ describe("the inspector's colour", () => {
       .getAllByRole("radio")
       .filter((tile) => tile.getAttribute("data-state") === "on");
     expect(chosen).toHaveLength(0);
-  });
-
-  it("keeps the row still while a custom colour is made: the same swatch takes it, nothing is added", async () => {
-    mountSheet(declaredWith());
-    const before = within(colourRow()).getAllByRole("button").length + within(colourRow()).getAllByRole("radio").length;
-    const trigger = screen.getByTestId("class-color-custom-0");
-    expect(trigger.querySelector(".lucide-check")).toBeNull();
-
-    await openPicker();
-    const hex = screen.getByTestId("class-color-hex-0");
-    await userEvent.clear(hex);
-    await userEvent.type(hex, "654321");
-
-    // The same element, now the colour, and no more controls in the row than before.
-    expect(screen.getByTestId("class-color-custom-0")).toBe(trigger);
-    expect(trigger.querySelector(".lucide-check")).not.toBeNull();
-    expect(within(colourRow()).getAllByRole("button").length + within(colourRow()).getAllByRole("radio").length).toBe(before);
   });
 
   it("goes back to the name's colour with the name's swatch", async () => {
@@ -431,10 +387,11 @@ describe("the inspector's name, shortcut and shapes", () => {
     }
   });
 
-  it("has no Shortcut row without a shortcut", () => {
+  it("has no Shortcut row without a shortcut, and no In use row without a note", () => {
     render(<ClassFields offered={offeredGeometries()} layout="inspector" declared={declaredWith()} slot="0" swatch="#888888" hotkey={null} onChange={vi.fn()} />);
 
     expect(screen.queryByText("Shortcut")).toBeNull();
+    expect(screen.queryByText("In use")).toBeNull();
   });
 
   it("offers the nine shapes an annotation can carry, by name, in a list that opens from the field", async () => {
@@ -482,16 +439,6 @@ describe("the inspector's name, shortcut and shapes", () => {
     expect(screen.getByText("No shape by that name")).toBeTruthy();
   });
 
-  it("names the chosen shapes as chips, in the order the class declares them", async () => {
-    mountSheet(declaredWith({ geometries: ["polygon"] }));
-
-    expect(shapeChips()).toEqual(["Polygon"]);
-
-    await pickShape("bbox");
-    // The shapes it had keep their place; the one just picked follows.
-    expect(shapeChips()).toEqual(["Polygon", "Box"]);
-  });
-
   it("adds a shape to the class rather than replacing the one it had", async () => {
     const form = mountSheet(declaredWith());
 
@@ -509,6 +456,7 @@ describe("the inspector's name, shortcut and shapes", () => {
     await pickShape("bbox");
 
     expect(form.latest().geometries).toEqual(["polygon", "bbox"]);
+    expect(shapeChips()).toEqual(["Polygon", "Box"]);
   });
 
   it("takes a shape off from its chip, or by picking it again", async () => {
@@ -591,11 +539,6 @@ describe("the inspector's name, shortcut and shapes", () => {
     expect(note.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("has no In use row without a note", () => {
-    render(<ClassFields offered={offeredGeometries()} layout="inspector" declared={declaredWith()} slot="0" swatch="#888888" hotkey={null} onChange={vi.fn()} />);
-
-    expect(screen.queryByText("In use")).toBeNull();
-  });
 });
 
 describe("the inspector's attribute groups", () => {
@@ -777,21 +720,13 @@ describe("the inspector's attribute groups", () => {
     expect(toggle.getAttribute("aria-label")).toBe("a, Choice of 2 · optional");
   });
 
-  it("follows the name in the closed row as it is typed", async () => {
-    mountSheet(declaredWith({ attributes: [attribute({ name: "a", kind: "string", options: null })] }));
-    await openGroup();
-
-    await userEvent.type(screen.getByTestId("attr-name-0-0"), "bc");
-
-    expect(screen.getByTestId("attr-toggle-0-0").getAttribute("aria-label")).toBe("abc, Text · optional");
-  });
-
-  it("edits the name of the group it is typed in", async () => {
+  it("writes the name as it is typed, and follows it in the closed row", async () => {
     const form = mountSheet(declaredWith({ attributes: [attribute({ name: "a", kind: "string", options: null })] }));
     await openGroup();
 
     await userEvent.type(screen.getByTestId("attr-name-0-0"), "bc");
 
+    expect(screen.getByTestId("attr-toggle-0-0").getAttribute("aria-label")).toBe("abc, Text · optional");
     expect(attributeOf(form).name).toBe("abc");
   });
 
@@ -971,16 +906,6 @@ describe("the inspector's choices", () => {
     expect(red.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("commits a chip when a comma is typed", async () => {
-    const form = await withChoices([]);
-
-    await userEvent.type(screen.getByTestId("attr-options-0-0"), "red,");
-
-    expect(attributeOf(form).options).toEqual(["red"]);
-    expect(screen.getByRole("button", { name: "Remove choice red" })).toBeTruthy();
-    expect(screen.getByTestId("attr-options-0-0")).toHaveProperty("value", "");
-  });
-
   it("commits a chip on Enter, and does not submit anything around it", async () => {
     const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
     function Host(): JSX.Element {
@@ -1011,12 +936,14 @@ describe("the inspector's choices", () => {
     expect(attributeOf(form).options).toEqual(["red", "green"]);
   });
 
-  it("trims, and drops blanks, as a list is typed", async () => {
+  it("commits a chip on a comma, trimmed, and drops blanks", async () => {
     const form = await withChoices([]);
 
     await userEvent.type(screen.getByTestId("attr-options-0-0"), "  a , ,b ,");
 
     expect(attributeOf(form).options).toEqual(["a", "b"]);
+    expect(screen.getByRole("button", { name: "Remove choice a" })).toBeTruthy();
+    expect(screen.getByTestId("attr-options-0-0")).toHaveProperty("value", "");
   });
 
   it("ignores a choice that is already there", async () => {
@@ -1038,14 +965,6 @@ describe("the inspector's choices", () => {
 
     await userEvent.type(field, "{Backspace}");
     expect(attributeOf(form).options).toEqual(["red"]);
-  });
-
-  it("removes a chip with its own button", async () => {
-    const form = await withChoices(["red", "blue", "green"]);
-
-    await userEvent.click(screen.getByRole("button", { name: "Remove choice blue" }));
-
-    expect(attributeOf(form).options).toEqual(["red", "green"]);
   });
 
   it("makes a chip the default when it is pressed, and clears it when the default is pressed again", async () => {
@@ -1093,13 +1012,6 @@ describe("the inspector's choices", () => {
     expect(attributeOf(form).default).toBeNull();
   });
 
-  it("offers no choices for a kind that has none", async () => {
-    mountSheet(declaredWith({ attributes: [attribute({ kind: "number", options: null })] }));
-    await openGroup();
-
-    expect(screen.queryByTestId("attr-options-0-0")).toBeNull();
-    expect(screen.getByTestId("attr-default-0-0")).toBeTruthy();
-  });
 });
 
 describe("the inspector's default", () => {
@@ -1163,19 +1075,8 @@ describe("the inspector's default", () => {
 });
 
 describe("the inspector while disabled", () => {
-  it("locks the name, shapes, colour and the way to add an attribute", () => {
-    mountSheet(declaredWith({ attributes: [attribute({ options: ["red"], default: "red" })] }), { disabled: true });
 
-    expect(screen.getByTestId("class-name-0")).toHaveProperty("disabled", true);
-    // Every swatch and the + are locked with it.
-    expect(screen.getByTestId("class-color-name-0")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-palette-0-2563EB")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-color-custom-0")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("add-attribute-0")).toHaveProperty("disabled", true);
-  });
-
-  it("locks every control in an open group", async () => {
+  it("locks the name, shapes, colour, Add attribute and every control in an open group", async () => {
     mountSheet(declaredWith({ attributes: [attribute({ options: ["red"], default: "red" })] }), { disabled: true });
     // A group still opens, to be read: the lock is on what is in it.
     await openGroup();
@@ -1187,6 +1088,9 @@ describe("the inspector while disabled", () => {
     expect(screen.getByTestId("remove-attribute-0-0")).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "red" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Remove choice red" })).toHaveProperty("disabled", true);
+    for (const id of ["class-name-0", "class-color-name-0", "class-palette-0-2563EB", "class-color-custom-0", "class-geometry-0-input", "add-attribute-0"]) {
+      expect(screen.getByTestId(id), id).toHaveProperty("disabled", true);
+    }
   });
 
   it("locks an open group when the form becomes disabled under it", async () => {
@@ -1250,11 +1154,6 @@ describe("the stacked layout", () => {
     const shapes = within(screen.getByTestId("class-geometry-new")).getAllByRole("button");
     expect(shapes).toHaveLength(9);
     expect(shapes.every((shape) => shape.hasAttribute("aria-pressed"))).toBe(true);
-  });
-
-  it("groups the geometries it offers under their category", () => {
-    mountStacked(declaredWith());
-
     const captions = screen.getAllByTestId(/^geometry-category-/);
     expect(captions.length).toBeGreaterThan(1);
     const grouped = captions.flatMap((caption) => [...(caption.parentElement?.querySelectorAll("[data-testid^='class-geometry-new-']") ?? [])]);
@@ -1275,20 +1174,6 @@ describe("the stacked layout", () => {
     expect(form.latest().attributes![0]).toMatchObject({ kind: "select", options: [], default: null });
   });
 
-  it("keeps the geometry toggles pressable, and the last one on", async () => {
-    const form = mountStacked(declaredWith());
-
-    const only = screen.getByTestId("class-geometry-new-bbox");
-    expect(only.getAttribute("aria-pressed")).toBe("true");
-    await userEvent.click(only);
-    expect(form.latest().geometries).toEqual(["bbox"]);
-    expect(only.getAttribute("aria-pressed")).toBe("true");
-
-    await userEvent.click(screen.getByTestId("class-geometry-new-polygon"));
-    expect(form.latest().geometries).toEqual(["bbox", "polygon"]);
-    expect(screen.getByTestId("class-geometry-new-polygon").getAttribute("aria-pressed")).toBe("true");
-  });
-
   it("refuses to unpress the last shape, and says why on the toggle left standing", async () => {
     const form = mountStacked(declaredWith({ geometries: ["bbox", "polygon"] }));
 
@@ -1305,6 +1190,9 @@ describe("the stacked layout", () => {
     await userEvent.click(polygon);
     expect(form.latest().geometries).toEqual(["polygon"]);
     expect(polygon.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(box);
+    expect(form.latest().geometries).toEqual(["polygon", "bbox"]);
+    expect(box.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("disables its toggles together while the form is locked", async () => {

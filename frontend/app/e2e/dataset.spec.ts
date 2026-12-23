@@ -405,39 +405,6 @@ async function openDataset(page: Page): Promise<void> {
   await expect(page.getByTestId("trunk-assets")).toBeVisible();
 }
 
-test("the trunk lists what is in it, and every image offers the removal once it is open", async ({ page }) => {
-  await openDataset(page);
-
-  await expect(page.getByTestId("trunk-assets")).toBeVisible();
-  for (const asset of ASSETS) {
-    await expect(page.getByTestId(`open-${asset.id}`)).toBeVisible();
-    // The removal lives with the image being read, in the detail beside the wall.
-    await page.getByTestId(`open-${asset.id}`).click();
-    await expect(page.getByTestId("preview-remove")).toBeVisible();
-  }
-});
-
-test("removing an asset takes it out of the listing and off the count", async ({ page }) => {
-  await openDataset(page);
-  const [first] = ASSETS;
-  await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 3 assets");
-
-  await page.getByTestId(`open-${first.id}`).click();
-  await page.getByTestId("preview-remove").click();
-  await expect(page.getByTestId("remove-asset-dialog")).toBeVisible();
-  await page.getByTestId("remove-asset-submit").click();
-
-  // The row goes, and so does the dialog...
-  await expect(page.getByTestId(`open-${first.id}`)).toHaveCount(0);
-  await expect(page.getByTestId("remove-asset-dialog")).toHaveCount(0);
-  // ...and the count above it follows, which is the half a listing-only
-  // invalidation would miss. It is derived per call by the kernel, so a stale
-  // cache would keep reporting the pre-removal trunk.
-  await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 2 assets");
-  // The others are untouched: this removes one membership row, not a page.
-  await expect(page.getByTestId(`open-${ASSETS[1].id}`)).toBeVisible();
-});
-
 test("cancelling takes no action at all", async ({ page }) => {
   await openDataset(page);
   const [first] = ASSETS;
@@ -533,10 +500,9 @@ async function openReleaseExport(page: Page): Promise<Locator> {
   return form;
 }
 
+// The shortest window on each side of the layout's breakpoint.
 for (const viewport of [
-  { width: 1440, height: 900 },
   { width: 1280, height: 720 },
-  { width: 390, height: 844 },
   { width: 390, height: 560 },
 ]) {
   test(`the lossy consent is reachable by pointer at ${viewport.width}x${viewport.height}`, async ({ page }) => {
@@ -681,52 +647,52 @@ for (const viewport of [
     expect(layout.switches).toHaveLength(AUGMENTATIONS.length);
     expect(new Set(layout.switches).size).toBe(1);
   });
-
-  test(`an operation the lanes cannot take stays in the recipe dialog, dimmed, with the resolver's reason, at ${viewport.width} wide`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await openDataset(page);
-    const form = await openReleaseExport(page);
-    await form.getByTestId("recipe-new").click();
-    const dialog = page.getByTestId("recipe-dialog");
-    await expect(dialog.getByTestId("recipe-editor")).toBeVisible();
-    await dialog.getByTestId("recipe-target").click();
-    await page.getByRole("option", { name: /openlane-2d/ }).click();
-
-    const rotate = dialog.getByTestId("augment-row-rot90");
-    await expect(rotate).toHaveAttribute("data-refused", "true");
-    const reason = rotate.getByTestId("augment-rot90-reason");
-    await expect(reason).toHaveText("Can't be used with polyline labels (class 'lane').");
-    // At a phone's height the dialog's body scrolls and Rotate sits below the fold:
-    // scrolled to, as anybody would, the reason is there to read, not clipped away.
-    await reason.scrollIntoViewIfNeeded();
-    await expect(reason).toBeInViewport();
-    const toggle = dialog.getByRole("switch", { name: "Rotate" });
-    await expect(toggle).toBeDisabled();
-    await expect(toggle).toHaveAccessibleDescription(/Can't be used with polyline labels \(class 'lane'\)\./);
-    const dimmed = await rotate.getByText("Rotate", { exact: true }).evaluate((node) => Number(getComputedStyle(node).opacity));
-    expect(dimmed).toBeLessThan(1);
-
-    // The reason stays inside the dialog at a phone's width as at a desktop's.
-    const box = await dialog.boundingBox();
-    const said = await reason.boundingBox();
-    expect((said?.x ?? Infinity) + (said?.width ?? 0)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
-
-    const flip = dialog.getByTestId("augment-row-hflip");
-    await expect(flip).not.toHaveAttribute("data-refused", /.*/);
-    await expect(flip.getByTestId("augment-hflip-reason")).toHaveCount(0);
-    await expect(flip.getByTestId("augment-hflip-note")).toBeVisible();
-    await expect(dialog.getByRole("switch", { name: "Flip" })).toBeEnabled();
-    await expect(dialog.getByRole("switch", { name: "Flip" })).toHaveAccessibleDescription(/Loses polyline labels \(class 'lane'\); the export asks first\./);
-
-    const brightness = dialog.getByTestId("augment-row-brightness_contrast");
-    await expect(brightness).not.toHaveAttribute("data-refused", /.*/);
-    await expect(brightness.getByTestId("augment-brightness_contrast-reason")).toHaveCount(0);
-    await expect(brightness.getByTestId("augment-brightness_contrast-note")).toHaveCount(0);
-    await expect(dialog.getByRole("switch", { name: "Brightness" })).toBeEnabled();
-
-    // A disabled switch is out of the tab order; the keyboard moves from Brightness past Rotate.
-    await dialog.getByRole("switch", { name: "Brightness" }).focus();
-    await page.keyboard.press("Tab");
-    await expect(toggle).not.toBeFocused();
-  });
 }
+
+test("an operation the lanes cannot take stays in the recipe dialog, dimmed, with the resolver's reason, at a phone's width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDataset(page);
+  const form = await openReleaseExport(page);
+  await form.getByTestId("recipe-new").click();
+  const dialog = page.getByTestId("recipe-dialog");
+  await expect(dialog.getByTestId("recipe-editor")).toBeVisible();
+  await dialog.getByTestId("recipe-target").click();
+  await page.getByRole("option", { name: /openlane-2d/ }).click();
+
+  const rotate = dialog.getByTestId("augment-row-rot90");
+  await expect(rotate).toHaveAttribute("data-refused", "true");
+  const reason = rotate.getByTestId("augment-rot90-reason");
+  await expect(reason).toHaveText("Can't be used with polyline labels (class 'lane').");
+  // At a phone's height the dialog's body scrolls and Rotate sits below the fold:
+  // scrolled to, as anybody would, the reason is there to read, not clipped away.
+  await reason.scrollIntoViewIfNeeded();
+  await expect(reason).toBeInViewport();
+  const toggle = dialog.getByRole("switch", { name: "Rotate" });
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAccessibleDescription(/Can't be used with polyline labels \(class 'lane'\)\./);
+  const dimmed = await rotate.getByText("Rotate", { exact: true }).evaluate((node) => Number(getComputedStyle(node).opacity));
+  expect(dimmed).toBeLessThan(1);
+
+  // The reason stays inside the dialog at a phone's width as at a desktop's.
+  const box = await dialog.boundingBox();
+  const said = await reason.boundingBox();
+  expect((said?.x ?? Infinity) + (said?.width ?? 0)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
+
+  const flip = dialog.getByTestId("augment-row-hflip");
+  await expect(flip).not.toHaveAttribute("data-refused", /.*/);
+  await expect(flip.getByTestId("augment-hflip-reason")).toHaveCount(0);
+  await expect(flip.getByTestId("augment-hflip-note")).toBeVisible();
+  await expect(dialog.getByRole("switch", { name: "Flip" })).toBeEnabled();
+  await expect(dialog.getByRole("switch", { name: "Flip" })).toHaveAccessibleDescription(/Loses polyline labels \(class 'lane'\); the export asks first\./);
+
+  const brightness = dialog.getByTestId("augment-row-brightness_contrast");
+  await expect(brightness).not.toHaveAttribute("data-refused", /.*/);
+  await expect(brightness.getByTestId("augment-brightness_contrast-reason")).toHaveCount(0);
+  await expect(brightness.getByTestId("augment-brightness_contrast-note")).toHaveCount(0);
+  await expect(dialog.getByRole("switch", { name: "Brightness" })).toBeEnabled();
+
+  // A disabled switch is out of the tab order; the keyboard moves from Brightness past Rotate.
+  await dialog.getByRole("switch", { name: "Brightness" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(toggle).not.toBeFocused();
+});

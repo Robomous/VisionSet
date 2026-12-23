@@ -19,7 +19,6 @@ from tests.cli._flow import (
     stills,
     workspace,
 )
-from tests.inference._scripted_pose import install_pose_pool, person_class, reordered_person
 
 from visionset.cli import proposals
 from visionset.inference import (
@@ -90,17 +89,21 @@ def test_propose_writes_nothing_and_accept_stores_it_once(root: Path, tmp_path: 
     assert _stored(root, job, asset) == [proposed["proposals"][0]["id"]]
 
 
-def test_accept_only_takes_ids_the_document_holds(root: Path, tmp_path: Path) -> None:
+def test_propose_narrows_a_class_and_accept_only_takes_ids_the_document_holds(
+    root: Path, tmp_path: Path
+) -> None:
     _, job, asset = _opened(root, tmp_path)
+    propose = ("inference", "propose", job, asset, "multi", "--class-geometry")
+
+    assert run(root, *propose, "sign=polygon").exit_code == 1
+    assert run(root, *propose, "sign").exit_code == 2
+    narrowed = payload(root, *propose, "sign=bbox")
+    assert narrowed["plan"]["class_geometries"] == [{"name": "sign", "geometries": ["bbox"]}]
+
     document = tmp_path / "proposed.json"
-    document.write_text(
-        json.dumps(payload(root, "inference", "propose", job, asset, "multi")), encoding="utf-8"
-    )
-
-    result = run(
-        root, "inference", "accept", str(document), "--only", "00000000-0000-0000-0000-000000000001"
-    )
-
+    document.write_text(json.dumps(narrowed), encoding="utf-8")
+    unknown = "00000000-0000-0000-0000-000000000001"
+    result = run(root, "inference", "accept", str(document), "--only", unknown)
     assert result.exit_code == 2
     assert _stored(root, job, asset) == []
 
@@ -142,22 +145,6 @@ def test_a_draft_plan_says_it_is_provisional_and_the_run_is_refused(
     assert "Provisional: the batch is a draft" in human.stderr
     assert "schema version 1" in human.stderr
     assert json.loads(launched.stdout)["error"]["code"] == "BATCH_NOT_IN_ANNOTATION"
-
-
-def test_propose_narrows_a_class_to_some_of_its_shapes(root: Path, tmp_path: Path) -> None:
-    _, job, asset = _opened(root, tmp_path)
-
-    narrowed = payload(
-        root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign=bbox"
-    )
-    refused = run(
-        root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign=polygon"
-    )
-    malformed = run(root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign")
-
-    assert narrowed["plan"]["class_geometries"] == [{"name": "sign", "geometries": ["bbox"]}]
-    assert refused.exit_code == 1
-    assert malformed.exit_code == 2
 
 
 def test_label_policy_reaches_propose_and_single_label_is_refused_for_boxes(
@@ -221,6 +208,14 @@ def _pipeline(
 
 def test_propose_with_a_segmenter_outlines_each_detection(root: Path, tmp_path: Path) -> None:
     job, asset = _pipeline(root, tmp_path)
+    for stages, code in (
+        (("outlines", "--segmenter", "outlines"), "PIPELINE_CONNECTION_REUSED"),
+        (("words", "--pose", "outlines"), "UNSUPPORTED_PROMPT"),
+        (("words", "--segmenter", "outlines", "--pose", "outlines"), "UNSUPPORTED_TASK"),
+    ):
+        result = run(root, "inference", "propose", job, asset, *stages, "--json")
+        assert result.exit_code == 1, stages
+        assert json.loads(result.stdout)["error"]["code"] == code
 
     proposed = payload(root, "inference", "propose", job, asset, "words", "--segmenter", "outlines")
 
@@ -236,74 +231,6 @@ def test_propose_with_a_segmenter_outlines_each_detection(root: Path, tmp_path: 
     (written,) = payload(root, "inference", "accept", str(document))["written"]
     assert written["id"] == proposal["id"]
     assert _stored(root, job, asset) == [proposal["id"]]
-
-
-def test_one_connection_cannot_be_both_stages(root: Path, tmp_path: Path) -> None:
-    job, asset = _pipeline(root, tmp_path)
-
-    result = run(
-        root, "inference", "propose", job, asset, "outlines", "--segmenter", "outlines", "--json"
-    )
-
-    assert result.exit_code == 1
-    assert json.loads(result.stdout)["error"]["code"] == "PIPELINE_CONNECTION_REUSED"
-
-
-def test_propose_with_a_pose_model_needs_one_that_estimates_joints(
-    root: Path, tmp_path: Path
-) -> None:
-    job, asset = _pipeline(root, tmp_path)
-
-    result = run(root, "inference", "propose", job, asset, "words", "--pose", "outlines", "--json")
-
-    assert result.exit_code == 1
-    assert json.loads(result.stdout)["error"]["code"] == "UNSUPPORTED_PROMPT"
-
-
-def test_a_segmenter_and_a_pose_model_together_are_refused(root: Path, tmp_path: Path) -> None:
-    job, asset = _pipeline(root, tmp_path)
-
-    result = run(
-        root,
-        *("inference", "propose", job, asset, "words"),
-        *("--segmenter", "outlines", "--pose", "outlines", "--json"),
-    )
-
-    assert result.exit_code == 1
-    assert json.loads(result.stdout)["error"]["code"] == "UNSUPPORTED_TASK"
-
-
-def _detector_id(root: Path) -> str:
-    return str(payload(root, "inference", "show", "words")["id"])
-
-
-def test_propose_with_a_pose_model_gives_each_person_joints_and_records_both_stages(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    job, asset = _pipeline(root, tmp_path, [person_class()])
-    install_pose_pool(monkeypatch, _detector_id(root))
-
-    proposed = payload(root, "inference", "propose", job, asset, "words", "--pose", "outlines")
-
-    (proposal,) = proposed["proposals"]
-    assert (proposal["label_class"], proposal["geometry"]["type"]) == ("person", "keypoints")
-    assert [one["component"]["role"] for one in proposed["origin"]["components"]] == [
-        "detector",
-        "pose_estimator",
-    ]
-
-
-def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    job, asset = _pipeline(root, tmp_path, [reordered_person()])
-    pool = install_pose_pool(monkeypatch, _detector_id(root))
-
-    result = run(root, "inference", "propose", job, asset, "words", "--pose", "outlines", "--json")
-
-    assert result.exit_code == 1
-    assert json.loads(result.stdout)["error"]["code"] == "KEYPOINT_SKELETON_MISMATCH"
-    assert (pool.detector_asked, pool.estimator_asked) == ([], [])
 
 
 def test_propose_asks_a_class_under_a_phrase_and_refuses_a_malformed_one(

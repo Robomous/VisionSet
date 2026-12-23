@@ -187,44 +187,32 @@ def test_a_file_the_decoder_cannot_read_is_refused_and_removed(
     assert _staged(root) == []
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"start_seconds": 3, "end_seconds": 2},
-        {"start_seconds": 6},
-        {"fps": 0},
-        {"scale": 101},
-        {"start_seconds": -1},
-        {"fps": "inf"},
-        {"fps": 1_000_000},
-    ],
-    ids=[
-        "end-before-start",
-        "start-past-the-end",
-        "zero-rate",
-        "scale-over-100",
-        "negative",
-        "infinite-rate",
-        "too-many-frames",
-    ],
-)
-def test_an_unusable_selection_is_a_validation_error(
-    client: TestClient,
-    project: str,
-    root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    fields: dict[str, Any],
+def test_an_unusable_selection_is_refused_before_a_job_exists(
+    client: TestClient, project: str, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _with_decoder(monkeypatch, FakeDecoder())
-
-    response = _upload(client, project, **fields)
-
-    assert response.status_code == 422, response.text
-    expected = "VIDEO_IMPORT_TOO_LARGE" if fields.get("fps") == 1_000_000 else "VALIDATION_ERROR"
-    assert response.json()["code"] == expected
-    assert "extraction_fps" not in response.text
-    assert client.get("/background-jobs").json()["total"] == 0
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+    refusals: list[tuple[dict[str, Any], str]] = [
+        ({"start_seconds": 3, "end_seconds": 2}, "VALIDATION_ERROR"),
+        ({"start_seconds": 6}, "VALIDATION_ERROR"),
+        ({"fps": 0}, "VALIDATION_ERROR"),
+        ({"scale": 101}, "VALIDATION_ERROR"),
+        ({"start_seconds": -1}, "VALIDATION_ERROR"),
+        ({"fps": "inf"}, "VALIDATION_ERROR"),
+        ({"fps": 1_000_000}, "VIDEO_IMPORT_TOO_LARGE"),
+        ({"sample_count": 1_000_000}, "VIDEO_IMPORT_TOO_LARGE"),
+    ]
+    for fields, code in refusals:
+        response = _upload(client, project, **fields)
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == code, fields
+        assert "extraction_fps" not in response.text
+        assert _staged(root) == []
+    unknown = _upload(client, "00000000-0000-4000-8000-000000000000")
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "PROJECT_NOT_FOUND"
     assert _staged(root) == []
+    assert decoder.extracted == 0
+    assert client.get("/background-jobs").json()["total"] == 0
 
 
 def _sources(client: TestClient, project: str) -> list[dict[str, Any]]:
@@ -267,9 +255,11 @@ def test_ranges_and_counts_are_decoded_and_published_on_the_source(
     assert _staged(root) == []
 
 
-@pytest.mark.parametrize(
-    ("fields", "message"),
-    [
+def test_contradictory_sampling_is_refused_before_a_job_exists(
+    client: TestClient, project: str, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoder = _with_decoder(monkeypatch, FakeDecoder())
+    refusals: list[tuple[dict[str, Any], str]] = [
         ({"ranges": '[{"end_seconds": 2}]', "start_seconds": 1}, "cannot be combined with ranges"),
         ({"ranges": '[{"end_seconds": 2}]', "sample_count": 3}, "cannot be combined with ranges"),
         ({"sample_count": 3, "fps": 2}, "rate cannot be combined with sample counts"),
@@ -289,51 +279,15 @@ def test_ranges_and_counts_are_decoded_and_published_on_the_source(
         ({"ranges": "0:20"}, "Invalid JSON"),
         ({"sample_count": 0}, "greater than or equal to 1"),
         ({"sample_count": 2.5}, "valid integer"),
-    ],
-)
-def test_contradictory_sampling_is_refused_before_a_job_exists(
-    client: TestClient,
-    project: str,
-    root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    fields: dict[str, Any],
-    message: str,
-) -> None:
-    decoder = _with_decoder(monkeypatch, FakeDecoder())
-
-    response = _upload(client, project, **fields)
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VALIDATION_ERROR"
-    assert message in response.text
+    ]
+    for fields, message in refusals:
+        response = _upload(client, project, **fields)
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "VALIDATION_ERROR"
+        assert message in response.text, fields
+        assert _staged(root) == []
     assert decoder.extracted == 0
     assert client.get("/background-jobs").json()["total"] == 0
-    assert _staged(root) == []
-
-
-def test_counts_over_the_import_limit_are_refused_before_a_job_exists(
-    client: TestClient, project: str, root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _with_decoder(monkeypatch, FakeDecoder())
-
-    response = _upload(client, project, sample_count=1_000_000)
-
-    assert response.status_code == 422, response.text
-    assert response.json()["code"] == "VIDEO_IMPORT_TOO_LARGE"
-    assert client.get("/background-jobs").json()["total"] == 0
-    assert _staged(root) == []
-
-
-def test_an_unknown_project_is_refused_and_nothing_is_staged(
-    client: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _with_decoder(monkeypatch, FakeDecoder())
-
-    response = _upload(client, "00000000-0000-4000-8000-000000000000")
-
-    assert response.status_code == 404
-    assert response.json()["code"] == "PROJECT_NOT_FOUND"
-    assert _staged(root) == []
 
 
 def test_cancelling_a_running_job_aborts_the_import(

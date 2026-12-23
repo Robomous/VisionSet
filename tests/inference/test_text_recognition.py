@@ -192,9 +192,10 @@ def test_unproven_integrity_leaves_a_checkpoint_pending(monkeypatch: pytest.Monk
     assert RECOGNIZE not in offers_for(connection())
 
 
-@pytest.mark.parametrize(
-    "overrides",
-    [
+def test_only_the_exact_local_checkpoint_is_offered_recognition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for overrides in [
         {"model_revision": "0" * 40},
         {"model_id": "acme/reader-typed-in"},
         {"model_family": "other"},
@@ -205,17 +206,12 @@ def test_unproven_integrity_leaves_a_checkpoint_pending(monkeypatch: pytest.Monk
             "device": None,
             "precision": None,
         },
-    ],
-    ids=["another revision", "another model", "another family", "an endpoint"],
-)
-def test_only_the_exact_local_checkpoint_is_offered_recognition(
-    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, object]
-) -> None:
-    install(monkeypatch, ReaderDriver())
-    elsewhere = connection(**overrides)
+    ]:
+        install(monkeypatch, ReaderDriver())
+        elsewhere = connection(**overrides)
 
-    assert recognition_admission_of(elsewhere).state is not AdmissionState.ADMITTED
-    assert RECOGNIZE not in offers_for(elsewhere)
+        assert recognition_admission_of(elsewhere).state is not AdmissionState.ADMITTED
+        assert RECOGNIZE not in offers_for(elsewhere)
 
 
 def test_the_pool_serves_a_family_without_the_offer_it_is_not_admitted_for(

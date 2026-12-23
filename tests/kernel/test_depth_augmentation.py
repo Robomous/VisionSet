@@ -84,12 +84,6 @@ SAMPLED: Final = [
     if rule is DepthRule.RESAMPLED and op is not AugmentOp.OBJECT_SAFE_CROP
 ]
 
-RESIZES: Final = [
-    ResizeStep(strategy=strategy, width=width, height=height)
-    for strategy in ResizeStrategy
-    for width, height in ((64, 64), (32, 48), (80, 40))
-]
-
 
 def _raster(width: int = WIDTH, height: int = HEIGHT) -> DepthRaster:
     return DepthRaster.of(
@@ -144,60 +138,59 @@ def test_the_base_image_keeps_its_map_whatever_a_dropping_step_does() -> None:
     assert depth_resampled_by(spec) == ("hflip",)
 
 
-@pytest.mark.parametrize("op", [op for op, rule in RULES.items() if rule is DepthRule.UNCHANGED])
-def test_a_step_moving_no_pixel_leaves_the_map_as_it_is(op: AugmentOp) -> None:
-    raster = _raster()
-    spec, plan = _sampled(op, 3)
+def test_a_step_moving_no_pixel_leaves_the_map_as_it_is() -> None:
+    for op in [op for op, rule in RULES.items() if rule is DepthRule.UNCHANGED]:
+        raster = _raster()
+        spec, plan = _sampled(op, 3)
 
-    assert depth_carried(raster, spec, plan) is raster
+        assert depth_carried(raster, spec, plan) is raster
 
 
 @pytest.mark.parametrize("op", SAMPLED)
-@pytest.mark.parametrize("k", range(1, 7))
-def test_a_moving_step_writes_only_distances_the_map_measured(op: AugmentOp, k: int) -> None:
+def test_a_moving_step_writes_only_measured_distances_and_the_same_bytes_every_time(
+    op: AugmentOp,
+) -> None:
     raster = _raster()
-    spec, plan = _sampled(op, k)
+    for k in range(1, 7):
+        spec, plan = _sampled(op, k)
+        carried = depth_carried(raster, spec, plan)
 
-    carried = depth_carried(raster, spec, plan)
+        assert carried is not None
+        assert set(_valid(carried)) <= set(_valid(raster)), k
+        again = depth_carried(_raster(), spec, plan)
+        assert again is not None and encode_depth(again) == encode_depth(carried), k
 
-    assert carried is not None
-    assert set(_valid(carried)) <= set(_valid(raster))
 
-
-@pytest.mark.parametrize(
-    "resize", RESIZES, ids=lambda step: f"{step.strategy}-{step.width}x{step.height}"
-)
-def test_a_resize_writes_only_distances_the_map_measured(resize: ResizeStep) -> None:
+@pytest.mark.parametrize("strategy", ResizeStrategy)
+def test_a_resize_writes_only_distances_the_map_measured(strategy: ResizeStrategy) -> None:
     raster = _raster()
+    for width, height in ((64, 64), (32, 48), (80, 40)):
+        resize = ResizeStep(strategy=strategy, width=width, height=height)
 
-    carried = depth_carried(raster, RecipeSpec(target=None, steps=(resize,)), None)
+        carried = depth_carried(raster, RecipeSpec(target=None, steps=(resize,)), None)
 
-    assert carried is not None
-    assert (carried.width, carried.height) == (resize.width, resize.height)
-    assert set(_valid(carried)) <= set(_valid(raster))
+        assert carried is not None
+        assert (carried.width, carried.height) == (width, height)
+        assert set(_valid(carried)) <= set(_valid(raster)), (width, height)
 
 
-@pytest.mark.parametrize(
-    "draw",
-    [
+def test_a_mirror_or_a_quarter_turn_permutes_every_pixel() -> None:
+    raster = _raster()
+    for draw in (
         HflipDraw(),
         VflipDraw(),
         Rot90Draw(quarter_turns=1),
         Rot90Draw(quarter_turns=2),
         Rot90Draw(quarter_turns=3),
-    ],
-    ids=lambda draw: f"{draw.op}-{getattr(draw, 'quarter_turns', '')}",
-)
-def test_a_mirror_or_a_quarter_turn_permutes_every_pixel(draw: StepDraw) -> None:
-    raster = _raster()
-    spec = _augmented(draw.op)
+    ):
+        spec = _augmented(draw.op)
 
-    carried = depth_carried(raster, spec, _plan(spec, draw))
+        carried = depth_carried(raster, spec, _plan(spec, draw))
 
-    assert carried is not None
-    assert Counter(_valid(carried)) == Counter(_valid(raster))
-    assert _invalid(carried) == _invalid(raster)
-    assert sorted((carried.width, carried.height)) == sorted((WIDTH, HEIGHT))
+        assert carried is not None, draw
+        assert Counter(_valid(carried)) == Counter(_valid(raster)), draw
+        assert _invalid(carried) == _invalid(raster), draw
+        assert sorted((carried.width, carried.height)) == sorted((WIDTH, HEIGHT)), draw
 
 
 @pytest.mark.parametrize(
@@ -235,29 +228,19 @@ def test_a_move_leaves_the_bare_canvas_without_a_measurement() -> None:
     assert all(isnan(carried.values[y * WIDTH + x]) for y in range(HEIGHT) for x in range(shift))
 
 
-@pytest.mark.parametrize("draw", [HflipDraw(), VflipDraw()], ids=lambda draw: str(draw.op))
-def test_a_mirror_twice_is_the_map_itself(draw: StepDraw) -> None:
+def test_a_mirror_twice_or_four_quarter_turns_is_the_map_itself() -> None:
     raster = _raster()
-    spec = _augmented(draw.op)
-    once = depth_carried(raster, spec, _plan(spec, draw))
-    assert once is not None
+    for there, back in (
+        (HflipDraw(), HflipDraw()),
+        (VflipDraw(), VflipDraw()),
+        (Rot90Draw(quarter_turns=1), Rot90Draw(quarter_turns=3)),
+    ):
+        spec = _augmented(there.op)
+        once = depth_carried(raster, spec, _plan(spec, there))
+        assert once is not None and once.values != raster.values, there
 
-    twice = depth_carried(once, spec, _plan(spec, draw))
-
-    assert once.values != raster.values
-    assert twice is not None and encode_depth(twice) == encode_depth(raster)
-
-
-def test_four_quarter_turns_are_the_map_itself() -> None:
-    raster = _raster()
-    spec = _augmented(AugmentOp.ROT90)
-    one, three = Rot90Draw(quarter_turns=1), Rot90Draw(quarter_turns=3)
-
-    turned = depth_carried(raster, spec, _plan(spec, one))
-    assert turned is not None
-    back = depth_carried(turned, spec, _plan(spec, three))
-
-    assert back is not None and encode_depth(back) == encode_depth(raster)
+        returned = depth_carried(once, spec, _plan(spec, back))
+        assert returned is not None and encode_depth(returned) == encode_depth(raster), there
 
 
 def test_padding_then_cropping_back_is_the_map_itself() -> None:
@@ -297,17 +280,6 @@ def test_a_letterbox_pads_with_no_measurement() -> None:
     bare = [row for row in rows if all(isnan(value) for value in row)]
     measured = [row for row in rows if all(value == 4.0 for value in row)]
     assert len(bare) + len(measured) == 64 and bare and measured
-
-
-@pytest.mark.parametrize("op", SAMPLED)
-def test_the_same_plan_carries_the_same_bytes(op: AugmentOp) -> None:
-    spec, plan = _sampled(op, 5)
-
-    first = depth_carried(_raster(), spec, plan)
-    second = depth_carried(_raster(), spec, plan)
-
-    assert first is not None and second is not None
-    assert encode_depth(first) == encode_depth(second)
 
 
 def test_every_invalid_pixel_is_written_as_the_one_quiet_nan() -> None:

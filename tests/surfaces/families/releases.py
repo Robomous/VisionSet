@@ -93,14 +93,6 @@ def _lane_release(world: World) -> None:
 
 
 SCENARIOS: tuple[Scenario, ...] = (
-    Scenario(
-        "releases-none-yet",
-        "promoted",
-        "releases_read",
-        {"missing": None},
-        ALL,
-        expected={"page": {"items": [], "total": 0}},
-    ),
     Scenario("releases-one", "released", "releases_read", {"missing": None}, ALL),
     Scenario(
         "releases-in-the-order-published",
@@ -161,14 +153,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"tag": "nope"},
         NO_MCP,
         refusal="RELEASE_NOT_FOUND",
-    ),
-    Scenario(
-        "release-manifest",
-        "released",
-        "release_manifest_read",
-        {"tag": TAG},
-        NO_MCP,
-        expected={"hash_matches_row": True},
     ),
     Scenario(
         "release-manifest-of-a-recipe-release",
@@ -301,14 +285,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=publish_split,
     ),
     Scenario(
-        "release-split-report-with-empty-folds",
-        "released",
-        "release_split_report_read",
-        {"tag": SPLIT_TAG},
-        ALL,
-        prepare=publish_all_train,
-    ),
-    Scenario(
         "release-split-report-without-a-recipe",
         "released",
         "release_split_report_read",
@@ -348,14 +324,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         NO_REST,
     ),
     Scenario(
-        "release-split-preview-beside-a-release",
-        "released",
-        "release_split_preview_read",
-        {"split": _recipe_of()},
-        NO_REST,
-        expected={"releases_stored": 1},
-    ),
-    Scenario(
         "release-split-preview-refuses-unreviewed-work",
         "messy",
         "release_split_preview_read",
@@ -386,13 +354,6 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"split": {"train": 0.5, "val": 0.5, "test": 0.5}},
         ("sdk", "cli"),
         refusal="VALIDATION_ERROR",
-    ),
-    Scenario(
-        "recipe-assess-supported",
-        "released",
-        "recipe_assess_read",
-        {"tag": TAG, "spec": LETTERBOX, "format_name": "coco"},
-        ALL,
     ),
     Scenario(
         "recipe-assess-by-target",

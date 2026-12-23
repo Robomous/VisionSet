@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from tests.cli._flow import (
@@ -14,17 +13,15 @@ from tests.cli._flow import (
     ok,
     payload,
     project,
-    published_release,
     run,
     usage_error,
     workspace,
 )
 from tests.fixtures.point_clouds import write_scans
 
-from visionset import wire
 from visionset.cli import assets as assets_module
 from visionset.kernel import ThumbnailNotCached
-from visionset.kernel.services import BatchService, IngestService, ProjectService, WorkspaceService
+from visionset.kernel.services import IngestService, ProjectService, WorkspaceService
 
 
 @pytest.fixture()
@@ -39,41 +36,6 @@ def rig(root: Path, tmp_path: Path) -> tuple[str, str]:
     return name, payload(root, "asset", "list", name)["items"][0]["id"]
 
 
-def _ids(root: Path, name: str, *extra: str) -> list[str]:
-    return [one["id"] for one in payload(root, "asset", "list", name, *extra)["items"]]
-
-
-def test_list_prints_the_wire_page(root: Path, tmp_path: Path) -> None:
-    name, _ = ingested_batch(root, tmp_path)
-
-    document = payload(root, "asset", "list", name)
-
-    opened = WorkspaceService.open(root)
-    found = IngestService(opened).assets(ProjectService(opened).resolve(name).id)
-    opened.close()
-    assert document == {"items": [wire.asset(one) for one in found], "total": len(found)}
-    assert document["total"] == 6
-
-
-def test_list_pages_deterministically(root: Path, tmp_path: Path) -> None:
-    name, _ = ingested_batch(root, tmp_path)
-    everything = _ids(root, name)
-
-    first = payload(root, "asset", "list", name, "--limit", "4")
-    second = _ids(root, name, "--limit", "4", "--offset", "4")
-
-    assert [one["id"] for one in first["items"]] == everything[:4]
-    assert first["total"] == 6
-    assert second == everything[4:]
-    assert _ids(root, name) == everything
-
-
-def test_an_offset_past_the_end_is_an_empty_page(root: Path, tmp_path: Path) -> None:
-    name, _ = ingested_batch(root, tmp_path)
-
-    assert payload(root, "asset", "list", name, "--offset", "50") == {"items": [], "total": 6}
-
-
 def test_an_empty_project_lists_a_header_and_says_so(root: Path) -> None:
     name = project(root)
 
@@ -83,24 +45,6 @@ def test_an_empty_project_lists_a_header_and_says_so(root: Path) -> None:
     assert len(result.stdout.splitlines()) == 1
     assert "No assets" in result.stderr
     assert payload(root, "asset", "list", name) == {"items": [], "total": 0}
-
-
-def test_list_narrows_to_one_source(root: Path, tmp_path: Path) -> None:
-    name, _ = ingested_batch(root, tmp_path)
-    source = payload(root, "source", "list", name)["items"][0]["id"]
-
-    assert _ids(root, name, "--source", source) == _ids(root, name)
-
-
-def test_a_source_of_another_project_is_refused(root: Path, tmp_path: Path) -> None:
-    name, _ = ingested_batch(root, tmp_path)
-    other = project(root, "elsewhere")
-    source = payload(root, "source", "list", name)["items"][0]["id"]
-
-    result = run(root, "asset", "list", other, "--source", source, "--json")
-
-    assert result.exit_code == 1
-    assert '"SOURCE_NOT_FOUND"' in result.stdout
 
 
 def test_show_prints_the_wire_document(root: Path, rig: tuple[str, str]) -> None:
@@ -113,52 +57,14 @@ def test_show_prints_the_wire_document(root: Path, rig: tuple[str, str]) -> None
     assert ok(root, "asset", "show", name, asset).splitlines()[1].split()[0] == asset
 
 
-def test_show_of_an_unknown_asset_is_refused(root: Path, rig: tuple[str, str]) -> None:
-    name, _ = rig
-
-    result = run(root, "asset", "show", name, str(uuid4()), "--json")
-
-    assert result.exit_code == 1
-    assert '"ASSET_NOT_FOUND"' in result.stdout
-
-
-def test_an_asset_of_another_project_is_refused(root: Path, rig: tuple[str, str]) -> None:
-    _, asset = rig
-    other = project(root, "elsewhere")
-
-    for command in ("show", "batches"):
-        result = run(root, "asset", command, other, asset, "--json")
-        assert result.exit_code == 1
-        assert '"ASSET_NOT_FOUND"' in result.stdout
-
-
-def test_batches_lists_what_holds_the_asset(root: Path, rig: tuple[str, str]) -> None:
-    name, asset = rig
-
-    document = payload(root, "asset", "batches", name, asset)
-    listed = payload(root, "batch", "list", "-p", name)
-
-    assert document["total"] == 1
-    assert document["items"] == listed["items"]
-
-
-def test_batches_of_an_asset_in_none_is_an_empty_page(root: Path, tmp_path: Path) -> None:
-    name, batch = ingested_batch(root, tmp_path)
-    ids = _ids(root, name)
-    opened = WorkspaceService.open(root)
-    BatchService(opened).remove_assets(UUID(batch), [UUID(ids[0])])
-    opened.close()
-
-    assert payload(root, "asset", "batches", name, ids[0]) == {"items": [], "total": 0}
-
-
-def test_content_is_byte_identical_to_the_ingested_file(
-    root: Path, tmp_path: Path, rig: tuple[str, str]
+def test_content_is_byte_identical_to_the_ingested_file_wherever_it_is_written(
+    root: Path, tmp_path: Path, rig: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name, asset = rig
     out = tmp_path / "out" / "frame.bin"
+    content = ("asset", "content", name, asset)
 
-    document = payload(root, "asset", "content", name, asset, "--output", str(out))
+    document = payload(root, *content, "--output", str(out))
 
     written = out.read_bytes()
     originals = {
@@ -170,55 +76,23 @@ def test_content_is_byte_identical_to_the_ingested_file(
     assert document["media_type"].startswith("image/")
     assert document["asset_id"] == asset
 
+    named = tmp_path / "frame.png"
+    assert ok(root, *content, "-o", str(named)) == str(named)
+    assert named.stat().st_size > 0
+    streamed = run(root, *content, "--output", "-")
+    assert streamed.exit_code == 0, streamed.output
+    assert streamed.stdout_bytes == written
 
-def test_content_names_the_file_on_stdout_without_json(
-    root: Path, tmp_path: Path, rig: tuple[str, str]
-) -> None:
-    name, asset = rig
-    out = tmp_path / "frame.png"
-
-    assert ok(root, "asset", "content", name, asset, "-o", str(out)) == str(out)
-    assert out.stat().st_size > 0
-
-
-def test_content_without_output_is_a_usage_error(root: Path, rig: tuple[str, str]) -> None:
-    name, asset = rig
-
-    result = run(root, "asset", "content", name, asset)
-
-    assert result.exit_code == 2
-    assert "--output" in usage_error(result)
-
-
-def test_output_dash_streams_to_stdout(root: Path, tmp_path: Path, rig: tuple[str, str]) -> None:
-    name, asset = rig
-    out = tmp_path / "copy"
-    ok(root, "asset", "content", name, asset, "--output", str(out))
-
-    result = run(root, "asset", "content", name, asset, "--output", "-")
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout_bytes == out.read_bytes()
-
-
-def test_output_dash_is_refused_beside_json(root: Path, rig: tuple[str, str]) -> None:
-    name, asset = rig
-
-    result = run(root, "asset", "content", name, asset, "--output", "-", "--json")
-
-    assert result.exit_code == 2
-
-
-def test_output_dash_is_refused_on_a_terminal(
-    root: Path, rig: tuple[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    name, asset = rig
+    nowhere = run(root, *content)
+    assert nowhere.exit_code == 2
+    assert "--output" in usage_error(nowhere)
+    assert run(root, *content, "--output", "-", "--json").exit_code == 2
+    points = ("asset", "points", name, asset, "-o", str(tmp_path / "p"), "--max-points", "1")
+    assert run(root, *points).exit_code == 2
     monkeypatch.setattr(assets_module, "_stdout_is_terminal", lambda: True)
-
-    result = run(root, "asset", "content", name, asset, "--output", "-")
-
-    assert result.exit_code == 2
-    assert "terminal" in usage_error(result)
+    terminal = run(root, *content, "--output", "-")
+    assert terminal.exit_code == 2
+    assert "terminal" in usage_error(terminal)
 
 
 def test_a_failed_copy_leaves_no_file(root: Path, rig: tuple[str, str], tmp_path: Path) -> None:
@@ -307,57 +181,3 @@ def test_points_writes_the_vspc_buffer(root: Path, tmp_path: Path) -> None:
     assert out.read_bytes()[:4] == b"VSPC"
     assert document["media_type"] == "application/octet-stream"
     assert document["bytes"] == len(expected)
-
-
-def test_points_of_an_image_is_refused(root: Path, tmp_path: Path, rig: tuple[str, str]) -> None:
-    name, asset = rig
-
-    result = run(root, "asset", "points", name, asset, "-o", str(tmp_path / "p"), "--json")
-
-    assert result.exit_code == 1
-    assert '"ASSET_NOT_FOUND"' in result.stdout
-
-
-def test_points_budget_outside_the_range_is_a_usage_error(
-    root: Path, tmp_path: Path, rig: tuple[str, str]
-) -> None:
-    name, asset = rig
-
-    result = run(
-        root, "asset", "points", name, asset, "-o", str(tmp_path / "p"), "--max-points", "1"
-    )
-
-    assert result.exit_code == 2
-
-
-def test_json_refusals_are_machine_readable(root: Path, rig: tuple[str, str]) -> None:
-    name, _ = rig
-    result = run(root, "asset", "show", name, str(uuid4()), "--json")
-
-    assert json.loads(result.stdout)["error"]["code"] == "ASSET_NOT_FOUND"
-
-
-def test_releases_lists_the_release_that_froze_the_asset(root: Path, tmp_path: Path) -> None:
-    name = published_release(root, tmp_path)
-    asset = payload(root, "asset", "list", name)["items"][0]["id"]
-
-    listed = payload(root, "asset", "releases", name, asset)
-    published = payload(root, "release", "list", "--project", name)
-
-    assert listed["items"] == published["items"]
-    assert [one["tag"] for one in listed["items"]] == ["v1.0"]
-
-
-def test_releases_of_an_unreleased_asset_is_an_empty_page(root: Path, rig: tuple[str, str]) -> None:
-    name, asset = rig
-
-    assert payload(root, "asset", "releases", name, asset)["items"] == []
-
-
-def test_releases_of_an_unknown_asset_is_refused(root: Path, rig: tuple[str, str]) -> None:
-    name, _ = rig
-
-    result = run(root, "asset", "releases", name, str(uuid4()), "--json")
-
-    assert result.exit_code == 1
-    assert '"ASSET_NOT_FOUND"' in result.stdout

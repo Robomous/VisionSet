@@ -97,31 +97,31 @@ def test_a_crop_point_maps_back_to_the_native_pixel_its_window_names() -> None:
     assert to_native((192.0, 256.0), window) == pytest.approx((208.0, 194.0))
 
 
-@pytest.mark.parametrize("seed", range(5))
-def test_the_crop_and_its_inverse_round_trip_for_every_box_shape(seed: int) -> None:
-    rng = random.Random(seed)
-    for box in boxes(seed, 200, frame=(640, 480)):
-        window = crop_window(box)
-        for _ in range(4):
-            point = (rng.uniform(-100, 800), rng.uniform(-100, 600))
-            back = to_native(to_crop(point, window), window)
-            assert back == pytest.approx(point, abs=1e-6 * max(1.0, window[2]))
-            crop = (rng.uniform(0, INPUT_WIDTH), rng.uniform(0, INPUT_HEIGHT))
-            assert to_crop(to_native(crop, window), window) == pytest.approx(crop, abs=1e-6)
+def test_the_crop_and_its_inverse_round_trip_for_every_box_shape() -> None:
+    for seed in range(5):
+        rng = random.Random(seed)
+        for box in boxes(seed, 200, frame=(640, 480)):
+            window = crop_window(box)
+            for _ in range(4):
+                point = (rng.uniform(-100, 800), rng.uniform(-100, 600))
+                back = to_native(to_crop(point, window), window)
+                assert back == pytest.approx(point, abs=1e-6 * max(1.0, window[2]))
+                crop = (rng.uniform(0, INPUT_WIDTH), rng.uniform(0, INPUT_HEIGHT))
+                assert to_crop(to_native(crop, window), window) == pytest.approx(crop, abs=1e-6)
 
 
-@pytest.mark.parametrize("seed", range(3))
-def test_the_window_is_three_by_four_padded_and_holds_the_whole_box(seed: int) -> None:
-    for box in boxes(seed, 200, frame=(640, 480)):
-        x, y, width, height = box
-        centre_x, centre_y, window_width, window_height = crop_window(box)
-        assert window_width / window_height == pytest.approx(INPUT_WIDTH / INPUT_HEIGHT)
-        assert (centre_x, centre_y) == pytest.approx((x + width / 2, y + height / 2))
-        assert window_width >= width * 1.25 - 1e-9
-        assert window_height >= height * 1.25 - 1e-9
-        assert min(window_width / (width * 1.25), window_height / (height * 1.25)) == (
-            pytest.approx(1.0)
-        )
+def test_the_window_is_three_by_four_padded_and_holds_the_whole_box() -> None:
+    for seed in range(3):
+        for box in boxes(seed, 200, frame=(640, 480)):
+            x, y, width, height = box
+            centre_x, centre_y, window_width, window_height = crop_window(box)
+            assert window_width / window_height == pytest.approx(INPUT_WIDTH / INPUT_HEIGHT)
+            assert (centre_x, centre_y) == pytest.approx((x + width / 2, y + height / 2))
+            assert window_width >= width * 1.25 - 1e-9
+            assert window_height >= height * 1.25 - 1e-9
+            assert min(window_width / (width * 1.25), window_height / (height * 1.25)) == (
+                pytest.approx(1.0)
+            )
 
 
 def test_the_box_corners_land_where_the_padding_puts_them() -> None:
@@ -134,31 +134,29 @@ def test_the_box_corners_land_where_the_padding_puts_them() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "box",
-    [(200.0, 150.0, 96.0, 128.0), (300.0, 200.0, 20.0, 30.0), (300.0, 300.0, 200.0, 180.0)],
-    ids=["one-to-one", "zoomed-in", "zoomed-out"],
-)
-def test_each_crop_pixel_samples_the_native_point_the_inverse_affine_names(
-    box: tuple[float, float, float, float],
-) -> None:
+def test_each_crop_pixel_samples_the_native_point_the_inverse_affine_names() -> None:
     """Pillow's sampling grid is OpenCV's. Over a ramp whose every pixel holds its own column
     (or row) index, bilinear sampling returns the exact coordinate it sampled at, so each crop
     pixel reads back the native point the model's training crops took it from."""
-    window = crop_window(box)
-    for axis in (0, 1):
-        ramp = Image.new("F", (800, 800))
-        ramp.putdata([float((x, y)[axis]) for y in range(800) for x in range(800)])
-        crop = ramp.transform(
-            (INPUT_WIDTH, INPUT_HEIGHT),
-            Image.Transform.AFFINE,
-            sampling_coefficients(window),
-            resample=Image.Resampling.BILINEAR,
-        )
-        for u, v in ((0, 0), (17, 203), (INPUT_WIDTH - 1, INPUT_HEIGHT - 1), (96, 128)):
-            assert crop.getpixel((u, v)) == pytest.approx(
-                to_native((float(u), float(v)), window)[axis], abs=1e-3
+    for box in [
+        (200.0, 150.0, 96.0, 128.0),
+        (300.0, 200.0, 20.0, 30.0),
+        (300.0, 300.0, 200.0, 180.0),
+    ]:
+        window = crop_window(box)
+        for axis in (0, 1):
+            ramp = Image.new("F", (800, 800))
+            ramp.putdata([float((x, y)[axis]) for y in range(800) for x in range(800)])
+            crop = ramp.transform(
+                (INPUT_WIDTH, INPUT_HEIGHT),
+                Image.Transform.AFFINE,
+                sampling_coefficients(window),
+                resample=Image.Resampling.BILINEAR,
             )
+            for u, v in ((0, 0), (17, 203), (INPUT_WIDTH - 1, INPUT_HEIGHT - 1), (96, 128)):
+                assert crop.getpixel((u, v)) == pytest.approx(
+                    to_native((float(u), float(v)), window)[axis], abs=1e-3
+                )
 
 
 # --- the decode -----------------------------------------------------------------

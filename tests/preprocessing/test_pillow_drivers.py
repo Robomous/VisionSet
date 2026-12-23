@@ -7,6 +7,7 @@ pixel position or a byte identity, none of which needs a fixture file.
 from __future__ import annotations
 
 import io
+from itertools import product
 from uuid import uuid4
 
 import pytest
@@ -123,34 +124,30 @@ def test_a_driver_refuses_a_step_of_the_other_kind() -> None:
 # --- resize: dimensions equal the kernel's ------------------------------------
 
 
-@pytest.mark.parametrize("source", SOURCE_SIZES)
-@pytest.mark.parametrize("target", TARGET_SIZES)
-def test_stretch_lands_on_the_step_size(source: tuple[int, int], target: tuple[int, int]) -> None:
-    step = ResizeStep(strategy=ResizeStrategy.STRETCH, width=target[0], height=target[1])
-    out = _open(RESIZE.apply(step, _png(source), seed=NO_SEED, variant=0))
+def test_stretch_lands_on_the_step_size() -> None:
+    for source, target in product(SOURCE_SIZES, TARGET_SIZES):
+        step = ResizeStep(strategy=ResizeStrategy.STRETCH, width=target[0], height=target[1])
+        out = _open(RESIZE.apply(step, _png(source), seed=NO_SEED, variant=0))
 
-    assert out.size == target
+        assert out.size == target
 
 
-@pytest.mark.parametrize("source", SOURCE_SIZES)
-@pytest.mark.parametrize("target", TARGET_SIZES)
-def test_letterbox_places_the_content_where_letterbox_fit_says(
-    source: tuple[int, int], target: tuple[int, int]
-) -> None:
+def test_letterbox_places_the_content_where_letterbox_fit_says() -> None:
     """White content on a black canvas: the white rectangle is the fit, exactly."""
-    step = ResizeStep(
-        strategy=ResizeStrategy.LETTERBOX, width=target[0], height=target[1], pad_value=0
-    )
-    fit = letterbox_fit(*source, target_width=target[0], target_height=target[1])
-    out = _open(RESIZE.apply(step, _png(source, 255, "L"), seed=NO_SEED, variant=0))
+    for source, target in product(SOURCE_SIZES, TARGET_SIZES):
+        step = ResizeStep(
+            strategy=ResizeStrategy.LETTERBOX, width=target[0], height=target[1], pad_value=0
+        )
+        fit = letterbox_fit(*source, target_width=target[0], target_height=target[1])
+        out = _open(RESIZE.apply(step, _png(source, 255, "L"), seed=NO_SEED, variant=0))
 
-    assert out.size == target
-    expected = {
-        (x, y)
-        for y in range(fit.offset_y, fit.offset_y + fit.content_height)
-        for x in range(fit.offset_x, fit.offset_x + fit.content_width)
-    }
-    assert _white_pixels(out) == expected
+        assert out.size == target
+        expected = {
+            (x, y)
+            for y in range(fit.offset_y, fit.offset_y + fit.content_height)
+            for x in range(fit.offset_x, fit.offset_x + fit.content_width)
+        }
+        assert _white_pixels(out) == expected
 
 
 def test_letterbox_pads_with_the_pad_value_in_every_band() -> None:
@@ -480,15 +477,26 @@ def _applied(step: AugmentStep, source: bytes, *, seed: bytes, variant: int) -> 
 
 
 @pytest.mark.parametrize("op", list(AugmentOp))
-def test_the_same_seed_gives_identical_bytes(op: AugmentOp) -> None:
+def test_one_seed_gives_identical_bytes_and_the_showcase_seed_changes_the_source(
+    op: AugmentOp,
+) -> None:
     step = AugmentStep(op=op)
     seed = variant_seed("recipe", "content", 2)
     source = _jpeg((48, 36))
-
     first = _applied(step, source, seed=seed, variant=2)
-    second = _applied(step, source, seed=seed, variant=2)
+    assert _applied(step, source, seed=seed, variant=2) == first
 
-    assert first == second
+    step = AugmentStep(op=op, amount=0.3)
+    if op is AugmentOp.BRIGHTNESS_CONTRAST:
+        source = _png((16, 16), 100, "L")
+    elif op in LABEL_KEEPING_OPS or op is AugmentOp.COARSE_DROPOUT:
+        # A black picture with one white pixel has no colour or tone to change.
+        source = source_image()
+    else:
+        source = _marked((40, 30), (3, 7))
+    shown = _applied(step, source, seed=SHOWCASE_SEED, variant=1)
+    assert shown != source
+    assert _applied(step, source, seed=SHOWCASE_SEED, variant=1) == shown
 
 
 def test_resize_is_the_same_bytes_whatever_the_seed_or_variant() -> None:
@@ -510,24 +518,6 @@ def test_different_seeds_draw_different_brightness() -> None:
     }
 
     assert len(outputs) > 1
-
-
-@pytest.mark.parametrize("op", list(AugmentOp))
-def test_the_showcase_seed_changes_the_source_and_is_deterministic(op: AugmentOp) -> None:
-    step = AugmentStep(op=op, amount=0.3)
-    if op is AugmentOp.BRIGHTNESS_CONTRAST:
-        source = _png((16, 16), 100, "L")
-    elif op in LABEL_KEEPING_OPS or op is AugmentOp.COARSE_DROPOUT:
-        # A black picture with one white pixel has no colour or tone to change.
-        source = source_image()
-    else:
-        source = _marked((40, 30), (3, 7))
-
-    first = _applied(step, source, seed=SHOWCASE_SEED, variant=1)
-    second = _applied(step, source, seed=SHOWCASE_SEED, variant=1)
-
-    assert first != source
-    assert first == second
 
 
 def test_a_showcase_rot90_turns_once_and_brightness_uses_the_full_amount() -> None:

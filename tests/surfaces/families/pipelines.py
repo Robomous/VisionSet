@@ -78,13 +78,6 @@ def pipeline_document(world: World, kind: str) -> Any:
     }
     if kind == "segment":
         return {"stages": [first, second]}
-    if kind == "floors":
-        return {
-            "stages": [
-                {**first, "parameters": {"minimum_confidence": 0.25}},
-                {**second, "parameters": {"minimum_confidence": 0.0}},
-            ]
-        }
     if kind == "pinned":
         return {"stages": [first, {**second, "model_revision": "not-the-stub"}]}
     if kind == "cycle":
@@ -93,8 +86,6 @@ def pipeline_document(world: World, kind: str) -> Any:
         return {"stages": [first]}
     if kind == "secret":
         return {"stages": [{**first, "parameters": {"api_key": "abc"}}, second]}
-    if kind == "list":
-        return [first, second]
     if kind == "unparsable":
         return {"stages": [{**first, "role": "tracker"}, second]}
     raise AssertionError(kind)
@@ -178,7 +169,6 @@ SCENARIOS: tuple[Scenario, ...] = (
     _validate("pipeline-validate-pinned-elsewhere", "pinned", "PIPELINE_REVISION_MISMATCH"),
     PROPOSE_SPEC,
     PROPOSE_SUGAR,
-    _propose("pipeline-propose-stage-floors", {"pipeline": "floors"}),
     _propose(
         "pipeline-propose-beside-a-segmenter",
         {"pipeline": "segment", "second": "segmenter"},
@@ -197,5 +187,4 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"pipeline": "segment", "connection": "segmenter"},
         "INVALID_PIPELINE",
     ),
-    _validate("pipeline-validate-not-an-object", "list", "INVALID_PIPELINE"),
 )

@@ -157,31 +157,17 @@ def test_a_track_is_created_empty_and_its_external_id_is_unique(rig: Rig) -> Non
     )
 
 
-def test_a_track_is_refused_on_a_source_that_is_not_a_video(rig: Rig) -> None:
-    _refused(
-        rig.client.post(f"/sources/{rig.world.stills}/tracks", json={"label_class": "car"}),
-        422,
-        "SOURCE_NOT_SEQUENCE",
-    )
-    _refused(
-        rig.client.post(f"/sources/{rig.world.source}/tracks", json={"label_class": "bus"}),
-        422,
-        "LABEL_CLASS_NOT_IN_SCHEMA",
-    )
-    _refused(
-        rig.client.post(f"/sources/{uuid4()}/tracks", json={"label_class": "car"}),
-        404,
-        "SOURCE_NOT_FOUND",
-    )
-
-
-@pytest.mark.parametrize(
-    "body", [{"label_class": ""}, {"label_class": "car", "external_id": ""}, {"label": "car"}]
-)
-def test_a_malformed_create_body_is_a_validation_error(rig: Rig, body: dict[str, Any]) -> None:
-    _refused(
-        rig.client.post(f"/sources/{rig.world.source}/tracks", json=body), 422, "VALIDATION_ERROR"
-    )
+def test_a_track_that_cannot_be_created_is_refused_with_its_code(rig: Rig) -> None:
+    video, stills = rig.world.source, rig.world.stills
+    for source, body, status, code in (
+        (stills, {"label_class": "car"}, 422, "SOURCE_NOT_SEQUENCE"),
+        (video, {"label_class": "bus"}, 422, "LABEL_CLASS_NOT_IN_SCHEMA"),
+        (uuid4(), {"label_class": "car"}, 404, "SOURCE_NOT_FOUND"),
+        (video, {"label_class": ""}, 422, "VALIDATION_ERROR"),
+        (video, {"label_class": "car", "external_id": ""}, 422, "VALIDATION_ERROR"),
+        (video, {"label": "car"}, 422, "VALIDATION_ERROR"),
+    ):
+        _refused(rig.client.post(f"/sources/{source}/tracks", json=body), status, code)
 
 
 # --- observing ---------------------------------------------------------------
@@ -244,41 +230,17 @@ def test_unobserving_several_occurrences_is_all_or_nothing(rig: Rig) -> None:
     assert removed.json() == rig.track()
 
 
-def test_an_observation_is_refused_by_class_and_by_position(rig: Rig) -> None:
+def test_an_observation_is_refused_by_class_position_and_job(rig: Rig) -> None:
     path = rig.job(0, f"/{rig.world.track}/observations")
-    _refused(
-        rig.client.post(
-            path, json={"occurrence_id": rig.world.occurrences[2], "annotation_id": rig.world.van}
-        ),
-        409,
-        "TRACK_CLASS_MISMATCH",
-    )
-    _refused(
-        rig.client.post(
-            path,
-            json={"occurrence_id": rig.world.occurrences[1], "annotation_id": rig.world.spare[2]},
-        ),
-        422,
-        "ANNOTATION_NOT_AT_OCCURRENCE",
-    )
-    _refused(
-        rig.client.post(
-            path, json={"occurrence_id": str(uuid4()), "annotation_id": rig.world.spare[2]}
-        ),
-        404,
-        "FRAME_OCCURRENCE_NOT_FOUND",
-    )
-
-
-def test_an_observation_outside_the_job_is_a_409_keeping_its_code(rig: Rig) -> None:
-    _refused(
-        rig.client.post(
-            rig.job(0, f"/{rig.world.track}/observations"),
-            json={"occurrence_id": rig.world.occurrences[3], "annotation_id": rig.world.spare[3]},
-        ),
-        409,
-        "ASSET_NOT_IN_JOB",
-    )
+    occurrences, spare = rig.world.occurrences, rig.world.spare
+    for occurrence, annotation, status, code in (
+        (occurrences[2], rig.world.van, 409, "TRACK_CLASS_MISMATCH"),
+        (occurrences[1], spare[2], 422, "ANNOTATION_NOT_AT_OCCURRENCE"),
+        (str(uuid4()), spare[2], 404, "FRAME_OCCURRENCE_NOT_FOUND"),
+        (occurrences[3], spare[3], 409, "ASSET_NOT_IN_JOB"),
+    ):
+        body = {"occurrence_id": occurrence, "annotation_id": annotation}
+        _refused(rig.client.post(path, json=body), status, code)
 
 
 @pytest.fixture()
@@ -330,31 +292,19 @@ def test_a_frame_declares_whether_it_can_be_observed_and_why_not(
         {"annotation_id": rig.world.observed[0], "track_id": rig.world.track, "label_class": "car"}
     ]
 
-    _refused(
-        rig.client.post(
-            rig.job(1, f"/{rig.world.track}/observations"),
-            json={"occurrence_id": rig.world.occurrences[4], "annotation_id": model_box},
-        ),
-        409,
-        "ASSET_NOT_JUDGED",
-    )
+    tracks = f"/sources/{rig.world.source}/tracks"
+    before = rig.client.get(tracks).json()["items"]
+    unjudged_box = {"occurrence_id": rig.world.occurrences[4], "annotation_id": model_box}
+    for path in (rig.job(1, f"/{rig.world.track}/observations"), rig.job(1)):
+        _refused(rig.client.post(path, json=unjudged_box), 409, "ASSET_NOT_JUDGED")
+    assert rig.client.get(tracks).json()["items"] == before
 
 
-def test_a_track_starts_from_an_object_in_one_write(rig: Rig) -> None:
-    before = len(rig.client.get(f"/sources/{rig.world.source}/tracks").json()["items"])
-    started = rig.client.post(
-        rig.job(0),
-        json={"occurrence_id": rig.world.occurrences[2], "annotation_id": rig.world.van},
-    )
-    assert started.status_code == 201, started.text
-    assert started.json()["label_class"] == "van"
-    assert _positions(started.json()) == [2]
-    after = rig.client.get(f"/sources/{rig.world.source}/tracks").json()["items"]
-    assert len(after) == before + 1
+def test_a_track_starts_from_an_object_in_one_write_through_the_job_carrying_it(rig: Rig) -> None:
+    def tracks() -> Any:
+        return rig.client.get(f"/sources/{rig.world.source}/tracks").json()["items"]
 
-
-def test_a_start_through_a_job_not_carrying_the_frame_is_a_409(rig: Rig) -> None:
-    before = rig.client.get(f"/sources/{rig.world.source}/tracks").json()["items"]
+    before = tracks()
     _refused(
         rig.client.post(
             rig.job(0),
@@ -363,43 +313,29 @@ def test_a_start_through_a_job_not_carrying_the_frame_is_a_409(rig: Rig) -> None
         409,
         "ASSET_NOT_IN_JOB",
     )
-    assert rig.client.get(f"/sources/{rig.world.source}/tracks").json()["items"] == before
+    assert tracks() == before
 
-
-def test_a_refused_start_leaves_no_track(unjudged: tuple[Rig, str]) -> None:
-    rig, model_box = unjudged
-    before = rig.client.get(f"/sources/{rig.world.source}/tracks").json()["items"]
-    _refused(
-        rig.client.post(
-            rig.job(1),
-            json={"occurrence_id": rig.world.occurrences[4], "annotation_id": model_box},
-        ),
-        409,
-        "ASSET_NOT_JUDGED",
+    started = rig.client.post(
+        rig.job(0),
+        json={"occurrence_id": rig.world.occurrences[2], "annotation_id": rig.world.van},
     )
-    assert rig.client.get(f"/sources/{rig.world.source}/tracks").json()["items"] == before
-
-
-def test_an_unknown_job_is_not_found(rig: Rig) -> None:
-    _refused(
-        rig.client.put(
-            f"/jobs/{uuid4()}/tracks/{rig.world.track}/class", json={"label_class": "van"}
-        ),
-        404,
-        "JOB_NOT_FOUND",
-    )
-    _refused(
-        rig.client.put(rig.job(0, f"/{uuid4()}/class"), json={"label_class": "van"}),
-        404,
-        "TRACK_NOT_FOUND",
-    )
+    assert started.status_code == 201, started.text
+    assert started.json()["label_class"] == "van"
+    assert _positions(started.json()) == [2]
+    assert len(tracks()) == len(before) + 1
 
 
 # --- restructuring -----------------------------------------------------------
 
 
-def test_a_class_change_renames_the_track(rig: Rig) -> None:
-    changed = rig.client.put(rig.job(0, f"/{rig.world.track}/class"), json={"label_class": "van"})
+def test_a_class_change_renames_the_track_only_through_a_job_that_exists(rig: Rig) -> None:
+    body = {"label_class": "van"}
+    unknown_job = rig.client.put(f"/jobs/{uuid4()}/tracks/{rig.world.track}/class", json=body)
+    unknown_track = rig.client.put(rig.job(0, f"/{uuid4()}/class"), json=body)
+    _refused(unknown_job, 404, "JOB_NOT_FOUND")
+    _refused(unknown_track, 404, "TRACK_NOT_FOUND")
+
+    changed = rig.client.put(rig.job(0, f"/{rig.world.track}/class"), json=body)
     assert changed.status_code == 200, changed.text
     assert changed.json()["label_class"] == "van"
     assert changed.json() == rig.track()

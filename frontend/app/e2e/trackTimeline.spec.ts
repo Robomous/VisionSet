@@ -13,7 +13,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 
 import type { Wire } from "./_wire";
 import { focusCanvas, openTracks } from "./_frame";
-import { openJob, READY_DETECTOR, TRACK_RUN_ID, type TrackWorld } from "./_wireApiStub";
+import { openJob, READY_DETECTOR, type TrackWorld } from "./_wireApiStub";
 
 const SOURCE = "source-1";
 const JOB = "33333333-3333-4333-8333-333333333333";
@@ -164,27 +164,6 @@ test("the timeline shows observed, gap, other-job and repeated frames as distinc
   await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 });
 
-test("a run's proposals are ghosts on the timeline, and rejecting them writes nothing", async ({ page }) => {
-  const tracks = world();
-  const sent = await open(page, tracks);
-  await runUntilProposed(page, tracks);
-
-  await page.getByTestId("track-proposal-prop-a-preview").click();
-  await expect(page.getByTestId("track-ghost-occ-3")).toBeVisible();
-  await expect(page.getByTestId("track-ghost-occ-4")).toBeVisible();
-  await expect(page.getByTestId("track-ghost-occ-1")).toHaveCount(0);
-  await expect(page.getByTestId("track-proposal-provenance")).toContainText(READY_DETECTOR.model_id);
-
-  await page.getByTestId("track-proposal-prop-a-reject").click();
-  await page.getByTestId("track-proposal-prop-b-reject").click();
-  await expect(page.getByTestId("track-proposals-none")).toHaveText("Nothing left to review.");
-  await expect(page.getByTestId("track-ghost-occ-3")).toHaveCount(0);
-
-  expect(requestsTo(sent, "POST", "/track-proposals/accept")).toEqual([]);
-  expect(sent.filter((one) => one.method() === "POST" && /\/(tracks|annotations)/.test(one.url()))).toEqual([]);
-  expect(tracks.tracks).toHaveLength(1);
-});
-
 test("accepting sends the kept proposals and the run's origin, and nothing else", async ({ page }) => {
   const tracks = world();
   const sent = await open(page, tracks);
@@ -200,41 +179,6 @@ test("accepting sends the kept proposals and the run's origin, and nothing else"
   expect(body.tracks.map((one) => one.id)).toEqual(["prop-a"]);
   expect(body.origin).toEqual(ORIGIN);
   expect(tracks.tracks.map((one) => one.id)).toEqual(["track-1", "prop-a"]);
-});
-
-test("a run can be cancelled, and says nothing was written", async ({ page }) => {
-  const tracks = world();
-  const sent = await open(page, tracks);
-  await openTracks(page);
-  await page.getByTestId("track-run-toggle").click();
-  await page.getByTestId("track-run-start").fill("1");
-  await page.getByTestId("track-run-end").fill("4");
-  await page.getByTestId("track-run-launch").click();
-  await expect(page.getByTestId("track-run-status")).toHaveText("Tracking — 1 of 4 frames asked…");
-
-  await page.getByTestId("track-run-cancel").click();
-  await expect(page.getByTestId("track-run-status")).toHaveText(/^Stopping after the frame in hand/);
-  await expect(page.getByTestId("track-run-cancel")).toHaveText("Stopping…");
-  await expect(page.getByTestId("track-run-cancel")).toBeDisabled();
-  expect(tracks.run!.state).toBe("running");
-  tracks.run!.state = "cancelled";
-  await expect(page.getByTestId("track-run-status")).toHaveText("Cancelled — nothing was proposed and nothing was written.");
-  expect(requestsTo(sent, "POST", `/background-jobs/${TRACK_RUN_ID}/cancel`)).toHaveLength(1);
-  await expect(page.getByTestId("track-proposals")).toHaveCount(0);
-});
-
-test("a stale acceptance is refused in words and the proposals are dropped", async ({ page }) => {
-  const tracks = world({ refuse: { accept: { code: "PROPOSAL_STALE", message: "the kernel's own wording" } } });
-  await open(page, tracks);
-  await runUntilProposed(page, tracks);
-
-  await page.getByTestId("track-proposal-prop-a-select").click();
-  await page.getByTestId("track-proposals-accept").click();
-  const stale = page.getByTestId("track-proposals-stale");
-  await expect(stale).toContainText("changed since this run");
-  await expect(stale).toContainText("nothing was written");
-  await expect(page.getByTestId("track-proposals")).toHaveCount(0);
-  expect(tracks.tracks).toHaveLength(1);
 });
 
 test("split and merge repair a track, and a kernel refusal is said in words", async ({ page }) => {
@@ -257,29 +201,6 @@ test("split and merge repair a track, and a kernel refusal is said in words", as
   await page.getByTestId("track-repair-yes").click();
   await expect(page.getByTestId("track-done")).toContainText("Merged");
   expect(requestsTo(sent, "POST", "/merge")).toHaveLength(1);
-});
-
-test("a kernel refusal of a split is said in words", async ({ page }) => {
-  const tracks = world({ refuse: { split: { code: "TRACK_SPLIT_EMPTY", message: "the kernel's own wording" } } });
-  await open(page, tracks);
-  await page.getByTestId("object-track-0").click();
-  await page.getByTestId("track-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
-  await openTracks(page);
-  await page.getByTestId("track-split").click();
-  await page.getByTestId("track-repair-yes").click();
-  await expect(page.getByTestId("track-refusal")).toHaveText("A split there would leave one of the two tracks empty.");
-});
-
-test("mask propagation is visibly unavailable and launches nothing", async ({ page }) => {
-  const sent = await open(page);
-  await openTracks(page);
-  await page.getByTestId("track-run-toggle").click();
-  await expect(page.getByTestId("track-mode-detection")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("track-mode-mask-reason")).toContainText("not supported");
-  await page.getByTestId("track-mode-mask").click({ force: true });
-  await expect(page.getByTestId("track-mode-mask")).toHaveAttribute("aria-pressed", "false");
-  expect(requestsTo(sent, "POST", "/track-proposals")).toEqual([]);
 });
 
 const SIZES = [

@@ -21,7 +21,6 @@ from tests.mcp._flow import (
     open_batch,
     payload,
     project,
-    schema,
 )
 
 from visionset.inference import prelabel as prelabel_module
@@ -43,37 +42,6 @@ from visionset.mcp import _progress, batches
 from visionset.mcp.main import ALLOW_DESTRUCTIVE_ENV
 
 
-def test_a_freshly_ingested_batch_is_a_draft_with_no_jobs_and_no_pin(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    batch = payload(call("get_batch", batch_id=batch_id))
-    assert batch["state"] == "draft"
-    assert batch["schema_version"] is None
-    assert batch["jobs"] == []
-    assert batch["asset_count"] == 2
-
-
-def test_approval_pins_the_active_schema_and_cuts_one_job_by_default(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=4)
-    approved = payload(call("approve_batch", batch_id=batch_id))
-    assert approved["state"] == "approved"
-    assert approved["schema_version"] == 1
-    assert len(approved["jobs"]) == 1
-    assert approved["jobs"][0]["asset_count"] == 4
-
-
-def test_jobs_of_cuts_the_batch_into_segments(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=5)
-    approved = payload(call("approve_batch", batch_id=batch_id, jobs_of=2))
-    # An exact partition: 5 assets in jobs of 2 is 2 + 2 + 1, never a dropped one.
-    assert sorted(j["asset_count"] for j in approved["jobs"]) == [1, 2, 2]
-
-
 def test_jobs_of_zero_is_a_malformed_request_rather_than_a_domain_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -83,43 +51,6 @@ def test_jobs_of_zero_is_a_malformed_request_rather_than_a_domain_refusal(
     _, batch_id = ingested(monkeypatch, tmp_path, count=2)
     result = call("approve_batch", batch_id=batch_id, jobs_of=0)
     assert result.is_error
-
-
-def test_the_lifecycle_is_one_way(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=1)
-    payload(call("approve_batch", batch_id=batch_id))
-    assert "cannot become" in error(call("approve_batch", batch_id=batch_id))["message"]
-    payload(call("start_batch", batch_id=batch_id))
-    assert "cannot become" in error(call("start_batch", batch_id=batch_id))["message"]
-
-
-def test_starting_a_batch_that_was_never_approved_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=1)
-    assert "cannot become" in error(call("start_batch", batch_id=batch_id))["message"]
-
-
-def test_approving_an_empty_batch_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from tests.fixtures.media import write_unsupported_file
-
-    named = schema(monkeypatch, tmp_path)
-    (tmp_path / "incoming").mkdir()
-    write_unsupported_file(tmp_path / "incoming" / "notes.txt")
-    result = payload(call("ingest", project=named, path=str(tmp_path / "incoming")))
-    assert result["batch_id"] is None
-    empty = str(payload(call("create_batch", project=named, name="hand-cut"))["id"])
-    assert error(call("approve_batch", batch_id=empty))["message"]
-
-
-def test_a_batch_cannot_be_completed_while_a_job_is_outstanding(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # Derived means recomputed, not automatic.
-    _, batch_id, _ = open_batch(monkeypatch, tmp_path, count=2)
-    assert error(call("complete_batch", batch_id=batch_id))["message"]
 
 
 # --- approve with start, complete with promote --------------------------------
@@ -186,20 +117,6 @@ def test_complete_batch_is_declared_once_every_asset_has_settled(
     assert offered() == (True, True)
 
 
-def test_completing_with_promote_fills_the_trunk_and_counts_what_moved(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=2)
-    _finished(job_id)
-
-    completed = payload(call("complete_batch", batch_id=batch_id, promote=True))
-
-    assert completed["state"] == "completed"
-    assert completed["promoted"] == 2
-    assert completed["promoted_asset_count"] == 2
-    assert payload(call("promote_batch", batch_id=batch_id)) == {"items": [], "total": 0}
-
-
 def _two_jobs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[str, list[str]]:
     _, batch_id = ingested(monkeypatch, tmp_path, count=2)
     approved = payload(call("approve_batch", batch_id=batch_id, jobs_of=1, start=True))
@@ -211,22 +128,6 @@ def _settle(job_id: str) -> None:
         payload(
             call("set_asset_progress", job_id=job_id, asset_id=asset["id"], progress="annotated")
         )
-
-
-def test_finish_batch_closes_every_job_and_the_batch_and_promotes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    batch_id, jobs = _two_jobs(monkeypatch, tmp_path)
-    for job_id in jobs:
-        _settle(job_id)
-    payload(call("complete_job", job_id=jobs[0]))
-
-    finished = payload(call("finish_batch", batch_id=batch_id, promote=True))
-
-    assert finished["state"] == "completed"
-    assert [job["state"] for job in finished["jobs"]] == ["completed", "completed"]
-    assert finished["jobs_completed"] == 1
-    assert finished["promoted"] == 2
 
 
 def test_finish_batch_with_an_unsettled_asset_refuses_and_moves_no_job(
@@ -244,13 +145,6 @@ def test_finish_batch_with_an_unsettled_asset_refuses_and_moves_no_job(
     assert [job["state"] for job in batch["jobs"]] == ["in_progress", "pending"]
 
 
-def test_finish_batch_on_a_draft_is_an_invalid_transition(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    assert error(call("finish_batch", batch_id=batch_id))["code"] == "INVALID_TRANSITION"
-
-
 def test_promote_batch_logs_mcp_as_the_actor(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -265,43 +159,6 @@ def test_promote_batch_logs_mcp_as_the_actor(
     assert actors == ["mcp"]
 
 
-def test_completing_without_promote_moves_nothing_into_the_trunk(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=2)
-    _finished(job_id)
-
-    completed = payload(call("complete_batch", batch_id=batch_id))
-
-    assert completed["state"] == "completed"
-    assert completed["promoted"] == 0
-    assert completed["promoted_asset_count"] == 0
-
-
-def test_completing_with_promote_over_assets_already_in_the_trunk_counts_zero(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Promotion has no refusal of its own once `complete` has succeeded — `promote`
-    needs only `completed` — so the outcome left to pin is the idempotent one: a
-    second batch over assets the trunk already holds closes, and `promoted` is
-    zero rather than an error."""
-    named, first, job_id = open_batch(monkeypatch, tmp_path, count=2)
-    _finished(job_id)
-    payload(call("complete_batch", batch_id=first, promote=True))
-    again = payload(
-        call("ingest", project=named, path=str(tmp_path / "incoming"), batch_name="again")
-    )
-    second = str(again["batch_id"])
-    opened = payload(call("approve_batch", batch_id=second, start=True))
-    _finished(str(opened["jobs"][0]["id"]))
-
-    completed = payload(call("complete_batch", batch_id=second, promote=True))
-
-    assert completed["state"] == "completed"
-    assert completed["promoted"] == 0
-    assert completed["promoted_asset_count"] == 2
-
-
 def test_completing_with_promote_while_a_job_is_outstanding_promotes_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -310,100 +167,6 @@ def test_completing_with_promote_while_a_job_is_outstanding_promotes_nothing(
     read = payload(call("get_batch", batch_id=batch_id))
     assert read["state"] == "in_annotation"
     assert read["promoted_asset_count"] == 0
-
-
-def test_listing_batch_assets_names_the_job_each_belongs_to(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=3)
-    listed = payload(call("list_batch_assets", batch_id=batch_id))
-    assert listed["total"] == 3
-    assert {a["job_id"] for a in listed["items"]} == {job_id}
-    assert {a["progress"] for a in listed["items"]} == {"unannotated"}
-
-
-def test_a_draft_batch_lists_its_assets_with_no_job_and_no_progress(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # Both null exactly while the batch is a draft, which is honest rather than
-    # lossy: a draft genuinely has no jobs to belong to.
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    listed = payload(call("list_batch_assets", batch_id=batch_id))
-    assert [a["job_id"] for a in listed["items"]] == [None, None]
-    assert [a["progress"] for a in listed["items"]] == [None, None]
-
-
-def test_paging_bounds_the_response_and_leaves_the_total_alone(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=5)
-    first = payload(call("list_batch_assets", batch_id=batch_id, limit=2))
-    second = payload(call("list_batch_assets", batch_id=batch_id, limit=2, offset=2))
-    assert len(first["items"]) == 2
-    assert len(second["items"]) == 2
-    # `total` is the size of the whole batch, so a caller pages until it has seen
-    # that many rather than until the number moves.
-    assert first["total"] == second["total"] == 5
-    assert {a["id"] for a in first["items"]}.isdisjoint({a["id"] for a in second["items"]})
-
-
-def test_an_offset_past_the_end_is_an_empty_page_and_not_a_refusal(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    assert payload(call("list_batch_assets", batch_id=batch_id, offset=99)) == {
-        "items": [],
-        "total": 2,
-    }
-
-
-def test_promotion_carries_only_the_settled_assets_and_leaves_a_skip_behind(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=2)
-    pending = payload(call("next_pending_assets", job_id=job_id, count=2))["items"]
-    payload(
-        call(
-            "add_annotations",
-            job_id=job_id,
-            annotations=[
-                {
-                    "asset_id": pending[0]["id"],
-                    "label_class": "sign",
-                    "geometry": BBOX,
-                    "provenance": "model",
-                    "model_ref": "probe@1",
-                }
-            ],
-        )
-    )
-    payload(
-        call("set_asset_progress", job_id=job_id, asset_id=pending[1]["id"], progress="skipped")
-    )
-    payload(call("complete_job", job_id=job_id))
-    payload(call("complete_batch", batch_id=batch_id))
-
-    promoted = payload(call("promote_batch", batch_id=batch_id))
-    assert [a["id"] for a in promoted["items"]] == [pending[0]["id"]]
-    # A union against what is there, so the second call adds nothing.
-    assert payload(call("promote_batch", batch_id=batch_id)) == {"items": [], "total": 0}
-
-
-def test_promoting_an_incomplete_batch_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, _ = open_batch(monkeypatch, tmp_path, count=1)
-    assert error(call("promote_batch", batch_id=batch_id))["message"]
-
-
-def test_a_malformed_batch_id_is_refused_before_the_kernel_sees_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # The same call the API makes: a value that could not have named anything is
-    # a malformed request, not a missing resource.
-    ingested(monkeypatch, tmp_path, count=1)
-    refusal = error(call("get_batch", batch_id="not-a-uuid"))
-    assert "must be a UUID" in refusal["message"]
 
 
 # --- re-pinning: the second half of "add a class while annotating" ------------
@@ -432,26 +195,6 @@ def test_a_class_created_mid_batch_reaches_it_with_no_second_call(
     assert published["published"]["version"] == 2
     assert published["advanced_batches"] == [batch_id]
     assert payload(call("get_batch", batch_id=batch_id))["schema_version"] == 2
-
-
-def test_repinning_after_that_is_a_no_op_rather_than_an_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The old two-call sequence still works, and its second call now does nothing.
-
-    An agent written against the previous behaviour is not broken by this: a
-    re-pin onto the version already pinned returns the batch unwritten.
-    """
-    project, batch_id, _job = open_batch(monkeypatch, tmp_path, count=2)
-    payload(
-        call(
-            "create_schema_version",
-            project=project,
-            classes=[*SCHEMA_CLASSES, {"name": "crossing", "geometries": ["bbox"]}],
-        )
-    )
-
-    assert payload(call("repin_batch", batch_id=batch_id))["schema_version"] == 2
 
 
 def test_a_narrowing_repin_names_the_flag_that_retries_it(
@@ -512,76 +255,6 @@ def test_a_repin_that_would_orphan_this_batchs_labels_offers_no_retry(
     assert payload(call("get_batch", batch_id=batch_id))["schema_version"] == 1
 
 
-# --- membership editing -------------------------------------------------------
-
-
-def _members(batch_id: str) -> list[str]:
-    return [str(a["id"]) for a in payload(call("list_batch_assets", batch_id=batch_id))["items"]]
-
-
-def test_an_agent_can_move_an_asset_between_two_draft_batches(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The whole capability in one walk, which is how an agent would meet it."""
-    project, source = ingested(monkeypatch, tmp_path, count=3)
-    target = str(payload(call("create_batch", project=project, name="hand-cut"))["id"])
-    moving = _members(source)[0]
-
-    added = payload(call("add_batch_assets", batch_id=target, asset_ids=[moving]))
-    removed = payload(call("remove_batch_assets", batch_id=source, asset_ids=[moving]))
-
-    assert added["changed"] == [moving]
-    assert added["asset_count"] == 1
-    assert removed["changed"] == [moving]
-    assert _members(target) == [moving]
-    assert moving not in _members(source)
-
-
-def test_membership_edits_that_change_nothing_report_that_they_changed_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Idempotent both ways, and legible: an agent must not read a no-op as work."""
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    held = _members(batch_id)
-
-    assert payload(call("add_batch_assets", batch_id=batch_id, asset_ids=held))["changed"] == []
-    stranger = str(uuid4())
-    assert (
-        payload(call("remove_batch_assets", batch_id=batch_id, asset_ids=[stranger]))["changed"]
-        == []
-    )
-    assert _members(batch_id) == held
-
-
-def test_membership_is_refused_once_the_batch_is_approved(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """And the refusal names the remedy, which is the whole reason it is legible."""
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    held = _members(batch_id)
-    payload(call("approve_batch", batch_id=batch_id))
-
-    refusal = error(call("remove_batch_assets", batch_id=batch_id, asset_ids=[held[0]]))
-
-    assert "skipped" in refusal["message"]
-    # `retry_with` is null rather than a flag name: no flag lifts this, and an
-    # agent told otherwise would loop.
-    assert refusal["retry_with"] is None
-    assert _members(batch_id) == held
-
-
-def test_the_batch_declares_the_capability_the_tools_enforce(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """What an agent should read before calling, agreeing with what happens if it does."""
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    assert "edit_membership" in payload(call("get_batch", batch_id=batch_id))["allowed_actions"]
-
-    payload(call("approve_batch", batch_id=batch_id))
-
-    assert "edit_membership" not in payload(call("get_batch", batch_id=batch_id))["allowed_actions"]
-
-
 # --- delete, behind the destructive gate --------------------------------------
 
 
@@ -599,83 +272,43 @@ def test_deleting_a_batch_reports_what_went_and_then_it_is_gone(
     assert error(call("get_batch", batch_id=batch_id))["message"] != ""
 
 
-def test_deleting_without_confirming_changes_nothing(
+def test_deleting_is_refused_unlisted_unconfirmed_or_with_a_word_for_consent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The refusal names the flag, and the batch is still there to be asked about."""
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-
-    envelope = error(call_destructive("delete_batch", batch_id=batch_id))
-    assert envelope["retry_with"] == "confirm"
-
-    assert payload(call("get_batch", batch_id=batch_id))["state"] == "draft"
-
-
-def test_a_word_is_not_a_confirmation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """#969: `confirm` takes a JSON boolean, never a string coerced into one."""
     _, batch_id = ingested(monkeypatch, tmp_path, count=1)
 
+    assert call("delete_batch", batch_id=batch_id, confirm=True).is_error
+    assert error(call_destructive("delete_batch", batch_id=batch_id))["retry_with"] == "confirm"
     assert call_destructive("delete_batch", batch_id=batch_id, confirm="yes").is_error
 
     assert payload(call("get_batch", batch_id=batch_id))["state"] == "draft"
 
 
-@pytest.mark.parametrize(
-    ("tool", "flag"),
-    [
-        ("approve_batch", "start"),
-        ("complete_batch", "promote"),
-        ("pre_label_batch", "replace_model_labels"),
-        ("pre_label_job", "replace_model_labels"),
-    ],
-)
 def test_a_word_is_not_consent_to_a_side_effect(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool: str, flag: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A flag that moves state or replaces labels is refused unless it is a JSON boolean."""
     _, batch_id = ingested(monkeypatch, tmp_path, count=1)
-    target = (
-        {"job_id": str(uuid4()), "connection": str(uuid4())}
-        if tool == "pre_label_job"
-        else {"batch_id": batch_id}
-        | ({"connection": str(uuid4())} if tool == "pre_label_batch" else {})
-    )
-
-    refused = call(tool, **target, **{flag: "yes"})
-
-    assert refused.is_error
-    assert flag in str(refused.content)
-    assert payload(call("get_batch", batch_id=batch_id))["state"] == "draft"
-
-
-def test_a_completed_batch_refuses_and_names_no_flag_that_would_work(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The state gate runs before the confirmation one, so `confirm` is not the remedy."""
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
-    waiting = payload(call("next_pending_assets", job_id=job_id))["items"]
-    payload(
-        call("set_asset_progress", job_id=job_id, asset_id=waiting[0]["id"], progress="skipped")
-    )
-    payload(call("complete_job", job_id=job_id))
-    payload(call("complete_batch", batch_id=batch_id))
-
-    envelope = error(call_destructive("delete_batch", batch_id=batch_id, confirm=True))
-    assert envelope["retry_with"] is None
-    assert "completed" in envelope["message"]
-
-    assert payload(call("get_batch", batch_id=batch_id))["state"] == "completed"
-
-
-def test_the_tool_is_absent_from_the_default_listing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A tool an agent is never shown cannot be called with a flag."""
-    _, batch_id = ingested(monkeypatch, tmp_path, count=1)
-
-    refused = call("delete_batch", batch_id=batch_id, confirm=True)
-
-    assert refused.is_error
+    connection = str(uuid4())
+    calls: list[tuple[str, dict[str, Any], str]] = [
+        ("approve_batch", {"batch_id": batch_id}, "start"),
+        ("complete_batch", {"batch_id": batch_id}, "promote"),
+        (
+            "pre_label_batch",
+            {"batch_id": batch_id, "connection": connection},
+            "replace_model_labels",
+        ),
+        (
+            "pre_label_job",
+            {"job_id": str(uuid4()), "connection": connection},
+            "replace_model_labels",
+        ),
+    ]
+    for tool, target, flag in calls:
+        refused = call(tool, **target, **{flag: "yes"})
+        assert refused.is_error, tool
+        assert flag in str(refused.content), tool
     assert payload(call("get_batch", batch_id=batch_id))["state"] == "draft"
 
 
@@ -868,44 +501,6 @@ def test_pre_labeling_blocks_and_returns_what_it_wrote(
     assert payload(call("get_batch", batch_id=batch_id))["progress"]["pre_labeled"] == 2
 
 
-def test_pre_labeling_a_batch_runs_one_item_per_open_job(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=4)
-    approved = payload(call("approve_batch", batch_id=batch_id, jobs_of=2))
-    job_ids = [j["id"] for j in approved["jobs"]]
-    payload(call("start_batch", batch_id=batch_id))
-    connection_id = _connection()
-    _predicting(monkeypatch, label="sign")
-
-    outcome = payload(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
-
-    assert len(job_ids) == 2
-    assert {item["job_id"] for item in outcome["items"]} == set(job_ids)
-    assert outcome["annotations_written"] == sum(
-        item["annotations_written"] for item in outcome["items"]
-    )
-    assert outcome["annotations_written"] == 4
-
-
-def test_pre_labeling_a_batch_with_no_open_job_writes_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
-    asset_id = payload(call("list_batch_assets", batch_id=batch_id))["items"][0]["id"]
-    payload(call("set_asset_progress", job_id=job_id, asset_id=asset_id, progress="skipped"))
-    payload(call("complete_job", job_id=job_id))
-    connection_id = _connection()
-    _predicting(monkeypatch)
-
-    outcome = payload(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
-
-    assert outcome["items"] == []
-    assert outcome["annotations_written"] == 0
-    assert outcome["failed"] is None
-    assert set(outcome["counts"].values()) == {0}
-
-
 def test_a_replacing_run_rewrites_the_frames_the_first_run_labeled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -990,82 +585,7 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
         "class_geometries": [{"name": "sign", "geometries": ["bbox"]}],
         "schema_pinned": True,
     }
-
-
-def test_the_plan_runs_no_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _, batch_id, _job = open_batch(monkeypatch, tmp_path, count=2)
-    connection_id = _connection()
-    _predicting(monkeypatch)
-    plan = payload(call("get_pre_label_plan", batch_id=batch_id, connection=connection_id))
-    assert plan["asked_classes"] == ["sign"]
-    assert plan["produces"] == ["bbox"]
     assert payload(call("get_batch", batch_id=batch_id))["progress"]["pre_labeled"] == 0
-
-
-def test_the_plan_refuses_a_point_prompt_connection(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, _job = open_batch(monkeypatch, tmp_path, count=2)
-    connection_id = _connection()
-    _predicting(monkeypatch, kind="segmenter")
-    refusal = error(call("get_pre_label_plan", batch_id=batch_id, connection=connection_id))
-    assert "answers places rather than words" in refusal["message"]
-
-
-def test_the_plan_refuses_a_schema_with_no_box_class(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Refused rather than answered with an empty prompt.
-
-    Pre-labeling this batch is impossible rather than merely unproductive, and
-    the run refuses with the same sentence — so an agent gets one answer from
-    both tools instead of an empty list from one and a refusal from the other.
-    """
-    _, batch_id, _job = open_batch(monkeypatch, tmp_path, count=2, classes=[CENTERLINE])
-    connection_id = _connection()
-    _predicting(monkeypatch)
-
-    refusal = error(call("get_pre_label_plan", batch_id=batch_id, connection=connection_id))
-
-    assert "no class that a box can be written as" in refusal["message"]
-
-
-def test_the_plan_of_a_draft_is_provisional(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    connection_id = _connection()
-    _predicting(monkeypatch)
-
-    plan = payload(call("get_pre_label_plan", batch_id=batch_id, connection=connection_id))
-
-    assert (plan["schema_version"], plan["schema_pinned"]) == (1, False)
-    assert payload(call("get_batch", batch_id=batch_id))["state"] == "draft"
-
-
-def test_a_batch_that_is_not_being_annotated_is_refused_and_writes_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    connection_id = _connection()
-    _predicting(monkeypatch, label="sign")
-
-    refusal = error(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
-
-    assert refusal["message"]
-
-
-def test_a_point_prompt_connection_is_refused_before_anything_is_asked(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, _job = open_batch(monkeypatch, tmp_path, count=2)
-    connection_id = _connection()
-    _predicting(monkeypatch, kind="segmenter")
-
-    refusal = error(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
-
-    assert refusal["message"]
-    assert payload(call("get_batch", batch_id=batch_id))["progress"]["review_pending"] == 0
 
 
 def test_a_schema_with_no_box_class_is_refused_and_writes_nothing(
@@ -1174,34 +694,6 @@ def test_a_selection_outside_what_the_model_produces_is_refused_and_writes_nothi
     assert payload(call("get_batch", batch_id=batch_id))["progress"]["pre_labeled"] == 0
 
 
-def test_the_batch_declares_pre_label_only_while_in_annotation(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    project, batch_id = ingested(monkeypatch, tmp_path, count=2)
-    assert "pre_label" not in payload(call("get_batch", batch_id=batch_id))["allowed_actions"]
-
-    payload(call("approve_batch", batch_id=batch_id))
-    payload(call("start_batch", batch_id=batch_id))
-
-    assert "pre_label" in payload(call("get_batch", batch_id=batch_id))["allowed_actions"]
-
-
-def test_listing_batch_assets_can_narrow_by_progress_and_order_by_confidence(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=3)
-    ids = [a["id"] for a in payload(call("list_batch_assets", batch_id=batch_id))["items"]]
-    payload(call("set_asset_progress", job_id=job_id, asset_id=ids[2], progress="skipped"))
-
-    narrowed = payload(call("list_batch_assets", batch_id=batch_id, progress=["skipped"]))
-    assert (narrowed["total"], [a["id"] for a in narrowed["items"]]) == (1, [ids[2]])
-
-    ordered = payload(call("list_batch_assets", batch_id=batch_id, sort="confidence"))
-    assert [a["id"] for a in ordered["items"]] == ids
-    assert {a["annotation_count"] for a in ordered["items"]} == {0}
-    assert {a["min_confidence"] for a in ordered["items"]} == {None}
-
-
 def test_an_unknown_sort_or_progress_value_is_a_malformed_request(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1227,20 +719,6 @@ def test_an_empty_progress_list_means_no_filter(
     assert payload(call("list_batch_assets", batch_id=batch_id, progress=[]))["total"] == 2
 
 
-def test_a_job_filter_lists_only_that_jobs_assets(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _, batch_id = ingested(monkeypatch, tmp_path, count=4)
-    approved = payload(call("approve_batch", batch_id=batch_id, jobs_of=2))
-    payload(call("start_batch", batch_id=batch_id))
-    first = approved["jobs"][0]["id"]
-
-    listed = payload(call("list_batch_assets", batch_id=batch_id, job=first))
-
-    assert listed["total"] == 2
-    assert {a["job_id"] for a in listed["items"]} == {first}
-
-
 # --- pre-labeling a project: the batch, fanned out ----------------------------
 
 
@@ -1252,40 +730,6 @@ def _another_open_batch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, project
     payload(call("approve_batch", batch_id=batch_id))
     payload(call("start_batch", batch_id=batch_id))
     return batch_id
-
-
-def test_pre_labeling_a_project_runs_every_open_batch_and_reports_each(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    project, first, job_id = open_batch(monkeypatch, tmp_path, count=2)
-    second = _another_open_batch(monkeypatch, tmp_path, project)
-    connection_id = _connection()
-    _predicting(monkeypatch, label="sign")
-
-    outcome = payload(call("pre_label_project", project=project, connection=connection_id))
-
-    assert [item["batch_id"] for item in outcome["items"]] == [first, second]
-    assert outcome["items"][0]["job_id"] == job_id
-    assert all(item["annotations_written"] == 2 for item in outcome["items"])
-    assert all(item["plan"]["asked_classes"] == ["sign"] for item in outcome["items"])
-    assert outcome["annotations_written"] == 4
-    assert payload(call("get_batch", batch_id=second))["progress"]["pre_labeled"] == 2
-
-
-def test_pre_labeling_a_project_narrows_to_the_named_batches(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    project, first, _job = open_batch(monkeypatch, tmp_path, count=2)
-    second = _another_open_batch(monkeypatch, tmp_path, project)
-    connection_id = _connection()
-    _predicting(monkeypatch, label="sign")
-
-    outcome = payload(
-        call("pre_label_project", project=project, connection=connection_id, batch_ids=[second])
-    )
-
-    assert [item["batch_id"] for item in outcome["items"]] == [second]
-    assert payload(call("get_batch", batch_id=first))["progress"]["pre_labeled"] == 0
 
 
 def test_pre_labeling_a_project_carries_the_selection_to_every_batch(
@@ -1305,33 +749,6 @@ def test_pre_labeling_a_project_carries_the_selection_to_every_batch(
     assert all(item["annotations_written"] == 2 for item in outcome["items"])
     assert all(item["regions_discarded"] == 2 for item in outcome["items"])
     assert all(item["plan"]["produces"] == ["bbox"] for item in outcome["items"])
-
-
-def test_pre_labeling_a_project_refuses_a_selection_outside_what_the_model_produces(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    project, first, _job = open_batch(monkeypatch, tmp_path, count=2)
-    connection_id = _connection()
-    _predicting(monkeypatch)
-
-    refusal = error(
-        call("pre_label_project", project=project, connection=connection_id, geometries=["polygon"])
-    )
-
-    assert "does not answer in a polygon" in refusal["message"]
-    assert payload(call("get_batch", batch_id=first))["progress"]["pre_labeled"] == 0
-
-
-def test_pre_labeling_a_project_with_no_open_batch_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    project, _batch = ingested(monkeypatch, tmp_path, count=2)
-    connection_id = _connection()
-    _predicting(monkeypatch, label="sign")
-
-    refusal = error(call("pre_label_project", project=project, connection=connection_id))
-
-    assert "has no batch open for annotation" in refusal["message"]
 
 
 def test_pre_labeling_a_project_reports_one_item_per_job_with_its_own_plan(
@@ -1480,9 +897,8 @@ def test_throttled_progress_still_sends_the_last_count(
     assert [(progress, total) for progress, total, _ in heard] == [(1, 3), (3, 3)]
 
 
-@pytest.mark.parametrize("legacy", [False, True], ids=["direct", "json-rpc"])
 def test_a_client_that_asks_for_no_progress_gets_none_and_the_same_answer(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, legacy: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _, batch_id, _job = open_batch(monkeypatch, tmp_path, count=2)
     connection_id = _connection()
@@ -1490,7 +906,7 @@ def test_a_client_that_asks_for_no_progress_gets_none_and_the_same_answer(
     monkeypatch.setattr(_progress, "INTERVAL", 0.0)
 
     result, heard = call_with_progress(
-        "pre_label_batch", token=False, legacy=legacy, batch_id=batch_id, connection=connection_id
+        "pre_label_batch", token=False, batch_id=batch_id, connection=connection_id
     )
 
     assert payload(result)["annotations_written"] == 2

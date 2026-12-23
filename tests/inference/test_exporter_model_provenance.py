@@ -8,17 +8,17 @@ decides which of the three it is."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from tests.fixtures.exporting import export_or_refused
-from tests.inference.test_model_label_release_path import MODEL_REF, propose, world
+from tests.inference.test_model_label_release_path import MODEL_REF, propose
 from tests.kernel.test_annotation_conformance import Fixture
 
 from visionset.formats.registry import exporters
-from visionset.kernel.domain import AssetProgress
-
-__all__ = ["world"]
+from visionset.kernel.domain import AssetProgress, GeometryType, LabelClass
 
 FIRST_PARTY = {
     name: plugin
@@ -50,7 +50,12 @@ DROPS = set(FIRST_PARTY) - KEEPS_MODEL_REF - KEEPS_SOURCE_ONLY - NO_BOX_OUTPUT
 REPORT = "visionset-export-report.json"
 
 
-def export_model_labels(world: Fixture, name: str, out: Path) -> list[Path]:
+@pytest.fixture(scope="module")
+def released(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    world = Fixture(
+        tmp_path_factory.mktemp("released"),
+        classes=[LabelClass(name="post", geometries=(GeometryType.BBOX,))],
+    )
     job = world.working()
     propose(world, job.id)
     confirmed, edited, skipped = world.assets
@@ -58,8 +63,13 @@ def export_model_labels(world: Fixture, name: str, out: Path) -> list[Path]:
     world.jobs.mark(job.id, edited, AssetProgress.ANNOTATED)
     world.jobs.mark(job.id, skipped, AssetProgress.SKIPPED)
     world.close_out(job)
-    release = world.releases.publish(world.dataset_id, "v1")
-    export_or_refused(world.releases, release.id, FIRST_PARTY[name], out)
+    yield world, world.releases.publish(world.dataset_id, "v1").id
+    world.close()
+
+
+def export_model_labels(released: tuple[Fixture, UUID], name: str, out: Path) -> list[Path]:
+    world, release_id = released
+    export_or_refused(world.releases, release_id, FIRST_PARTY[name], out)
     return [path for path in out.rglob("*") if path.is_file()]
 
 
@@ -74,34 +84,31 @@ def test_every_first_party_exporter_has_a_stated_provenance_behaviour() -> None:
     assert len(FIRST_PARTY) >= 20
 
 
-@pytest.mark.parametrize("name", sorted(KEEPS_MODEL_REF))
-def test_exporters_that_keep_the_model_reference_name_it(
-    world: Fixture, tmp_path: Path, name: str
+def test_coco_names_the_model_and_cvat_keeps_only_the_source(
+    released: tuple[Fixture, UUID], tmp_path: Path
 ) -> None:
-    files = export_model_labels(world, name, tmp_path / "out")
-    assert any(MODEL_REF.encode() in path.read_bytes() for path in files)
+    for name in KEEPS_MODEL_REF:
+        files = export_model_labels(released, name, tmp_path / name)
+        assert any(MODEL_REF.encode() in path.read_bytes() for path in files), name
+    for name in KEEPS_SOURCE_ONLY:
+        files = export_model_labels(released, name, tmp_path / name)
+        document = next(path for path in files if path.name == "annotations.xml")
+        assert document.read_text().count('source="auto"') == 2, name
+        assert not names_the_model(files), name
 
 
-@pytest.mark.parametrize("name", sorted(KEEPS_SOURCE_ONLY))
-def test_cvat_keeps_the_source_but_not_the_model(world: Fixture, tmp_path: Path, name: str) -> None:
-    files = export_model_labels(world, name, tmp_path / "out")
-    document = next(path for path in files if path.name == "annotations.xml")
-    assert document.read_text().count('source="auto"') == 2
-    assert not names_the_model(files)
-
-
-@pytest.mark.parametrize("name", sorted(DROPS))
 def test_exporters_without_a_provenance_field_write_labels_that_do_not_name_the_model(
-    world: Fixture, tmp_path: Path, name: str
+    released: tuple[Fixture, UUID], tmp_path: Path
 ) -> None:
-    files = export_model_labels(world, name, tmp_path / "out")
-    assert {path.name for path in files} != {REPORT}
-    assert not names_the_model(files)
+    for name in sorted(DROPS):
+        files = export_model_labels(released, name, tmp_path / name)
+        assert {path.name for path in files} != {REPORT}, name
+        assert not names_the_model(files), name
 
 
-@pytest.mark.parametrize("name", sorted(NO_BOX_OUTPUT))
 def test_exporters_with_no_box_output_are_refused_and_write_nothing(
-    world: Fixture, tmp_path: Path, name: str
+    released: tuple[Fixture, UUID], tmp_path: Path
 ) -> None:
-    assert export_model_labels(world, name, tmp_path / "out") == []
-    assert not (tmp_path / "out").exists()
+    for name in sorted(NO_BOX_OUTPUT):
+        assert export_model_labels(released, name, tmp_path / name) == [], name
+        assert not (tmp_path / name).exists(), name
