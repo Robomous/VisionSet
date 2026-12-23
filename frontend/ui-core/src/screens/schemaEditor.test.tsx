@@ -1057,16 +1057,17 @@ describe("the schema editor", () => {
   it("prevents repeated confirmation while its second preview is pending", async () => {
     projectWithSchema();
     // The removal's own preview, then the rail's settled one and Save's — in
-    // whichever order the debounce and the click fall — and then the preview the
-    // confirmation sends again, which is the one held open.
+    // whichever order the debounce and the click fall, and one more on a slow
+    // machine — and then the preview the confirmation sends again, held open.
     let previews = 0;
+    let confirming = false;
     let resolveSecondPreview: ((answer: Exclude<HandlerAnswer, undefined>) => void) | undefined;
     handlers.push((request) => {
       if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/schema/preview")) {
         return undefined;
       }
       previews += 1;
-      if (previews === 4) {
+      if (confirming) {
         return new Promise((resolve) => {
           resolveSecondPreview = resolve;
         });
@@ -1096,7 +1097,8 @@ describe("the schema editor", () => {
     await waitFor(() => expect(allow).toHaveProperty("disabled", false));
     // The rail's settled preview has landed too, so the next one is the
     // confirmation's and not a late arrival from the debounce.
-    await waitFor(() => expect(previews).toBe(3));
+    await waitFor(() => expect(previews).toBeGreaterThanOrEqual(3));
+    confirming = true;
     await userEvent.click(allow);
     await waitFor(() => expect(resolveSecondPreview).toBeDefined());
 

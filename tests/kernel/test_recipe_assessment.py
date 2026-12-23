@@ -860,7 +860,8 @@ def test_the_assessment_cache_is_bounded_and_keeps_no_error() -> None:
 #: stat-ed. The cost is linear in the assets, so the measured run is a tenth of the
 #: 20,000 that ``preprocessing.md`` records (18.8-19.6 s cold and 1.06-1.64 s repeated
 #: on one desktop core; 78.9 s cold on a shared CI runner), and each bound is a tenth of
-#: 4x that slowest figure: a guard against a regression in kind, not a benchmark.
+#: 4x that slowest figure: a guard against a regression in kind, not a benchmark. Processor
+#: time, so a busy machine does not read as a slow assessment.
 _LARGE_ASSETS = 20_000
 _MEASURED_ASSETS = 2_000
 _LARGE_COLD_BOUND_SECONDS = 30.0
@@ -935,12 +936,12 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
             variants_per_asset=8,
         )
 
-        started = time.perf_counter()
+        started = time.process_time()
         assessment = releases.assess_recipe(release.id, ImageWriter(), recipe, drivers=_drivers())
-        cold = time.perf_counter() - started
-        started = time.perf_counter()
+        cold = time.process_time() - started
+        started = time.process_time()
         again = releases.assess_recipe(release.id, ImageWriter(), recipe, drivers=_drivers())
-        warm = time.perf_counter() - started
+        warm = time.process_time() - started
     finally:
         workspace.close()
 
