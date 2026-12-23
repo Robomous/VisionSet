@@ -63,6 +63,7 @@ async function jpegFrames(page: Page, count = FRAMES): Promise<Buffer[]> {
 interface World {
   readonly project: string;
   readonly batch: string;
+  readonly revision: string;
   readonly frames: number;
   readonly job: string;
   readonly track: string;
@@ -150,6 +151,7 @@ async function seed(request: APIRequestContext, frames: readonly Buffer[], revis
   return {
     project,
     batch,
+    revision,
     frames: frames.length,
     job,
     track: track.id,
@@ -168,7 +170,13 @@ async function fillForm(page: Page, world: World): Promise<void> {
   await page.getByTestId(`track-row-${world.track}`).click();
   await page.getByTestId("propagation-toggle").click();
   await expect(page.getByTestId("propagation-panel")).toBeVisible();
-  await expect(page.getByTestId("propagation-other-model")).toContainText("Only the SAM 2.1 checkpoints");
+  const otherModel = page.getByTestId("propagation-other-model");
+  if (world.revision === SEQUENCE_REVISION) {
+    await expect(page.getByTestId("propagation-model")).toContainText("stub");
+    await expect(otherModel).toHaveCount(0);
+  } else {
+    await expect(otherModel).toContainText("Only the SAM 2.1 checkpoints");
+  }
   await page.getByTestId(`propagation-seed-${world.keyframeOccurrence}`).getByRole("checkbox").click();
   await page.getByTestId("propagation-direction-forward").click();
   await page.getByTestId("propagation-fit").click();

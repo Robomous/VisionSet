@@ -23,6 +23,7 @@ import {
   rejectedSelection,
   selectedToo,
   undoneRejection,
+  opensSequence,
   propagationModels,
   propagationStanding,
   reachEach,
@@ -247,6 +248,14 @@ describe("the models offered", () => {
     ]);
     expect(models.candidates.map((one) => one.id)).toEqual(["sam", "det"]);
     expect(models.unavailable.map((one) => one.id)).toEqual(["sam-off"]);
+  });
+
+  it("knows the built-in stand-in opens a session at one revision, and never puts it ahead of SAM 2.1", () => {
+    const standIn = { ...connection("stand-in", "visionset/stub-segmenter"), model_revision: "sequence" };
+    expect(opensSequence(standIn)).toBe(true);
+    expect(opensSequence({ ...standIn, model_revision: "v1" })).toBe(false);
+    const models = propagationModels([standIn, connection("sam", "facebook/sam2.1-hiera-tiny")]);
+    expect(models.candidates.map((one) => one.id)).toEqual(["sam", "stand-in"]);
   });
 });
 
