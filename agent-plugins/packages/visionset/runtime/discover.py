@@ -14,8 +14,10 @@ This module writes nothing to stdout and reaches no network; the launcher owns b
 
 from __future__ import annotations
 
+import _thread
 import contextlib
 import json
+import math
 import ntpath
 import os
 import posixpath
@@ -25,6 +27,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -326,31 +329,48 @@ def run_bounded(
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(
             subprocess, "CREATE_NEW_PROCESS_GROUP", 0
         )
-    try:
-        process = subprocess.Popen(
-            list(argv),
-            cwd=cwd,
-            env=dict(env),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            shell=False,
-            start_new_session=not windows,
-            creationflags=flags,
-            pass_fds=() if windows else tuple(pass_fds),
-        )
-    except OSError as error:
-        return ProbeResult(None, error=error.strerror or type(error).__name__)
+    started: list[subprocess.Popen[bytes]] = []
+    failed: list[Exception] = []
+    drained: list[str] = []
+    launched = ended = exited = abandoned = stop = False
+
+    def start() -> None:
+        nonlocal ended, exited
+        try:
+            process = subprocess.Popen(
+                list(argv),
+                cwd=cwd,
+                env=dict(env),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                shell=False,
+                start_new_session=not windows,
+                creationflags=flags,
+                pass_fds=() if windows else tuple(pass_fds),
+            )
+            started.append(process)
+            if abandoned:
+                _kill(process)
+            for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
+                assert stream is not None
+                _thread.start_new_thread(drain, (process, name, stream.fileno()))
+        except Exception as error:
+            failed.append(error)
+        finally:
+            ended = True
+        for process in started:
+            process.wait()
+            exited = True
 
     overflow = threading.Event()
-    stop = threading.Event()
     captured = {"stdout": bytearray(), "stderr": bytearray()}
 
-    def drain(name: str, fd: int) -> None:
+    def drain(process: subprocess.Popen[bytes], name: str, fd: int) -> None:
         buffer = captured[name]
         size = 0
         try:
-            while not stop.is_set():
+            while not stop:
                 if not windows and not select.select([fd], [], [], 0.05)[0]:
                     continue
                 chunk = os.read(fd, 8192)
@@ -364,51 +384,68 @@ def run_bounded(
                     return
         except (OSError, ValueError):
             return
+        finally:
+            drained.append(name)
 
-    streams = [stream for stream in (process.stdout, process.stderr) if stream is not None]
-    readers = [
-        threading.Thread(target=drain, args=(name, stream.fileno()), daemon=True)
-        for name, stream in zip(("stdout", "stderr"), streams, strict=True)
-    ]
+    def until(done: Callable[[], bool], seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
+        pause = 0.0005
+        while not done():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            time.sleep(min(pause, left))
+            pause = min(pause * 2, 0.05)
+        return True
 
     def settle(seconds: float) -> bool:
-        for reader in readers:
-            reader.join(seconds)
-        return not any(reader.is_alive() for reader in readers)
+        return until(lambda: len(drained) == 2, seconds)
 
-    for reader in readers:
-        reader.start()
-    timed_out = False
+    # A signal handler raises only in the main thread. Started there, the child could be running
+    # before `Popen` returned it, and an interrupt in between would leave nothing to kill. The
+    # main thread only polls flags: an interrupt inside a `threading` primitive or `Popen.wait`
+    # can leave its lock held, and the cleanup would then block on it.
     try:
-        process.wait(timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _kill(process)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(5)
+        launched = True
+        _thread.start_new_thread(start, ())
+        until(lambda: ended, math.inf)
+        if failed:
+            error = failed[0]
+            if isinstance(error, OSError):
+                return ProbeResult(None, error=error.strerror or type(error).__name__)
+            raise error
+        process = started[0]
+        timed_out = not until(lambda: exited, timeout)
+        if timed_out:
+            _kill(process)
+            until(lambda: exited, 5)
+        if not settle(1.0):
+            # A descendant still holds a pipe open after the probe itself has exited.
+            _kill(process)
+            if not settle(1.0):
+                stop = True
+                settle(0.4)
+        if settle(0):
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+        return ProbeResult(
+            process.returncode,
+            bytes(captured["stdout"]),
+            bytes(captured["stderr"]),
+            timed_out=timed_out,
+            overflow=overflow.is_set(),
+        )
     except BaseException:
         # The child runs in its own session, so a Ctrl-C reaches only this process.
-        _kill(process)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(5)
-        stop.set()
+        abandoned = True
+        if launched:
+            until(lambda: ended, 5)
+        for process in started:
+            _kill(process)
+            until(lambda: exited, 5)
+        stop = True
         raise
-    if not settle(0.5):
-        # A descendant still holds a pipe open after the probe itself has exited.
-        _kill(process)
-        if not settle(0.5):
-            stop.set()
-            settle(0.2)
-    if settle(0):
-        for stream in streams:
-            stream.close()
-    return ProbeResult(
-        process.returncode,
-        bytes(captured["stdout"]),
-        bytes(captured["stderr"]),
-        timed_out=timed_out,
-        overflow=overflow.is_set(),
-    )
 
 
 class _Search:
