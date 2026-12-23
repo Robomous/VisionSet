@@ -191,9 +191,9 @@ forward pass: the pinned schema version, the connection's model and revision, th
 floors, the resolved task, prompt and shapes, the label policy, whether it replaces,
 the range and the content of the assets in it. A call that would resume a run
 that stopped part-way (cancelled, failed or its process gone) under anything else is
-refused with `PRE_LABEL_INPUTS_STALE`, so two runs' answers are never mixed in one job;
-call as that run was asked, or set `replace_model_labels` to supersede its unreviewed
-labels. `pre_label_job` alone takes `asset_range`, a window of `start` and `count` (at
+refused with `PRE_LABEL_INPUTS_STALE`, so an interrupted run is never resumed with
+mixed inputs; call as that run was asked, or set `replace_model_labels` to supersede its
+unreviewed labels. `pre_label_job` alone takes `asset_range`, a window of `start` and `count` (at
 most 1000) over the job's assets in its stored membership order: positions belong to one job,
 so the batch and project tools take none.
 

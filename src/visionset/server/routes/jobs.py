@@ -250,7 +250,7 @@ def pre_label_job(
     and shapes, the label policy, whether it replaces, the range, and the content of the assets
     in the range. A request that would resume an interrupted run under
     anything else is 409 `PRE_LABEL_INPUTS_STALE`, checked after the schema and before a live
-    run is joined, so two runs' answers are never mixed in one job. Asking as that run was
+    run is joined, so an interrupted run is never resumed with mixed inputs. Asking as that run was
     asked resumes it; asking with `replace_model_labels` supersedes its unreviewed labels and
     is never refused for this. Nothing a person judged is touched either way.
 
