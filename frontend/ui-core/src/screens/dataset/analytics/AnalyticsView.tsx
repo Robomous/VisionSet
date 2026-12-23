@@ -17,7 +17,7 @@
  * the picked occurrence's asset, through the same dialog and service as the wall;
  * a release is frozen and offers none. *Correct selection* sends everything the
  * gallery shows to correction, from a release too: it creates draft batches and
- * changes no release (`CorrectSelection.tsx`).
+ * changes no release (`CorrectSelection.tsx`). A comparison offers neither.
  */
 
 import { ChartColumn, CircleDot, RotateCcw, Shapes, Split, Tag, X } from "lucide-react";
@@ -84,6 +84,11 @@ import { SavedViewTools } from "./SavedViewTools";
 import { openedWords } from "./savedViewWords";
 import { useStartingState } from "./useOpenedVersion";
 import { useHeldBucket } from "./useHeldBucket";
+import { CompareResult, CompareSides } from "./ComparePane";
+import { anyFolds, sideName } from "./compareSides";
+import { CompareTool } from "./CompareTool";
+import { comparisonWords } from "./compareWords";
+import { useComparison } from "./useComparison";
 
 const EMBEDDING_MAP = "view:embedding-map";
 const SPLIT_CHOICES: readonly { readonly value: SplitFold; readonly label: string }[] = [
@@ -96,6 +101,8 @@ export interface AnalyticsViewProps {
   readonly projectId: string;
   readonly datasetId: string | undefined;
   readonly version: DatasetVersion;
+  /** Every version of the dataset, newest first: what the open one can be compared with. */
+  readonly versions: readonly DatasetVersion[];
   /** The classes the dataset's labels use, for the class filter. */
   readonly classes: readonly string[];
   /** The control that switches the wall between Images and Analytics, drawn at the band's end. */
@@ -105,7 +112,7 @@ export interface AnalyticsViewProps {
   readonly onOpenBatch: ((batchId: string) => void) | undefined;
 }
 
-export function AnalyticsView({ projectId, datasetId, version, classes, switcher, onSavedViews, onOpenBatch }: AnalyticsViewProps): JSX.Element {
+export function AnalyticsView({ projectId, datasetId, version, versions, classes, switcher, onSavedViews, onOpenBatch }: AnalyticsViewProps): JSX.Element {
   const [state, dispatch] = useStartingState();
   const [said, setSaid] = useState<string | null>(null);
   const release = version.release;
@@ -113,26 +120,29 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
   const split = release?.split ?? null;
   const catalogue = useAnalyticsMetrics(datasetId);
   const body = queryBody(state);
-  const map = state.map;
-  // While the map is open no metric is asked for, and the last one's answer is not on screen.
-  const query = useAnalyticsQuery(map === null ? scope : undefined, body);
+  const { map, compare } = state;
+  const comparison = useComparison(state, versions, datasetId, dispatch);
+  // While the map or a comparison is open the version's own answer is not asked for, and the last one is not on screen.
+  const alone = map === null && compare === null;
+  const query = useAnalyticsQuery(alone ? scope : undefined, body);
   useWholeGrid(query);
-  const result = map === null ? query.data : undefined;
+  const result = alone ? query.data : undefined;
   const projection = useDrawnMap(release === null ? datasetId : undefined, map, dispatch);
   const measured = result !== undefined && result.status === "available" ? result : undefined;
 
-  useEffect(() => setSaid(null), [state.metric, state.groupBy, state.filters, state.bucket?.id, map?.kind]);
+  useEffect(() => setSaid(null), [state.metric, state.groupBy, state.filters, state.bucket?.id, map?.kind, compare]);
 
   useHeldBucket(state, measured, query, dispatch);
 
   const searchable = measured === undefined || query.isPlaceholderData || awaitsWholeGrid(measured) ? undefined : measured;
   const found = usePickedBuckets(searchable, state.picked, state.bucket?.id, JSON.stringify([scope, body]));
 
-  const filterDimensions = filterDimensionsOf(state, dispatch, classes, split !== null);
+  const filterDimensions = filterDimensionsOf(state, dispatch, classes, anyFolds(state, version, versions));
   const host = {
     projectId,
     datasetId,
-    working: release === null,
+    // Comparing only reads, and what it shows may be another version's.
+    working: release === null && compare === null,
     state,
     dispatch,
     onOpenBatch,
@@ -148,11 +158,12 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
         <ChartColumn aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         <h2 className="shrink-0 text-sm font-semibold tracking-tight whitespace-nowrap">Analytics</h2>
         <span className="min-w-0 truncate text-xs text-muted-foreground">
-          {version.title} · {release === null ? "the dataset as it stands" : "frozen, never changes"}
+          {compare !== null ? "Comparing two sides · changes nothing" : `${version.title} · ${release === null ? "the dataset as it stands" : "frozen, never changes"}`}
         </span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <BandTools label="Analytics tools">
             <BandFilter dimensions={filterDimensions} data-testid="analytics-filter" />
+            <CompareTool state={state} dispatch={dispatch} version={version} versions={versions} onSaid={setSaid} />
             <SavedViewTools
               projectId={projectId}
               scope={scope}
@@ -170,7 +181,13 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
       <FilterBar
         state={state}
         dispatch={dispatch}
-        words={map === null ? selectionWords(state, measured, found) : mapSelectionWords(state, map, projection.data)}
+        words={
+          compare !== null
+            ? comparisonWords(state, { baseline: sideName(compare.baseline, versions, state.kept), proposed: sideName(compare.proposed, versions, state.kept) })
+            : map === null
+              ? selectionWords(state, measured, found)
+              : mapSelectionWords(state, map, projection.data)
+        }
         said={said}
         opened={openedWords(state, result, query.isError)}
         filterNames={filterDimensions}
@@ -178,8 +195,11 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
 
       <div className="grid min-h-0 flex-1 gap-px overflow-y-auto bg-border/70 xl:grid-cols-2 xl:overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background p-4 md:p-6" data-testid="analytics-chart-pane">
+          {compare !== null && <CompareSides state={state} dispatch={dispatch} versions={versions} sides={compare} />}
           <MetricControls state={state} dispatch={dispatch} catalogue={catalogue.data?.items} result={result} mapped={release === null} />
-          {map === null ? (
+          {compare !== null ? (
+            <CompareResult state={state} dispatch={dispatch} versions={versions} version={version} read={comparison} />
+          ) : map === null ? (
             <ResultBody folds={foldsOf(split)} query={query} state={state} dispatch={dispatch} found={found} onRetry={() => void query.refetch()} />
           ) : (
             <EmbeddingMap
@@ -200,11 +220,12 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
           {map === null ? (
             <Gallery
               {...host}
-              result={measured}
+              result={compare === null ? measured : comparison.data?.proposed}
               query={query}
+              comparing={compare !== null}
               onMeasureAgain={() => {
                 dispatch({ type: "bucket", bucket: null });
-                void query.refetch();
+                void (compare === null ? query : comparison.query).refetch();
               }}
             />
           ) : (
@@ -387,9 +408,11 @@ function MetricControls({
           </SelectTrigger>
           <SelectContent>
             <MetricItems entries={entries.filter((one) => one.available)} />
-            <SelectItem value={EMBEDDING_MAP} data-testid="analytics-metric-embedding-map">
-              {MAP_LABEL}
-            </SelectItem>
+            {state.compare === null && (
+              <SelectItem value={EMBEDDING_MAP} data-testid="analytics-metric-embedding-map">
+                {MAP_LABEL}
+              </SelectItem>
+            )}
             <MetricItems entries={entries.filter((one) => !one.available)} />
           </SelectContent>
         </Select>

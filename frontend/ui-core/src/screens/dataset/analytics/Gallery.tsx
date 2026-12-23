@@ -32,11 +32,14 @@ export interface GalleryHost {
 export function Gallery({
   result,
   query,
+  comparing,
   onMeasureAgain,
   ...host
 }: GalleryHost & {
   readonly result: AnalyticsResult | undefined;
   readonly query: ReturnType<typeof useAnalyticsQuery>;
+  /** The answer is one side of a comparison, which only reads. */
+  readonly comparing: boolean;
   readonly onMeasureAgain: () => void;
 }): JSX.Element {
   const { projectId, state, dispatch } = host;
@@ -44,7 +47,7 @@ export function Gallery({
   const [paging, setPaging] = useState({ token, offset: 0 });
   const offset = paging.token === token ? paging.offset : 0;
   const page = useSelectionOccurrences(token, GALLERY_PAGE, offset);
-  const title = state.bucket?.label ?? "Everything counted";
+  const title = state.bucket?.label ?? (comparing ? "Everything counted, proposed" : "Everything counted");
 
   const total = page.data?.total ?? 0;
   const counted = token !== null && page.data !== undefined && !page.isError;
@@ -56,11 +59,13 @@ export function Gallery({
       projectId={projectId}
       datasetId={host.datasetId}
       selection={
-        measuring
-          ? { withheld: "Still measuring." }
-          : token === null
-            ? { withheld: "Nothing measured to correct." }
-            : { token, title, about: state.bucket?.label ?? metricLabel(state.metric) }
+        comparing
+          ? { withheld: "A comparison cannot be sent to correction." }
+          : measuring
+            ? { withheld: "Still measuring." }
+            : token === null
+              ? { withheld: "Nothing measured to correct." }
+              : { token, title, about: state.bucket?.label ?? metricLabel(state.metric) }
       }
       onMeasureAgain={onMeasureAgain}
       onOpenBatch={host.onOpenBatch}

@@ -18,6 +18,7 @@ import { useApiClient } from "../data/VisionSetDataProvider";
 import { unwrap } from "../data/errors";
 import type { components } from "../generated/api";
 import {
+  checkCompareAnalytics,
   checkDatasetProjection,
   checkGetAsset,
   checkListAnalyticsMetrics,
@@ -32,6 +33,10 @@ export type AnalyticsMetricInfo = components["schemas"]["AnalyticsMetricInfoOut"
 export type AnalyticsMetricPage = components["schemas"]["AnalyticsMetricPage"];
 export type AnalyticsQueryBody = components["schemas"]["AnalyticsQueryBody"];
 export type AnalyticsResult = components["schemas"]["AnalyticsResultOut"];
+export type AnalyticsComparisonBody = components["schemas"]["AnalyticsComparisonBody"];
+export type AnalyticsComparison = components["schemas"]["AnalyticsComparisonOut"];
+export type AnalyticsDelta = components["schemas"]["AnalyticsDeltaOut"];
+export type AnalyticsIncompatibility = components["schemas"]["AnalyticsIncompatibilityOut"];
 export type AnalyticsBucket = components["schemas"]["AnalyticsBucketOut"];
 export type OccurrenceRef = components["schemas"]["OccurrenceRefOut"];
 export type OccurrenceRefPage = components["schemas"]["OccurrenceRefPage"];
@@ -53,6 +58,8 @@ export const analyticsKeys = {
   metrics: (datasetId: string) => ["datasets", datasetId, "analytics", "metrics"] as const,
   all: (scope: AnalyticsScope) => [scope.kind === "dataset" ? "datasets" : "releases", scope.id, "analytics"] as const,
   query: (scope: AnalyticsScope, body: AnalyticsQueryBody) => [...analyticsKeys.all(scope), "query", body] as const,
+  /** Under the dataset both sides belong to, so a change to its trunk reaches a comparison too. */
+  compare: (datasetId: string, body: AnalyticsComparisonBody) => ["datasets", datasetId, "analytics", "compare", body] as const,
   occurrences: (token: string, limit: number, offset: number) => ["analytics", "selections", token, limit, offset] as const,
   members: (token: string) => ["analytics", "selections", token, "members"] as const,
   projection: (datasetId: string, kind: ProjectionKind) => ["datasets", datasetId, "analytics", "projection", kind] as const,
@@ -106,6 +113,25 @@ export function useAnalyticsQuery(scope: AnalyticsScope | undefined, body: Analy
         await client.POST("/releases/{release_id}/analytics/query", { params: { path: { release_id: scope.id } }, body: page }),
         checkQueryReleaseAnalytics,
       );
+    },
+  });
+}
+
+/**
+ * One metric over two sides, whole on each. The last answer stays while a metric
+ * or a filter moves, but never past a change of side: its columns would be
+ * headed by a side they were not measured on.
+ */
+export function useAnalyticsComparison(datasetId: string | undefined, body: AnalyticsComparisonBody | undefined): UseQueryResult<AnalyticsComparison, Error> {
+  const client = useApiClient();
+  const sides = (one: AnalyticsComparisonBody | undefined): string => JSON.stringify([one?.baseline, one?.proposed]);
+  return useQuery({
+    queryKey: datasetId === undefined || body === undefined ? ["analytics", "none"] : analyticsKeys.compare(datasetId, body),
+    enabled: datasetId !== undefined && body !== undefined,
+    placeholderData: (last: AnalyticsComparison | undefined, query) => (sides(query?.queryKey[4] as AnalyticsComparisonBody | undefined) === sides(body) ? last : undefined),
+    queryFn: async (): Promise<AnalyticsComparison> => {
+      if (body === undefined) throw new Error("no sides");
+      return unwrap(await client.POST("/analytics/compare", { body }), checkCompareAnalytics);
     },
   });
 }

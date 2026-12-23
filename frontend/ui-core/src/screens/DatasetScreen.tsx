@@ -285,6 +285,7 @@ function Wall({
       projectId={projectId}
       datasetId={datasetId}
       version={version}
+      versions={versions}
       classes={stats?.classes.map((one) => one.label_class) ?? []}
       switcher={switcher}
       onSavedViews={onSavedViews}
