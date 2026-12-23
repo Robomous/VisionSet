@@ -269,20 +269,8 @@ function SelectionTools({
   readonly indexOf: (assetId: string) => number | undefined;
 }): JSX.Element {
   const ids = useId();
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const range = frameRange(start, end);
-  const inRange = typeof range === "string" ? [] : pendingInFrames(set.proposals, statuses, range);
-  const rangeReason = accepting
-    ? "Accepting…"
-    : typeof range === "string"
-      ? range
-      : inRange.length === 0
-        ? `No pending proposal in source frames ${range.start}–${range.end}`
-        : null;
   const anyPending = set.proposals.some((one) => statuses.get(one.id) === "pending");
   const invertReason = accepting ? "Accepting…" : anyPending ? null : NOTHING_TO_INVERT;
-  const seeds = inSeedOrder(set.origin.seeds.map((one) => ({ ...one, key: one.occurrence_id })));
 
   return (
     <div className="flex flex-col gap-1.5" data-testid="propagation-selection">
@@ -332,77 +320,126 @@ function SelectionTools({
           {NOTHING_TO_INVERT}
         </p>
       )}
-      <div className="flex flex-wrap items-end gap-2">
-        <fieldset className="flex min-w-0 flex-wrap items-end gap-1.5" disabled={accepting}>
-          <legend className="sr-only">Select by frames</legend>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${ids}-from`} className="text-xs font-medium text-muted-foreground">
-              Source frames from
-            </Label>
-            <Input
-              id={`${ids}-from`}
-              data-testid="propagation-select-from"
-              inputMode="numeric"
-              className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
-              value={start}
-              onChange={(event) => setStart(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${ids}-to`} className="text-xs font-medium text-muted-foreground">
-              to
-            </Label>
-            <Input
-              id={`${ids}-to`}
-              data-testid="propagation-select-to"
-              inputMode="numeric"
-              className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
-              value={end}
-              onChange={(event) => setEnd(event.target.value)}
-            />
-          </div>
-        </fieldset>
-        <Withheld reason={rangeReason}>
-          <Button
-            variant="outline"
-            size="sm"
-            className={BUTTON}
-            data-testid="propagation-select-frames"
-            onClick={() => {
-              if (rangeReason === null) onSession((now) => selectedToo(now, set.proposals, statuses, inRange));
-            }}
-          >
-            Add these frames
-          </Button>
-        </Withheld>
-      </div>
-      {seeds.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Select by keyframe">
-          <span className="mr-1 text-xs font-medium text-muted-foreground">Add from keyframe</span>
-          {seeds.map((seed) => {
-            const answered = pendingFromKeyframe(set.proposals, statuses, seed.occurrence_id);
-            return (
-              <Withheld key={seed.occurrence_id} reason={accepting ? "Accepting…" : answered.length === 0 ? "No pending proposal from this keyframe" : null}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={BUTTON}
-                  data-testid={`propagation-select-seed-${seed.occurrence_id}`}
-                  onClick={() => {
-                    if (!accepting && answered.length > 0) onSession((now) => selectedToo(now, set.proposals, statuses, answered));
-                  }}
-                >
-                  <SequenceMarkIcon mark="keyframe" className="size-3" />
-                  {frameName(seed.position, indexOf(seed.asset_id))} ({answered.length})
-                </Button>
-              </Withheld>
-            );
-          })}
-        </div>
-      )}
+      <FrameRangeSelection set={set} statuses={statuses} onSession={onSession} accepting={accepting} />
+      <KeyframeSelection set={set} statuses={statuses} onSession={onSession} accepting={accepting} indexOf={indexOf} />
       <p className="text-xs text-muted-foreground">
         Frames and keyframes add to the selection, one proposal per picture; a picture already chosen keeps its choice.
       </p>
+    </div>
+  );
+}
+
+/** A first and a last source frame, adding the pending proposals between them. */
+function FrameRangeSelection({
+  set,
+  statuses,
+  onSession,
+  accepting,
+}: {
+  readonly set: PropagationProposalSet;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
+  readonly accepting: boolean;
+}): JSX.Element {
+  const ids = useId();
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const range = frameRange(start, end);
+  const inRange = typeof range === "string" ? [] : pendingInFrames(set.proposals, statuses, range);
+  const rangeReason = accepting
+    ? "Accepting…"
+    : typeof range === "string"
+      ? range
+      : inRange.length === 0
+        ? `No pending proposal in source frames ${range.start}–${range.end}`
+        : null;
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <fieldset className="flex min-w-0 flex-wrap items-end gap-1.5" disabled={accepting}>
+        <legend className="sr-only">Select by frames</legend>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${ids}-from`} className="text-xs font-medium text-muted-foreground">
+            Source frames from
+          </Label>
+          <Input
+            id={`${ids}-from`}
+            data-testid="propagation-select-from"
+            inputMode="numeric"
+            className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
+            value={start}
+            onChange={(event) => setStart(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${ids}-to`} className="text-xs font-medium text-muted-foreground">
+            to
+          </Label>
+          <Input
+            id={`${ids}-to`}
+            data-testid="propagation-select-to"
+            inputMode="numeric"
+            className="h-8 w-16 text-xs tabular-nums pointer-coarse:h-10"
+            value={end}
+            onChange={(event) => setEnd(event.target.value)}
+          />
+        </div>
+      </fieldset>
+      <Withheld reason={rangeReason}>
+        <Button
+          variant="outline"
+          size="sm"
+          className={BUTTON}
+          data-testid="propagation-select-frames"
+          onClick={() => {
+            if (rangeReason === null) onSession((now) => selectedToo(now, set.proposals, statuses, inRange));
+          }}
+        >
+          Add these frames
+        </Button>
+      </Withheld>
+    </div>
+  );
+}
+
+/** One button per keyframe of the run, adding the pending proposals it answered. */
+function KeyframeSelection({
+  set,
+  statuses,
+  onSession,
+  accepting,
+  indexOf,
+}: {
+  readonly set: PropagationProposalSet;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
+  readonly accepting: boolean;
+  readonly indexOf: (assetId: string) => number | undefined;
+}): JSX.Element | null {
+  const seeds = inSeedOrder(set.origin.seeds.map((one) => ({ ...one, key: one.occurrence_id })));
+  if (seeds.length <= 1) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Select by keyframe">
+      <span className="mr-1 text-xs font-medium text-muted-foreground">Add from keyframe</span>
+      {seeds.map((seed) => {
+        const answered = pendingFromKeyframe(set.proposals, statuses, seed.occurrence_id);
+        return (
+          <Withheld key={seed.occurrence_id} reason={accepting ? "Accepting…" : answered.length === 0 ? "No pending proposal from this keyframe" : null}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={BUTTON}
+              data-testid={`propagation-select-seed-${seed.occurrence_id}`}
+              onClick={() => {
+                if (!accepting && answered.length > 0) onSession((now) => selectedToo(now, set.proposals, statuses, answered));
+              }}
+            >
+              <SequenceMarkIcon mark="keyframe" className="size-3" />
+              {frameName(seed.position, indexOf(seed.asset_id))} ({answered.length})
+            </Button>
+          </Withheld>
+        );
+      })}
     </div>
   );
 }
