@@ -183,8 +183,10 @@ def pre_label_job(
     a frame anyone edited, confirmed or skipped in this job is never touched,
     nor is one in the dataset or confirmed in another batch, open or completed
     (`assets_protected` counts them), and a frame the model now finds nothing on
-    returns to `unannotated`. An
-    equivalent request arriving while a run is in flight joins that run; one
+    returns to `unannotated`. On any run, `assets_protected` also counts the
+    frames with no labels that were left alone because another batch confirmed
+    them and is still open, or is completed with the frame not yet in the
+    dataset. An equivalent request arriving while a run is in flight joins that run; one
     asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
 
     **The batch's pinned schema is the prompt, narrowed to what this run
