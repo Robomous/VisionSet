@@ -21,11 +21,12 @@ function assets(count: number): string {
   return `${formatCount(count)} ${count === 1 ? "asset" : "assets"}`;
 }
 
-/** A column's height in words: in assets it is already the count of them. */
+const COUNTS_ASSETS: readonly string[] = ["assets", "images"];
+
+/** A column's height in words; the caption names its unit, which can be a whole sentence. */
 function counted(unit: string | null, { value, assets: held }: AnalyticsBucket): string {
-  if (unit === "assets" && value === held) return assets(held);
-  const measured = unit === null ? valueText(value) : `${valueText(value)} ${value === 1 ? unit.replace(/s$/, "") : unit}`;
-  return `${measured}, ${assets(held)}`;
+  if (unit !== null && COUNTS_ASSETS.includes(unit) && value === held) return assets(held);
+  return `value ${valueText(value)}, ${assets(held)}`;
 }
 
 export function ScoreHistogram({ result, state, dispatch, holding, bins: { bins, low, high } }: BucketChartProps & { readonly bins: Bins }): JSX.Element {

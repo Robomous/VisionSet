@@ -326,6 +326,7 @@ describe("a histogram without a mouse", () => {
     answer = () =>
       result({
         metric: "confidence_distribution",
+        unit: "model labels by reported confidence, not a calibrated probability",
         group_by: null,
         histogram: { edges: [0, 0.5, 1], counts: [1, 7] },
         buckets: [bucket("0", 1, 1), bucket("1", 7, 2)],
@@ -335,12 +336,12 @@ describe("a histogram without a mouse", () => {
     const readout = (): string => at("analytics-histogram-readout").textContent ?? "";
     expect(readout()).toMatch(/2 equal bins/);
     await key(at("analytics-bucket-0"));
-    expect(readout()).toMatch(/^Selected .*: 1 annotation, 1 asset\.$/);
+    expect(readout()).toMatch(/^Selected .*: value 1, 1 asset\.$/);
     await userEvent.keyboard("{ArrowRight}");
-    expect(readout()).toMatch(/: 7 annotations, 2 assets\.$/);
+    expect(readout()).toMatch(/: value 7, 2 assets\.$/);
     expect(readout()).not.toMatch(/^Selected/);
     at("analytics-metric").focus();
-    await waitFor(() => expect(readout()).toMatch(/^Selected .*: 1 annotation, 1 asset\.$/));
+    await waitFor(() => expect(readout()).toMatch(/^Selected .*: value 1, 1 asset\.$/));
     expect(at("analytics-histogram-readout").getAttribute("aria-live")).toBeNull();
   });
 });
