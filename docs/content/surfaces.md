@@ -376,7 +376,8 @@ The contract and the evidence behind each tier:
   `tests/examples/test_curation_reports_read_only.py` calls the quality, image-signal,
   suspect-annotation and split reports and the analytics on all four surfaces and checks that
   no database row or stored file changed. `tests/docs/test_executable_examples.py` runs the
-  examples on this page and in [annotations](annotations.md#example-propose-review-and-accept-on-the-sdk).
+  examples on this page, in [curation](curation.md#examples) and in
+  [annotations](annotations.md#example-propose-review-and-accept-on-the-sdk).
 - **Model accuracy** is not claimed by those tests. It is measured by scripts, not surfaces:
   [sequence auto-labeling benchmarks](performance.md#benchmarking-sequence-auto-labeling),
   [human correction effort](performance.md#measuring-human-correction-effort) and

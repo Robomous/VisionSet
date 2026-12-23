@@ -146,6 +146,94 @@ The SDK is `CurationViewService` (`create`, `list`, `show`, `revise`, `run`, `fr
 `set_item_status`, `delete`). The CLI's `--json` and MCP's results are key for key the REST
 bodies.
 
+### Examples
+
+Each block below does the same thing: saves a view of every class count, runs it, shows its
+freshness and pending items, and marks the first one reviewed. The view is named `every-class`,
+and `project_id` and `dataset_id` are the ids of a project whose dataset holds labels.
+`tests/docs/test_executable_examples.py` runs all four against a synthetic workspace.
+
+With the SDK, `workspace` is an open `WorkspaceService`.
+
+<!-- runnable-example: curation-sdk -->
+```python
+from visionset.kernel.domain import (
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
+    CurationItemStatus,
+    CurationViewKind,
+    CurationViewSpec,
+)
+from visionset.kernel.services import CurationViewService
+
+views = CurationViewService(workspace)
+spec = CurationViewSpec(
+    kind=CurationViewKind.ANALYTICS_SELECTION,
+    scope=AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=dataset_id),
+    parameters={"metric": "class_counts"},
+)
+views.create(project_id, "every-class", spec)  # stores the spec, computes nothing
+views.run(project_id, "every-class")
+shown = views.show(project_id, "every-class", status=CurationItemStatus.PENDING)
+print(shown.freshness, [item.key for item in shown.items])
+views.set_item_status(project_id, "every-class", shown.items[0].key, CurationItemStatus.REVIEWED)
+```
+
+Over REST, `client` is an `httpx.Client` on the server that sends
+`Authorization: Bearer <token>`.
+
+<!-- runnable-example: curation-rest -->
+```python
+views = f"/projects/{project_id}/curation-views"
+spec = {
+    "kind": "analytics_selection",
+    "scope": {"kind": "dataset", "id": str(dataset_id)},
+    "parameters": {"metric": "class_counts"},
+}
+client.post(views, json={"name": "every-class", "spec": spec}).raise_for_status()
+client.post(f"{views}/every-class/run").raise_for_status()
+shown = client.get(f"{views}/every-class", params={"status": "pending"}).json()
+print(shown["freshness"], [item["key"] for item in shown["items"]])
+marked = client.post(
+    f"{views}/every-class/item-status",
+    json={"key": shown["items"][0]["key"], "status": "reviewed"},
+)
+marked.raise_for_status()
+```
+
+From a terminal, with `VISIONSET_WORKSPACE` naming the workspace, `$PROJECT` the project's name
+or id, and a file `spec.json` holding `{"parameters": {"metric": "class_counts"}}`. `$ITEM_KEY`
+is one of the keys listed in `pending.json`.
+
+<!-- runnable-example: curation-cli -->
+```bash
+visionset curation view create every-class --project "$PROJECT" \
+  --kind analytics_selection --spec spec.json
+visionset curation view run every-class --project "$PROJECT"
+visionset curation view show every-class --project "$PROJECT" --status pending --json > pending.json
+visionset curation view status every-class "$ITEM_KEY" reviewed --project "$PROJECT"
+```
+
+From an MCP client, `session` is a connected client session of the `mcp` Python SDK.
+
+<!-- runnable-example: curation-mcp -->
+```python
+view = {"project": str(project_id), "name": "every-class"}
+spec = {"parameters": {"metric": "class_counts"}}
+await session.call_tool(
+    "create_curation_view", {**view, "kind": "analytics_selection", "spec": spec}
+)
+await session.call_tool("run_curation_view", view)
+pending = {**view, "status": "pending"}
+shown = (await session.call_tool("get_curation_view", pending)).structured_content
+print(shown["freshness"], [item["key"] for item in shown["items"]])
+marked = await session.call_tool(
+    "set_curation_item_status",
+    {**view, "key": shown["items"][0]["key"], "status": "reviewed"},
+)
+assert "error" not in marked.structured_content  # a refusal is {"error": {...}}, never isError
+```
+
 ### In the browser
 
 The Dataset section's [Analytics view](analytics.md#the-browser-view) saves and opens views.
