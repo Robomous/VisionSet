@@ -231,6 +231,10 @@ describe("saving a view", () => {
     await openAnalytics();
     await press("analytics-bucket-1");
     await press("save-view");
+    expect(document.activeElement).toBe(screen.getByTestId("save-view-name"));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("save-view")));
+    await press("save-view");
     expect(screen.getByTestId("save-view-summary").textContent).toMatch(/Working copy.*Label counts.*only lane/);
     await userEvent.type(screen.getByTestId("save-view-name"), "lanes");
     refuse = (method, path) => (method === "POST" && path.endsWith("/curation-views") ? { status: 409, body: { code: "CURATION_VIEW_NAME_TAKEN", message: `project ${PROJECT} already has one` } } : undefined);
@@ -450,7 +454,10 @@ describe("deleting a view", () => {
     await openView("lanes");
     await press("saved-view-delete");
     expect((await screen.findByTestId("delete-view-dialog")).textContent).toMatch(/Nothing it names is deleted/);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("saved-view-delete")));
     expect(views).toHaveLength(2);
+    await press("saved-view-delete");
     await press("delete-view-submit");
     await said(/^Deleted lanes\.$/);
     await waitFor(() => expect(screen.queryByTestId("saved-view-lanes")).toBeNull());

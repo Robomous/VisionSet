@@ -5,6 +5,7 @@ import { useState, type FormEvent, type JSX } from "react";
 import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label } from "@robomous/ui-core";
 
 import { refusalProse } from "../../../data/refusals";
+import { focusQuietly } from "../../../patterns/iconFocus";
 import type { AnalyticsResult, AnalyticsScope } from "../../analyticsQueries";
 import { useCreateCurationView } from "../../curationViewQueries";
 import type { AnalyticsViewState } from "./analyticsState";
@@ -19,6 +20,8 @@ export interface SaveViewDialogProps {
   readonly title: string;
   readonly state: AnalyticsViewState;
   readonly result: AnalyticsResult | undefined;
+  /** The control that opened it. */
+  readonly returnFocus: () => HTMLElement | null;
   readonly onClose: () => void;
   readonly onSaved: (name: string) => void;
 }
@@ -28,7 +31,7 @@ const WHY = {
   partial: "Not every bar of this answer has been read, so another one may have the same key, and a saved view keeps only the key.",
 } as const;
 
-export function SaveViewDialog({ projectId, scope, title, state, result, onClose, onSaved }: SaveViewDialogProps): JSX.Element {
+export function SaveViewDialog({ projectId, scope, title, state, result, returnFocus, onClose, onSaved }: SaveViewDialogProps): JSX.Element {
   const create = useCreateCurationView(projectId);
   const [name, setName] = useState("");
   const [widened, setWidened] = useState(false);
@@ -51,7 +54,15 @@ export function SaveViewDialog({ projectId, scope, title, state, result, onClose
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent data-testid="save-view-dialog">
+      <DialogContent
+        data-testid="save-view-dialog"
+        // Radix gives the focus back to a DialogTrigger only, and this dialog has none.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const back = returnFocus();
+          if (back !== null) focusQuietly(back);
+        }}
+      >
         <DialogTitle>Save this view</DialogTitle>
         <DialogDescription>Saves the question, not its answer. Run or freeze it from Saved views to keep a list of items to review.</DialogDescription>
         <form className="flex flex-col gap-3" onSubmit={submit}>

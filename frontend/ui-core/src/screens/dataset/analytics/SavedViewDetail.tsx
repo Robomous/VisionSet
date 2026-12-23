@@ -4,7 +4,7 @@
  * press, and each keeps the earlier revisions.
  */
 
-import { useState, type JSX, type ReactNode } from "react";
+import { useRef, useState, type JSX, type ReactNode } from "react";
 
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
 
@@ -12,6 +12,7 @@ import { asApiError } from "../../../data/errors";
 import { refusalProse } from "../../../data/refusals";
 import { formatWhen } from "../../../lib/format";
 import { ErrorState, LoadingState } from "../../../patterns/AsyncStates";
+import { focusQuietly } from "../../../patterns/iconFocus";
 import { StateChip } from "../../../patterns/StateChip";
 import { VIEW_ITEMS_PAGE, useComputeCurationView, useCurationView, useDeleteCurationView, type CurationItemStatus, type CurationSpec, type CurationViewDetail } from "../../curationViewQueries";
 import type { AnalyticsViewState } from "./analyticsState";
@@ -112,6 +113,7 @@ function Actions({ projectId, detail, reach, onOpenView, onSaid, onDeleted }: Sa
   const { view, revision } = detail;
   const compute = useComputeCurationView(projectId, view.name);
   const [deleting, setDeleting] = useState(false);
+  const remove = useRef<HTMLButtonElement>(null);
   const opening = openingOf(detail, reach(revision.spec.scope));
 
   function press(how: Compute): void {
@@ -134,7 +136,7 @@ function Actions({ projectId, detail, reach, onOpenView, onSaid, onDeleted }: Sa
           Open in Analytics
         </Button>
         <ComputeButtons detail={detail} pending={compute.isPending ? compute.variables : null} onPress={press} />
-        <Button variant="ghost" size="sm" className="ml-auto text-destructive" data-testid="saved-view-delete" onClick={() => setDeleting(true)}>
+        <Button ref={remove} variant="ghost" size="sm" className="ml-auto text-destructive" data-testid="saved-view-delete" onClick={() => setDeleting(true)}>
           Delete
         </Button>
       </div>
@@ -154,7 +156,7 @@ function Actions({ projectId, detail, reach, onOpenView, onSaid, onDeleted }: Sa
           {asApiError(compute.error).code === "STALE_WRITE" && " Nothing was stored."}
         </FieldError>
       )}
-      {deleting && <DeleteViewDialog projectId={projectId} name={view.name} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
+      {deleting && <DeleteViewDialog projectId={projectId} name={view.name} returnFocus={() => remove.current} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </div>
   );
 }
@@ -178,11 +180,19 @@ function ComputeButtons({ detail: { revision }, pending, onPress }: { readonly d
   );
 }
 
-function DeleteViewDialog({ projectId, name, onClose, onDeleted }: { readonly projectId: string; readonly name: string; readonly onClose: () => void; readonly onDeleted: () => void }): JSX.Element {
+function DeleteViewDialog({ projectId, name, returnFocus, onClose, onDeleted }: { readonly projectId: string; readonly name: string; readonly returnFocus: () => HTMLElement | null; readonly onClose: () => void; readonly onDeleted: () => void }): JSX.Element {
   const remove = useDeleteCurationView(projectId);
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent data-testid="delete-view-dialog">
+      <DialogContent
+        data-testid="delete-view-dialog"
+        // Radix gives the focus back to a DialogTrigger only, and this dialog has none.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const back = returnFocus();
+          if (back !== null) focusQuietly(back);
+        }}
+      >
         <DialogTitle>Delete {name}?</DialogTitle>
         <DialogDescription>
           This deletes the saved view, every revision of it and the review statuses kept on it. Nothing it names is deleted: the assets, their labels, the dataset and its releases stay as they are.

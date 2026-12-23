@@ -1,7 +1,7 @@
 /** The band's two tools for saved views: keep what is measured, and open the list. */
 
 import { Bookmark, BookmarkPlus } from "lucide-react";
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { BandTip, ToolIcon } from "../../../patterns/BandTools";
 import type { AnalyticsResult, AnalyticsScope } from "../../analyticsQueries";
@@ -22,6 +22,7 @@ export interface SavedViewToolsProps {
 
 export function SavedViewTools({ projectId, scope, title, state, result, onSaved, onBrowse }: SavedViewToolsProps): JSX.Element {
   const [saving, setSaving] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const mapped = state.map !== null;
   return (
     <>
@@ -32,6 +33,7 @@ export function SavedViewTools({ projectId, scope, title, state, result, onSaved
       )}
       <BandTip label="Save view">
         <ToolIcon
+          ref={trigger}
           label="Save view"
           icon={BookmarkPlus}
           data-testid="save-view"
@@ -43,7 +45,7 @@ export function SavedViewTools({ projectId, scope, title, state, result, onSaved
       <BandTip label="Saved views">
         <ToolIcon id={SAVED_VIEWS_TRIGGER} label="Saved views" icon={Bookmark} aria-haspopup="dialog" data-testid="saved-views-trigger" onClick={onBrowse} />
       </BandTip>
-      {saving && scope !== undefined && <SaveViewDialog projectId={projectId} scope={scope} title={title} state={state} result={result} onClose={() => setSaving(false)} onSaved={onSaved} />}
+      {saving && scope !== undefined && <SaveViewDialog projectId={projectId} scope={scope} title={title} state={state} result={result} returnFocus={() => trigger.current} onClose={() => setSaving(false)} onSaved={onSaved} />}
     </>
   );
 }
