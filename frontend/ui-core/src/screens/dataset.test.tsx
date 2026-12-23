@@ -1595,7 +1595,7 @@ describe("looking at a member", () => {
     await userEvent.click(await screen.findByTestId(`open-${ids[0]}`));
 
     expect(screen.getByTestId("image-detail-position").textContent).toBe("1 of 3");
-    expect(screen.getByTestId("image-previous")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("image-previous").getAttribute("aria-disabled")).toBe("true");
 
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getByTestId("image-detail-position").textContent).toBe("2 of 3");
@@ -1604,13 +1604,36 @@ describe("looking at a member", () => {
 
     await userEvent.click(screen.getByTestId("image-next"));
     expect(screen.getByTestId("image-detail-position").textContent).toBe("3 of 3");
-    expect(screen.getByTestId("image-next")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("image-next").getAttribute("aria-disabled")).toBe("true");
     // The edge is the edge: the key does nothing past it.
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getByTestId("image-detail-position").textContent).toBe("3 of 3");
 
     await userEvent.keyboard("{ArrowLeft}");
     expect(screen.getByTestId("image-detail-position").textContent).toBe("2 of 3");
+  });
+
+  it("keeps the focus on the detail's previous and next at either end in focus mode", async () => {
+    const ids = ["55555555-5555-4555-8555-555555555550", "55555555-5555-4555-8555-555555555551"];
+    on("GET", /\/assets$/, {
+      status: 200,
+      body: { items: ids.map((id, at) => ({ ...ASSET_ROW, id, frame_index: at })), total: 2 },
+    });
+    previewable();
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.dblClick(await screen.findByTestId(`open-${ids[0]}`));
+    expect((await screen.findByTestId("image-focus-toggle")).getAttribute("aria-pressed")).toBe("true");
+
+    screen.getByTestId("image-next").focus();
+    await userEvent.keyboard("  ");
+    expect(screen.getByTestId("image-detail-position").textContent).toBe("2 of 2");
+    expect(document.activeElement).toBe(screen.getByTestId("image-next"));
+
+    screen.getByTestId("image-previous").focus();
+    await userEvent.keyboard("  ");
+    expect(screen.getByTestId("image-detail-position").textContent).toBe("1 of 2");
+    expect(document.activeElement).toBe(screen.getByTestId("image-previous"));
   });
 
   it("turns the page when the arrows run off its edge, and counts across the whole version", async () => {
