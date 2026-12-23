@@ -116,11 +116,23 @@ const runGraph = async (graph, provider, config, inputsFor) => {
   return record;
 };
 
+// Headless Chrome answers null to the first request on the machine measured, and an adapter after it.
+const findAdapter = async (powerPreference) => {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const adapter = await navigator.gpu?.requestAdapter({ powerPreference });
+    if (adapter) return adapter;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return null;
+};
+
 window.runHarness = async (config) => {
   ort.env.wasm.wasmPaths = "/ort/";
   const hardwareConcurrency = navigator.hardwareConcurrency;
   ort.env.wasm.numThreads = config.threads ?? Math.min(4, Math.ceil(hardwareConcurrency / 2));
-  const adapter = await navigator.gpu?.requestAdapter();
+  const { powerPreference } = config;
+  ort.env.webgpu.powerPreference = powerPreference;
+  const adapter = await findAdapter(powerPreference);
   const environment = {
     seed: config.seed,
     wasmThreads: ort.env.wasm.numThreads,
@@ -168,7 +180,24 @@ window.runHarness = async (config) => {
     for (const r of perProvider) delete r.finalData;
     results.push(...perProvider);
   }
+  if (config.providers.includes("webgpu")) {
+    const used = await Promise.resolve(ort.env.webgpu.device).catch(() => null);
+    environment.webgpuUsed = used?.adapterInfo
+      ? { vendor: used.adapterInfo.vendor, architecture: used.adapterInfo.architecture, shaderF16: used.features.has("shader-f16") }
+      : null;
+  }
   return { environment, results };
 };
 
 window.harnessReady = true;
+
+// A browser opened without an automation protocol fetches its configuration and posts the report.
+if (new URLSearchParams(location.search).has("auto")) {
+  let report;
+  try {
+    report = await window.runHarness(await (await fetch("/config.json")).json());
+  } catch (error) {
+    report = { fatal: String(error?.message ?? error) };
+  }
+  await post("/report", JSON.stringify(report));
+}

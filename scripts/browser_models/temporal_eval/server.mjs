@@ -23,7 +23,7 @@ const within = (root, relative) => {
   return target.startsWith(root + path.sep) ? target : null;
 };
 
-export const startServer = ({ mounts, dumpDir, manifest, pages = PAGES }) =>
+export const startServer = ({ mounts, dumpDir, manifest, pages = PAGES, config, onReport }) =>
   new Promise((resolve) => {
     const roots = {
       ort: path.resolve(mounts.ort),
@@ -48,10 +48,20 @@ export const startServer = ({ mounts, dumpDir, manifest, pages = PAGES }) =>
           await writeFile(target, Buffer.concat(chunks));
           return send(204);
         }
+        if (req.method === "POST" && url.pathname === "/report" && onReport) {
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          onReport(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+          return send(204);
+        }
         if (req.method !== "GET") return send(405, "method not allowed");
         if (url.pathname === "/manifest.json") {
           res.setHeader("Content-Type", TYPES[".json"]);
           return send(200, JSON.stringify(manifest));
+        }
+        if (url.pathname === "/config.json" && config) {
+          res.setHeader("Content-Type", TYPES[".json"]);
+          return send(200, JSON.stringify(config));
         }
         let file = null;
         if (Object.hasOwn(pages, url.pathname)) file = pages[url.pathname];

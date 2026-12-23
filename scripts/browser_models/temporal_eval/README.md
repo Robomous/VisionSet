@@ -14,8 +14,9 @@ For every `<name>.onnx` in a directory:
    against the ONNX Runtime operator tables when they are given.
 2. Serves the graph and the scratch `onnxruntime-web` build from a local server that sends
    `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
-3. Opens the page in a headed Chrome (`--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU
-   --use-angle=vulkan --ignore-gpu-blocklist`), which loads `ort.webgpu.bundle.min.mjs` and points
+3. Opens the page in Chrome (`--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU
+   --use-angle=vulkan --ignore-gpu-blocklist --ozone-platform=x11`), or in the installed Firefox with
+   `--browser firefox`. The page loads `ort.webgpu.bundle.min.mjs` and points
    `env.wasm.wasmPaths` at the `asyncify` artifacts.
 4. For each provider, in a fresh session with `graphOptimizationLevel: "all"`: times session
    creation, runs once as warm-up, runs `--runs` more times and reports the median, counts
@@ -35,7 +36,9 @@ The harness never skips a graph silently. It exits non-zero when:
   given (exit 3, before any browser starts);
 - a session fails to create or to run on any provider, or a symbolic dimension has no `--dim`
   value; the report carries the error text and the process exits 1;
-- an argument, the scratch install or a directory is missing (exit 2).
+- an argument, the scratch install or a directory is missing, or the arguments contradict each other
+  (exit 2);
+- Firefox exits, or does not report within `--timeout` seconds (exit 1).
 
 Operators outside the WebGPU table are reported under `outsideWebgpuTable`, not refused: ONNX
 Runtime may place them on the CPU. The harness does not record where each node ran.
@@ -64,14 +67,28 @@ node scripts/browser_models/temporal_eval/run.mjs \
 ```
 
 `--scratch` is the directory whose `node_modules` holds `playwright` and `onnxruntime-web`;
-neither is a dependency of this repository. Run it from a desktop session: headless Chromium
-exposes no WebGPU adapter on the machine the evaluation was run on.
+neither is a dependency of this repository.
+
+### Other browsers and GPUs
+
+```bash
+# The installed Firefox, with a throwaway profile that turns WebGPU on; Playwright is not used
+node scripts/browser_models/temporal_eval/run.mjs --browser firefox ...
+
+# Chrome on one GPU of several, by its PCI device id (`lspci -nn`)
+node scripts/browser_models/temporal_eval/run.mjs --headless --gpu-device-id 0x2786 ...
+```
+
+`--gpu-device-id` sets the Vulkan loader's `VK_LOADER_DEVICE_ID_FILTER`. It is refused with Firefox,
+which kept its own choice of GPU on the machine measured. There, Chrome needed `--headless` with it:
+with a window it crashed on the second GPU. Always check `webgpuUsed` in the report. Firefox leaves the
+names in it empty, so confirm its GPU from outside, for example with `nvidia-smi`.
 
 ## Output
 
 One JSON document on stdout (and `--out`): `environment` (seed, WebAssembly thread count,
 `hardwareConcurrency`, `crossOriginIsolated`, onnxruntime-web version, user agent, WebGPU adapter
-features), `results` (one entry per graph and provider) and `coverage` (opsets, histogram and the
+features, and `webgpuUsed`, the adapter ONNX Runtime ran on), `results` (one entry per graph and provider) and `coverage` (opsets, histogram and the
 operators outside each table).
 
 The WebAssembly thread count is `min(4, ceil(hardwareConcurrency / 2))` unless `--threads` is
