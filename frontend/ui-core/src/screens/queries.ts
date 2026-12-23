@@ -2161,6 +2161,8 @@ export function useDatasetAssets(
         }),
         checkListDatasetAssets,
       ),
+    // Another page of the same version: its total still holds while the next one loads.
+    placeholderData: (last: DatasetAssetPage | undefined, query) => (query?.queryKey[1] === datasetId && query?.queryKey[4] === (releaseId ?? "all") ? last : undefined),
   });
 }
 

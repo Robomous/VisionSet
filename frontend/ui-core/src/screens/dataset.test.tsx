@@ -1454,14 +1454,46 @@ describe("curating the trunk", () => {
     // `total` is the whole trunk, not the page — `docs/content/api.md`: paging bounds
     // the response, not the read.
     expect(screen.getByTestId("trunk-paging").textContent).toContain("of 60");
-    expect(screen.getByTestId("trunk-previous")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("trunk-previous").getAttribute("aria-disabled")).toBe("true");
 
     await userEvent.click(screen.getByTestId("trunk-next"));
 
     await waitFor(() =>
       expect(sent.some((r) => new URL(r.url).searchParams.get("offset") === "48")).toBe(true),
     );
-    expect(screen.getByTestId("trunk-previous")).toHaveProperty("disabled", false);
+    expect(screen.getByTestId("trunk-previous").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("keeps the focus on the page buttons while a page loads and at either end", async () => {
+    handlers.push((request) => {
+      const url = new URL(request.url);
+      if (request.method !== "GET" || !url.pathname.endsWith("/assets")) return undefined;
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      return { status: 200, body: { items: [{ ...ASSET_ROW, frame_index: offset }], total: 120 } };
+    });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    const next = await screen.findByTestId("trunk-next");
+    const previous = screen.getByTestId("trunk-previous");
+    const showing = (range: string): Promise<void> => waitFor(() => expect(screen.getByTestId("trunk-paging").textContent).toContain(range));
+
+    next.focus();
+    await userEvent.keyboard("{Enter}");
+    await showing("49–96 of 120");
+    await screen.findByRole("option", { name: /frame 48/ });
+    expect(document.activeElement).toBe(next);
+    await userEvent.keyboard("{Enter}");
+    await showing("97–120 of 120");
+    await userEvent.keyboard("{Enter}");
+    await showing("97–120 of 120");
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(next);
+
+    previous.focus();
+    await userEvent.keyboard("{Enter}{Enter}{Enter}");
+    await showing("1–48 of 120");
+    expect(previous.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(previous);
   });
 });
 
@@ -1635,6 +1667,19 @@ describe("looking at a member", () => {
     // It slides out to the right, then leaves.
     await waitFor(() => expect(screen.queryByTestId("image-detail")).toBeNull());
     expect(screen.getByTestId(`open-${ASSET}`).getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("leaves Enter to the detail's own buttons", async () => {
+    previewable();
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByTestId(`open-${ASSET}`));
+
+    (await screen.findByTestId("preview-remove")).focus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(await screen.findByTestId("remove-asset-dialog")).not.toBeNull();
+    expect(screen.getByTestId("image-focus-toggle").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("selects and focuses a tile on a double press, and the toggle is the way back", async () => {
