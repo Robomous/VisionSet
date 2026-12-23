@@ -83,7 +83,7 @@ export interface TransientLayerProps {
   readonly suggestions?: readonly PaintedSuggestion[];
   /** An automatic proposal review's visible candidates. */
   readonly proposals?: readonly PaintedProposal[];
-  /** Shapes the host previews without a review session: their own solid, light look, never pressed. */
+  /** Shapes the host previews without a review session: a suggestion's dashes over a lighter fill, never pressed. */
   readonly previews?: readonly PaintedProposal[];
   /**
    * Every click of the suggest session so far, drawn whatever the answer is
@@ -315,7 +315,7 @@ function ProposalCandidate({
 }: {
   readonly proposal: PaintedProposal;
   readonly zoom: number;
-  /** A host's preview: never a candidate's dashes, which mean "not chosen". */
+  /** A host's preview: dashed like every shape not stored yet, ticked or not. */
   readonly preview?: boolean;
 }): JSX.Element {
   const { outline, focused } = proposal;
@@ -372,7 +372,7 @@ function candidateLook(proposal: PaintedProposal, zoom: number): CandidateLook {
 
 const PREVIEW_FILL_OPACITY = 0.1;
 
-/** A preview: a solid thin edge in its class colour over a light fill, haloed while its row is pointed at. */
+/** A preview: a suggestion's dashed edge in its class colour over a light fill, haloed while its row is pointed at. */
 function previewLook(proposal: PaintedProposal, zoom: number): CandidateLook {
   const width = screenPx(STROKE_PX - 0.5, zoom);
   return {
@@ -381,7 +381,7 @@ function previewLook(proposal: PaintedProposal, zoom: number): CandidateLook {
       stroke: proposal.color,
       strokeOpacity: 1,
       strokeWidth: width,
-      strokeDasharray: undefined,
+      strokeDasharray: dashAt(SUGGESTION_DASH_PX, zoom),
       strokeLinejoin: "round",
       strokeLinecap: "round",
     },

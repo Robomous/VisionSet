@@ -318,6 +318,18 @@ test("an undo's notice belongs to the frame it was said on", async ({ page }) =>
   await expect(page.getByTestId("accept-history-notice")).toHaveCount(0);
 });
 
+test("following a suggestion to its frame keeps its row focused and in view, and draws it dashed", async ({ page }) => {
+  await launched(page, world(propagation(false)));
+  const link = page.getByTestId("propagation-proposal-prop-a").locator("[data-row-link]");
+  await link.click();
+  await expect(page.getByTestId("annotation-page")).toHaveAttribute("data-asset", "asset-2");
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+  const drawn = page.getByTestId("proposal-preview");
+  await expect(drawn).toHaveAttribute("data-proposal-id", "prop-a");
+  await expect(drawn.locator("polygon").last()).toHaveAttribute("stroke-dasharray", /.+/);
+});
+
 test("the invalidated group and the jobs list do not overflow the popover at tablet width", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
   await launched(page, world(propagation(true)));

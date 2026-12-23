@@ -44,14 +44,14 @@ describe("previews over the canvas", () => {
     expect(drawn.querySelector("polygon")?.getAttribute("points")).not.toBe("");
   });
 
-  it("draws a preview solid and lightly filled, never in an unchosen candidate's dashes", () => {
+  it("draws a preview dashed and lightly filled, so it is never taken for a stored label", () => {
     mount([
       { id: "p1", labelClass: "car", geometry: { type: "bbox", x: 100, y: 100, width: 50, height: 40 }, confidence: 0.9, focused: false },
       { id: "p2", labelClass: "car", geometry: { type: "bbox", x: 300, y: 100, width: 50, height: 40 }, confidence: 0.9, focused: true },
     ]);
     const [plain, focused] = screen.getAllByTestId("proposal-preview").map((one) => [...one.querySelectorAll("polygon")]);
     expect(plain).toHaveLength(1);
-    expect(plain![0]!.getAttribute("stroke-dasharray")).toBeNull();
+    expect(plain![0]!.getAttribute("stroke-dasharray")).toBe("5 3");
     expect(plain![0]!.getAttribute("fill-opacity")).toBe("0.1");
     expect(plain![0]!.getAttribute("stroke")).toBe("#f97316");
     expect(focused).toHaveLength(2);

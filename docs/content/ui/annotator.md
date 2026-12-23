@@ -739,9 +739,9 @@ keeps it polling. Each answer is cut to the sequence runs and their results, whi
 proposal, are not kept. It is absent when there is none; a list that cannot be read says so.
 
 **A proposal is drawn on its frame while it is weighed.** A ticked pending proposal on the frame on
-screen, and the row pointed at or focused, are drawn over the picture in a look of their own — a
-thin solid outline in the class colour over a light fill, the pointed-at one haloed — never an
-automatic review's dashes, which mean a candidate left unchosen; never stored and never pressed.
+screen, and the row pointed at or focused, are drawn over the picture in the dashed
+outline every shape not stored yet wears, in the class colour over a light fill, the pointed-at one
+haloed, so none is taken for a stored label; never stored and never pressed.
 Only a box or a mask is drawn, and only the frame on screen's. A proposal leaves the picture when it
 is unticked, accepted, rejected or discarded; the row under the
 pointer is drawn over the focused one, which is drawn again once the pointer leaves; both are let go

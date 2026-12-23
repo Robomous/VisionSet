@@ -443,8 +443,8 @@ function proposalOutline(id: string, labelClass: string, geometry: StoredGeometr
 
 /**
  * A shape a host shows for a moment and never stores — a propagated proposal
- * under review, say. Drawn solid and thin over a light fill, apart from a
- * candidate's dashes, and never hit-tested.
+ * under review, say. Drawn dashed over a light fill, so it is never
+ * taken for a stored label, and never hit-tested.
  */
 export interface PreviewShape {
   readonly id: string;
