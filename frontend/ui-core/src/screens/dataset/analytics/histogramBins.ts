@@ -1,4 +1,5 @@
 import type { AnalyticsBucket, AnalyticsResult } from "../../analyticsQueries";
+import { bucketLabel, groupLabel, metricLabel } from "./analyticsWords";
 
 export interface Bins {
   readonly bins: readonly AnalyticsBucket[];
@@ -15,4 +16,15 @@ export function histogramOf(result: AnalyticsResult): Bins | null {
   const low = edges[0];
   const high = edges[edges.length - 1];
   return low === undefined || high === undefined ? null : { bins, low, high };
+}
+
+/** What a histogram's columns measure: "Width", "Model confidence". */
+export function axisLabel(result: AnalyticsResult): string {
+  return result.group_by === null ? metricLabel(result.metric) : groupLabel(result.group_by);
+}
+
+/** A selected bar's name: a histogram's column says what its range is of. */
+export function barName(result: AnalyticsResult, bucket: AnalyticsBucket): string {
+  const label = bucketLabel(result, bucket);
+  return histogramOf(result) === null ? label : `${axisLabel(result)} ${label}`;
 }

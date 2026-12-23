@@ -12,6 +12,7 @@ import type { AnalyticsViewState } from "./analyticsState";
 import { reasonProse } from "./analyticsWords";
 import { savedBucket, specOf } from "./savedViewSpec";
 import { stateWords } from "./savedViewWords";
+import { useOnePress } from "./useOnePress";
 
 export interface SaveViewDialogProps {
   readonly projectId: string;
@@ -33,6 +34,7 @@ const WHY = {
 
 export function SaveViewDialog({ projectId, scope, title, state, result, returnFocus, onClose, onSaved }: SaveViewDialogProps): JSX.Element {
   const create = useCreateCurationView(projectId);
+  const press = useOnePress();
   const [name, setName] = useState("");
   const [widened, setWidened] = useState(false);
   const bucket = savedBucket(state, result);
@@ -41,14 +43,17 @@ export function SaveViewDialog({ projectId, scope, title, state, result, returnF
 
   function submit(event: FormEvent): void {
     event.preventDefault();
-    create.mutate(
-      { name: name.trim(), spec: specOf(scope, state, bucket.kind === "one" ? bucket.key : null) },
-      {
-        onSuccess: ({ view }) => {
-          onSaved(view.name);
-          onClose();
+    press((settled) =>
+      create.mutate(
+        { name: name.trim(), spec: specOf(scope, state, bucket.kind === "one" ? bucket.key : null) },
+        {
+          onSuccess: ({ view }) => {
+            onSaved(view.name);
+            onClose();
+          },
+          onSettled: settled,
         },
-      },
+      ),
     );
   }
 

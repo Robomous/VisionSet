@@ -15,6 +15,7 @@ import { useProjectAsset } from "../../analyticsQueries";
 import { VIEW_ITEMS_PAGE, useSetCurationItemStatus, type CurationItem, type CurationItemStatus, type CurationViewDetail } from "../../curationViewQueries";
 import { trunkAssetLabel } from "../../datasetAsset";
 import { ITEM_STATUSES, ITEM_STATUS_LABELS, groupWords } from "./savedViewWords";
+import { useOnePress } from "./useOnePress";
 
 export interface SavedViewItemsProps {
   readonly projectId: string;
@@ -113,18 +114,20 @@ function ItemRow({
 }): JSX.Element {
   const asset = useProjectAsset(projectId, item.asset_id);
   const mark = useSetCurationItemStatus(projectId, view);
+  const once = useOnePress();
   const [failed, setFailed] = useState<Error | null>(null);
   const label = asset.data === undefined ? `asset ${item.asset_id.slice(0, 8)}` : trunkAssetLabel(asset.data);
   const about = [item.group === null ? null : groupWords(item.group), item.score === null ? null : `score ${item.score.toLocaleString(undefined, { maximumFractionDigits: 3 })}`].filter((one) => one !== null);
 
   function set(status: CurationItemStatus): void {
-    if (mark.isPending) return;
-    onMark();
-    setFailed(null);
-    mark.mutate(
-      { key: item.key, status, revision },
-      { onSuccess: () => onSaid(`Marked ${label} ${ITEM_STATUS_LABELS[status].toLowerCase()}.`), onError: setFailed },
-    );
+    once((settled) => {
+      onMark();
+      setFailed(null);
+      mark.mutate(
+        { key: item.key, status, revision },
+        { onSuccess: () => onSaid(`Marked ${label} ${ITEM_STATUS_LABELS[status].toLowerCase()}.`), onError: setFailed, onSettled: settled },
+      );
+    });
   }
 
   return (

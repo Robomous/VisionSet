@@ -19,6 +19,7 @@ import type { AnalyticsViewState } from "./analyticsState";
 import { reasonProse } from "./analyticsWords";
 import { SavedViewItems } from "./SavedViewItems";
 import { computedWords, coverageWords, evidenceWords, freshnessState, freshnessWords, openingOf, specWords, type Reach } from "./savedViewWords";
+import { useOnePress } from "./useOnePress";
 
 export interface SavedViewHost {
   readonly projectId: string;
@@ -112,13 +113,13 @@ function Facts({ detail, reach }: { readonly detail: CurationViewDetail; readonl
 function Actions({ projectId, detail, reach, onOpenView, onSaid, onDeleted }: SavedViewHost & { readonly detail: CurationViewDetail; readonly onDeleted: () => void }): JSX.Element {
   const { view, revision } = detail;
   const compute = useComputeCurationView(projectId, view.name);
+  const once = useOnePress();
   const [deleting, setDeleting] = useState(false);
   const remove = useRef<HTMLButtonElement>(null);
   const opening = openingOf(detail, reach(revision.spec.scope));
 
   function press(how: Compute): void {
-    if (compute.isPending) return;
-    compute.mutate(how, { onSuccess: (state) => onSaid(computedWords(how, state)) });
+    once((settled) => compute.mutate(how, { onSuccess: (state) => onSaid(computedWords(how, state)), onSettled: settled }));
   }
 
   return (
@@ -182,6 +183,7 @@ function ComputeButtons({ detail: { revision }, pending, onPress }: { readonly d
 
 function DeleteViewDialog({ projectId, name, returnFocus, onClose, onDeleted }: { readonly projectId: string; readonly name: string; readonly returnFocus: () => HTMLElement | null; readonly onClose: () => void; readonly onDeleted: () => void }): JSX.Element {
   const remove = useDeleteCurationView(projectId);
+  const once = useOnePress();
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent
@@ -202,7 +204,7 @@ function DeleteViewDialog({ projectId, name, returnFocus, onClose, onDeleted }: 
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="destructive" data-testid="delete-view-submit" disabled={remove.isPending} onClick={() => remove.mutate(name, { onSuccess: onDeleted })}>
+          <Button variant="destructive" data-testid="delete-view-submit" disabled={remove.isPending} onClick={() => once((settled) => remove.mutate(name, { onSuccess: onDeleted, onSettled: settled }))}>
             {remove.isPending ? "Deleting…" : "Delete view"}
           </Button>
         </DialogFooter>

@@ -4,7 +4,7 @@
  * The server stub keeps the views, so what is asserted is what was sent.
  */
 
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -242,7 +242,8 @@ describe("saving a view", () => {
     expect((await screen.findByTestId("save-view-error")).textContent).toBe("This project already has a saved view with that name — choose another.");
     refuse = null;
     sent = [];
-    await press("save-view-submit");
+    fireEvent.click(screen.getByTestId("save-view-submit"));
+    fireEvent.click(screen.getByTestId("save-view-submit"));
     await waitFor(() => expect(screen.getByTestId("analytics-said").textContent).toContain("Saved lanes."));
     expect(posted("/curation-views")).toEqual([
       {
@@ -327,6 +328,7 @@ describe("opening a view", () => {
     expect(screen.getByTestId("analytics-chip-class").textContent).toContain("vehicle");
     expect(posted("/analytics/query").at(-1)).toMatchObject({ group_by: "class", filters: { classes: ["vehicle"] } });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("saved-views-trigger")));
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   it("switches to the release it was saved for, once: coming back starts afresh", async () => {
@@ -344,6 +346,18 @@ describe("opening a view", () => {
     await screen.findByTestId("analytics-bucket-0");
     expect(screen.queryByTestId("analytics-said")).toBeNull();
     expect(screen.getByTestId("gallery-title").textContent).toBe("Everything counted");
+  });
+
+  it("names a reopened histogram bar as the chart did", async () => {
+    answer = () => result({ metric: "image_dimensions", group_by: null, buckets: [bucket("0"), bucket("1")], histogram: { counts: [2, 2], edges: [0, 10, 20] } });
+    views = [stored("wide", { spec: spec({}, { metric: "image_dimensions", bucket: "1" }) })];
+    await openView("wide");
+    await press("saved-view-open");
+    await waitFor(() => expect(screen.getByTestId("analytics-said").textContent).toContain("Opened wide."));
+    const reopened = screen.getByTestId("gallery-title").textContent;
+    await press("analytics-bucket-0");
+    await press("analytics-bucket-1");
+    expect(screen.getByTestId("gallery-title").textContent).toBe(reopened);
   });
 
   it("reads further pages for the saved bar, and says when no page holds it", async () => {
@@ -385,9 +399,12 @@ describe("a view's result", () => {
     expect((await screen.findByTestId("saved-view-compute-error")).textContent).toMatch(/^This view's result is frozen/);
 
     refuse = null;
-    await press("saved-view-run");
+    sent = [];
+    fireEvent.click(screen.getByTestId("saved-view-run"));
+    fireEvent.click(screen.getByTestId("saved-view-run"));
     await said(/^Ran lanes: 2 items, kept as revision 2\.$/);
     expect(await screen.findByTestId("saved-view-items")).toBeTruthy();
+    expect(posted("/run")).toHaveLength(1);
 
     await press("saved-view-freeze");
     await said(/^Froze lanes: 2 items, kept as revision 3\.$/);
@@ -458,8 +475,11 @@ describe("deleting a view", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("saved-view-delete")));
     expect(views).toHaveLength(2);
     await press("saved-view-delete");
-    await press("delete-view-submit");
+    sent = [];
+    fireEvent.click(await screen.findByTestId("delete-view-submit"));
+    fireEvent.click(screen.getByTestId("delete-view-submit"));
     await said(/^Deleted lanes\.$/);
+    expect(sent.filter((one) => one.method === "DELETE")).toHaveLength(1);
     await waitFor(() => expect(screen.queryByTestId("saved-view-lanes")).toBeNull());
     expect(screen.getByTestId("saved-view-signs")).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("saved-views").contains(document.activeElement)).toBe(true));

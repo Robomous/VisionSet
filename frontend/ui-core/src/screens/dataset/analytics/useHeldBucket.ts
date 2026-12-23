@@ -7,8 +7,9 @@ import { useEffect } from "react";
 
 import type { AnalyticsResult, useAnalyticsQuery } from "../../analyticsQueries";
 import type { AnalyticsAction, AnalyticsViewState } from "./analyticsState";
-import { bucketId, bucketLabel } from "./analyticsWords";
+import { bucketId } from "./analyticsWords";
 import { selectionOf } from "./bucketListbox";
+import { barName } from "./histogramBins";
 
 export function useHeldBucket(
   { bucket, saved }: AnalyticsViewState,
@@ -21,7 +22,7 @@ export function useHeldBucket(
   useEffect(() => {
     if (sought === null || measured === undefined || isPlaceholderData) return;
     const found = measured.buckets.find((one) => one.key === sought);
-    if (found !== undefined) dispatch({ type: "sought", bucket: selectionOf(found, bucketLabel(measured, found)) });
+    if (found !== undefined) dispatch({ type: "sought", bucket: selectionOf(found, barName(measured, found)) });
     else if (measured.next_cursor === null) dispatch({ type: "sought", bucket: null });
     else if (idle) void fetchNextPage({ cancelRefetch: false });
   }, [sought, measured, isPlaceholderData, idle, fetchNextPage, dispatch]);
