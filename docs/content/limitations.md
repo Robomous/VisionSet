@@ -61,8 +61,9 @@ Review queues rank only the candidates the caller passes in, take at most 20 ent
 suspect or missing report, have no browser view, and write nothing; their
 precision, coverage and simulated correction effort are
 [measured on a synthetic review pool](quality.md#measured-on-a-synthetic-review-pool) only.
-Similarity search, text search, the near-duplicate report and saved curation views are on the SDK,
-REST, the CLI and MCP and have no browser screen. The near-duplicate report compares at most 1,000
+Similarity search, text search and the near-duplicate report are on the SDK, REST, the CLI and MCP
+and have no browser screen. The browser saves curation views of an Analytics selection only, and
+opens, runs, freezes, reviews and deletes any. The near-duplicate report compares at most 1,000
 stored vectors; see [similarity search](quality.md#similarity-search),
 [near-duplicate limits](quality.md#near-duplicate-limits) and [curation views](curation.md).
 Which sequence and curation capabilities each surface carries, and which are experimental or

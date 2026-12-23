@@ -142,7 +142,28 @@ the same `key` takes the status most recently set on that key in any revision of
 
 The SDK is `CurationViewService` (`create`, `list`, `show`, `revise`, `run`, `freeze`,
 `set_item_status`, `delete`). The CLI's `--json` and MCP's results are key for key the REST
-bodies. There is no browser screen.
+bodies.
+
+### In the browser
+
+The Dataset section's [Analytics view](analytics.md#the-browser-view) saves and opens views.
+Creating a view of another kind, revising one and reading an earlier revision are not in the
+browser.
+
+- **Save view** keeps the measure, grouping, filters and selected bar for the open version, as an
+  `analytics_selection` in `query` mode. A stored `bucket` is a key without its facet, so a bar
+  whose key another bar shares, or may share because the answer is not read whole, is not saved on
+  its own: the person can save everything counted instead. The embedding map is not a measure and
+  cannot be saved.
+- **Saved views** lists every view of the project. One opened there says what it measures, the
+  version it was saved for, whether its evidence is current part by part, its coverage and its
+  items. Reading it computes nothing; *Run* and *Freeze* do.
+- **Open in Analytics** goes to the version the view was saved for and restores the same question.
+  It is withheld, with the reason, for a view Analytics cannot show exactly: another kind, several
+  values of one filter, other `bins`, `mode` or model use, a split filter on a release without a
+  split, or a version that is gone. A saved bar the answer no longer holds is said, and everything
+  counted is shown.
+- **Each item** is marked pending, reviewed or skipped on the revision shown.
 
 Deleting a view removes it, its revisions and their review statuses, and nothing a view names.
 Deleting the project deletes its views.
