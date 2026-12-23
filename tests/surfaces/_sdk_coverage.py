@@ -108,7 +108,13 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "resolve_selection": "list_selection_occurrences",
             "compare": "compare_analytics",
         },
-        lookup="occurrences query_unpaged",
+        lookup="occurrences query_unpaged selected_assets",
+    ),
+    "CorrectionService": _service(
+        {
+            "plan": "get_selection_correction_plan",
+            "create": "create_selection_corrections",
+        }
     ),
     "CurationViewService": _service(
         {

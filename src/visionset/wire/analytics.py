@@ -17,7 +17,7 @@ from typing_extensions import TypedDict
 from visionset.kernel import domain
 from visionset.kernel.domain import ANALYTICS_MAX_LIMIT
 from visionset.wire._moment import moment
-from visionset.wire.shapes import EmbeddingModelIdentity
+from visionset.wire.shapes import Batch, EmbeddingModelIdentity
 
 closed = with_config(ConfigDict(extra="forbid"))
 
@@ -169,6 +169,34 @@ class SelectionWindow(BaseModel):
     offset: int = Field(ge=0)
 
 
+@closed
+class CorrectionLeftOut(TypedDict):
+    reason: str
+    asset_count: int
+
+
+@closed
+class PlannedCorrection(TypedDict):
+    parent_batch_id: str
+    parent_name: str
+    name: str
+    asset_count: int
+
+
+@closed
+class CorrectionPlan(TypedDict):
+    can_create: bool
+    asset_count: int
+    batches: list[PlannedCorrection]
+    left_out: list[CorrectionLeftOut]
+
+
+@closed
+class CreatedCorrections(TypedDict):
+    batches: list[Batch]
+    left_out: list[CorrectionLeftOut]
+
+
 def metric_info(value: domain.AnalyticsMetricInfo) -> AnalyticsMetricInfo:
     """One catalogue entry: unit, groupings, and whether this build computes the metric."""
     return {
@@ -297,3 +325,32 @@ def occurrence_ref(value: domain.OccurrenceRef) -> OccurrenceRef:
 def occurrence_page(value: domain.OccurrencePage) -> OccurrenceRefPage:
     """One page of the occurrences behind a selection; ``total`` counts them all."""
     return {"items": [occurrence_ref(one) for one in value.items], "total": value.total}
+
+
+def left_out(values: Sequence[domain.CorrectionLeftOut]) -> list[CorrectionLeftOut]:
+    return [{"reason": one.reason.value, "asset_count": one.asset_count} for one in values]
+
+
+def correction_plan(value: domain.CorrectionPlan) -> CorrectionPlan:
+    """What sending a selection to correction would create, and what it would leave out."""
+    return {
+        "can_create": value.can_create,
+        "asset_count": value.asset_count,
+        "batches": [
+            {
+                "parent_batch_id": str(one.parent_batch_id),
+                "parent_name": one.parent_name,
+                "name": one.name,
+                "asset_count": one.asset_count,
+            }
+            for one in value.batches
+        ],
+        "left_out": left_out(value.left_out),
+    }
+
+
+def created_corrections(
+    batches: Sequence[Batch], values: Sequence[domain.CorrectionLeftOut]
+) -> CreatedCorrections:
+    """The batches created, each already projected by the surface, and what was left out."""
+    return {"batches": list(batches), "left_out": left_out(values)}

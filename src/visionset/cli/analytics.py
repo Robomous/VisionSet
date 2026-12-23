@@ -8,6 +8,7 @@ answers 422. A metric this build does not compute is an answer, not a failure: e
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import Annotated, get_args
 
@@ -18,6 +19,7 @@ from visionset.cli._errors import refused_input, validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.cli.batches import batch_document
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
@@ -33,12 +35,14 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
+    CorrectionLeftOut,
     GeometryType,
     OccurrencePage,
     SplitFold,
 )
 from visionset.kernel.services import (
     AnalyticsService,
+    CorrectionService,
     ProjectService,
     ReleaseService,
     WorkspaceService,
@@ -420,3 +424,62 @@ def _print_occurrences(page: OccurrencePage, offset: int) -> None:
         note(f"No occurrences at offset {offset}; the selection has {page.total}.")
     elif offset + shown < page.total:
         note(f"Showing {shown} of {page.total}; --offset {offset + shown} for the next page.")
+
+
+@analytics_app.command("correct")
+def analytics_correct(
+    token: Annotated[str, typer.Argument(help="A selection token from `analytics query`.")],
+    name: Annotated[
+        str,
+        typer.Option(
+            "--name",
+            help="What to call the correction. Several get their parent batch's name appended.",
+        ),
+    ],
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print what would be created, and write nothing.")
+    ] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Send a selection to correction: a draft batch per batch its assets came from.
+
+    An asset is left out when it is no longer in the dataset, has no recorded original batch
+    or is already in an open batch; the output counts them by reason. Releases never change.
+    """
+    with opened_workspace(workspace) as service:
+        corrections = CorrectionService(service)
+        if dry_run:
+            plan = corrections.plan(token, name)
+            if json_out:
+                document(wire_analytics.correction_plan(plan))
+                return
+            table(
+                ("PARENT", "ASSETS", "NAME"),
+                [
+                    [str(one.parent_batch_id), str(one.asset_count), one.name]
+                    for one in plan.batches
+                ],
+            )
+            _note_left_out(plan.left_out)
+            if not plan.can_create:
+                note("Nothing to correct: no batch would be created.")
+            return
+        created = corrections.create(token, name)
+        if json_out:
+            document(
+                wire_analytics.created_corrections(
+                    [batch_document(service, batch) for batch in created.batches],
+                    created.left_out,
+                )
+            )
+            return
+    for batch in created.batches:
+        typer.echo(str(batch.id))
+        note(f"Created draft {batch.name!r} with {len(batch.asset_ids)} asset(s).")
+    _note_left_out(created.left_out)
+
+
+def _note_left_out(left_out: Sequence[CorrectionLeftOut]) -> None:
+    for one in left_out:
+        note(f"Left out {one.asset_count} asset(s): {one.reason.value}.")

@@ -1,9 +1,9 @@
 # usage: from visionset.server.routes import analytics
 """Dataset analytics: the metric catalogue, queries over a dataset or a release, and selections.
 
-A query is a ``POST`` because its filters are a document, not because it writes:
-every route here only reads. Handlers are ``def``, not ``async def``, for the reason
-``projects.py`` gives.
+A query is a ``POST`` because its filters are a document, not because it writes. The one
+route here that writes is ``POST /analytics/selections/{token}/corrections``. Handlers are
+``def``, not ``async def``, for the reason ``projects.py`` gives.
 """
 
 from __future__ import annotations
@@ -21,7 +21,14 @@ from visionset.kernel.domain import (
     AnalyticsScopeRef,
     EmbeddingModel,
 )
-from visionset.kernel.services import AnalyticsService, WorkspaceService
+from visionset.kernel.services import (
+    AnalyticsService,
+    BatchService,
+    CorrectionService,
+    DatasetService,
+    JobService,
+    WorkspaceService,
+)
 from visionset.server.analytics_models import (
     AnalyticsComparisonBody,
     AnalyticsComparisonOut,
@@ -29,11 +36,15 @@ from visionset.server.analytics_models import (
     AnalyticsMetricPage,
     AnalyticsQueryBody,
     AnalyticsResultOut,
+    CorrectionLeftOutOut,
+    CorrectionPlanOut,
+    CreatedCorrectionsOut,
     OccurrenceRefPage,
+    SelectionCorrectionBody,
 )
 from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.errors import documented
-from visionset.server.models import OffsetQuery
+from visionset.server.models import BatchOut, OffsetQuery
 
 dataset_router = protected_router(prefix="/datasets/{dataset_id}/analytics", tags=["analytics"])
 release_router = protected_router(prefix="/releases/{release_id}/analytics", tags=["analytics"])
@@ -110,6 +121,50 @@ def list_selection_occurrences(
     """
     page = AnalyticsService(workspace).resolve_selection(token, limit=limit, offset=offset)
     return OccurrenceRefPage.of(page)
+
+
+@router.get("/selections/{token}/correction-plan", responses=documented(404, 409))
+def get_selection_correction_plan(
+    workspace: WorkspaceDep,
+    token: str,
+    name: Annotated[str, Query(description="What to call the corrections.")],
+) -> CorrectionPlanOut:
+    """What sending this selection to correction would create and leave out. Read-only.
+
+    One draft per batch the assets came from. A selection with nothing to correct answers
+    `can_create` false, not an error. Reasons: `docs/content/batches.md`.
+    """
+    return CorrectionPlanOut.of(CorrectionService(workspace).plan(token, name))
+
+
+@router.post("/selections/{token}/corrections", status_code=201, responses=documented(404, 409))
+def create_selection_corrections(
+    workspace: WorkspaceDep, token: str, body: SelectionCorrectionBody
+) -> CreatedCorrectionsOut:
+    """Create a draft correction batch per batch the selected assets came from.
+
+    Judged again when called, and written together or not at all; no release is changed.
+    409 `NOTHING_TO_CORRECT` when every asset is left out, as a repeated call finds. Reasons:
+    `docs/content/batches.md`.
+    """
+    created = CorrectionService(workspace).create(token, body.name)
+    batches, jobs = BatchService(workspace), JobService(workspace)
+    project_id = created.batches[0].project_id
+    promoted = DatasetService(workspace).promoted_asset_ids(project_id)
+    modalities = batches.modalities(project_id)
+    return CreatedCorrectionsOut(
+        batches=[
+            BatchOut.of(
+                batch,
+                jobs.batch_progress(batch.id),
+                promoted=promoted,
+                pre_label_run=None,
+                modalities=modalities.get(batch.id, ()),
+            )
+            for batch in created.batches
+        ],
+        left_out=[CorrectionLeftOutOut.of(one) for one in created.left_out],
+    )
 
 
 def _model(workspace: WorkspaceService, body: AnalyticsQueryBody) -> EmbeddingModel | None:

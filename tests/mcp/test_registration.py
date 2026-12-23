@@ -129,6 +129,8 @@ SHIPPED = {
     "query_analytics",
     "compare_analytics",
     "list_selection_occurrences",
+    "get_selection_correction_plan",
+    "create_selection_corrections",
     "list_curation_views",
     "get_curation_view",
     "create_curation_view",

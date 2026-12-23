@@ -25,6 +25,7 @@ from tests.mcp._flow import call as mcp_call
 from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, _envelope, ok, plain, refused
 from tests.surfaces._world import TAG, World
+from tests.surfaces.families.batches import _normal_batch, _sdk_batch
 
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
@@ -56,6 +57,7 @@ from visionset.kernel.services import (
     AnalyticsService,
     AnnotationService,
     BatchService,
+    CorrectionService,
     DatasetService,
     EmbeddingService,
     IngestService,
@@ -114,6 +116,13 @@ def seeded(world: World) -> None:
         with workspace.unit_of_work() as uow:
             for asset_id in world.assets[:2]:
                 uow.annotations.add(_polygon(asset_id))
+
+
+def seeded_with_an_open_batch(world: World) -> None:
+    """`seeded`, and the first member already in a draft batch."""
+    seeded(world)
+    with WorkspaceService.open(world.root) as workspace:
+        BatchService(workspace).create(world.project_id, "open", world.assets[:1])
 
 
 def composed(world: World) -> None:
@@ -495,6 +504,32 @@ class _Analytics:
             items = [{**one, "asset_id": "<asset>"} for one in items]
         return ok(items=items, total=page["total"])
 
+    def analytics_correction_plan(
+        self: Any, token: str = "all", scope: str = "dataset", name: str = "fix"
+    ) -> Outcome:
+        minted = self._an_token(token, scope, _COUNTS, -1)
+        answer = self._a_correction_plan(minted, name)
+        return ok(**self._scrub(answer["body"])) if "body" in answer else answer
+
+    def analytics_correct(
+        self: Any,
+        token: str = "all",
+        scope: str = "dataset",
+        name: str = "fix",
+        repeat: bool = False,
+    ) -> Outcome:
+        minted = self._an_token(token, scope, _COUNTS, -1)
+        answer = self._a_correct(minted, name)
+        if repeat:
+            assert "body" in answer, answer
+            answer = self._a_correct(minted, name)
+        if "body" not in answer:
+            return answer
+        body = answer["body"]
+        return ok(
+            **self._scrub({**body, "batches": [_normal_batch(one) for one in body["batches"]]})
+        )
+
 
 def _sdk_scope(world: World, scope: str) -> AnalyticsScopeRef:
     if scope == "release":
@@ -585,10 +620,27 @@ class SdkVerbs(_Analytics):
             )
         )
 
+    def _a_correction_plan(self: Any, token: str, name: str) -> Outcome:
+        return self._try(
+            lambda ws: {
+                "body": plain(
+                    wire_analytics.correction_plan(CorrectionService(ws).plan(token, name))
+                )
+            }
+        )
+
+    def _a_correct(self: Any, token: str, name: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            created = CorrectionService(ws).create(token, name)
+            batches = [_sdk_batch(ws, one) for one in created.batches]
+            return {"body": plain(wire_analytics.created_corrections(batches, created.left_out))}
+
+        return self._try(act)
+
 
 class RestVerbs(_Analytics):
-    def _an_rest(self: Any, response: Any) -> Outcome:
-        answer = self._answer(response, 200)
+    def _an_rest(self: Any, response: Any, expected: int = 200) -> Outcome:
+        answer = self._answer(response, expected)
         return answer if "refused" in answer else {"body": answer}
 
     def _a_metrics(self: Any, scope: str) -> Outcome:
@@ -621,6 +673,14 @@ class RestVerbs(_Analytics):
         return self._an_rest(
             self.client.get(f"/analytics/selections/{token}/occurrences", params=params)
         )
+
+    def _a_correction_plan(self: Any, token: str, name: str) -> Outcome:
+        path = f"/analytics/selections/{token}/correction-plan"
+        return self._an_rest(self.client.get(path, params={"name": name}))
+
+    def _a_correct(self: Any, token: str, name: str) -> Outcome:
+        path = f"/analytics/selections/{token}/corrections"
+        return self._an_rest(self.client.post(path, json={"name": name}), 201)
 
 
 def _scope_flags(scope: str) -> list[str]:
@@ -693,6 +753,12 @@ class CliVerbs(_Analytics):
             argv += ["--offset", str(offset)]
         return self._an_cli(*argv)
 
+    def _a_correction_plan(self: Any, token: str, name: str) -> Outcome:
+        return self._an_cli("correct", token, "--name", name, "--dry-run")
+
+    def _a_correct(self: Any, token: str, name: str) -> Outcome:
+        return self._an_cli("correct", token, "--name", name)
+
 
 def _mcp_scope(scope: str) -> dict[str, Any]:
     if scope == "release":
@@ -732,6 +798,12 @@ class McpVerbs(_Analytics):
     def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
         window = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
         return self._an_mcp("list_selection_occurrences", token=token, **window)
+
+    def _a_correction_plan(self: Any, token: str, name: str) -> Outcome:
+        return self._an_mcp("get_selection_correction_plan", token=token, name=name)
+
+    def _a_correct(self: Any, token: str, name: str) -> Outcome:
+        return self._an_mcp("create_selection_corrections", token=token, name=name)
 
 
 _COUNTS: Final = {"metric": "class_counts"}
@@ -905,6 +977,90 @@ COMPARED: tuple[Scenario, ...] = (
     ),
 )
 
+_ONE_IN_AN_OPEN_BATCH: Final = {"left_out": [{"reason": "in_open_batch", "asset_count": 1}]}
+
+CORRECTED: tuple[Scenario, ...] = tuple(
+    Scenario(
+        f"analytics-{name}",
+        "promoted",
+        verb,
+        arguments,
+        ALL,
+        refusal=code,
+        expected=expected,
+        prepare=prepare,
+    )
+    for name, verb, arguments, code, expected, prepare in (
+        (
+            "correction-plan",
+            "analytics_correction_plan",
+            {},
+            None,
+            {
+                **_ONE_IN_AN_OPEN_BATCH,
+                "can_create": True,
+                "asset_count": 3,
+                "batches": [
+                    {
+                        "parent_batch_id": "<batch>",
+                        "parent_name": "first",
+                        "name": "fix",
+                        "asset_count": 2,
+                    }
+                ],
+            },
+            seeded_with_an_open_batch,
+        ),
+        (
+            "correction",
+            "analytics_correct",
+            {},
+            None,
+            {
+                **_ONE_IN_AN_OPEN_BATCH,
+                "batches.0.name": "fix",
+                "batches.0.state": "draft",
+                "batches.0.asset_count": 2,
+                "batches.0.promoted_asset_count": 2,
+                "batches.0.parent_batch_id": "<batch>",
+            },
+            seeded_with_an_open_batch,
+        ),
+        (
+            "correction-of-a-release",
+            "analytics_correct",
+            {"scope": "release"},
+            None,
+            {"batches.0.asset_count": 3, "left_out": []},
+            seeded,
+        ),
+        (
+            "correction-sent-twice",
+            "analytics_correct",
+            {"repeat": True},
+            "NOTHING_TO_CORRECT",
+            {},
+            seeded,
+        ),
+        (
+            "correction-of-a-stale-selection",
+            "analytics_correct",
+            {"token": "stale"},
+            "ANALYTICS_SELECTION_STALE",
+            {},
+            seeded,
+        ),
+        (
+            "correction-plan-with-a-blank-name",
+            "analytics_correction_plan",
+            {"name": " "},
+            "INVALID_NAME",
+            {},
+            seeded,
+        ),
+    )
+)
+
 
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("analytics-catalogue", "promoted", "analytics_metrics", {}, ALL, prepare=seeded),
@@ -1003,4 +1159,5 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     *COMPOSED,
     *COMPARED,
+    *CORRECTED,
 )

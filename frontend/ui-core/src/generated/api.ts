@@ -34,6 +34,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/selections/{token}/correction-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Selection Correction Plan
+         * @description What sending this selection to correction would create and leave out. Read-only.
+         *
+         *     One draft per batch the assets came from. A selection with nothing to correct answers
+         *     `can_create` false, not an error. Reasons: `docs/content/batches.md`.
+         */
+        get: operations["get_selection_correction_plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/selections/{token}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Selection Corrections
+         * @description Create a draft correction batch per batch the selected assets came from.
+         *
+         *     Judged again when called, and written together or not at all; no release is changed.
+         *     409 `NOTHING_TO_CORRECT` when every asset is left out, as a repeated call finds. Reasons:
+         *     `docs/content/batches.md`.
+         */
+        post: operations["create_selection_corrections"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/selections/{token}/occurrences": {
         parameters: {
             query?: never;
@@ -7297,6 +7344,47 @@ export interface components {
             provider_id?: string | null;
         };
         /**
+         * CorrectionLeftOutOut
+         * @description Selected assets that get no correction, counted under the first reason that applies.
+         */
+        CorrectionLeftOutOut: {
+            /** Asset Count */
+            asset_count: number;
+            reason: components["schemas"]["CorrectionLeftOutReason"];
+        };
+        /**
+         * CorrectionLeftOutReason
+         * @description Why a selected asset gets no correction, in the order the reasons are tried.
+         * @enum {string}
+         */
+        CorrectionLeftOutReason: "not_in_dataset" | "no_original_batch" | "in_open_batch";
+        /**
+         * CorrectionPlanOut
+         * @description What sending a selection to correction would create and leave out.
+         *
+         *     `asset_count` is the whole selection; `can_create` says whether creating is accepted now.
+         */
+        CorrectionPlanOut: {
+            /** Asset Count */
+            asset_count: number;
+            /** Batches */
+            batches: components["schemas"]["PlannedCorrectionOut"][];
+            /** Can Create */
+            can_create: boolean;
+            /** Left Out */
+            left_out: components["schemas"]["CorrectionLeftOutOut"][];
+        };
+        /**
+         * CreatedCorrectionsOut
+         * @description The draft batches a selection became, and what was left out of them.
+         */
+        CreatedCorrectionsOut: {
+            /** Batches */
+            batches: components["schemas"]["BatchOut"][];
+            /** Left Out */
+            left_out: components["schemas"]["CorrectionLeftOutOut"][];
+        };
+        /**
          * Cuboid3DBody
          * @description A box: a center, a size and a yaw.
          *
@@ -9924,6 +10012,23 @@ export interface components {
             stages: components["schemas"]["PipelineStageOut"][];
         };
         /**
+         * PlannedCorrectionOut
+         * @description One batch that would be created: its final name, and the batch it would correct.
+         */
+        PlannedCorrectionOut: {
+            /** Asset Count */
+            asset_count: number;
+            /** Name */
+            name: string;
+            /**
+             * Parent Batch Id
+             * Format: uuid
+             */
+            parent_batch_id: string;
+            /** Parent Name */
+            parent_name: string;
+        };
+        /**
          * PointCloudBoundsOut
          * @description The box a scan's points span, in its source's declared frame and unit.
          */
@@ -12417,6 +12522,14 @@ export interface components {
             total: number;
         };
         /**
+         * SelectionCorrectionBody
+         * @description What to call the corrections. Several batches get their parent's name appended.
+         */
+        SelectionCorrectionBody: {
+            /** Name */
+            name: string;
+        };
+        /**
          * SelectionRefOut
          * @description Resolve at `GET /analytics/selections/{token}/occurrences`. Not an authorization.
          */
@@ -13993,6 +14106,165 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalyticsComparisonOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_selection_correction_plan: {
+        parameters: {
+            query: {
+                /** @description What to call the corrections. */
+                name: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionPlanOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_selection_corrections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionCorrectionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedCorrectionsOut"];
                 };
             };
             /** @description Missing or invalid bearer token */
