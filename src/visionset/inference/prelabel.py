@@ -86,6 +86,7 @@ from visionset.kernel.domain import (
     window_digest,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.domain.pre_label_resume import PRE_LABEL_WRITES_KEY
 from visionset.kernel.domain.vocabulary import OpenVocabulary
 from visionset.kernel.errors import (
     AssetNotWritable,
@@ -1565,7 +1566,9 @@ def execute_pre_label(
     )
     if fence is not None:
         workspace.job_queue.record_result(
-            fence.job_id, {PRE_LABEL_FINGERPRINT_KEY: fingerprint.to_json()}, worker=fence.worker
+            fence.job_id,
+            {PRE_LABEL_FINGERPRINT_KEY: fingerprint.to_json(), PRE_LABEL_WRITES_KEY: False},
+            worker=fence.worker,
         )
     targets, protected = _targets(
         workspace,

@@ -42,6 +42,9 @@ PRE_LABEL_RANGE_KEY: Final = "asset_range"
 PRE_LABEL_FINGERPRINT_KEY: Final = "fingerprint"
 """The inputs a run recorded, inside its row's ``result``."""
 
+PRE_LABEL_WRITES_KEY: Final = "labels_committed"
+"""Whether a run committed label changes, recorded in the same transaction as the labels."""
+
 FINGERPRINT_NAMESPACE: Final = UUID("9dbba099-211b-4d77-896b-e1f397f62975")
 """The UUIDv5 namespace a window's asset digest is derived in. Changing it makes every
 recorded fingerprint stale."""
