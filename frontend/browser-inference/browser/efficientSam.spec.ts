@@ -556,10 +556,9 @@ test.describe("EfficientSAM-Ti in a real browser", () => {
       expect(outcome.providers).toEqual(["webgpu"]);
       expect(outcome.confidence).not.toBeNull();
     } else {
-      // Declared but unusable — ORT fails at session creation, surfacing through
-      // `model-load` as `graph-load-failed`, the same code a corrupt graph would raise.
+      // Declared but unusable: a different code from the one a corrupt graph raises.
       expect(outcome.executed).toBe(false);
-      expect(outcome.code).toBe("graph-load-failed");
+      expect(outcome.code).toBe("webgpu-unavailable");
     }
   });
 });
