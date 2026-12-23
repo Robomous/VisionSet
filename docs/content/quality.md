@@ -1755,6 +1755,7 @@ quality.project_embeddings(
 | REST | `GET /datasets/{dataset_id}/projection?kind=&method=&limit=&k=&seed=&min_per_class=` plus the region extraction rule |
 | CLI | `visionset dataset projection -p PROJECT [--kind asset\|region] [--method pca] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]` |
 | MCP | `get_embedding_projection(project, kind?, method?, limit?, k?, seed?, min_per_class?, ...)` |
+| Browser | the *Embedding map* of the Dataset section's [Analytics view](analytics.md#the-embedding-map) |
 
 The SDK, REST, the CLI and MCP return the same report for the same state and parameters; the CLI
 exits 0 whenever the projection was produced. An unknown `method`, a value out of range, or
@@ -1887,8 +1888,8 @@ re-meaning a field, a score or a status does.
 
 ### Limits
 
-- **The browser has no scatter view yet**, tracked in
-  [#1994](https://github.com/Robomous/VisionSet/issues/1994).
+- **The browser draws the defaults only.** Its [embedding map](analytics.md#the-embedding-map) lets a
+  person choose whole images or labels and no other parameter, and has none for a release.
 - **PCA is linear.** It shows the directions of greatest variance; clusters that differ along
   other directions overlap, and on real embeddings the two components often carry a small share of
   the variance (see `explained_variance_ratio`). No nonlinear method is shipped; see above.

@@ -18,6 +18,7 @@ import { useApiClient } from "../data/VisionSetDataProvider";
 import { unwrap } from "../data/errors";
 import type { components } from "../generated/api";
 import {
+  checkDatasetProjection,
   checkGetAsset,
   checkListAnalyticsMetrics,
   checkListSelectionOccurrences,
@@ -35,6 +36,10 @@ export type AnalyticsBucket = components["schemas"]["AnalyticsBucketOut"];
 export type OccurrenceRef = components["schemas"]["OccurrenceRefOut"];
 export type OccurrenceRefPage = components["schemas"]["OccurrenceRefPage"];
 export type ProjectAsset = components["schemas"]["AssetOut"];
+export type EmbeddingProjection = components["schemas"]["EmbeddingProjectionReportOut"];
+export type ProjectionPoint = components["schemas"]["ProjectionPointOut"];
+/** What each projected vector stands for: a whole image, or one confirmed label. */
+export type ProjectionKind = components["schemas"]["EmbeddingSubjectKind"];
 
 /** What a query measures over: the trunk as it stands, or one release's frozen contents. */
 export type AnalyticsScope = { readonly kind: "dataset"; readonly id: string } | { readonly kind: "release"; readonly id: string };
@@ -50,6 +55,7 @@ export const analyticsKeys = {
   query: (scope: AnalyticsScope, body: AnalyticsQueryBody) => [...analyticsKeys.all(scope), "query", body] as const,
   occurrences: (token: string, limit: number, offset: number) => ["analytics", "selections", token, limit, offset] as const,
   members: (token: string) => ["analytics", "selections", token, "members"] as const,
+  projection: (datasetId: string, kind: ProjectionKind) => ["datasets", datasetId, "analytics", "projection", kind] as const,
   asset: (projectId: string, assetId: string) => ["projects", projectId, "asset", assetId] as const,
 };
 
@@ -164,6 +170,20 @@ export function useProjectAsset(projectId: string, assetId: string): UseQueryRes
       unwrap(
         await client.GET("/projects/{project_id}/assets/{asset_id}", { params: { path: { project_id: projectId, asset_id: assetId } } }),
         checkGetAsset,
+      ),
+  });
+}
+
+/** The trunk's stored vectors on a plane, read only while a kind is asked for. A change to the trunk reaches it by its key. */
+export function useEmbeddingProjection(datasetId: string | undefined, kind: ProjectionKind | null): UseQueryResult<EmbeddingProjection, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: analyticsKeys.projection(datasetId ?? "none", kind ?? "asset"),
+    enabled: datasetId !== undefined && kind !== null,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/datasets/{dataset_id}/projection", { params: { path: { dataset_id: datasetId ?? "" }, query: { kind: kind ?? "asset" } } }),
+        checkDatasetProjection,
       ),
   });
 }

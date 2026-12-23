@@ -8,7 +8,8 @@
  * occurrences its selection token resolves to; with no bar selected it shows
  * everything the answer counted. An occurrence picked in the gallery marks the
  * bars whose tokens resolve to its asset. Both are the server's answers: the
- * client never decides which bucket an asset belongs to.
+ * client never decides which bucket an asset belongs to. The embedding map is the
+ * same selection over points, whose assets and occurrences its report names.
  *
  * ## Read-only, but for one curation
  *
@@ -19,12 +20,11 @@
  * offered.
  */
 
-import { ChartColumn, CircleDot, RotateCcw, Shapes, Split, Tag, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
+import { ChartColumn, CircleDot, RotateCcw, Shapes, Split, Tag, X } from "lucide-react";
+import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@robomous/ui-core";
 
-import { asApiError } from "../../../data/errors";
 import { GEOMETRY_LABELS } from "../../../data/geometryCategory";
 import { refusalProse } from "../../../data/refusals";
 import { formatCount, formatWhen } from "../../../lib/format";
@@ -32,29 +32,23 @@ import { EmptyState, ErrorState, LoadingState } from "../../../patterns/AsyncSta
 import { BandFilter, BandTools, type FilterDimension } from "../../../patterns/BandTools";
 import { StateChip } from "../../../patterns/StateChip";
 import { WarnTip } from "../../../patterns/WarnTip";
-import { AssetThumbnail } from "../../AssetThumbnail";
-import { trunkAssetLabel } from "../../datasetAsset";
 import {
   useAnalyticsMetrics,
   useAnalyticsQuery,
-  useProjectAsset,
-  useSelectionOccurrences,
+  useEmbeddingProjection,
   type AnalyticsMetricInfo,
   type AnalyticsResult,
   type AnalyticsScope,
-  type OccurrenceRef,
 } from "../../analyticsQueries";
 import type { GeometryType } from "../../queries";
-import { RemoveAssetDialog } from "../dialogs";
 import type { DatasetVersion } from "../versions";
 import {
   appliedFilters,
-  occurrenceKey,
   queryBody,
-  sameOccurrence,
   useAnalyticsViewState,
   type AnalyticsAction,
   type AnalyticsViewState,
+  type EmbeddingMapState,
   type SplitFold,
 } from "./analyticsState";
 import {
@@ -82,8 +76,13 @@ import { CheckMore } from "./CheckMore";
 import { pickedWords, usePickedBuckets, type PickedBuckets } from "./pickedBuckets";
 import { SpatialGrid } from "./SpatialGrid";
 import { awaitsWholeGrid, chartNoun, spatialGridOf, type ChartNoun } from "./spatialCells";
+import { drawingOf } from "./mapPoints";
+import { EmbeddingMap, MapKindControl } from "./EmbeddingMap";
+import { MAP_LABEL, mapSelectionWords } from "./mapWords";
+import { Gallery } from "./Gallery";
+import { MapGallery } from "./MapGallery";
 
-const GALLERY_PAGE = 48;
+const EMBEDDING_MAP = "view:embedding-map";
 const SPLIT_CHOICES: readonly { readonly value: SplitFold; readonly label: string }[] = [
   { value: "train", label: "Train" },
   { value: "val", label: "Validation" },
@@ -104,17 +103,20 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
   const [state, dispatch] = useAnalyticsViewState();
   const [said, setSaid] = useState<string | null>(null);
   const release = version.release;
-  const scope: AnalyticsScope | undefined = release !== null ? { kind: "release", id: release.id } : datasetId === undefined ? undefined : { kind: "dataset", id: datasetId };
+  const scope = scopeOf(version, datasetId);
   const split = release?.split ?? null;
   const folds = split === null ? null : SPLIT_CHOICES.map((one) => one.value).filter((fold) => split[fold] > 0);
   const catalogue = useAnalyticsMetrics(datasetId);
   const body = queryBody(state);
-  const query = useAnalyticsQuery(scope, body);
+  const map = state.map;
+  // While the map is open no metric is asked for, and the last one's answer is not on screen.
+  const query = useAnalyticsQuery(map === null ? scope : undefined, body);
   useWholeGrid(query);
-  const result = query.data;
+  const result = map === null ? query.data : undefined;
+  const projection = useDrawnMap(release === null ? datasetId : undefined, map, dispatch);
   const measured = result !== undefined && result.status === "available" ? result : undefined;
 
-  useEffect(() => setSaid(null), [state.metric, state.groupBy, state.filters, state.bucket?.id]);
+  useEffect(() => setSaid(null), [state.metric, state.groupBy, state.filters, state.bucket?.id, map?.kind]);
 
   // A re-read answer mints new tokens; the selected bar keeps its place by its key.
   useEffect(() => {
@@ -127,7 +129,89 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
   const searchable = measured === undefined || query.isPlaceholderData || awaitsWholeGrid(measured) ? undefined : measured;
   const found = usePickedBuckets(searchable, state.picked, state.bucket?.id, JSON.stringify([scope, body]));
 
-  const filterDimensions: FilterDimension[] = [
+  const filterDimensions = filterDimensionsOf(state, dispatch, classes, split !== null);
+  const host = {
+    projectId,
+    datasetId,
+    working: release === null,
+    state,
+    dispatch,
+    onRemoved: (label: string) => {
+      setSaid(`Removed ${label} from the dataset.`);
+      dispatch({ type: "pick", occurrence: null });
+    },
+  };
+
+  return (
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={`Analytics of ${version.title}`} data-testid="analytics-view">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
+        <ChartColumn aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+        <h2 className="shrink-0 text-sm font-semibold tracking-tight whitespace-nowrap">Analytics</h2>
+        <span className="min-w-0 truncate text-xs text-muted-foreground">
+          {version.title} · {release === null ? "the dataset as it stands" : "frozen, never changes"}
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <BandTools label="Analytics tools">
+            <BandFilter dimensions={filterDimensions} data-testid="analytics-filter" />
+          </BandTools>
+          {switcher}
+        </div>
+      </header>
+
+      <FilterBar
+        state={state}
+        dispatch={dispatch}
+        words={map === null ? selectionWords(state, measured, found) : mapSelectionWords(state, map, projection.data)}
+        said={said}
+        filterNames={filterDimensions}
+      />
+
+      <div className="grid min-h-0 flex-1 gap-px overflow-y-auto bg-border/70 xl:grid-cols-2 xl:overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background p-4 md:p-6" data-testid="analytics-chart-pane">
+          <MetricControls state={state} dispatch={dispatch} catalogue={catalogue.data?.items} result={result} mapped={release === null} />
+          {map === null ? (
+            <ResultBody folds={folds} query={query} state={state} dispatch={dispatch} found={found} onRetry={() => void query.refetch()} />
+          ) : (
+            <EmbeddingMap
+              key={map.kind}
+              projectId={projectId}
+              offered={release === null}
+              query={projection}
+              state={state}
+              map={map}
+              onSelect={(points) => {
+                setSaid(null);
+                dispatch({ type: "points", points });
+              }}
+            />
+          )}
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-col bg-background" data-testid="analytics-gallery-pane">
+          {map === null ? (
+            <Gallery
+              {...host}
+              result={measured}
+              onMeasureAgain={() => {
+                dispatch({ type: "bucket", bucket: null });
+                void query.refetch();
+              }}
+            />
+          ) : (
+            <MapGallery {...host} report={projection.data} map={map} />
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function scopeOf({ release }: DatasetVersion, datasetId: string | undefined): AnalyticsScope | undefined {
+  if (release !== null) return { kind: "release", id: release.id };
+  return datasetId === undefined ? undefined : { kind: "dataset", id: datasetId };
+}
+
+function filterDimensionsOf(state: AnalyticsViewState, dispatch: (action: AnalyticsAction) => void, classes: readonly string[], folded: boolean): readonly FilterDimension[] {
+  return [
     {
       key: "class",
       label: "Class",
@@ -146,7 +230,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
       value: state.filters.geometry,
       onChange: (next) => dispatch({ type: "filter", filters: { geometry: next as GeometryType | null } }),
     },
-    ...(release?.split == null
+    ...(!folded
       ? []
       : [
           {
@@ -160,58 +244,14 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
           },
         ]),
   ];
+}
 
-  return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={`Analytics of ${version.title}`} data-testid="analytics-view">
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
-        <ChartColumn aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-        <h2 className="shrink-0 text-sm font-semibold tracking-tight whitespace-nowrap">Analytics</h2>
-        <span className="min-w-0 truncate text-xs text-muted-foreground">
-          {version.title} · {release === null ? "the dataset as it stands" : "frozen, never changes"}
-        </span>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <BandTools label="Analytics tools">
-            <BandFilter dimensions={filterDimensions} data-testid="analytics-filter" />
-          </BandTools>
-          {switcher}
-        </div>
-      </header>
-
-      <FilterBar state={state} dispatch={dispatch} result={measured} found={found} said={said} filterNames={filterDimensions} />
-
-      <div className="grid min-h-0 flex-1 gap-px overflow-y-auto bg-border/70 xl:grid-cols-2 xl:overflow-hidden">
-        <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background p-4 md:p-6" data-testid="analytics-chart-pane">
-          <MetricControls state={state} dispatch={dispatch} catalogue={catalogue.data?.items} result={result} />
-          <ResultBody
-            folds={folds}
-            query={query}
-            state={state}
-            dispatch={dispatch}
-            found={found}
-            onRetry={() => void query.refetch()}
-          />
-        </div>
-        <div className="flex min-h-0 min-w-0 flex-col bg-background" data-testid="analytics-gallery-pane">
-          <Gallery
-            projectId={projectId}
-            datasetId={datasetId}
-            working={release === null}
-            result={measured}
-            state={state}
-            dispatch={dispatch}
-            onMeasureAgain={() => {
-              dispatch({ type: "bucket", bucket: null });
-              void query.refetch();
-            }}
-            onRemoved={(label) => {
-              setSaid(`Removed ${label} from the dataset.`);
-              dispatch({ type: "pick", occurrence: null });
-            }}
-          />
-        </div>
-      </div>
-    </section>
-  );
+/** The map's report, with a drawing other than the one the person had told to the selection before it is on screen. */
+function useDrawnMap(datasetId: string | undefined, map: EmbeddingMapState | null, dispatch: (action: AnalyticsAction) => void): ReturnType<typeof useEmbeddingProjection> {
+  const projection = useEmbeddingProjection(datasetId, map?.kind ?? null);
+  const drawing = projection.data === undefined ? undefined : drawingOf(projection.data);
+  if (map !== null && drawing !== undefined && drawing !== map.drawn) dispatch({ type: "drawn", drawing });
+  return projection;
 }
 
 /* The shared filter bar ------------------------------------------------------------- */
@@ -219,20 +259,19 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
 function FilterBar({
   state,
   dispatch,
-  result,
-  found,
+  words,
   said,
   filterNames,
 }: {
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
-  readonly result: AnalyticsResult | undefined;
-  readonly found: PickedBuckets;
+  readonly words: string;
   readonly said: string | null;
   readonly filterNames: readonly FilterDimension[];
 }): JSX.Element {
   const applied = filterNames.filter((one) => one.value !== null);
-  const anything = appliedFilters(state.filters) > 0 || state.bucket !== null || state.picked !== null;
+  const selected = state.bucket !== null || (state.map !== null && state.map.points.length > 0);
+  const anything = appliedFilters(state.filters) > 0 || selected || state.picked !== null;
   return (
     <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/70 bg-muted/40 px-4 py-1.5 text-sm md:px-6" data-testid="analytics-filter-bar">
       {applied.length > 0 && (
@@ -252,7 +291,7 @@ function FilterBar({
         </ul>
       )}
       <p role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums" data-testid="analytics-selection-status">
-        {selectionWords(state, result, found)}
+        {words}
         {said !== null && (
           <span className="text-foreground" data-testid="analytics-said">
             {" · "}
@@ -260,8 +299,13 @@ function FilterBar({
           </span>
         )}
       </p>
-      {state.bucket !== null && (
-        <Button variant="ghost" size="sm" data-testid="analytics-clear-selection" onClick={() => dispatch({ type: "bucket", bucket: null })}>
+      {selected && (
+        <Button
+          variant="ghost"
+          size="sm"
+          data-testid="analytics-clear-selection"
+          onClick={() => dispatch(state.map === null ? { type: "bucket", bucket: null } : { type: "points", points: [] })}
+        >
           <X data-icon="inline-start" aria-hidden="true" className="size-3.5" />
           Clear selection
         </Button>
@@ -294,15 +338,18 @@ function MetricControls({
   dispatch,
   catalogue,
   result,
+  mapped,
 }: {
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
   readonly catalogue: readonly AnalyticsMetricInfo[] | undefined;
   readonly result: AnalyticsResult | undefined;
+  /** Whether this version can be drawn as an embedding map. */
+  readonly mapped: boolean;
 }): JSX.Element {
+  const { map } = state;
   const entries = catalogue ?? [];
-  const ordered = [...entries.filter((one) => one.available), ...entries.filter((one) => !one.available)];
-  const info = entries.find((one) => one.name === state.metric);
+  const info = map === null ? entries.find((one) => one.name === state.metric) : undefined;
   const groupings = info?.group_by ?? [];
   const grouping = state.groupBy ?? result?.group_by ?? groupings[0] ?? null;
   return (
@@ -311,22 +358,23 @@ function MetricControls({
         <label htmlFor="analytics-metric" className="text-xs font-medium text-muted-foreground">
           Measure
         </label>
-        <Select value={state.metric} onValueChange={(next) => dispatch({ type: "metric", metric: next as AnalyticsViewState["metric"] })}>
+        <Select
+          value={map === null ? state.metric : EMBEDDING_MAP}
+          onValueChange={(next) => dispatch(next === EMBEDDING_MAP ? { type: "map", kind: "asset" } : { type: "metric", metric: next as AnalyticsViewState["metric"] })}
+        >
           <SelectTrigger id="analytics-metric" data-testid="analytics-metric" size="sm" className="w-56">
-            <SelectValue>{metricLabel(state.metric)}</SelectValue>
+            <SelectValue>{map === null ? metricLabel(state.metric) : MAP_LABEL}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {ordered.map((one) => (
-              <SelectItem key={one.name} value={one.name} disabled={!one.available} data-testid={`analytics-metric-${one.name}`}>
-                <span className="flex flex-col">
-                  <span>{metricLabel(one.name)}</span>
-                  {!one.available && one.reason !== null && <span className="text-xs text-muted-foreground">{reasonProse(one.reason)}</span>}
-                </span>
-              </SelectItem>
-            ))}
+            <MetricItems entries={entries.filter((one) => one.available)} />
+            <SelectItem value={EMBEDDING_MAP} data-testid="analytics-metric-embedding-map">
+              {MAP_LABEL}
+            </SelectItem>
+            <MetricItems entries={entries.filter((one) => !one.available)} />
           </SelectContent>
         </Select>
       </div>
+      {map !== null && mapped && <MapKindControl kind={map.kind} onKind={(kind) => dispatch({ type: "map", kind })} />}
       {groupings.length > 1 && grouping !== null && (
         <div className="flex flex-col gap-1.5">
           <label htmlFor="analytics-group" className="text-xs font-medium text-muted-foreground">
@@ -348,6 +396,21 @@ function MetricControls({
       )}
       {result !== undefined && <StateChip state={statusState(result)} testId="analytics-status" className="mb-0.5" />}
     </div>
+  );
+}
+
+function MetricItems({ entries }: { readonly entries: readonly AnalyticsMetricInfo[] }): JSX.Element {
+  return (
+    <>
+      {entries.map((one) => (
+        <SelectItem key={one.name} value={one.name} disabled={!one.available} data-testid={`analytics-metric-${one.name}`}>
+          <span className="flex flex-col">
+            <span>{metricLabel(one.name)}</span>
+            {!one.available && one.reason !== null && <span className="text-xs text-muted-foreground">{reasonProse(one.reason)}</span>}
+          </span>
+        </SelectItem>
+      ))}
+    </>
   );
 }
 
@@ -618,254 +681,5 @@ function Facts({ result }: { readonly result: AnalyticsResult }): JSX.Element {
         <span className="font-mono">{result.scope.evidence_revision.slice(0, 12)}</span> · {formatWhen(result.scope.computed_at)}
       </dd>
     </dl>
-  );
-}
-
-/* The gallery --------------------------------------------------------------------- */
-
-function Gallery({
-  projectId,
-  datasetId,
-  working,
-  result,
-  state,
-  dispatch,
-  onMeasureAgain,
-  onRemoved,
-}: {
-  readonly projectId: string;
-  readonly datasetId: string | undefined;
-  readonly working: boolean;
-  readonly result: AnalyticsResult | undefined;
-  readonly state: AnalyticsViewState;
-  readonly dispatch: (action: AnalyticsAction) => void;
-  readonly onMeasureAgain: () => void;
-  readonly onRemoved: (label: string) => void;
-}): JSX.Element {
-  const token = state.bucket?.token ?? result?.selection?.token ?? null;
-  const [paging, setPaging] = useState({ token, offset: 0 });
-  const offset = paging.token === token ? paging.offset : 0;
-  const page = useSelectionOccurrences(token, GALLERY_PAGE, offset);
-  const title = state.bucket?.label ?? "Everything counted";
-
-  return (
-    <>
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
-        <h3 className="min-w-0 truncate text-sm font-semibold tracking-tight" data-testid="gallery-title">
-          {title}
-        </h3>
-        <GalleryCount shown={token !== null && page.data !== undefined && !page.isError} total={page.data?.total ?? 0} />
-        <GalleryPager offset={offset} total={page.data?.total ?? 0} onPage={(next) => setPaging({ token, offset: next })} />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-        <GalleryBody projectId={projectId} token={token} page={page} title={title} state={state} dispatch={dispatch} onMeasureAgain={onMeasureAgain} />
-      </div>
-      {state.picked !== null && (
-        <Picked projectId={projectId} datasetId={datasetId} working={working} occurrence={state.picked} onClear={() => dispatch({ type: "pick", occurrence: null })} onRemoved={onRemoved} />
-      )}
-    </>
-  );
-}
-
-function GalleryCount({ shown, total }: { readonly shown: boolean; readonly total: number }): JSX.Element | null {
-  if (!shown) return null;
-  return (
-    <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="gallery-count">
-      {formatCount(total)} {total === 1 ? "occurrence" : "occurrences"}
-    </span>
-  );
-}
-
-function GalleryPager({ offset, total, onPage }: { readonly offset: number; readonly total: number; readonly onPage: (offset: number) => void }): JSX.Element | null {
-  if (total <= GALLERY_PAGE) return null;
-  return (
-    <div className="ml-auto flex shrink-0 items-center gap-2">
-      <span className="text-xs text-muted-foreground tabular-nums">
-        {offset + 1}&ndash;{Math.min(offset + GALLERY_PAGE, total)} of {formatCount(total)}
-      </span>
-      <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - GALLERY_PAGE))}>
-        Previous
-      </Button>
-      <Button variant="outline" size="sm" disabled={offset + GALLERY_PAGE >= total} onClick={() => onPage(offset + GALLERY_PAGE)}>
-        Next
-      </Button>
-    </div>
-  );
-}
-
-function GalleryBody({
-  projectId,
-  token,
-  page,
-  title,
-  state,
-  dispatch,
-  onMeasureAgain,
-}: {
-  readonly projectId: string;
-  readonly token: string | null;
-  readonly page: ReturnType<typeof useSelectionOccurrences>;
-  readonly title: string;
-  readonly state: AnalyticsViewState;
-  readonly dispatch: (action: AnalyticsAction) => void;
-  readonly onMeasureAgain: () => void;
-}): JSX.Element {
-  if (token === null) {
-    return <EmptyState size="inline" art="dataset" data-testid="gallery-none" title="Nothing to show yet." description="Once this measures something, what it counted appears here." />;
-  }
-  if (page.isError && asApiError(page.error).code === "ANALYTICS_SELECTION_STALE") {
-    return (
-      <div className="flex flex-col items-start gap-2 text-sm" data-testid="gallery-stale">
-        <p className="text-pretty">{refusalProse(page.error)}</p>
-        <Button variant="outline" size="sm" onClick={onMeasureAgain} data-testid="gallery-measure-again">
-          Measure again
-        </Button>
-      </div>
-    );
-  }
-  if (page.isError) return <ErrorState message={refusalProse(page.error)} onRetry={() => void page.refetch()} />;
-  if (page.data === undefined) return <LoadingState rows={4} label="Loading assets" />;
-  if (page.data.items.length === 0) {
-    return <EmptyState size="inline" art="dataset" data-testid="gallery-empty" title="No assets here." description="Nothing this selection names is in this version." />;
-  }
-  return <GalleryGrid projectId={projectId} items={page.data.items} title={title} busy={page.isPlaceholderData} state={state} dispatch={dispatch} />;
-}
-
-/** The one tile that takes Tab: the picked one while it is shown here, else the first. */
-function tabStopAt(items: readonly OccurrenceRef[], picked: OccurrenceRef | null): number {
-  const at = picked === null ? -1 : items.findIndex((one) => sameOccurrence(one, picked));
-  return at >= 0 ? at : 0;
-}
-
-function GalleryGrid({
-  projectId,
-  items,
-  title,
-  busy,
-  state,
-  dispatch,
-}: {
-  readonly projectId: string;
-  readonly items: readonly OccurrenceRef[];
-  readonly title: string;
-  readonly busy: boolean;
-  readonly state: AnalyticsViewState;
-  readonly dispatch: (action: AnalyticsAction) => void;
-}): JSX.Element {
-  const grid = useRef<HTMLDivElement>(null);
-  const tabStop = tabStopAt(items, state.picked);
-
-  function columns(): number {
-    const template = grid.current === null ? "" : getComputedStyle(grid.current).gridTemplateColumns;
-    return Math.max(1, template.split(" ").filter(Boolean).length);
-  }
-
-  function onKey(event: KeyboardEvent<HTMLDivElement>, at: number): void {
-    const moves: Record<string, number> = { ArrowLeft: at - 1, ArrowRight: at + 1, ArrowUp: at - columns(), ArrowDown: at + columns() };
-    const to = moves[event.key];
-    if (to !== undefined) {
-      const next = Math.max(0, Math.min(items.length - 1, to));
-      grid.current?.querySelectorAll<HTMLElement>('[role="option"]')[next]?.focus();
-    } else if (event.key === "Enter" || event.key === " ") {
-      const occurrence = items[at];
-      if (occurrence !== undefined) dispatch({ type: "pick", occurrence });
-    } else if (event.key === "Escape" && state.picked !== null) dispatch({ type: "pick", occurrence: null });
-    else return;
-    event.preventDefault();
-  }
-
-  return (
-    <div ref={grid} role="listbox" aria-label={`Assets in ${title}`} aria-busy={busy} data-testid="analytics-gallery" className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2">
-      {items.map((occurrence, index) => (
-        <GalleryTile
-          key={occurrenceKey(occurrence)}
-          projectId={projectId}
-          occurrence={occurrence}
-          picked={sameOccurrence(occurrence, state.picked)}
-          tabbable={index === tabStop}
-          onPick={() => dispatch({ type: "pick", occurrence })}
-          onKeyDown={(event) => onKey(event, index)}
-        />
-      ))}
-    </div>
-  );
-}
-
-function GalleryTile({
-  projectId,
-  occurrence,
-  picked,
-  tabbable,
-  onPick,
-  onKeyDown,
-}: {
-  readonly projectId: string;
-  readonly occurrence: OccurrenceRef;
-  readonly picked: boolean;
-  readonly tabbable: boolean;
-  readonly onPick: () => void;
-  readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
-}): JSX.Element {
-  const asset = useProjectAsset(projectId, occurrence.asset_id);
-  const label = asset.data === undefined ? "Asset" : trunkAssetLabel(asset.data);
-  return (
-    <div
-      role="option"
-      aria-selected={picked}
-      aria-label={label}
-      tabIndex={tabbable ? 0 : -1}
-      data-testid={`gallery-${occurrenceKey(occurrence)}`}
-      onClick={onPick}
-      onKeyDown={onKeyDown}
-      className={cn(
-        "vs-image-outline relative block aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-md bg-stage outline-none transition-transform duration-100 ease-out focus-visible:ring-2 focus-visible:ring-ring/60 active:scale-[0.98] motion-reduce:transition-none",
-        picked && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
-      )}
-    >
-      {asset.data !== undefined && <AssetThumbnail projectId={projectId} assetId={occurrence.asset_id} thumbnailHash={asset.data.thumbnail_hash} alt="" className="size-full object-cover" />}
-      <span className="dark pointer-events-none absolute inset-x-0 bottom-0 flex h-2/5 items-end bg-linear-to-t from-background/80 via-background/35 to-transparent px-2 pb-1.5 text-[11px] leading-none text-foreground tabular-nums [text-shadow:0_1px_2px_var(--background)]">
-        <span className="truncate font-mono text-foreground/80">{label}</span>
-      </span>
-    </div>
-  );
-}
-
-function Picked({
-  projectId,
-  datasetId,
-  working,
-  occurrence,
-  onClear,
-  onRemoved,
-}: {
-  readonly projectId: string;
-  readonly datasetId: string | undefined;
-  readonly working: boolean;
-  readonly occurrence: OccurrenceRef;
-  readonly onClear: () => void;
-  readonly onRemoved: (label: string) => void;
-}): JSX.Element {
-  const asset = useProjectAsset(projectId, occurrence.asset_id);
-  const [removing, setRemoving] = useState(false);
-  const label = asset.data === undefined ? "Asset" : trunkAssetLabel(asset.data);
-  return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-t border-border/70 bg-muted/40 px-4 text-sm md:px-6" data-testid="analytics-picked">
-      <span className="min-w-0 flex-1 truncate">
-        <span className="text-muted-foreground">Picked </span>
-        <span className="font-mono">{label}</span>
-      </span>
-      {working && datasetId !== undefined && asset.data !== undefined && (
-        <Button variant="ghost" size="sm" data-testid="analytics-remove" onClick={() => setRemoving(true)}>
-          <Trash2 data-icon="inline-start" aria-hidden="true" className="size-3.5" />
-          Remove from dataset
-        </Button>
-      )}
-      <Button variant="ghost" size="icon-sm" aria-label="Clear the picked asset" data-testid="analytics-unpick" onClick={onClear}>
-        <X aria-hidden="true" className="size-3.5" />
-      </Button>
-      {removing && datasetId !== undefined && asset.data !== undefined && (
-        <RemoveAssetDialog datasetId={datasetId} asset={asset.data} onClose={() => setRemoving(false)} onRemoved={() => onRemoved(label)} />
-      )}
-    </div>
   );
 }

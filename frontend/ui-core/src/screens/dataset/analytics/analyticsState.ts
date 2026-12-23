@@ -11,13 +11,15 @@
  * A selection is the server's: a bucket is held by its selection token, and an
  * occurrence by `(asset_id, occurrence_id)`. Anything that changes what was
  * measured — the metric, the grouping, a filter — drops both, because the
- * tokens minted for the old answer name other occurrences.
+ * tokens minted for the old answer name other occurrences. The embedding map's
+ * points are the exception in kind, not in rule: they name their own assets, and
+ * a map drawn again drops them.
  */
 
 import { useReducer } from "react";
 
 import type { GeometryType } from "../../queries";
-import type { AnalyticsGroupBy, AnalyticsMetric, AnalyticsQueryBody, OccurrenceRef } from "../../analyticsQueries";
+import type { AnalyticsGroupBy, AnalyticsMetric, AnalyticsQueryBody, OccurrenceRef, ProjectionKind } from "../../analyticsQueries";
 
 export type SplitFold = "train" | "val" | "test";
 
@@ -35,8 +37,20 @@ export interface SelectedBucket {
   readonly assets: number;
 }
 
+/** The embedding map, open in place of a metric: it is no metric of the server's. */
+export interface EmbeddingMapState {
+  readonly kind: ProjectionKind;
+  /** The drawing on screen, by `drawingOf`; null until the first one arrives. */
+  readonly drawn: string | null;
+  /** The drawing changed under the person, who has not selected on the new one yet. */
+  readonly redrawn: boolean;
+  /** The selected points, by `pointId`. */
+  readonly points: readonly string[];
+}
+
 export interface AnalyticsViewState {
   readonly metric: AnalyticsMetric;
+  readonly map: EmbeddingMapState | null;
   readonly groupBy: AnalyticsGroupBy | null;
   readonly filters: AnalyticsFilters;
   readonly bucket: SelectedBucket | null;
@@ -45,6 +59,9 @@ export interface AnalyticsViewState {
 
 export type AnalyticsAction =
   | { readonly type: "metric"; readonly metric: AnalyticsMetric }
+  | { readonly type: "map"; readonly kind: ProjectionKind }
+  | { readonly type: "drawn"; readonly drawing: string }
+  | { readonly type: "points"; readonly points: readonly string[] }
   | { readonly type: "groupBy"; readonly groupBy: AnalyticsGroupBy | null }
   | { readonly type: "filter"; readonly filters: Partial<AnalyticsFilters> }
   | { readonly type: "clearFilters" }
@@ -58,6 +75,7 @@ export const NO_FILTERS: AnalyticsFilters = { labelClass: null, geometry: null, 
 
 export const INITIAL_ANALYTICS: AnalyticsViewState = {
   metric: "class_counts",
+  map: null,
   groupBy: null,
   filters: NO_FILTERS,
   bucket: null,
@@ -79,16 +97,30 @@ export function appliedFilters(filters: AnalyticsFilters): number {
 
 const UNSELECTED = { bucket: null, picked: null } as const;
 
+/** A filter measures a metric again, which ends its selection; on the map it only dims. */
+function unmeasured(state: AnalyticsViewState): Partial<typeof UNSELECTED> {
+  return state.map === null ? UNSELECTED : {};
+}
+
 export function analyticsReducer(state: AnalyticsViewState, action: AnalyticsAction): AnalyticsViewState {
   switch (action.type) {
     case "metric":
-      return action.metric === state.metric ? state : { ...state, metric: action.metric, groupBy: null, ...UNSELECTED };
+      return action.metric === state.metric && state.map === null ? state : { ...state, metric: action.metric, map: null, groupBy: null, ...UNSELECTED };
+    case "map":
+      return action.kind === state.map?.kind ? state : { ...state, map: { kind: action.kind, drawn: null, redrawn: false, points: [] }, ...UNSELECTED };
+    case "drawn":
+      if (state.map === null || state.map.drawn === action.drawing) return state;
+      return state.map.drawn === null
+        ? { ...state, map: { ...state.map, drawn: action.drawing } }
+        : { ...state, map: { ...state.map, drawn: action.drawing, redrawn: true, points: [] }, ...UNSELECTED };
+    case "points":
+      return state.map === null ? state : { ...state, map: { ...state.map, points: action.points, redrawn: state.map.redrawn && action.points.length === 0 }, picked: null };
     case "groupBy":
       return action.groupBy === state.groupBy ? state : { ...state, groupBy: action.groupBy, ...UNSELECTED };
     case "filter":
-      return { ...state, filters: { ...state.filters, ...action.filters }, ...UNSELECTED };
+      return { ...state, filters: { ...state.filters, ...action.filters }, ...unmeasured(state) };
     case "clearFilters":
-      return { ...state, filters: NO_FILTERS, ...UNSELECTED };
+      return { ...state, filters: NO_FILTERS, ...unmeasured(state) };
     case "bucket":
       // A second press on the selected bucket clears it.
       return { ...state, bucket: action.bucket !== null && action.bucket.id === state.bucket?.id ? null : action.bucket, picked: null };
@@ -97,7 +129,7 @@ export function analyticsReducer(state: AnalyticsViewState, action: AnalyticsAct
     case "pick":
       return { ...state, picked: sameOccurrence(action.occurrence, state.picked) ? null : action.occurrence };
     case "reset":
-      return { ...INITIAL_ANALYTICS, metric: state.metric, groupBy: state.groupBy };
+      return { ...INITIAL_ANALYTICS, metric: state.metric, groupBy: state.groupBy, map: state.map === null ? null : { ...state.map, points: [] } };
   }
 }
 
@@ -118,6 +150,9 @@ const KNOBS: Partial<Record<AnalyticsMetric, Partial<AnalyticsQueryBody>>> = {
   diversity: { embedding_model: "curated" },
   embedding_score_distribution: { embedding_model: "curated" },
 };
+
+/** Tiles the gallery shows at a time. */
+export const GALLERY_PAGE = 48;
 
 /** Buckets per page: the most the API gives, because every page reads the whole scope. */
 export const BUCKET_LIMIT = 200;
