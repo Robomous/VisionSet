@@ -496,6 +496,28 @@ The shared Hugging Face cache is yours and other
 workspaces and applications read it; VisionSet never prunes it, and it needs no cleanup for
 VisionSet's sake.
 
+### A cached model the lists do not offer
+
+**VisionSet does not search the cache for models to offer**
+([#1834](https://github.com/Robomous/VisionSet/issues/1834)). The Models page, `inference providers` and `list_providers`
+list only what an installed driver offers by name. Each listed model has a pinned revision, a driver and an
+[admission](architecture/backend/model-admission.md) verdict. A repository another application cached
+has none of these, may not be a model VisionSet can run, and may be cached at several commits, with nothing to say which one you mean.
+
+To use one, name it yourself. Find its id and full commit, then create the connection:
+
+```bash
+hf cache ls --revisions --no-truncate
+visionset inference create my-model --type local --model some/model \
+    --revision <full commit> --device cpu --precision fp32
+```
+
+In the browser, pick **Custom model...** in the new connection form. From a full commit whose snapshot
+[reads `available`](#is-it-usable-now-the-shared-cache-status), the connection is born ready and nothing
+is downloaded; otherwise it waits for an explicit set-up. The list restricts what is offered, not what
+may run, but an installed driver must still serve the model's type, and its weights must be
+[safetensors](#checked-before-anything-costs).
+
 ## Two checks, and what each one proves
 
 They are different questions about the same files, and the labels are written so that neither
