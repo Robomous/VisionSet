@@ -13,6 +13,9 @@ const EVERY_CODE: readonly InferenceRuntimeErrorCode[] = [
   "webgpu-unavailable",
   "graph-load-failed",
   "runtime-execution-failed",
+  "prompt-rejected",
+  "image-superseded",
+  "session-superseded",
   "cancelled",
   "disposed",
 ];

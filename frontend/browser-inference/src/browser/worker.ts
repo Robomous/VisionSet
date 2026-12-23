@@ -23,7 +23,9 @@ import { EFFICIENT_SAM_TI_DEFINITION } from "../models/efficientSam.js";
 import { createModelHost } from "../models/host.js";
 import { MOBILE_SAM_DEFINITION } from "../models/mobileSam.js";
 import type { ModelHost } from "../models/host.js";
-import type { EmbeddingKey, PointPrompt } from "../models/promptable.js";
+import type { EmbeddingKey, PixelImage, PointPrompt } from "../models/promptable.js";
+import type { Sam21Graphs } from "../models/sam21.js";
+import { createSequenceHost, type SequenceHost } from "../models/sequenceHost.js";
 import type {
   FromWorker,
   GraphId,
@@ -45,6 +47,9 @@ const sessions = new Map<GraphId, ort.InferenceSession>();
  * convention (encode once, decode many) and the encoder/decoder feed names.
  */
 let host: ModelHost | null = null;
+
+/** The sequence model this worker holds, if `sequence-load` has succeeded. */
+let sequence: SequenceHost | null = null;
 
 /**
  * Every promptable-segmentation model this worker knows how to host, keyed by the
@@ -70,8 +75,8 @@ const MODEL_DEFINITIONS: Readonly<Record<string, PromptableModelDefinition>> = {
 const cancelled = new Set<OperationId>();
 
 /**
- * `load-graph`/`run`/`model-load`/`model-prepare`/`model-suggest` ids this worker still
- * owns: queued behind the serial `queue`, or running right now.
+ * The ids of every operation this worker still owns, except `configure`, `cancel` and
+ * `shutdown`: queued behind the serial `queue`, or running right now.
  *
  * Operation ids are minted once and never reused for the life of a persistent worker, so
  * any record kept past the operation it names is kept forever. Two rules bound both sets
@@ -371,6 +376,75 @@ async function modelSuggest(
   }
 }
 
+async function sequenceLoad(id: OperationId, graphs: Sam21Graphs): Promise<void> {
+  try {
+    if (cancelled.delete(id)) return;
+    try {
+      const created = createSequenceHost(ortSessions(providers));
+      await created.load(graphs);
+      const previous = sequence;
+      sequence = created;
+      await previous?.release();
+      reply({ kind: "sequence-loaded", id });
+    } catch (error) {
+      fail(id, "graph-load-failed", error);
+    }
+  } finally {
+    cancelled.delete(id);
+    known.delete(id);
+  }
+}
+
+/** The shape every operation on a loaded sequence model shares: skip, work, answer, let go. */
+async function onSequence(
+  id: OperationId,
+  work: (host: SequenceHost) => FromWorker | Promise<FromWorker>,
+): Promise<void> {
+  try {
+    if (cancelled.has(id)) return;
+    try {
+      if (sequence === null) {
+        throw new InferenceRuntimeError("graph-load-failed", "No sequence model is loaded.");
+      }
+      const answer = await work(sequence);
+      if (cancelled.has(id)) return;
+      reply(
+        answer,
+        answer.kind === "sequence-frame"
+          ? answer.objects.map((object) => object.mask.buffer as Transferable)
+          : undefined,
+      );
+    } catch (error) {
+      if (!cancelled.has(id)) failFromModel(id, error);
+    }
+  } finally {
+    cancelled.delete(id);
+    known.delete(id);
+  }
+}
+
+/**
+ * Lets a waiting `cancel` in before answering. ONNX Runtime's CPU path can finish a run
+ * without the worker ever returning to its event loop, and a message is only delivered there.
+ */
+async function cancelledMeanwhile(id: OperationId): Promise<boolean> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return cancelled.has(id);
+}
+
+function sequenceStep(
+  id: OperationId,
+  sessionId: string,
+  step: number,
+  image: PixelImage,
+): Promise<void> {
+  return onSequence(id, async (active) => ({
+    kind: "sequence-frame",
+    id,
+    ...(await active.step(sessionId, step, image, () => cancelledMeanwhile(id))),
+  }));
+}
+
 async function shutdown(id: OperationId): Promise<void> {
   for (const session of sessions.values()) {
     // Best effort: `terminate()` on the main thread is what guarantees the stop, and it
@@ -389,6 +463,8 @@ async function shutdown(id: OperationId): Promise<void> {
     /* the worker is ending anyway */
   }
   host = null;
+  await sequence?.release();
+  sequence = null;
   reply({ kind: "disposed", id });
   self.close();
 }
@@ -429,6 +505,43 @@ self.addEventListener("message", (event: MessageEvent<ToWorker>) => {
     case "model-suggest":
       known.add(message.id);
       queue = queue.then(() => modelSuggest(message.id, message.generation, message.prompt));
+      return;
+    case "sequence-load":
+      known.add(message.id);
+      queue = queue.then(() => sequenceLoad(message.id, message.graphs));
+      return;
+    case "sequence-open":
+      known.add(message.id);
+      queue = queue.then(() =>
+        onSequence(message.id, (active) => {
+          active.open(message.sessionId, message.request);
+          return { kind: "sequence-opened", id: message.id };
+        }),
+      );
+      return;
+    case "sequence-seeds":
+      known.add(message.id);
+      queue = queue.then(() =>
+        onSequence(message.id, (active) => {
+          active.setSeeds(message.sessionId, message.seeds);
+          return { kind: "sequence-seeded", id: message.id };
+        }),
+      );
+      return;
+    case "sequence-step": {
+      const { id, sessionId, step, width, height, rgb } = message;
+      known.add(id);
+      queue = queue.then(() => sequenceStep(id, sessionId, step, { width, height, rgb }));
+      return;
+    }
+    case "sequence-close":
+      known.add(message.id);
+      queue = queue.then(() =>
+        onSequence(message.id, (active) => {
+          active.close(message.sessionId);
+          return { kind: "sequence-closed", id: message.id };
+        }),
+      );
       return;
     case "cancel":
       // Recorded only while the worker still owns this id — queued or running. An id

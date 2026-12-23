@@ -84,6 +84,7 @@ export const sidebar = [
           { slug: "architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs" },
           { slug: "architecture/decisions/the-inference-worker-is-persistent" },
           { slug: "architecture/decisions/the-image-embedding-stays-in-the-worker" },
+          { slug: "architecture/decisions/the-sequence-memory-stays-in-the-worker" },
           { slug: "architecture/decisions/weights-belong-to-the-user-not-the-workspace" },
           { slug: "architecture/decisions/a-bulk-confirmation-is-recorded-as-one" },
           { slug: "architecture/decisions/a-model-label-never-enters-a-frame-another-batch-judged" },

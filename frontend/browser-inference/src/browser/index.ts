@@ -21,6 +21,9 @@ import { EFFICIENT_SAM_TI_DEFINITION } from "../models/efficientSam.js";
 import { requireEmbeddingCacheBytes } from "../models/embeddingCache.js";
 import { MOBILE_SAM_DEFINITION } from "../models/mobileSam.js";
 import type { PromptableSegmentationRuntime } from "../models/promptable.js";
+import type { Sam21Graphs } from "../models/sam21.js";
+import type { SequenceSegmentationRuntime } from "../models/sequence.js";
+import { createSequenceClient } from "../models/sequenceClient.js";
 import type { RuntimeConfiguration } from "../operations.js";
 import type { WorkerChannel } from "../protocol.js";
 
@@ -192,4 +195,25 @@ export function createEfficientVitSamRuntime(
   options: PromptableRuntimeOptions,
 ): PromptableSegmentationRuntime {
   return startPromptable(options, EFFICIENTVIT_SAM_L0_DEFINITION);
+}
+
+/**
+ * The five graphs `scripts/browser_models/sam21/` exports, each backing its own
+ * `ArrayBuffer`. All are transferred to the worker, and unusable afterwards.
+ */
+export interface Sam21SequenceRuntimeOptions extends InferenceRuntimeOptions, Sam21Graphs {}
+
+/** Start a persistent worker that carries seeded objects through an ordered run of frames. */
+export function createSam21SequenceRuntime(
+  options: Sam21SequenceRuntimeOptions,
+): SequenceSegmentationRuntime {
+  const { visionEncoder, maskPrompt, maskDecoder, memoryEncoder, memoryAttention } = options;
+  const { channel, configuration } = startWorker(options);
+  return createSequenceClient(channel, configuration, {
+    visionEncoder,
+    maskPrompt,
+    maskDecoder,
+    memoryEncoder,
+    memoryAttention,
+  });
 }

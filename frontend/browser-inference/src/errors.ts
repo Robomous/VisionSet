@@ -24,6 +24,9 @@
  * guessed at. `image-superseded` is the other half of holding a bounded set of embeddings: a
  * handle for an image the worker has replaced or evicted names nothing, and answering it with the current
  * image's mask would be a wrong answer rather than an error.
+ *
+ * `session-superseded` is the sequence layer's: the session, or the run of it, that this call
+ * belonged to was replaced or closed. The runtime is still good and a new session can be opened.
  */
 export type InferenceRuntimeErrorCode =
   | "unsupported-runtime"
@@ -34,6 +37,7 @@ export type InferenceRuntimeErrorCode =
   | "runtime-execution-failed"
   | "prompt-rejected"
   | "image-superseded"
+  | "session-superseded"
   | "cancelled"
   | "disposed";
 
@@ -54,6 +58,8 @@ const DEFAULT_MESSAGE: Readonly<Record<InferenceRuntimeErrorCode, string>> = {
     "This prompt or image cannot be expressed to this model, so it was refused rather than trimmed to fit.",
   "image-superseded":
     "The prepared image this refers to is no longer the one the runtime holds; prepare it again.",
+  "session-superseded":
+    "The sequence session or run this belongs to was replaced or closed; open or start another.",
   cancelled: "The operation was cancelled by its caller.",
   disposed: "The runtime was disposed while this operation was outstanding.",
 };

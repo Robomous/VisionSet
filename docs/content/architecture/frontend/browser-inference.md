@@ -149,6 +149,43 @@ them is the host's problem. The graphs this repository tests against are produce
 exports EfficientSAM-Ti's encoder and decoder from the pinned upstream checkpoint and checks the
 exported graph against the eager PyTorch reference it came from.
 
+## Sequence sessions
+
+`createSam21SequenceRuntime()` starts a worker that carries seeded objects through an ordered run of
+frames, on the five graphs [`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/)
+exports. **It is a runtime contract, not a product feature.** No graphs ship or are published, the
+app does not use it, and the real graphs have not yet been run through this worker: their masks were
+[measured in an evaluation script](temporal-onnx-browser-evaluation.md#mask-quality-against-the-server-driver),
+and a test here holds this code to the same graph inputs as that script's loop, over fake graphs.
+
+```ts
+const session = await runtime.openSession({ width, height, frameCount, seeds });
+for await (const { frame, objects, completed, total } of session.propagate(frameAt, { signal })) { … }
+await session.updateSeeds(corrected); // then propagate again
+await session.close();
+```
+
+| Rule | What it means |
+| --- | --- |
+| Session | `openSession` answers with a session that has an `id`. A runtime has at most one open session; opening another supersedes it and releases its memory. |
+| Seeds | Each object has an id and one seeded frame: points (at least one positive, negatives allowed), a box, or a mask of the frame's size. Coordinates are the frame's pixels. A seed that cannot be used fails with `prompt-rejected`, and leaves an open session as it was. |
+| Frames | The runtime asks `frameAt(index)` for one frame at a time and copies its pixels to the worker. The worker keeps no frame. |
+| Order | Forward from the earliest seeded frame to the last frame, then backward from the latest seeded frame to the first. Each object is answered exactly once per frame. A frame between two seeded ones is asked for and encoded twice, with different objects in each answer. |
+| Progress | One result per step, with `completed` out of `total`. There is no separate progress message. |
+| Result | `sessionId`, `revision`, `frame`, and per object a binary mask and `objectScore`, the model's raw logit, which is not a probability. An object that is not found has an empty mask. |
+| Updating seeds | `updateSeeds` replaces all of them, raises `revision` by one, ends the run in progress and forgets its memory. The next `propagate` starts from the first step and encodes every frame again. One refusal is found only by the worker: a mask too small to survive the resize to the model's resolution. When `openSession` is given one, no session opens; when `updateSeeds` is, the session has no seeds until the next update. |
+| Superseded | A run ended by another session, new seeds, another `propagate` or `close` fails with `session-superseded`, even if a step's answer had already reached the page. Only a result already being handed to the caller at that moment can still arrive. |
+| Cancellation | Aborting `signal` fails the run with `cancelled` at once, even if `frameAt` never answers. The worker stops before the next graph, since a graph that has started cannot be interrupted. The session stays open, and a new run starts from the first step. |
+| Memory | Per object, the worker keeps only the memories and pointers a later step can still select, so what it holds does not grow with the length of the clip. |
+| Release | `close` resolves once the worker has let the memory go. A step that fails or is cancelled while the worker runs it releases it too; a run stopped between steps keeps it until the next run, `updateSeeds`, `close` or `openSession`. `dispose()` ends everything. |
+
+A graph that loads but cannot run on the device fails the first step with `runtime-execution-failed`;
+nothing probes the graphs at load. Memory and frame limits, capability checks and that probe belong to
+[#1745](https://github.com/Robomous/VisionSet/issues/1745), and offering a browser target for
+sequences to [#1746](https://github.com/Robomous/VisionSet/issues/1746). Why the memory never leaves
+the worker is recorded in
+[the sequence memory stays in the worker](../decisions/the-sequence-memory-stays-in-the-worker.md).
+
 ## The worker is persistent
 
 One worker per runtime handle, from `createInferenceRuntime()` to `dispose()`, carrying every
@@ -204,20 +241,22 @@ VisionSet for this.
 
 There is no WebGL path. WebNN is out of scope.
 
-Sequence models, whose graphs carry memory from frame to frame, are not part of the model layer.
+Sequence models, whose graphs carry memory from frame to frame, have
+[their own session contract](#sequence-sessions).
 Whether published SAM 2.1 and EdgeTAM video exports run on this pinned ONNX Runtime Web, on
 which provider, and what is still unproven is recorded in
 [Temporal ONNX graphs in the browser](temporal-onnx-browser-evaluation.md). The repository has its
 own SAM 2.1 Hiera-Tiny export with a parity check, in
 [`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/), and
 [its masks were compared with the server's](temporal-onnx-browser-evaluation.md#mask-quality-against-the-server-driver);
-this package does not load it.
+this package ships none of its graphs.
 
 ## Failure has a vocabulary
 
 `InferenceRuntimeError` carries a `code` from a closed union - `unsupported-runtime`,
 `worker-initialization-failed`, `worker-crashed`, `webgpu-unavailable`, `graph-load-failed`,
-`runtime-execution-failed`, `cancelled`, `disposed` - and preserves the original exception as
+`runtime-execution-failed`, `prompt-rejected`, `image-superseded`, `session-superseded`, `cancelled`,
+`disposed` - and preserves the original exception as
 `cause`. ONNX Runtime's own message text is diagnostics, never the contract: a caller switches
 on `code`, a developer reads `cause`. Codes cross the worker boundary as strings and are rebuilt
 on the main thread, so a caller cannot tell which side failed, which is the point.

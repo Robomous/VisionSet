@@ -11,7 +11,7 @@ catalog, and no weights are bundled or committed. All the evidence comes from on
 sections below say what it does and does not cover.
 
 The server-side counterpart is [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation),
-which is admitted on `cuda` and `cpu` through `Sam2VideoModel`. The browser runtime today answers
+which is admitted on `cuda` and `cpu` through `Sam2VideoModel`. The browser target today answers
 point prompts for single images only ([browser execution evidence](../../inference.md#browser-execution-evidence)).
 
 ## Summary
@@ -252,8 +252,8 @@ embeddings and a new memory bank; both runs share one page and one ONNX Runtime 
 As in the admission, the box seed is judged as boxes and *occluder* quality is recorded, not gated.
 Two empty answers agree fully, and one empty answer scores 0. These are the admission's IoU
 thresholds, not its whole gate. Three of its checks were not run: agreement with Meta's own predictor,
-stopping early, and memory released after a session, the last two of which need a sequence runtime
-that does not exist yet. The seeded frame is compared with the server driver's, where the admission
+stopping early, and memory released after a session, the last two of which needed a sequence runtime
+that did not exist then. The seeded frame is compared with the server driver's, where the admission
 compares it with the single-image model's.
 
 ### Result
@@ -372,20 +372,23 @@ in three at the first run. No wrong numbers were returned in any failing case.
    exist, as upstream's does, where the third-party export takes a fixed one padded by
    duplication; a seed can be a mask as well as points; and the pointer encoding is inside
    `memory_attention`. [A browser has since run them](#mask-quality-against-the-server-driver),
-   the growing attention input included. No shipped code loads them and nothing publishes them: where
+   the growing attention input included.
+   [The package's sequence runtime](browser-inference.md#sequence-sessions) can load them, but the app
+   does not use it and nothing publishes them: where
    191 MB of graphs would be hosted, and what download is acceptable, is still open.
 2. **Quality against the server path.** Done for the repository's own SAM 2.1 Hiera-Tiny export, on
    the generated clip: [Mask quality against the server driver](#mask-quality-against-the-server-driver).
 3. **A second device class.** At least one adapter with `shader-f16` (to settle the fp16 export),
    one integrated GPU, and one non-Chromium browser, each as its own row of the matrix.
-4. **A probe, not a create.** A browser sequence runtime would need to run each graph once at load
-   to learn whether it answers, because creation succeeded for graphs that then failed. This
-   belongs to the task that builds it.
-5. **Decide the model surface.** A sequence session on the SDK side carries seeds in order, can be
-   cancelled and is always released; a browser one would also hold per-session GPU state in the
-   worker. Where that state lives is a design question like
-   [the image embedding stays in the worker](../decisions/the-image-embedding-stays-in-the-worker.md)
-   and was not settled here.
+4. **A probe, not a create.** Creation succeeded for graphs that then failed, so only running each
+   graph once at load tells whether it answers. The sequence runtime does not do this: such a graph
+   fails the first step explicitly. The probe is left to
+   [#1745](https://github.com/Robomous/VisionSet/issues/1745), with the other capability checks.
+5. **Decide the model surface.** Done:
+   [sequence sessions](browser-inference.md#sequence-sessions) carry seeds in order, can be cancelled
+   and are always released, and
+   [the sequence memory stays in the worker](../decisions/the-sequence-memory-stays-in-the-worker.md).
+   The real graphs have not been run through that worker yet.
 6. **Cutie and XMem**, if a non-promptable mask-seeded tracker is wanted: the external-data rebuild,
    the frame loop port, and a decision about the ONNX Runtime Web version.
 
