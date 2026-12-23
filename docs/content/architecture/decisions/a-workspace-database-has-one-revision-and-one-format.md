@@ -15,7 +15,7 @@ data of a file whose markers it cannot account for.
 
 - **L, the final legacy generation**: the last entry of `MIGRATIONS` merged before the baseline
   revision lands. It is 40 (`class_example_bank_entry`, #1857): #1861 froze the chain there and
-  maps the baseline to 41. 0.2.0 shipped format 37; 38 to 40 are unreleased.
+  maps the baseline to 41. 0.2.0 shipped format 37; 38 to 40 first ship in 0.3.0.
 - **A pre-Alembic build**: any build whose highest known format `P` is at most L. Every release up
   to 0.2.0 and every build of `main` before the cutover is one.
 - **A managed build**: a build that carries the revision chain. Its **head** is the newest

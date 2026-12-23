@@ -13,7 +13,8 @@ against. [Limitations and possible future work](limitations.md) collects the lim
 
 A maintainer ratified version 2 of this matrix on 2026-12-01 for 0.1.0; the
 [decisions](#maintainer-decisions) are recorded below. The 0.2.0 release-preparation change
-reconciled the rows against `431d71cc`, the base of the candidate. The header stays at version 2
+reconciled the rows against `431d71cc`. The 0.3.0 one checked the version numbers and the
+[not supported](#not-supported-in-030) list against `5884737d`, not the evidence behind every row. The header stays at version 2
 until a maintainer ratifies version 3, because ratification is the maintainer's decision and the
 page's test requires a ratified status; the version and pinned commit advance with that decision,
 and again if the candidate changes. Nothing here changes what the software does. A cell that could not be checked
@@ -187,13 +188,13 @@ every row.
 | Python 3.11 to 3.14, other interpreters | Conditional | `pyproject.toml`: `requires-python` is `>=3.11` and the classifiers list 3.11 to 3.15. These get the packaging tests only, plus the tracking smoke on 3.11 and 3.14. The server tests are not run on them: they crash on CPython 3.14 teardown, a note in `ci.yml` |
 | Python 3.15 | Conditional | Declared in the classifiers and built and installed in CI's wheel matrix, with no other job on it; the `mlflow` extra does not install on it yet. The README badges list it |
 | Linux | Stable | Every CI job runs `ubuntu-latest` |
-| macOS and Windows, the base product | Unverified | The pure-Python wheel is not known to fail there, but no CI job runs on either (the wheel matrix lists `ubuntu-latest` only) and no installation was observed. A 0.2.0 limitation, not a support claim |
-| Linux arm64 and other non-x86_64 hardware | Unverified | Every observation was on Linux x86_64. A 0.2.0 limitation, not a support claim |
+| macOS and Windows, the base product | Unverified | The pure-Python wheel is not known to fail there, but no CI job runs on either (the wheel matrix lists `ubuntu-latest` only) and no installation was observed. A 0.3.0 limitation, not a support claim |
+| Linux arm64 and other non-x86_64 hardware | Unverified | Every observation was on Linux x86_64. A 0.3.0 limitation, not a support claim |
 | Local models on macOS Intel (x86_64) | Unsupported | The runtime is not installed there and a local model is refused with `UNSUPPORTED_PLATFORM`; a torch older than 2.10 is refused with `INFERENCE_SECURITY_RESTRICTED`. Use an HTTP connection to a model served elsewhere. See [local inference by platform](#local-inference-by-platform) |
 | Agent plugin launcher on Windows | Unsupported | A distinct, known limitation: the launcher refuses Windows by design (exit 2), so no plugin starts there whatever the state of the base product. macOS is unverified for the plugin, and cross-platform plugin conformance CI is not provided |
 | Claude Code, Codex CLI and Gemini CLI plugins | Conditional | Linux x86_64 only, installed and started through each client with a local stub model or an MCP client, never a real model; Gemini installs from the release archive and its published-release path is unrun. [Agent plugins](../../agent-plugins/README.md#install) |
 | Copilot CLI plugin | Unverified | Installs from the Claude Code marketplace file with its skills; whether the server starts and answers a tool call was not observed. [Agent plugins](../../agent-plugins/README.md#copilot-cli) |
-| Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 0.2.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
+| Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 0.3.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
 | Node 24 | Stable | `.nvmrc` and the CI frontend jobs |
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
@@ -202,7 +203,7 @@ every row.
 | Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py`. Earlier on-demand runs, fp32 on two GPUs (`cuda` and `cuda:1`), predate the runtime gate and are outside CI: [real inference](inference.md#real-inference-on-demand). Evidence for the default-install runtime on real CUDA: one developer machine, narrow scope (see [local inference by platform](#local-inference-by-platform)) |
 | Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py` |
 | Local inference runtime, default install | Conditional | A default dependency of the distribution with a platform marker allowlist (`pyproject.toml`); the `inference-smoke` job installs it on Linux x86_64 CPU only, and every other platform in [the platform table](#local-inference-by-platform) is unverified, limited or unsupported, including platforms where the install itself fails. The `local-inference` extra is an empty alias |
-| `mlflow` extra | Conditional | `pyproject.toml` requires `mlflow-skinny>=3.18.0`; `uv.lock` and the Compose server image are at 3.18.0, and the `tracking-smoke` job runs the extra on Python 3.11 and 3.14. No other client or server version is run in CI; see [tracking](tracking.md#turning-it-on) |
+| `mlflow` extra | Conditional | `pyproject.toml` requires `mlflow-skinny>=3.18.0`; `uv.lock` and the Compose server image are at 3.18.2, and the `tracking-smoke` job runs the extra on Python 3.11 and 3.14. No other client or server version is run in CI; see [tracking](tracking.md#turning-it-on) |
 | Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, EfficientSAM-Ti. WebAssembly and WebGPU were each run against the reference on demand (WebGPU on one NVIDIA adapter in Chromium; [evidence](inference.md#browser-execution-evidence)), and neither runs in CI |
 
 ## Local inference by platform
@@ -233,7 +234,7 @@ On every row, manual labeling, the SDK, REST, CLI and MCP operations that need n
 connections and the in-browser model do not depend on the runtime. A requested `cuda` or `mps`
 that the machine lacks is refused, never replaced by the CPU.
 
-## Not supported in 0.2.0
+## Not supported in 0.3.0
 
 Each item below has no implementation behind it. A request for one is refused or not offered; none
 is a gap a flag closes.
@@ -302,7 +303,8 @@ beside the admitted verdict, not a block ([lineage](limitations.md#models), [adm
 
 ## Scope freezes and deferrals
 
-Outside the mandatory scope of 0.1.0 and 0.2.0, as set by epic #1310 and carried forward by #1711:
+Outside the mandatory scope of 0.1.0 and 0.2.0, as set by epic #1310 and carried forward by #1711. Except for
+dataset embeddings, none is part of 0.3.0 either:
 
 - ROS 2 and MCAP
 - synchronized multisensor data
@@ -318,8 +320,8 @@ and are not named there, and dataset embeddings have shipped since
 
 ## Maintainer decisions
 
-Decided on 2026-12-01, for matrix version 2 and 0.1.0. The 0.2.0 candidate carries each decision forward
-unchanged; whether it stands is part of the maintainer's go/no-go. Issue #1311 requires a documented maintainer decision
+Decided on 2026-12-01, for matrix version 2 and 0.1.0. 0.2.0 carried each decision forward
+unchanged, and so does the 0.3.0 candidate; whether it stands is part of the maintainer's go/no-go. Issue #1311 requires a documented maintainer decision
 for any omission from the required baseline, and the evidence gap is what each decision weighed.
 
 ### Baseline tasks ratified as Conditional

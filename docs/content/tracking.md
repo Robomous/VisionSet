@@ -28,7 +28,7 @@ connection.
 The `mlflow` extra installs `mlflow-skinny`, which carries the client and the REST store. The
 extra requires `mlflow-skinny` 3.18.0 or newer; the full `mlflow` package at the same version or
 newer works in its place. VisionSet's lock and the development Compose server's image are both at
-3.18.0, and CI runs the adapter against that version on Python 3.11 and 3.14. A newer client or
+3.18.2, and CI runs the adapter against that version on Python 3.11 and 3.14. A newer client or
 server is not run in CI. A tracking server is an `http://` or `https://` URI. The skinny client cannot open a `sqlite://` or other
 database store; install the full `mlflow` package if you point VisionSet at one. A `file://` store
 (a local directory) is refused by MLflow itself unless `MLFLOW_ALLOW_FILE_STORE=true` is set.
