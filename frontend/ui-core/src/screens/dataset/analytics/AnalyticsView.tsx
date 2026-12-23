@@ -81,7 +81,8 @@ import { EmbeddingMap, MapKindControl } from "./EmbeddingMap";
 import { MAP_LABEL, mapSelectionWords } from "./mapWords";
 import { FOCUS_OUTLINE } from "./focusOutline";
 import { Gallery, type GalleryHost } from "./Gallery";
-import { LeavingButton, metricTrigger } from "./LeavingButton";
+import { LeavingButton } from "./LeavingButton";
+import { METRIC_TRIGGER, metricTrigger } from "./metricTrigger";
 import { MapGallery } from "./MapGallery";
 import { SavedViewTools } from "./SavedViewTools";
 import { openedWords } from "./savedViewWords";
@@ -437,14 +438,14 @@ function MetricControls({
   return (
     <div className="flex flex-wrap items-end gap-3">
       <div className="flex min-w-48 flex-col gap-1.5">
-        <label htmlFor="analytics-metric" className="text-xs font-medium text-muted-foreground">
+        <label htmlFor={METRIC_TRIGGER} className="text-xs font-medium text-muted-foreground">
           Measure
         </label>
         <Select
           value={map === null ? state.metric : EMBEDDING_MAP}
           onValueChange={(next) => dispatch(next === EMBEDDING_MAP ? { type: "map", kind: "asset" } : { type: "metric", metric: next as AnalyticsViewState["metric"] })}
         >
-          <SelectTrigger id="analytics-metric" data-testid="analytics-metric" size="sm" className="w-56">
+          <SelectTrigger id={METRIC_TRIGGER} data-testid="analytics-metric" size="sm" className="w-56">
             <SelectValue>{map === null ? metricLabel(state.metric) : MAP_LABEL}</SelectValue>
           </SelectTrigger>
           <SelectContent>

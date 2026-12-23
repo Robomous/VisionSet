@@ -23,10 +23,3 @@ export function LeavingButton({ fallback, ...props }: LeavingButtonProps): JSX.E
   }, []);
   return <Button ref={button} {...props} />;
 }
-
-const METRIC_TRIGGER = "analytics-metric";
-
-/** The measure's own select: always there, whatever the answer is. */
-export function metricTrigger(): HTMLElement | null {
-  return document.getElementById(METRIC_TRIGGER);
-}

@@ -58,7 +58,8 @@ import {
   type CompareRow,
 } from "./compareWords";
 import { FOCUS_OUTLINE, PAST_THE_RING } from "./focusOutline";
-import { LeavingButton, metricTrigger } from "./LeavingButton";
+import { LeavingButton } from "./LeavingButton";
+import { metricTrigger } from "./metricTrigger";
 import { ScoreAbout } from "./ScoreAbout";
 import type { ComparisonRead } from "./useComparison";
 
