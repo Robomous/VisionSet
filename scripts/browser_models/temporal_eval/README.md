@@ -76,3 +76,6 @@ operators outside each table).
 
 The WebAssembly thread count is `min(4, ceil(hardwareConcurrency / 2))` unless `--threads` is
 given, and is always printed.
+
+`server.mjs` and `chrome.mjs` are shared with
+[the SAM 2.1 quality comparison](../sam21/README.md#quality-in-a-browser).
