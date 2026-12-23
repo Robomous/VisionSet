@@ -328,6 +328,11 @@ instead, so the Overview never loses its way to it.
   yet — add a batch to the dataset first*, or *This release holds no assets to measure*), and
   while the working copy's count is loading nothing is withheld. A project with no images never
   reaches it, because its Dataset tab is withheld first.
+- **A saved view is not a place either.** *Saved views*, in the Analytics band, opens the
+  project's [curation views](../curation.md#in-the-browser) in a sheet over the page; which one is
+  open is the sheet's own state. *Open in Analytics* opens the version the view was saved for and
+  hands the view its starting state once, so coming back to that version later starts afresh. The
+  address does not change.
 - **The project's identity is the open-project tab, not a line above the content.** The tab
   across the top already names the project, so no eyebrow line carries the name or an
   active-version chip over the content. The schema version shows where it is used — in the

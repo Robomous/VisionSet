@@ -45,7 +45,6 @@ import type { DatasetVersion } from "../versions";
 import {
   appliedFilters,
   queryBody,
-  useAnalyticsViewState,
   type AnalyticsAction,
   type AnalyticsViewState,
   type EmbeddingMapState,
@@ -81,6 +80,10 @@ import { EmbeddingMap, MapKindControl } from "./EmbeddingMap";
 import { MAP_LABEL, mapSelectionWords } from "./mapWords";
 import { Gallery } from "./Gallery";
 import { MapGallery } from "./MapGallery";
+import { SavedViewTools } from "./SavedViewTools";
+import { openedWords } from "./savedViewWords";
+import { useStartingState } from "./useOpenedVersion";
+import { useHeldBucket } from "./useHeldBucket";
 
 const EMBEDDING_MAP = "view:embedding-map";
 const SPLIT_CHOICES: readonly { readonly value: SplitFold; readonly label: string }[] = [
@@ -97,15 +100,15 @@ export interface AnalyticsViewProps {
   readonly classes: readonly string[];
   /** The control that switches the wall between Images and Analytics, drawn at the band's end. */
   readonly switcher?: ReactNode;
+  readonly onSavedViews: () => void;
 }
 
-export function AnalyticsView({ projectId, datasetId, version, classes, switcher }: AnalyticsViewProps): JSX.Element {
-  const [state, dispatch] = useAnalyticsViewState();
+export function AnalyticsView({ projectId, datasetId, version, classes, switcher, onSavedViews }: AnalyticsViewProps): JSX.Element {
+  const [state, dispatch] = useStartingState();
   const [said, setSaid] = useState<string | null>(null);
   const release = version.release;
   const scope = scopeOf(version, datasetId);
   const split = release?.split ?? null;
-  const folds = split === null ? null : SPLIT_CHOICES.map((one) => one.value).filter((fold) => split[fold] > 0);
   const catalogue = useAnalyticsMetrics(datasetId);
   const body = queryBody(state);
   const map = state.map;
@@ -118,13 +121,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
 
   useEffect(() => setSaid(null), [state.metric, state.groupBy, state.filters, state.bucket?.id, map?.kind]);
 
-  // A re-read answer mints new tokens; the selected bar keeps its place by its key.
-  useEffect(() => {
-    if (measured === undefined || state.bucket === null) return;
-    const same = measured.buckets.find((one) => bucketId(one) === state.bucket?.id);
-    if (same === undefined) dispatch({ type: "bucket", bucket: null });
-    else if (same.selection.token !== state.bucket.token) dispatch({ type: "rebucket", token: same.selection.token, assets: same.selection.assets });
-  }, [measured, state.bucket, dispatch]);
+  useHeldBucket(state, measured, query, dispatch);
 
   const searchable = measured === undefined || query.isPlaceholderData || awaitsWholeGrid(measured) ? undefined : measured;
   const found = usePickedBuckets(searchable, state.picked, state.bucket?.id, JSON.stringify([scope, body]));
@@ -153,6 +150,15 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <BandTools label="Analytics tools">
             <BandFilter dimensions={filterDimensions} data-testid="analytics-filter" />
+            <SavedViewTools
+              projectId={projectId}
+              scope={scope}
+              title={version.title}
+              state={state}
+              result={query.isPlaceholderData ? undefined : measured}
+              onSaved={(name) => setSaid(`Saved ${name}.`)}
+              onBrowse={onSavedViews}
+            />
           </BandTools>
           {switcher}
         </div>
@@ -163,6 +169,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
         dispatch={dispatch}
         words={map === null ? selectionWords(state, measured, found) : mapSelectionWords(state, map, projection.data)}
         said={said}
+        opened={openedWords(state, result, query.isError)}
         filterNames={filterDimensions}
       />
 
@@ -170,7 +177,7 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
         <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background p-4 md:p-6" data-testid="analytics-chart-pane">
           <MetricControls state={state} dispatch={dispatch} catalogue={catalogue.data?.items} result={result} mapped={release === null} />
           {map === null ? (
-            <ResultBody folds={folds} query={query} state={state} dispatch={dispatch} found={found} onRetry={() => void query.refetch()} />
+            <ResultBody folds={foldsOf(split)} query={query} state={state} dispatch={dispatch} found={found} onRetry={() => void query.refetch()} />
           ) : (
             <EmbeddingMap
               key={map.kind}
@@ -203,6 +210,11 @@ export function AnalyticsView({ projectId, datasetId, version, classes, switcher
       </div>
     </section>
   );
+}
+
+/** The folds a release's split holds; null where the version has none. */
+function foldsOf(split: Readonly<Record<SplitFold, number>> | null): readonly SplitFold[] | null {
+  return split === null ? null : SPLIT_CHOICES.map((one) => one.value).filter((fold) => split[fold] > 0);
 }
 
 function scopeOf({ release }: DatasetVersion, datasetId: string | undefined): AnalyticsScope | undefined {
@@ -260,15 +272,19 @@ function FilterBar({
   state,
   dispatch,
   words,
-  said,
+  said: pressed,
+  opened,
   filterNames,
 }: {
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
   readonly words: string;
+  /** What a press just did; it goes before what opening a saved view found. */
   readonly said: string | null;
+  readonly opened: string | null;
   readonly filterNames: readonly FilterDimension[];
 }): JSX.Element {
+  const said = pressed ?? opened;
   const applied = filterNames.filter((one) => one.value !== null);
   const selected = state.bucket !== null || (state.map !== null && state.map.points.length > 0);
   const anything = appliedFilters(state.filters) > 0 || selected || state.picked !== null;

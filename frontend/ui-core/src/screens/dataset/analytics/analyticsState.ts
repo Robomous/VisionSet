@@ -48,6 +48,16 @@ export interface EmbeddingMapState {
   readonly points: readonly string[];
 }
 
+/** The saved view this one was opened from, while it still shows what that view holds. */
+export interface OpenedView {
+  readonly name: string;
+  /** The saved bar's key, or null for everything counted. */
+  readonly bucket: string | null;
+  readonly step: "seeking" | "shown" | "gone";
+  /** The model whose vectors the view was saved to compare. */
+  readonly model: { readonly model_id: string; readonly revision: string; readonly preprocessing_hash: string } | null;
+}
+
 export interface AnalyticsViewState {
   readonly metric: AnalyticsMetric;
   readonly map: EmbeddingMapState | null;
@@ -55,6 +65,7 @@ export interface AnalyticsViewState {
   readonly filters: AnalyticsFilters;
   readonly bucket: SelectedBucket | null;
   readonly picked: OccurrenceRef | null;
+  readonly saved: OpenedView | null;
 }
 
 export type AnalyticsAction =
@@ -68,6 +79,8 @@ export type AnalyticsAction =
   | { readonly type: "bucket"; readonly bucket: SelectedBucket | null }
   /** The selected bucket, re-read: the same key under a newly minted token. */
   | { readonly type: "rebucket"; readonly token: string; readonly assets: number }
+  /** The saved view's bar: found in the answer, or null once the whole answer lacks it. */
+  | { readonly type: "sought"; readonly bucket: SelectedBucket | null }
   | { readonly type: "pick"; readonly occurrence: OccurrenceRef | null }
   | { readonly type: "reset" };
 
@@ -80,6 +93,7 @@ export const INITIAL_ANALYTICS: AnalyticsViewState = {
   filters: NO_FILTERS,
   bucket: null,
   picked: null,
+  saved: null,
 };
 
 /** The occurrence's identity, as a string a list can key by. */
@@ -95,7 +109,7 @@ export function appliedFilters(filters: AnalyticsFilters): number {
   return [filters.labelClass, filters.geometry, filters.split].filter((one) => one !== null).length;
 }
 
-const UNSELECTED = { bucket: null, picked: null } as const;
+const UNSELECTED = { bucket: null, picked: null, saved: null } as const;
 
 /** A filter measures a metric again, which ends its selection; on the map it only dims. */
 function unmeasured(state: AnalyticsViewState): Partial<typeof UNSELECTED> {
@@ -123,9 +137,11 @@ export function analyticsReducer(state: AnalyticsViewState, action: AnalyticsAct
       return { ...state, filters: NO_FILTERS, ...unmeasured(state) };
     case "bucket":
       // A second press on the selected bucket clears it.
-      return { ...state, bucket: action.bucket !== null && action.bucket.id === state.bucket?.id ? null : action.bucket, picked: null };
+      return { ...state, bucket: action.bucket !== null && action.bucket.id === state.bucket?.id ? null : action.bucket, picked: null, saved: null };
     case "rebucket":
       return state.bucket === null ? state : { ...state, bucket: { ...state.bucket, token: action.token, assets: action.assets } };
+    case "sought":
+      return state.saved?.step !== "seeking" ? state : { ...state, bucket: action.bucket, saved: { ...state.saved, step: action.bucket === null ? "gone" : "shown" } };
     case "pick":
       return { ...state, picked: sameOccurrence(action.occurrence, state.picked) ? null : action.occurrence };
     case "reset":

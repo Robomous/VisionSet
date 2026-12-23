@@ -12,16 +12,16 @@ import { cn } from "@robomous/ui-core";
 
 import { formatCount } from "../../../lib/format";
 import type { AnalyticsBucket } from "../../analyticsQueries";
-import { bucketId, bucketLabel, edgeText, groupLabel, metricLabel, scoreMarks, valueText, type ScoreThreshold } from "./analyticsWords";
+import { bucketId, bucketLabel, edgeText, metricLabel, scoreMarks, valueText, type ScoreThreshold } from "./analyticsWords";
 import { selectionOf, useBucketListbox, type BucketChartProps } from "./bucketListbox";
-import type { Bins } from "./histogramBins";
+import { axisLabel, type Bins } from "./histogramBins";
 
 function assets(count: number): string {
   return `${formatCount(count)} ${count === 1 ? "asset" : "assets"}`;
 }
 
 export function ScoreHistogram({ result, state, dispatch, holding, bins: { bins, low, high } }: BucketChartProps & { readonly bins: Bins }): JSX.Element {
-  const axis = result.group_by === null ? metricLabel(result.metric) : groupLabel(result.group_by);
+  const axis = axisLabel(result);
   const title = result.group_by === null ? axis : `${metricLabel(result.metric)} · ${axis.toLowerCase()}`;
   const max = Math.max(...bins.map((one) => Math.abs(one.value)), 0);
   const selectedAt = bins.findIndex((one) => bucketId(one) === state.bucket?.id);

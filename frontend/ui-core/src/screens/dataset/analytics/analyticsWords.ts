@@ -70,7 +70,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   DUPLICATE_CONTENT: "Identical copies",
 };
 
-const FACETS: Readonly<Record<string, string>> = {
+export const FACET_LABELS: Readonly<Record<string, string>> = {
   verified: "Verified",
   unreviewed: "Unreviewed",
   duplicate: "Duplicate",
@@ -138,8 +138,11 @@ function binLabel(result: AnalyticsResult, key: string): string {
 }
 
 function keyLabel(result: AnalyticsResult, key: string): string {
-  if (result.histogram !== null) return binLabel(result, key);
-  switch (result.metric) {
+  return result.histogram !== null ? binLabel(result, key) : wordOf(result.metric, result.group_by, key);
+}
+
+function wordOf(metric: string, groupBy: string | null, key: string): string {
+  switch (metric) {
     case "object_count_histogram":
       return `${key} ${key === "1" ? "label" : "labels"}`;
     case "spatial_distribution": {
@@ -152,7 +155,7 @@ function keyLabel(result: AnalyticsResult, key: string): string {
     case "reviewed_negatives":
       return REVIEW_STATES[key] ?? spelled(key);
   }
-  switch (result.group_by) {
+  switch (groupBy) {
     case "class":
       return key;
     case "geometry_kind": {
@@ -181,7 +184,7 @@ function keyLabel(result: AnalyticsResult, key: string): string {
 /** What a bucket is called on screen, its facet after its key. */
 export function bucketLabel(result: AnalyticsResult, bucket: AnalyticsBucket): string {
   const key = keyLabel(result, bucket.key);
-  return bucket.facet === null ? key : `${key} · ${FACETS[bucket.facet] ?? spelled(bucket.facet)}`;
+  return bucket.facet === null ? key : `${key} · ${FACET_LABELS[bucket.facet] ?? spelled(bucket.facet)}`;
 }
 
 /** A bucket's identity within one answer: the review metrics repeat a key under two facets. */
@@ -339,4 +342,22 @@ export function statusState(result: AnalyticsResult): State {
     default:
       return { tone: "draft", label: "Not available here" };
   }
+}
+
+/** The measures whose bars are a histogram's bins, keyed by their place in it. */
+const BINNED: ReadonlySet<string> = new Set<AnalyticsMetric>(["image_dimensions", "confidence_distribution", "image_quality_distribution", "embedding_score_distribution"]);
+
+/** What a measure is grouped by when nobody said, where its keys need words. */
+const DEFAULT_GROUPS: Readonly<Record<string, AnalyticsGroupBy>> = {
+  geometry_distribution: "geometry_kind",
+  split_breakdown: "split",
+  quality_issue_counts: "issue",
+  split_leakage: "split_pair",
+  diversity: "similarity",
+};
+
+/** A saved bar's name from its key alone: a bin's edges belong to an answer, so a bin is numbered. */
+export function savedBucketLabel(metric: string, groupBy: string | null, key: string): string {
+  if (BINNED.has(metric) && /^\d+$/.test(key)) return `bar ${Number(key) + 1}`;
+  return wordOf(metric, groupBy ?? DEFAULT_GROUPS[metric] ?? null, key);
 }

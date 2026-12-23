@@ -36,7 +36,7 @@
  */
 
 import { ChartColumn, ImageIcon, PackagePlus } from "lucide-react";
-import { useState, type JSX } from "react";
+import { useCallback, useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
 import { refusalProse } from "../data/refusals";
@@ -54,9 +54,12 @@ import { VersionKpis } from "./dataset/VersionKpis";
 import { VersionNav } from "./dataset/VersionNav";
 import { VersionView } from "./dataset/VersionView";
 import { AnalyticsView } from "./dataset/analytics/AnalyticsView";
+import { SavedViewsSheet } from "./dataset/analytics/SavedViewsSheet";
+import { reachOf } from "./dataset/analytics/savedViewWords";
+import { OpenedVersionContext, useOpenedVersion } from "./dataset/analytics/useOpenedVersion";
 import type { QualitySection } from "./dataset/Quality";
 import type { DatasetTab } from "./dataset/tabs";
-import { WORKING, datasetVersions, type DatasetVersion } from "./dataset/versions";
+import { datasetVersions, type DatasetVersion } from "./dataset/versions";
 import { useDatasetStats, useProjectDataset, useReleases } from "./queries";
 
 export type { DatasetTab };
@@ -101,10 +104,12 @@ export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection }: Da
   const stats = useDatasetStats(dataset.data?.id);
   const releases = useReleases(dataset.data?.id);
   const [publishing, setPublishing] = useState(false);
-  const [opened, setOpened] = useState(WORKING);
+  const opened = useOpenedVersion();
+  const [browsing, setBrowsing] = useState(false);
+  const browse = useCallback(() => setBrowsing(true), []);
 
   const versions = datasetVersions(stats.data, releases.data?.items ?? []);
-  const version = versions.find((one) => one.id === opened) ?? versions[0];
+  const version = versions.find((one) => one.id === opened.version) ?? versions[0];
   const release = version.release;
   const wall = useWallView(tab, onTabChange, analyticsWithheld(version, stats.data !== undefined));
   const switcher = <WallSwitcher withheld={wall.withheld} view={wall.view} onChange={wall.show} />;
@@ -130,19 +135,31 @@ export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection }: Da
             <VersionNav
               versions={versions}
               open={version.id}
-              onOpen={setOpened}
-              head={<VersionFactsHead projectId={projectId} version={version} stats={stats} onOpenSection={onOpenSection} onOpenVersion={setOpened} />}
+              onOpen={opened.open}
+              head={<VersionFactsHead projectId={projectId} version={version} stats={stats} onOpenSection={onOpenSection} onOpenVersion={opened.open} />}
               loading={releases.isPending}
             >
               <ReleasesError releases={releases} />
             </VersionNav>
             <div className="flex min-h-0 min-w-0 flex-col bg-background lg:flex-row xl:col-span-3">
-              <Wall view={wall.view} projectId={projectId} datasetId={dataset.data?.id} version={version} versions={versions} stats={stats.data} switcher={switcher} />
+              <OpenedVersionContext value={opened}>
+                <Wall view={wall.view} projectId={projectId} datasetId={dataset.data?.id} version={version} versions={versions} stats={stats.data} switcher={switcher} turn={opened.turn} onSavedViews={browse} />
+              </OpenedVersionContext>
             </div>
           </div>
         </div>
 
         <PublishDialog datasetId={dataset.data?.id ?? ""} open={publishing} onClose={() => setPublishing(false)} />
+        <SavedViewsSheet
+          open={browsing}
+          projectId={projectId}
+          reach={(scope) => reachOf(scope, { versions, datasetId: dataset.data?.id, counted: stats.data !== undefined, releases: releases.data !== undefined ? "read" : releases.isError ? "unread" : "reading" })}
+          onOpenView={(id, state) => {
+            opened.openSaved(id, state);
+            setBrowsing(false);
+          }}
+          onClose={() => setBrowsing(false)}
+        />
         <PageStatus>
           <DatasetStatus version={version} versions={versions} />
         </PageStatus>
@@ -239,6 +256,8 @@ function Wall({
   versions,
   stats,
   switcher,
+  turn,
+  onSavedViews,
 }: {
   readonly view: WallView;
   readonly projectId: string;
@@ -247,13 +266,26 @@ function Wall({
   readonly versions: readonly DatasetVersion[];
   readonly stats: ReturnType<typeof useDatasetStats>["data"];
   readonly switcher: JSX.Element;
+  /** Moves when a saved view is opened, which starts Analytics over from it. */
+  readonly turn: number;
+  readonly onSavedViews: () => void;
 }): JSX.Element {
   if (view === "images") {
     const latestTag = versions[1]?.release?.tag ?? null;
     return <VersionView key={version.id} projectId={projectId} datasetId={datasetId} version={version} latestTag={latestTag} switcher={switcher} />;
   }
   if (version.release === null && stats === undefined) return <LoadingState rows={6} label="Loading the dataset" className="flex-1 p-4 md:p-6" />;
-  return <AnalyticsView key={version.id} projectId={projectId} datasetId={datasetId} version={version} classes={stats?.classes.map((one) => one.label_class) ?? []} switcher={switcher} />;
+  return (
+    <AnalyticsView
+      key={`${version.id}:${turn}`}
+      projectId={projectId}
+      datasetId={datasetId}
+      version={version}
+      classes={stats?.classes.map((one) => one.label_class) ?? []}
+      switcher={switcher}
+      onSavedViews={onSavedViews}
+    />
+  );
 }
 
 function DatasetStatus({ version, versions }: { readonly version: DatasetVersion; readonly versions: readonly DatasetVersion[] }): JSX.Element {
