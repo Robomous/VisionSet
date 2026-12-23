@@ -353,6 +353,7 @@ def test_an_asset_override_persists_and_is_cleared_back_to_the_source(fx: Fixtur
     cleared = fx.calibrations.clear_asset_calibration(fx.project.id, asset.id)
 
     assert (cleared.override, cleared.effective) == (None, inherited)
+    assert fx.calibrations.clear_asset_calibration(fx.project.id, asset.id) == cleared
 
 
 def test_clearing_an_override_onto_a_source_calibration_of_another_size_is_refused(
