@@ -1093,6 +1093,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         embedding_evidence_models.EmbeddingOutlierReportOut,
     ),
     (
+        "embedding_projection_report",
+        wire.embedding_projection_report(EMBEDDING_PROJECTION),
+        embedding_evidence_models.EmbeddingProjectionReportOut,
+    ),
+    (
         "similarity_search",
         wire.similarity_search(SIMILARITY_REGIONS),
         similarity_models.SimilaritySearchOut,
@@ -1352,6 +1357,12 @@ def test_embedding_subset_agrees_value_for_value_with_the_rest_model() -> None:
     served = embedding_evidence_models.EmbeddingSubsetReportOut.of(EMBEDDING_SUBSET)
 
     assert wire.embedding_subset_report(EMBEDDING_SUBSET) == served.model_dump(mode="json")
+
+
+def test_embedding_projection_agrees_value_for_value_with_the_rest_model() -> None:
+    served = embedding_evidence_models.EmbeddingProjectionReportOut.of(EMBEDDING_PROJECTION)
+
+    assert wire.embedding_projection_report(EMBEDDING_PROJECTION) == served.model_dump(mode="json")
 
 
 @pytest.mark.parametrize("has_depth", [False, True])

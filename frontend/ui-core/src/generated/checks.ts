@@ -465,6 +465,24 @@ export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
 export const checkEmbeddingOutlierReportOut: Check<Schemas["EmbeddingOutlierReportOut"]> =
   /*#__PURE__*/ object({ "compared": [true, isInteger], "current": [true, isInteger], "digest": [true, isString], "evidence_version": [true, isInteger], "extraction": [true, checkRegionExtractionOut], "flagged": [true, isInteger], "kind": [true, isString], "limits": [true, checkQualityLimitsOut], "model": [true, checkEmbeddingModelOut], "outliers": [true, arrayOf(checkEmbeddingOutlierOut)], "parameters": [true, checkOutlierParametersOut], "reason": [true, either([isString, isNull] as const)], "stale": [true, isInteger], "status": [true, isString], "subject_id": [true, isString], "truncated": [true, isBoolean], "unusable": [true, isInteger], "version": [true, isInteger] } as const);
 
+export const checkProjectionClassOut: Check<Schemas["ProjectionClassOut"]> =
+  /*#__PURE__*/ object({ "label": [true, isString], "members": [true, isInteger], "projected": [true, isInteger] } as const);
+
+export const checkProjectionParametersOut: Check<Schemas["ProjectionParametersOut"]> =
+  /*#__PURE__*/ object({ "k": [true, isInteger], "limit": [true, isInteger], "method": [true, isString], "min_per_class": [true, either([isInteger, isNull] as const)], "seed": [true, isInteger] } as const);
+
+export const checkProjectionPointOut: Check<Schemas["ProjectionPointOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "label_class": [true, either([isString, isNull] as const)], "occurrence_id": [true, either([isString, isNull] as const)], "x": [true, isNumber], "y": [true, isNumber] } as const);
+
+export const checkProjectionQualityOut: Check<Schemas["ProjectionQualityOut"]> =
+  /*#__PURE__*/ object({ "converged": [true, isBoolean], "explained_variance_ratio": [true, tuple([isNumber, isNumber] as const)], "k": [true, isInteger], "trustworthiness": [true, isNumber] } as const);
+
+export const checkProjectionRuntimeOut: Check<Schemas["ProjectionRuntimeOut"]> =
+  /*#__PURE__*/ object({ "algorithm": [true, isString], "python": [true, isString], "visionset": [true, isString] } as const);
+
+export const checkEmbeddingProjectionReportOut: Check<Schemas["EmbeddingProjectionReportOut"]> =
+  /*#__PURE__*/ object({ "classes": [true, arrayOf(checkProjectionClassOut)], "compared": [true, isInteger], "current": [true, isInteger], "digest": [true, isString], "evidence_version": [true, isInteger], "extraction": [true, checkRegionExtractionOut], "guaranteed_classes": [true, either([isInteger, isNull] as const)], "kind": [true, isString], "missing": [true, isInteger], "model": [true, checkEmbeddingModelOut], "note": [true, isString], "parameters": [true, checkProjectionParametersOut], "points": [true, arrayOf(checkProjectionPointOut)], "quality": [true, either([checkProjectionQualityOut, isNull] as const)], "read_only": [true, isBoolean], "reason": [true, either([isString, isNull] as const)], "runtime": [true, checkProjectionRuntimeOut], "sampled": [true, isInteger], "stale": [true, isInteger], "status": [true, isString], "subject_id": [true, isString], "unusable": [true, isInteger], "version": [true, isInteger] } as const);
+
 export const checkRepresentativenessSubjectOut: Check<Schemas["RepresentativenessSubjectOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "cluster": [true, isInteger], "key": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "reason": [true, isString], "representativeness": [true, isNumber], "severity": [true, isString], "uniqueness": [true, isNumber] } as const);
 
@@ -1111,6 +1129,7 @@ export const checkCreateTrack = checkTrackOut;
 export const checkDatasetEmbeddingEvidence = checkEmbeddingEvidenceOut;
 export const checkDatasetImageSignals = checkImageSignalReportOut;
 export const checkDatasetOutliers = checkEmbeddingOutlierReportOut;
+export const checkDatasetProjection = checkEmbeddingProjectionReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetRepresentativeness = checkEmbeddingRepresentativenessReportOut;
 export const checkDatasetReviewQueue = checkReviewQueueOut;

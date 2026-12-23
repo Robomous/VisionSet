@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from visionset.kernel.domain import (
     EmbeddingEvidence,
     EmbeddingOutlierReport,
+    EmbeddingProjectionReport,
     EmbeddingRepresentativenessReport,
     EmbeddingSubsetReport,
 )
@@ -350,4 +351,95 @@ class EmbeddingSubsetReportOut(BaseModel):
 
     @classmethod
     def of(cls, report: EmbeddingSubsetReport) -> Self:
+        return cls.model_validate(report.model_dump(mode="json"))
+
+
+class ProjectionParametersOut(BaseModel):
+    """How the vectors were sampled and projected."""
+
+    model_config = _FORBID
+
+    method: str
+    limit: int
+    k: int
+    seed: int
+    min_per_class: int | None
+
+
+class ProjectionPointOut(BaseModel):
+    """One projected vector and the asset, annotation and occurrence it came from."""
+
+    model_config = _FORBID
+
+    asset_id: UUID
+    annotation_id: UUID | None
+    occurrence_id: UUID | None
+    key: str
+    label_class: str | None
+    x: float
+    y: float
+
+
+class ProjectionClassOut(BaseModel):
+    """One class among the current region vectors."""
+
+    model_config = _FORBID
+
+    label: str
+    members: int
+    projected: int
+
+
+class ProjectionQualityOut(BaseModel):
+    """How well the plane keeps neighbourhoods, on the sample."""
+
+    model_config = _FORBID
+
+    k: int
+    trustworthiness: float
+    explained_variance_ratio: tuple[float, float]
+    converged: bool
+
+
+class ProjectionRuntimeOut(BaseModel):
+    """What produced the coordinates."""
+
+    model_config = _FORBID
+
+    visionset: str
+    python: str
+    algorithm: str
+
+
+class EmbeddingProjectionReportOut(BaseModel):
+    """The trunk's vectors on a plane: a picture, never a similarity. Read-only."""
+
+    model_config = _FORBID
+
+    version: int
+    evidence_version: int
+    subject_id: str
+    model: EmbeddingModelOut
+    kind: str
+    extraction: RegionExtractionOut
+    parameters: ProjectionParametersOut
+    read_only: bool
+    note: str
+    status: str
+    reason: str | None
+    current: int
+    sampled: int
+    stale: int
+    unusable: int
+    compared: int
+    missing: int
+    digest: str
+    guaranteed_classes: int | None
+    runtime: ProjectionRuntimeOut
+    points: list[ProjectionPointOut]
+    classes: list[ProjectionClassOut]
+    quality: ProjectionQualityOut | None
+
+    @classmethod
+    def of(cls, report: EmbeddingProjectionReport) -> Self:
         return cls.model_validate(report.model_dump(mode="json"))

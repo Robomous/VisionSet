@@ -38,7 +38,7 @@ from operator import mul
 from typing import Final
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from visionset import __version__
 from visionset.kernel.domain.embedding import EmbeddingModel, EmbeddingSubjectKind
@@ -103,7 +103,8 @@ class ProjectionParameters(BaseModel):
     needs ``limit >= 2k + 1`` for the score to be defined.
 
     Raises:
-        InvalidProjectionParameters: a value outside its range, or a ``limit`` too small for ``k``.
+        InvalidProjectionParameters: an unknown ``method``, a value outside its range, or a
+            ``limit`` too small for ``k``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -113,6 +114,18 @@ class ProjectionParameters(BaseModel):
     k: int = 5
     seed: int = 0
     min_per_class: int | None = None
+
+    @field_validator("method", mode="before")
+    @classmethod
+    def _known_method(cls, value: object) -> object:
+        if isinstance(value, ProjectionMethod):
+            return value
+        if value not in [one.value for one in ProjectionMethod]:
+            offered = ", ".join(one.value for one in ProjectionMethod)
+            raise InvalidProjectionParameters(
+                f"method {value!r} is not offered; the only method is {offered}"
+            )
+        return value
 
     @model_validator(mode="after")
     def _in_range(self) -> ProjectionParameters:

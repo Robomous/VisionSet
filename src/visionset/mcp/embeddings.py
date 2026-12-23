@@ -592,6 +592,9 @@ def get_embedding_projection(
         EmbeddingSubjectKind,
         Field(description="`asset` projects whole-image vectors, `region` region vectors."),
     ] = EmbeddingSubjectKind.ASSET,
+    method: Annotated[
+        str | None, Field(description="Projection method; only `pca` is offered (the default).")
+    ] = None,
     limit: Annotated[
         int | None, Field(description="Most vectors projected, 3 to 500; more are sampled.")
     ] = None,
@@ -624,12 +627,12 @@ def get_embedding_projection(
     `projected` share, and `digest` with `parameters` and `runtime` identifies the inputs: a
     projection whose digest differs from a fresh one is stale. `quality` gives `trustworthiness`
     and the explained variance. Distance in the plane is not similarity and the `note` says so:
-    never rank or select by it. Read-only; runs no model. Invalid parameters are refused with
-    `INVALID_PROJECTION_PARAMETERS`.
+    never rank or select by it. Read-only; runs no model. An unknown `method` or invalid parameters
+    are refused with `INVALID_PROJECTION_PARAMETERS`.
     """
     with opened_workspace() as workspace:
         parameters = ProjectionParameters.overriding(
-            limit=limit, k=k, seed=seed, min_per_class=min_per_class
+            method=method, limit=limit, k=k, seed=seed, min_per_class=min_per_class
         )
         resolved = ProjectService(workspace).resolve(project)
         dataset = ProjectService(workspace).get_dataset(resolved.id)

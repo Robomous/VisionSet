@@ -439,6 +439,9 @@ def dataset_projection(
         EmbeddingSubjectKind,
         typer.Option(help="asset projects whole-image vectors, region the region vectors."),
     ] = EmbeddingSubjectKind.ASSET,
+    method: Annotated[
+        str | None, typer.Option(help="Projection method; only pca is offered (the default).")
+    ] = None,
     limit: Annotated[
         int | None, _threshold("Most vectors projected, 3 to 500; more are sampled.")
     ] = None,
@@ -468,7 +471,7 @@ def dataset_projection(
     extraction = _extraction(context_margin, min_side, no_square, mask_outside)
     with opened_workspace(workspace) as service:
         parameters = ProjectionParameters.overriding(
-            limit=limit, k=k, seed=seed, min_per_class=min_per_class
+            method=method, limit=limit, k=k, seed=seed, min_per_class=min_per_class
         )
         resolved = ProjectService(service).resolve(project)
         dataset = ProjectService(service).get_dataset(resolved.id)
