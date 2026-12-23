@@ -46,7 +46,7 @@ UNREVIEWED_MODEL: Final = "unreviewed_model"
 REVIEWED_EMPTY: Final = "reviewed_empty"
 UNREVIEWED_EMPTY: Final = "unreviewed_empty"
 FILTERED_NEGATIVES: Final = (
-    "a class or shape filter keeps only labelled assets, so none here is without labels"
+    "a class or shape filter keeps only labeled assets, so none here is without labels"
 )
 
 _THRESHOLDS: Final = SuspicionThresholds()

@@ -174,7 +174,7 @@ a matching label; each asset's state is still judged from all its labels.
 `reviewed_negatives` looks only at assets with no stored label and lists `reviewed_empty` and
 `unreviewed_empty`, empty buckets included. Its denominators are `assets without labels`, then
 `assets`, every asset the filters keep. An asset holding only unreviewed model labels has labels,
-so it is in neither bucket. A class or geometry filter keeps only labelled assets, so both buckets
+so it is in neither bucket. A class or geometry filter keeps only labeled assets, so both buckets
 are 0 and `reason` says why: it is not a claim that there are no negatives.
 
 Both answer `unavailable` over a release, which does not record who judged its assets.

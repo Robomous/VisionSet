@@ -506,7 +506,7 @@ def test_the_cli_prints_every_denominator_the_edges_and_what_went_unmeasured(
         ["0", "[32.0,", "32.5)", "3", "3"],
         ["1", "[32.5,", "33.0]", "0", "0"],
     ]
-    assert "note: a class or shape filter keeps only labelled assets" in reviewed.stdout
+    assert "note: a class or shape filter keeps only labeled assets" in reviewed.stdout
 
 
 REVIEW_QUERIES = [
