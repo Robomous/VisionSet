@@ -43,6 +43,7 @@ import { Sheet, SheetContent, SheetTitle } from "@robomous/ui-core";
 import { readPref, writePref } from "../data/prefs";
 import { clampTo } from "./clamp";
 import { ResizeHandle } from "./DetailPane";
+import { focusQuietly } from "./iconFocus";
 
 /** What a press inside is still part of the sheet: things it opened, portalled out of it. */
 const OPENED_FROM_IT = "[role=menu], [role=listbox], [role=dialog], [role=tooltip], [data-radix-popper-content-wrapper]";
@@ -122,7 +123,7 @@ export function SideSheet({
           const back = returnFocus?.() ?? null;
           if (back === null) return;
           event.preventDefault();
-          back.focus({ preventScroll: true });
+          focusQuietly(back);
         }}
         {...(onKeyDown === undefined ? {} : { onKeyDown })}
         className="w-full max-w-full gap-0 p-0 transition-[opacity,translate] ease-[cubic-bezier(0.23,1,0.32,1)] data-closed:duration-150 data-open:duration-250 data-[side=right]:sm:max-w-none motion-reduce:data-[side=right]:data-open:slide-in-from-right-0! motion-reduce:data-[side=right]:data-closed:slide-out-to-right-0!"
