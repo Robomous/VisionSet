@@ -43,6 +43,8 @@ target or does not - see
 [browser inference is host-injected](browser-inference-is-host-injected.md). Neither answer is
 guessed from an identifier.
 
-Provenance on a saved annotation is the model's own identity, and stays stable whichever
+A saved annotation's `model_ref` is the model's own identity, and stays stable whichever
 machine produced it. That is deliberate: an annotation outlives the runtime that made it, and
-two machines running the same model should attribute it identically.
+two machines running the same model should attribute it identically. Where it ran is a separate
+fact, held in `inference.runtime`; there `browser` is the writing client's claim, which the server
+cannot verify.

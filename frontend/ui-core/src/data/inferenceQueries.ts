@@ -55,6 +55,7 @@ import {
 } from "@tanstack/react-query";
 
 import { modelsFor } from "./modelOffers";
+import type { ClearedConnectionId } from "./remoteSend";
 import { useApiClient } from "./VisionSetDataProvider";
 import { unwrap } from "./errors";
 import {
@@ -564,7 +565,7 @@ function createBodyOf(input: ConnectionInput) {
 export interface SuggestInput {
   readonly projectId: string;
   readonly assetId: string;
-  readonly connectionId: string;
+  readonly connectionId: ClearedConnectionId;
   /** Every positive click so far, in placement order. */
   readonly positive: readonly (readonly [number, number])[];
   readonly negative: readonly (readonly [number, number])[];
@@ -609,7 +610,7 @@ export function useSuggestRegion() {
 export interface DetectInput {
   readonly projectId: string;
   readonly assetId: string;
-  readonly connectionId: string;
+  readonly connectionId: ClearedConnectionId;
   readonly labelClass: string;
   /** The class's own kinds; candidates come back only in those the model draws. */
   readonly allowedGeometries: readonly GeometryType[];
@@ -646,8 +647,8 @@ export type ProposalAcceptance = components["schemas"]["ProposalAcceptanceOut"];
 export interface ProposeInput {
   readonly jobId: string;
   readonly assetId: string;
-  readonly detectorId: string;
-  readonly segmenterId: string;
+  readonly detectorId: ClearedConnectionId;
+  readonly segmenterId: ClearedConnectionId;
   readonly labelClass: string;
 }
 
@@ -655,10 +656,10 @@ export interface ProposeInput {
 export interface ProposeAnnotationsInput {
   readonly jobId: string;
   readonly assetId: string;
-  readonly connectionId: string;
-  readonly segmenterConnectionId: string | null;
+  readonly connectionId: ClearedConnectionId;
+  readonly segmenterConnectionId: ClearedConnectionId | null;
   /** A pose model prompted with each box `connectionId` finds; never sent with a segmenter. */
-  readonly poseConnectionId?: string | null;
+  readonly poseConnectionId?: ClearedConnectionId | null;
   readonly task: string | null;
   readonly classGeometries: Readonly<Record<string, readonly GeometryType[]>>;
   readonly minimumConfidence: number | null;

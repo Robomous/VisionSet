@@ -64,6 +64,8 @@ import {
 } from "./trackTimelineModel";
 import type { FrameOccurrence, Track, TrackSequence } from "./trackQueries";
 import { refusalProse } from "../data/refusals";
+import type { ClearedConnectionId } from "../data/remoteSend";
+import { useRemoteConsent } from "../inference/useRemoteConsent";
 
 export interface TrackSequenceToolsProps {
   readonly jobId: string;
@@ -109,7 +111,7 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
   );
   const low = useMemo(() => lowOccurrences(propagation.set), [propagation.set]);
   const cells = useCells(props, occurrences, previewed, range, shownSet?.stopped_at ?? null, marks, low);
-  const actions = useRunActions(props, formRange, shownSet);
+  const actions = useRunActions(props, formRange, shownSet, connections.data?.items);
   const onPropagation: Dispatch<SetStateAction<PropagationSession>> = useCallback(
     (update) =>
       onSession((now) => {
@@ -188,6 +190,8 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
           onCancel={actions.cancelRun}
         />
       )}
+
+      {actions.consent}
 
       <RunAnswerNotes session={session} onSession={onSession} answer={answer} />
 
@@ -302,22 +306,37 @@ function useCells(
 
 /** Launching a run, cancelling it, and accepting what the reviewer kept. */
 function useRunActions(
-  { jobId, batchId, sequence, schemaVersion, session, onSession, saveThen }: TrackSequenceToolsProps,
+  { jobId, batchId, sequence, schemaVersion, session, onSession, withheld, saveThen }: TrackSequenceToolsProps,
   formRange: FormRange,
   shownSet: TrackProposalSet | undefined,
+  connectionItems: readonly Connection[] | undefined,
 ) {
   const propose = useProposeTracks(jobId);
   const cancel = useCancelBackgroundJob();
   const accept = useAcceptTrackProposals(jobId, batchId);
+  const consent = useRemoteConsent({
+    connections: connectionItems,
+    subject: [jobId, sequence.sourceId, schemaVersion, session.form, withheld],
+  });
 
   function launchRun(connection: Connection, prompt: string | null): void {
     const parameters = checkParameters(session.form);
     if (!formRange.ok || !parameters.ok) return;
-    const chosen = formRange.range;
+    const { range } = formRange;
+    consent.through([connection], "frames", ([cleared]) => sendRun(connection, cleared, range, parameters, prompt));
+  }
+
+  function sendRun(
+    connection: Connection,
+    cleared: ClearedConnectionId,
+    chosen: ChosenRange,
+    parameters: ReturnType<typeof checkParameters> & { readonly ok: true },
+    prompt: string | null,
+  ): void {
     onSession((now) => ({ ...now, launchRefusal: null, outcome: null }));
     propose
       .mutateAsync({
-        connectionId: connection.id,
+        connectionId: cleared,
         sourceId: sequence.sourceId,
         start: chosen.start,
         end: chosen.end,
@@ -370,6 +389,7 @@ function useRunActions(
   }
 
   return {
+    consent: consent.dialog,
     launching: propose.isPending,
     cancelling: cancel.isPending,
     accepting: accept.isPending,

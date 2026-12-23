@@ -154,6 +154,7 @@ interface World {
   observeGate: Promise<void> | null;
   /** While set, a read of the second frame's occurrences waits on it. */
   occurrencesGate: Promise<void> | null;
+  connection: Record<string, unknown>;
   /** How many more occurrence reads answer 500. */
   failOccurrences: number;
   /** Every read of this source's tracks answers 500. */
@@ -198,6 +199,7 @@ function freshWorld(): World {
     refuseSave: null,
     observeGate: null,
     occurrencesGate: null,
+    connection: SAM_CONNECTION,
     failOccurrences: 0,
     failTracks: false,
     failSourceNames: false,
@@ -291,7 +293,7 @@ const PROPAGATED = {
 };
 
 function propagationAnswer(method: string, path: string, body: unknown): Response | null {
-  if (path === "/inference/connections") return json({ items: [SAM_CONNECTION], total: 1 });
+  if (path === "/inference/connections") return json({ items: [world.connection], total: 1 });
   if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals`) {
     return json(
       {
@@ -1403,6 +1405,28 @@ describe("a propagation under review, on the page", () => {
     await screen.findByTestId("propagation-list");
     await waitFor(() => expect(reviewReads()).toBeGreaterThan(0));
   }
+
+  it("answers Escape on the remote question with no, and keeps the popover and its focus", async () => {
+    world.propagation = true;
+    world.connection = { ...SAM_CONNECTION, connection_type: "http", endpoint_url: "https://models.example.com/v1", device: null };
+    await open();
+    await focusTrack("track-1");
+    await userEvent.click(screen.getByTestId("propagation-toggle"));
+    await userEvent.click(within(await screen.findByTestId("propagation-seed-occ-5")).getByRole("checkbox"));
+    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    await userEvent.click(screen.getByTestId("propagation-fit"));
+    const launch = screen.getByTestId("propagation-launch");
+    await waitFor(() => expect(launch.getAttribute("data-reason")).toBeNull());
+    await userEvent.click(launch);
+    const question = await screen.findByTestId("remote-consent");
+    await waitFor(() => expect(question.contains(document.activeElement)).toBe(true));
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("remote-consent")).toBeNull());
+    expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
+    expect(document.activeElement).toBe(launch);
+    expect(writes().filter((one) => one.path.endsWith("/sequence-proposals"))).toEqual([]);
+  });
 
   it("draws a ticked proposal over the canvas, and keeps the row pointed at drawn on the frame its link opens", async () => {
     await reviewing();

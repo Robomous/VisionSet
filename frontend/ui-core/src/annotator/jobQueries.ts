@@ -55,6 +55,7 @@ import {
   type ScanDocument,
   type InferenceProvenance,
   type SuggestedBy,
+  type SuggestionClaim,
 } from "@visionset/annotator";
 import {
   useMutation,
@@ -85,6 +86,7 @@ import {
 } from "../generated/checks";
 import type { components } from "../generated/api";
 import { batchKeys, type Batch, type BatchAsset } from "../screens/queries";
+import { BROWSER_RUNTIME } from "./suggestClaim";
 import { trackKeys } from "./trackQueries";
 
 export type Job = components["schemas"]["JobOut"];
@@ -600,7 +602,7 @@ function projected(one: WireAnnotation): Record<string, unknown> {
 export function useSaveAnnotations(
   jobId: string,
   assetId: string | undefined,
-  suggestedByOf: (annotationId: string) => SuggestedBy | null = () => null,
+  suggestedByOf: (annotationId: string) => SuggestionClaim | null = () => null,
 ) {
   const client = useApiClient();
   const queries = useQueryClient();
@@ -634,7 +636,7 @@ export function useSaveAnnotations(
       if (plan.created.length > 0) {
         const unclaimed = plan.created.filter((one) => one.inference != null && suggestedByOf(one.id) === null);
         const known =
-          unclaimed.length === 0
+          unclaimed.every((one) => one.inference?.runtime === BROWSER_RUNTIME)
             ? []
             : await client.GET("/inference/connections", {}).then(
                 (answer) => unwrap(answer, checkListInferenceConnections).items,
@@ -712,7 +714,8 @@ export function acceptedClaims(
 
 /**
  * The claim a stored record supports when the page never saw its connection: the
- * one configured connection running each named model and revision, or `null`.
+ * one configured connection running each named model and revision, or `null`. A
+ * record of a browser run claims the browser again and is matched to no connection.
  *
  * Never a guess. Two connections on one model, or none, name no connection, and
  * the label is restored unclaimed as before. The server still checks the claim
@@ -721,12 +724,13 @@ export function acceptedClaims(
 export function claimFromRecord(
   inference: InferenceProvenance,
   connections: readonly { readonly id: string; readonly model_id: string; readonly model_revision: string }[],
-): SuggestedBy | null {
+): SuggestionClaim | null {
   const only = (model_id: string, model_revision: string): string | null => {
     const same = connections.filter((one) => one.model_id === model_id && one.model_revision === model_revision);
     return same.length === 1 ? same[0].id : null;
   };
   if (inference.prompt == null) return null;
+  if (inference.runtime === BROWSER_RUNTIME) return { prompt: inference.prompt, task: inference.task };
   const stages = inference.components ?? [];
   if (stages.length === 0) {
     const connection_id = only(inference.model_id, inference.model_revision);

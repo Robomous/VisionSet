@@ -312,6 +312,19 @@ describe("asking", () => {
     expect(screen.getByTestId("proposal-model-exact").textContent).toContain("org/detector @ main");
   });
 
+  it("asks before the first proposal through a model over HTTP, and sends nothing when declined", async () => {
+    connections = [{ ...connection(DETECTOR, "detector"), connection_type: "http", endpoint_url: "https://models.example.com/v1" }];
+    await openPage();
+    await propose();
+    expect((await screen.findByTestId("remote-consent")).textContent).toContain("detector, at models.example.com");
+    await userEvent.click(screen.getByTestId("remote-consent-decline"));
+    expect(asks()).toHaveLength(0);
+    await userEvent.click(screen.getByTestId("proposal-run"));
+    await userEvent.click(await screen.findByTestId("remote-consent-agree"));
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    expect(JSON.parse(asks()[0]!.body)).toMatchObject({ connection_id: DETECTOR, task: "detect" });
+  });
+
   it("offers a task choice when the model answers several, and asks under the one chosen", async () => {
     await openPage();
     await userEvent.click(await screen.findByTestId("proposal-open"));

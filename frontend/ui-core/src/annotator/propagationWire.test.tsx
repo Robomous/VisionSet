@@ -21,6 +21,7 @@ import { VisionSetDataProvider } from "../data/VisionSetDataProvider";
 import { ApiError } from "../data/errors";
 import { harnessClient, harnessQueryClient } from "../testing/dataHarness";
 import type { SequenceRun } from "./propagationModel";
+import { clearanceOf, type ClearedConnectionId } from "../data/remoteSend";
 import { useAcceptSequenceProposals, useProposeSequence, useRefreshSequence, useSequenceReview, useSequenceRun } from "./propagationQueries";
 import { useCancelBackgroundJob } from "./trackProposalQueries";
 
@@ -115,6 +116,11 @@ class Steps {
   }
 }
 
+/** Images leave through a local connection with nothing to agree to. */
+function local(connectionId: string): ClearedConnectionId {
+  return clearanceOf({ id: connectionId, name: "local", connection_type: "local", endpoint_url: null })!;
+}
+
 async function readRun(steps: Steps, wrapper: Wrapper, jobId: string, runId: string): Promise<SequenceRun | null> {
   const { result } = renderHook(() => useSequenceRun(jobId, runId), { wrapper });
   return steps.query(() => result.current);
@@ -126,7 +132,7 @@ const DRIVERS: Record<string, (args: Record<string, unknown>, steps: Steps, wrap
     const seeds = args["seeds"] as readonly (readonly [string, string])[];
     const job = await steps.mutation(() =>
       result.current.mutateAsync({
-        connectionId: id(args["connection"]),
+        connectionId: local(id(args["connection"])),
         sourceId: id("source"),
         start: args["start"] as number,
         end: args["end"] as number,
@@ -171,6 +177,7 @@ const DRIVERS: Record<string, (args: Record<string, unknown>, steps: Steps, wrap
     const { result } = renderHook(() => useRefreshSequence(id(args["job"])), { wrapper });
     const job = await steps.mutation(() =>
       result.current.mutateAsync({
+        connectionId: local(set.origin.connection_id),
         origin: set.origin,
         proposals: set.proposals,
         seeds: seeds.map(([occurrence, annotation]) => ({ occurrenceId: id(occurrence), annotationId: id(annotation) })),

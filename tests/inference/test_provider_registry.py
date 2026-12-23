@@ -79,6 +79,14 @@ def test_something_registered_that_is_not_a_provider_is_ignored() -> None:
     assert found.providers == {}
 
 
+def test_a_driver_calling_itself_browser_is_skipped() -> None:
+    found = registry.installed([FakeEntry("acme", Driver("browser", {"sam2": POINT}))])
+
+    assert found.providers == {}
+    (skip,) = found.skipped
+    assert "reserved" in skip.reason
+
+
 class RefusedDeclaration(FakeEntry):
     """A plugin whose declaration the kernel refuses as its module is imported."""
 

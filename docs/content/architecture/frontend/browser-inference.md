@@ -183,8 +183,8 @@ await session.close();
 | Loading | `loaded()` settles once all five graphs are loaded and [have each run once](#the-load-probe). If that fails, every `openSession` fails with the same error. |
 | Release | `close` resolves once the worker has let the memory go. A step that fails or is cancelled while the worker runs it releases it too; a run stopped between steps keeps it until the next run, `updateSeeds`, `close` or `openSession`. `dispose()` ends everything. |
 
-Offering a browser target for sequences belongs to
-[#1746](https://github.com/Robomous/VisionSet/issues/1746). Why the memory never leaves the worker is
+The app offers no browser target for sequences, because no tracking model for the browser is
+published. The tracking forms [show it disabled](ui-core.md#choosing-where-a-model-runs). Why the memory never leaves the worker is
 recorded in
 [the sequence memory stays in the worker](../decisions/the-sequence-memory-stays-in-the-worker.md).
 

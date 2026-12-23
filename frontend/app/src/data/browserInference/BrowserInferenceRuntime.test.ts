@@ -3,6 +3,7 @@ import type { ExecutionPolicy } from "@visionset/browser-inference";
 import { describe, expect, it, vi } from "vitest";
 import type { SuggestionRequest } from "@visionset/ui-core";
 import {
+  BROWSER_UNSUPPORTED,
   createOssBrowserInferenceRuntime,
   getSharedOssBrowserInferenceRuntime,
 } from "./BrowserInferenceRuntime.js";
@@ -168,6 +169,8 @@ describe("createOssBrowserInferenceRuntime", () => {
     expect(runtime.listAcquisitions?.()).toEqual([]);
     expect(await runtime.listTargets()).toEqual([]);
     expect(deps.acquire).not.toHaveBeenCalled();
+    expect(runtime.unavailableReason?.()).toBe(BROWSER_UNSUPPORTED);
+    expect(createOssBrowserInferenceRuntime(fakeDeps()).unavailableReason?.()).toBeNull();
   });
 
   describe("readiness is the ORT session's, not the constructor's", () => {

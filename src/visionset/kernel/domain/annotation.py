@@ -21,6 +21,10 @@ if TYPE_CHECKING:
 
 Provenance = Literal["human", "model", "import"]
 
+#: The ``InferenceProvenance.runtime`` of a model a client says it ran in its own
+#: browser. Reserved: no inference driver may take it as its id.
+BROWSER_RUNTIME = "browser"
+
 
 class ComponentRole(StrEnum):
     """What one model of a composite pipeline contributed to a label."""
@@ -121,7 +125,8 @@ class InferenceProvenance(BaseModel):
     #: offers could not attribute its shape to exactly one task.
     task: Task | None = None
     prompt: ModelCapability | None = None
-    #: The inference driver that ran it (``sam``, ``grounding-dino``, ``http``, …).
+    #: The inference driver that ran it (``sam``, ``grounding-dino``, ``http``, …),
+    #: or :data:`BROWSER_RUNTIME` for a client's unverified claim of a browser run.
     runtime: str | None = None
     #: The score floor this label cleared when a pre-label run or a proposal
     #: acceptance wrote it: the floor of its class if the request set one, else the
@@ -197,6 +202,40 @@ class SuggestionSource(BaseModel):
                 components=tuple(stage.component for stage in self.components),
             )
         return self
+
+
+class BrowserSuggestionSource(BaseModel):
+    """A client's claim that the model behind a label ran in its own browser.
+
+    No connection is named and the server cannot verify any of it: the model and
+    revision are read from the label's own ``model_ref``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    prompt: ModelCapability
+    task: Task | None = None
+
+
+class ConflictingSources(BaseModel):
+    """Both claims made for one label, carried so the write can refuse that item."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    connection: SuggestionSource
+    browser: BrowserSuggestionSource
+
+
+LabelSource = SuggestionSource | BrowserSuggestionSource | ConflictingSources
+
+
+def label_source(
+    connection: SuggestionSource | None, browser: BrowserSuggestionSource | None
+) -> LabelSource | None:
+    """The one claim a label's ``suggested_by`` and ``suggested_in_browser`` add up to."""
+    if connection is not None and browser is not None:
+        return ConflictingSources(connection=connection, browser=browser)
+    return connection if connection is not None else browser
 
 
 REVISION_PATTERN = r"^[0-9a-f]{64}$"
@@ -380,8 +419,8 @@ class Annotation(BaseModel):
     job_id: UUID | None = None
     #: How the model that made this label was run. ``None`` means not recorded:
     #: every label written before the record existed, and every one a client
-    #: wrote through the annotation endpoints without naming the connection that
-    #: suggested it (``SuggestionSource``).
+    #: wrote through the annotation endpoints without saying which model run it came
+    #: from (``SuggestionSource``, ``BrowserSuggestionSource``).
     inference: InferenceProvenance | None = None
     #: How the label was derived from a proposal. ``None`` means it was not
     #: accepted from one, or was written before the record existed.
@@ -495,4 +534,37 @@ def suggestion_inference(
         prompt=source.prompt,
         runtime=connection.recorded_runtime,
         components=tuple(stage.component for stage in source.components),
+    )
+
+
+def browser_inference(
+    annotation: Annotation, source: BrowserSuggestionSource
+) -> InferenceProvenance:
+    """The record of a browser run as the client claims it, or the refusal saying why not.
+
+    Nothing here is verified: the server did not run the model and holds nothing
+    to check it against. ``model_ref`` is split at its last ``@`` and kept as is.
+
+    Raises:
+        InvalidAnnotation: the label is not a model's, or its ``model_ref`` is
+            not ``model_id@revision``.
+    """
+    if annotation.provenance != "model":
+        raise InvalidAnnotation(
+            "suggested_in_browser is only for a provenance='model' label; "
+            "leave it out for any other"
+        )
+    model_id, _, revision = (annotation.model_ref or "").rpartition("@")
+    if not model_id or not revision:
+        raise InvalidAnnotation(
+            "suggested_in_browser needs model_ref written as model_id@revision, and this "
+            f"label names {annotation.model_ref}; name the revision that ran, or leave "
+            "suggested_in_browser out"
+        )
+    return InferenceProvenance(
+        model_id=model_id,
+        model_revision=revision,
+        task=source.task,
+        prompt=source.prompt,
+        runtime=BROWSER_RUNTIME,
     )

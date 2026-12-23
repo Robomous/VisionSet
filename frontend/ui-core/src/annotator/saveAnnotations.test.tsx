@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { JSX } from "react";
 
 import { HARNESS_BASE_URL, renderWithData } from "../testing/dataHarness";
-import { useSaveAnnotations, type SavePlan } from "./jobQueries";
+import { claimFromRecord, useSaveAnnotations, type SavePlan } from "./jobQueries";
 
 const BOX: ScanAnnotation = {
   id: "stored-1",
@@ -87,6 +87,7 @@ it("sends a scan plan as DELETE, PATCH and POST on the job's annotations", async
       model_ref: null,
       confidence: null,
       suggested_by: null,
+      suggested_in_browser: null,
     },
   ]);
 });
@@ -147,4 +148,31 @@ it("recovers the claim for a restored model label from the one connection that r
     prompt: "point_suggest",
     task: "detect",
   });
+});
+
+it("claims the browser again for a restored label a browser made, and never a connection running the same model", async () => {
+  const paths: string[] = [];
+  const posted: Record<string, unknown>[][] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    paths.push(new URL(request.url).pathname);
+    if (request.method === "POST") posted.push(JSON.parse(await request.text()));
+    return new Response(JSON.stringify({ items: [], total: 0 }), {
+      status: request.method === "POST" ? 201 : 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  const inference = { model_id: "m", model_revision: "r1", task: "segment", prompt: "point_suggest", runtime: "browser" };
+  const restored: SavePlan<ScanAnnotation> = {
+    created: [{ ...BOX, id: "local-1", provenance: "model", model_ref: "m@r1", job_id: null, inference }],
+    updated: [],
+    deleted: [],
+  };
+
+  renderWithData(<Saver plan={restored} />);
+  fireEvent.click(screen.getByRole("button"));
+  await waitFor(() => expect(screen.getByRole("button").textContent).toBe("saved"));
+
+  expect(posted[0]?.[0]).toMatchObject({ suggested_by: null, suggested_in_browser: { prompt: "point_suggest", task: "segment" } });
+  expect(paths.some((path) => path.endsWith("/inference/connections"))).toBe(false);
+  expect(claimFromRecord(inference, [{ id: "c1", model_id: "m", model_revision: "r1" }])).toEqual({ prompt: "point_suggest", task: "segment" });
 });

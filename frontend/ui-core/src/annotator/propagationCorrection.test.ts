@@ -166,10 +166,12 @@ describe("stale reasons in words", () => {
       expect(invalidationOf(proposals, statuses, new Map([["p2", ["seed_edited"]], ["p3", [reason]]]))?.proposeAgain).toBe(true);
     }
     expect(invalidationOf(proposals, statuses, new Map([["p2", ["seed_edited"]], ["p3", ["range_changed"]]]))?.proposeAgain).toBe(false);
-    const withheld = { withheld: null, accepting: false, refreshing: false, runWorking: false, historyPending: false, proposeAgain: false };
+    const withheld = { withheld: null, accepting: false, refreshing: false, runWorking: false, historyPending: false, proposeAgain: false, connections: "read" as const };
     expect(refreshWithheld(withheld)).toBeNull();
     expect(refreshWithheld({ ...withheld, proposeAgain: true })).toBe(REFRESH_PROPOSE_AGAIN);
     expect(refreshWithheld({ ...withheld, historyPending: true })).toBe(REFRESH_HISTORY_PENDING);
+    expect(refreshWithheld({ ...withheld, connections: "reading" })).toBe("Reading the models set up here…");
+    expect(refreshWithheld({ ...withheld, connections: "failed" })).toContain("could not be read");
   });
 });
 

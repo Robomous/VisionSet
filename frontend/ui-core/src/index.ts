@@ -194,6 +194,8 @@ export {
   type SuggestionExecutor,
   type SuggestionRequest,
 } from "./inference/suggestionExecutor.js";
+export { useRemoteConsent, type RemoteConsent, type RemotePayload } from "./inference/useRemoteConsent.js";
+export { clearanceOf, type ClearedConnectionId, type SendingConnection } from "./data/remoteSend.js";
 export {
   ApiError,
   MALFORMED_ERROR,

@@ -19,12 +19,15 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationReplacement,
     AttributeValue,
+    BrowserSuggestionSource,
     Geometry,
+    LabelSource,
     ModelCapability,
     OriginComponent,
     Provenance,
     SuggestionSource,
     Task,
+    label_source,
 )
 
 __all__ = [
@@ -33,6 +36,7 @@ __all__ = [
     "InferenceComponentInput",
     "OriginComponentInput",
     "SuggestedBy",
+    "SuggestedInBrowser",
 ]
 
 
@@ -117,6 +121,36 @@ class SuggestedBy(BaseModel):
         )
 
 
+class SuggestedInBrowser(BaseModel):
+    """A claim, unverifiable by the server, that the label's model ran in the client's browser."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(
+        description=(
+            "The kind of prompt it was asked with: point_suggest, text_detect, class_list, "
+            "unprompted or box_suggest. Never the prompt itself."
+        )
+    )
+    task: str | None = Field(default=None, description="The task asked for, or none.")
+
+    @field_validator("prompt")
+    @classmethod
+    def _is_a_prompt_kind(cls, value: str) -> str:
+        return ModelCapability(value).value
+
+    @field_validator("task")
+    @classmethod
+    def _is_a_task(cls, value: str | None) -> str | None:
+        return None if value is None else Task(value).value
+
+    def to_domain(self) -> BrowserSuggestionSource:
+        return BrowserSuggestionSource(
+            prompt=ModelCapability(self.prompt),
+            task=None if self.task is None else Task(self.task),
+        )
+
+
 class AnnotationInput(BaseModel):
     """One label to write. ``schema_version`` is absent: the batch's pin is stamped in."""
 
@@ -166,6 +200,15 @@ class AnnotationInput(BaseModel):
         ),
     )
 
+    suggested_in_browser: SuggestedInBrowser | None = Field(
+        default=None,
+        description=(
+            "For a model label whose model ran in the client's browser, instead of "
+            "suggested_by. An unverified claim: the label records model_ref split at its last "
+            "'@' as model and revision, with runtime 'browser'."
+        ),
+    )
+
     def to_domain(self) -> Annotation:
         """The domain model, with a placeholder version the service replaces."""
         return Annotation(
@@ -182,9 +225,12 @@ class AnnotationInput(BaseModel):
             confidence=self.confidence,
         )
 
-    def source(self) -> SuggestionSource | None:
+    def source(self) -> LabelSource | None:
         """The claim about the model behind this label, for the service to judge."""
-        return None if self.suggested_by is None else self.suggested_by.to_domain()
+        return label_source(
+            None if self.suggested_by is None else self.suggested_by.to_domain(),
+            None if self.suggested_in_browser is None else self.suggested_in_browser.to_domain(),
+        )
 
 
 class AnnotationEdit(BaseModel):

@@ -14,6 +14,8 @@ import type { PreviewShape } from "@visionset/annotator/react";
 
 import { useConnections, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
+import type { ClearedConnectionId } from "../data/remoteSend";
+import { useRemoteConsent } from "../inference/useRemoteConsent";
 import { PropagationPanel } from "./PropagationPanel";
 import { AcceptHistoryControls, InvalidatedSuggestions, SequenceJobs } from "./PropagationRepair";
 import { PropagationReview } from "./PropagationReview";
@@ -48,6 +50,7 @@ import {
   statusesOf,
   type PropagationPreview,
   type PropagationProposal,
+  type PropagationProposalSet,
   type PropagationSession,
   type SelectedSeed,
 } from "./propagationModel";
@@ -67,6 +70,8 @@ import { frameNamer, type TimelineAsset } from "./trackTimelineModel";
 const NOTHING: readonly never[] = [];
 
 export const REFRESHING = "Repropagating — wait for it or cancel it";
+
+export const REFRESH_NO_CONNECTION = "Nothing was repropagated. The model connection this run used is not set up here now.";
 
 function refreshUnreadWords(cause: unknown): string {
   return `The repropagation could not be read — the suggestions shown are kept; it may still be running in Propagation jobs. ${propagationRefusal(cause)}`;
@@ -164,7 +169,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
   const connections = useConnections(session.open || session.launch !== null);
   const items = connections.data?.items ?? NOTHING;
   const models = useMemo(() => propagationModels(items), [items]);
-  const actions = usePropagationActions(props, check, listed);
+  const actions = usePropagationActions(props, check, listed, connections.data?.items);
   const history = useContext(PropagationHistoryContext);
   const invalidation = answer.set === null ? null : invalidationOf(answer.set.proposals, answer.statuses, answer.reasons);
   const refreshing = refreshInFlight(session.refresh, actions.refreshRun.data) && !actions.refreshRun.isError;
@@ -176,6 +181,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
     runWorking: runInFlight(session, answer.run.data, answer.run.error),
     historyPending: history?.pending != null,
     proposeAgain: invalidation?.proposeAgain ?? false,
+    connections: connections.data !== undefined ? "read" : connections.isError ? "failed" : "reading",
   });
   const nameAt = frameNamer(props.occurrences, props.jobAssets);
 
@@ -214,6 +220,8 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
           onCancel={actions.cancel}
         />
       )}
+
+      {actions.consent}
 
       {answer.set !== null && (
         <PropagationReview
@@ -266,9 +274,10 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
 
 /** Launching a run, cancelling it, and accepting what the reviewer kept. */
 function usePropagationActions(
-  { jobId, batchId, sourceId, occurrences, jobAssets, track, session, onSession, answer, saveThen }: SequencePropagationProps,
+  { jobId, batchId, sourceId, occurrences, jobAssets, track, session, onSession, answer, withheld, saveThen }: SequencePropagationProps,
   check: ReturnType<typeof checkPropagation>,
   listed: ReturnType<typeof seedList>,
+  connectionItems: readonly Connection[] | undefined,
 ) {
   const propose = useProposeSequence(jobId);
   const refreshMutation = useRefreshSequence(jobId);
@@ -295,6 +304,11 @@ function usePropagationActions(
     latest.current = session;
   });
 
+  const consent = useRemoteConsent({
+    connections: connectionItems,
+    subject: [jobId, sourceId, session.form, session.launch?.runId, withheld],
+  });
+
   function acceptSettled(): void {
     acceptInFlight.current = false;
     setAcceptAsked(false);
@@ -303,12 +317,16 @@ function usePropagationActions(
   function launch(connection: Connection): void {
     if (!check.ok) return;
     const asked = check;
+    consent.through([connection], "frames", ([cleared]) => sendLaunch(connection, cleared, asked));
+  }
+
+  function sendLaunch(connection: Connection, cleared: ClearedConnectionId, asked: ReturnType<typeof checkPropagation> & { readonly ok: true }): void {
     onSession((now) => ({ ...now, launchRefusal: null, attempted: false, outcome: null }));
     // Saved first, so a seed drawn or edited on this frame is read as stored.
     saveThen(() =>
       propose
       .mutateAsync({
-        connectionId: connection.id,
+        connectionId: cleared,
         sourceId,
         start: asked.range.start,
         end: asked.range.end,
@@ -390,15 +408,23 @@ function usePropagationActions(
 
   function repropagate(): void {
     const runId = session.launch?.runId;
-    if (set === null || runId === undefined || refreshSeedList.length === 0 || refreshAsked) return;
-    const seeds = refreshSeedList;
+    if (set === null || runId === undefined || refreshSeedList.length === 0 || refreshAsked || connectionItems === undefined) return;
+    const connection = connectionItems.find((one) => one.id === set.origin.connection_id);
+    if (connection === undefined) {
+      onSession((now) => ({ ...now, outcome: { tone: "error", text: REFRESH_NO_CONNECTION } }));
+      return;
+    }
+    consent.through([connection], "frames", ([cleared]) => sendRefresh(runId, cleared, set, refreshSeedList));
+  }
+
+  function sendRefresh(runId: string, connectionId: ClearedConnectionId, set: PropagationProposalSet, seeds: ReturnType<typeof refreshSeeds>): void {
     setRefreshAsked(true);
     const settled = () => setRefreshAsked(false);
     onSession((now) => ({ ...now, outcome: null }));
     saveThen(
       () =>
         void refreshMutation
-          .mutateAsync({ origin: set.origin, proposals: set.proposals, seeds })
+          .mutateAsync({ connectionId, origin: set.origin, proposals: set.proposals, seeds })
           .then(
             (job) =>
               onSession((now) => ({
@@ -473,6 +499,7 @@ function usePropagationActions(
   }, [settledRefresh, session.refresh, onSession, occurrences, jobAssets, rereadJobs]);
 
   return {
+    consent: consent.dialog,
     launching: propose.isPending,
     cancelling: cancelJob.isPending,
     accepting: acceptAsked || acceptMutation.isPending,

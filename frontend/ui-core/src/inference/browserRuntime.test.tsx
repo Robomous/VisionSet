@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { offersFrom } from "../testing/offers";
 import { userEvent } from "@testing-library/user-event";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -14,9 +14,9 @@ import type {
   BrowserSuggestionAssetSource,
   VisionSetBrowserInferenceRuntime,
 } from "./browserPort";
-import { clearPrefs, writePref } from "../data/prefs";
+import { clearPrefs, readPref, writePref } from "../data/prefs";
 import { AnnotationPage } from "../annotator/AnnotationPage";
-import { readyBrowserTargets, staleStoredBrowserTarget } from "../annotator/suggestTargets";
+import { BROWSER_READING, BROWSER_UNREAD, NO_BROWSER_MODEL, readyBrowserTargets, useBrowserTargets } from "../annotator/suggestTargets";
 import { TooltipProvider } from "@robomous/ui-core";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
@@ -389,30 +389,209 @@ describe("target selection routes a ready browser target around the server", () 
     unmount();
   });
 
-  it("falls back to Server silently when the stored browser target isn't in a resolved list", async () => {
-    // Acquired model bytes are never persisted across a reload, so this — a stored
-    // preference naming a browser target `listTargets()` no longer reports — is the
-    // ordinary shape of every reload for someone who last picked "This device", not a
-    // rare failure. It must read as "no connections" (the server's own honest state),
-    // never as a browser "not-ready" the person never asked to see again.
-    connections = [];
-    writePref(`suggest.target.${PROJECT}`, "browser:gone-model");
-
-    const runtime: VisionSetBrowserInferenceRuntime = {
+  /** A host with no target ready and one it could acquire, beside a server that is ready. */
+  function acquirable(overrides: Partial<VisionSetBrowserInferenceRuntime> = {}): VisionSetBrowserInferenceRuntime {
+    return {
       listTargets: async () => [],
-      executorFor: () => ({
-        suggest: async () => {
-          throw new Error("unused");
-        },
-      }),
+      executorFor: (id) => {
+        throw new Error(`no ready browser target "${id}"`);
+      },
+      listAcquisitions: () => [
+        { id: "efficient-sam-ti", label: "EfficientSAM-Ti", approxBytes: 123_456, acquire: async () => {} },
+      ],
+      ...overrides,
     };
+  }
 
-    const unmount = await open(runtime);
+  async function settle(): Promise<void> {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  }
+
+  it("asks nothing for a stored browser model this build does not know, until a person picks where to run", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:gone-model");
+    const unmount = await open(acquirable());
     await arm();
 
-    await screen.findByTestId("suggest-no-connections");
-    expect(screen.queryByTestId("suggest-not-ready")).toBeNull();
+    const status = await screen.findByTestId("suggest-choose-target");
+    expect(status.closest("[role='status']")).not.toBeNull();
+    expect(status.textContent).toContain("browser model is not available here. Choose where to run.");
+    expect(screen.queryByTestId("suggest-device-section")).toBeNull();
+    clickCanvas();
+    await settle();
+    expect(sent).toHaveLength(0);
+    expect(readPref(`suggest.target.${PROJECT}`)).toBe("browser:gone-model");
 
+    await userEvent.click(screen.getByTestId("suggest-target"));
+    await userEvent.click(await screen.findByTestId("suggest-target-server"));
+    await screen.findByTestId("suggest-idle");
+    expect(readPref(`suggest.target.${PROJECT}`)).toBe("server");
+    clickCanvas();
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    unmount();
+  });
+
+  it("takes Browser as the pick too, naming the model that is offered now", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:gone-model");
+    const unmount = await open(acquirable());
+    await arm();
+    await screen.findByTestId("suggest-choose-target");
+    await userEvent.click(screen.getByTestId("suggest-target"));
+    await userEvent.click(await screen.findByTestId("suggest-target-browser"));
+    await screen.findByTestId("suggest-device-acquire-efficient-sam-ti");
+    expect(readPref(`suggest.target.${PROJECT}`)).toBe("browser:efficient-sam-ti");
+    unmount();
+  });
+
+  it("says nothing about a missing model while the list is still being read", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:gone-model");
+    let list = (): void => {};
+    const unmount = await open(
+      acquirable({ listTargets: () => new Promise((resolve) => (list = () => resolve([]))) }),
+    );
+    await arm();
+    await screen.findByTestId("suggest-checking");
+    expect(screen.queryByTestId("suggest-choose-target")).toBeNull();
+    clickCanvas();
+    await settle();
+    expect(sent).toHaveLength(0);
+    act(() => list());
+    await screen.findByTestId("suggest-choose-target");
+    unmount();
+  });
+
+  it("asks for a pick when the list could not be read, rather than checking forever", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:efficient-sam-ti");
+    const unmount = await open(acquirable({ listTargets: () => Promise.reject(new Error("storage")) }));
+    await arm();
+    await screen.findByTestId("suggest-choose-target");
+    clickCanvas();
+    await settle();
+    expect(sent).toHaveLength(0);
+    unmount();
+  });
+
+  it("keeps the server for a stored browser choice when no runtime is wired, and says nothing of it", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:gone-model");
+    const unmount = await open();
+    await arm();
+    await screen.findByTestId("suggest-idle");
+    expect(screen.queryByTestId("suggest-target")).toBeNull();
+    unmount();
+  });
+
+  it("keeps Browser in the list, disabled with the host's reason, and a stored Browser choice waits for a pick", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:efficient-sam-ti");
+    const unmount = await open(acquirable({ unavailableReason: () => "This browser is too old." }));
+    await arm();
+    await screen.findByTestId("suggest-choose-target");
+    screen.getByTestId("suggest-target").focus();
+    await userEvent.keyboard("{Enter}");
+    const browser = await screen.findByRole("option", { name: /Browser.*This browser is too old\./ });
+    expect(browser.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.keyboard("{End}");
+    expect(document.activeElement).toBe(browser);
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(browser);
+    expect(screen.getByTestId("suggest-choose-target")).toBeTruthy();
+    expect(readPref(`suggest.target.${PROJECT}`)).toBe("browser:efficient-sam-ti");
+    unmount();
+  });
+
+  it("disables Browser when a wired runtime offers no target, catalog entry or acquisition", async () => {
+    const unmount = await open({ listTargets: async () => [], executorFor: RUNTIME.executorFor });
+    await arm();
+    await screen.findByTestId("suggest-idle");
+    await userEvent.click(screen.getByTestId("suggest-target"));
+    const browser = await screen.findByTestId("suggest-target-browser");
+    expect(browser.getAttribute("aria-disabled")).toBe("true");
+    expect(browser.textContent).toContain(NO_BROWSER_MODEL);
+    unmount();
+  });
+});
+
+describe("an accepted browser suggestion says it was made in the browser", () => {
+  const ANSWER = {
+    model_ref: "efficient-sam-ti@rev",
+    confidence: 0.9,
+    regions: [{ geometry: { type: "bbox", x: 1, y: 2, width: 30, height: 40 }, contour: [] }],
+    applied: { tolerance: 1 },
+    parameters: [],
+  };
+  const ENTRY: BrowserModelCatalogEntry = {
+    id: "efficient-sam-ti",
+    label: "EfficientSAM-Ti",
+    modelRef: "efficient-sam-ti@rev",
+    revision: "rev",
+    bytes: 1,
+    license: "Apache-2.0",
+    source: { label: "EfficientSAM", href: "https://example.test/upstream" },
+    offers: [{ task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" }],
+    state: "ready",
+    storage: "persistent",
+  };
+
+  function catalogued(suggest: () => Promise<typeof ANSWER>): VisionSetBrowserInferenceRuntime {
+    const entries = [ENTRY];
+    return {
+      listTargets: async () => [{ id: ENTRY.id, label: ENTRY.label, modelRef: ENTRY.modelRef }],
+      executorFor: () => ({ suggest }),
+      modelCatalog: {
+        snapshot: () => entries,
+        subscribe: () => () => {},
+        isKnown: (id) => id === ENTRY.id,
+        acquire: async () => {},
+        activate: async () => {},
+        remove: async () => {},
+      },
+    };
+  }
+
+  function created(): readonly Record<string, unknown>[] {
+    return sent
+      .filter((row) => row.method === "POST" && row.path.endsWith("/annotations"))
+      .flatMap((row) => JSON.parse(row.body) as Record<string, unknown>[]);
+  }
+
+  async function save(): Promise<void> {
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Control>}s{/Control}");
+  }
+
+  it("sends the prompt kind and the one task the model offers, and still does after an undo and a redo", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:efficient-sam-ti");
+    const unmount = await open(catalogued(async () => ANSWER));
+    await arm();
+    await screen.findByTestId("suggest-idle");
+    clickCanvas();
+    await userEvent.click(await screen.findByTestId("suggest-accept"));
+    await userEvent.click(screen.getByTestId("tool-undo"));
+    await userEvent.click(screen.getByTestId("tool-redo"));
+    await save();
+    await waitFor(() => expect(created()).toHaveLength(1));
+    expect(created()[0]).toMatchObject({
+      model_ref: "efficient-sam-ti@rev",
+      suggested_by: null,
+      suggested_in_browser: { prompt: "point_suggest", task: "segment" },
+    });
+    unmount();
+  });
+
+  it("keeps the browser's claim when Backend is chosen between accepting and saving", async () => {
+    writePref(`suggest.target.${PROJECT}`, "browser:efficient-sam-ti");
+    let reply = (): void => {};
+    const runtime = catalogued(() => new Promise((resolve) => (reply = () => resolve(ANSWER))));
+    const unmount = await open(runtime);
+    await arm();
+    await screen.findByTestId("suggest-idle");
+    clickCanvas();
+    await screen.findByTestId("suggest-asking");
+    act(() => reply());
+    await userEvent.click(await screen.findByTestId("suggest-accept"));
+    await userEvent.click(screen.getByTestId("suggest-target"));
+    await userEvent.click(await screen.findByTestId("suggest-target-server"));
+    await save();
+    await waitFor(() => expect(created()).toHaveLength(1));
+    expect(created()[0]).toMatchObject({ suggested_by: null, suggested_in_browser: { prompt: "point_suggest" } });
     unmount();
   });
 });
@@ -494,32 +673,75 @@ describe("readyBrowserTargets", () => {
   });
 });
 
-describe("staleStoredBrowserTarget", () => {
-  const listed = [{ id: "t1", label: "T1", modelRef: "m@rev" }];
+describe("useBrowserTargets", () => {
+  const target = { id: "t1", label: "T1", modelRef: "m@rev" };
 
-  it("flags a stored (non-explicit) browser preference missing from a resolved list", () => {
-    expect(staleStoredBrowserTarget({ kind: "browser", targetId: "gone" }, listed, false)).toBe(true);
+  it("calls a target gone only once the list has answered, and only when nothing knows it", async () => {
+    const runtime = {
+      ...RUNTIME,
+      listTargets: async () => [target],
+      listAcquisitions: () => [{ id: "t2", label: "T2", approxBytes: 1, acquire: async () => {} }],
+    };
+    const { result } = renderHook(() => useBrowserTargets(runtime));
+    expect(result.current.isGone("other")).toBe(false);
+    await waitFor(() => expect(result.current.isGone("other")).toBe(true));
+    expect(result.current.isGone("t1")).toBe(false);
+    expect(result.current.isGone("t2")).toBe(false);
+    act(() => result.current.refresh());
+    expect(result.current.isGone("other")).toBe(true);
+    await waitFor(() => expect(result.current.answerable).toEqual([target]));
   });
 
-  it("does not flag a stored preference that is in the resolved list", () => {
-    expect(staleStoredBrowserTarget({ kind: "browser", targetId: "t1" }, listed, false)).toBe(false);
+  it("keeps a model the catalog admits, while it is not installed or not yet discovered", async () => {
+    const none: readonly BrowserModelCatalogEntry[] = [];
+    const runtime = {
+      ...RUNTIME,
+      listTargets: async () => [],
+      modelCatalog: {
+        snapshot: () => none,
+        subscribe: () => () => {},
+        isKnown: (id: string) => id === "t1",
+        acquire: async () => {},
+        activate: async () => {},
+        remove: async () => {},
+      },
+    };
+    const { result } = renderHook(() => useBrowserTargets(runtime));
+    await waitFor(() => expect(result.current.isGone("other")).toBe(true));
+    expect(result.current.isGone("t1")).toBe(false);
   });
 
-  it("does not flag a server preference, or a list still resolving", () => {
-    expect(staleStoredBrowserTarget({ kind: "server" }, [], false)).toBe(false);
-    expect(staleStoredBrowserTarget({ kind: "browser", targetId: "gone" }, undefined, false)).toBe(false);
+  it("says a list that could not be read is unread, not empty", async () => {
+    const runtime = { ...RUNTIME, listTargets: () => Promise.reject(new Error("storage")) };
+    const { result } = renderHook(() => useBrowserTargets(runtime));
+    await waitFor(() => expect(result.current.unavailable).toBe(BROWSER_UNREAD));
   });
 
-  it("never flags a target this session explicitly chose, even once it drops out of the list", () => {
-    // This is the other half of the same rule: an explicit in-session choice that later
-    // fails must keep surfacing through `blocker`/`refusal`, not silently revert.
-    expect(staleStoredBrowserTarget({ kind: "browser", targetId: "gone" }, [], true)).toBe(false);
+  it("withholds Browser while the first list is out and nothing is offered yet", () => {
+    const runtime = { ...RUNTIME, listTargets: () => new Promise<never>(() => {}) };
+    const { result } = renderHook(() => useBrowserTargets(runtime));
+    expect(result.current.unavailable).toBe(BROWSER_READING);
+    expect(result.current.isGone("t1")).toBe(false);
   });
 
-  it("keeps a known admitted preference when the model is not installed yet", () => {
-    expect(staleStoredBrowserTarget({ kind: "browser", targetId: "efficient-sam-ti" }, [], false, true)).toBe(
-      false,
-    );
+  it("drops the previous runtime's list as soon as the host swaps the runtime", async () => {
+    const pending: VisionSetBrowserInferenceRuntime = { ...RUNTIME, listTargets: () => new Promise(() => {}) };
+    const { result, rerender } = renderHook(({ runtime }) => useBrowserTargets(runtime), {
+      initialProps: { runtime: RUNTIME },
+    });
+    await waitFor(() => expect(result.current.isGone("other")).toBe(true));
+    expect(result.current.unavailable).toBeNull();
+
+    rerender({ runtime: pending });
+
+    expect(result.current.unavailable).toBe(BROWSER_READING);
+    expect(result.current.isGone("other")).toBe(false);
+  });
+
+  it("is quiet with no runtime", () => {
+    const { result } = renderHook(() => useBrowserTargets(null));
+    expect(result.current.unavailable).toBeNull();
+    expect(result.current.isGone("t1")).toBe(false);
   });
 });
 

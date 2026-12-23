@@ -90,13 +90,17 @@ from visionset.kernel.domain import (
     Asset,
     AssetProgress,
     Batch,
+    BrowserSuggestionSource,
     ClassificationGeometry,
+    ConflictingSources,
     GeometryType,
     InferenceConnection,
+    LabelSource,
     RunFence,
     ServedCapability,
     Source,
     SuggestionSource,
+    browser_inference,
     geometry_fits_modality,
     geometry_reference,
     progress_after_annotating,
@@ -181,7 +185,7 @@ class AnnotationService:
         job_id: UUID,
         annotations: Sequence[Annotation],
         *,
-        suggested_by: Sequence[SuggestionSource | None] = (),
+        suggested_by: Sequence[LabelSource | None] = (),
         offers_of: Callable[[str | None], Sequence[ServedCapability]] | None = None,
     ) -> list[Annotation]:
         """Store new annotations, judged against the version the batch pinned.
@@ -206,7 +210,9 @@ class AnnotationService:
         position for position (shorter is padded with ``None``). Each one named
         is resolved inside this transaction against the stored connection and
         ``offers_of`` its model family, and replaces whatever ``inference`` the
-        annotation carried; see :func:`suggestion_inference`.
+        annotation carried; see :func:`suggestion_inference`. A
+        :class:`BrowserSuggestionSource` names no connection, needs no
+        ``offers_of`` and is recorded unverified; see :func:`browser_inference`.
 
         Raises:
             JobNotFound: no such job in this workspace.
@@ -217,7 +223,10 @@ class AnnotationService:
             InvalidAnnotation: an annotation does not satisfy the pinned version,
                 or its ``suggested_by`` names no connection, another model, a
                 prompt or task the connection does not offer, or a pipeline stage
-                whose connection is gone or no longer runs what the stage claims.
+                whose connection is gone or no longer runs what the stage claims;
+                a browser claim sits on a label that is not a model's or whose
+                ``model_ref`` is not ``model_id@revision``; or both claims are
+                made for one label.
             CalibrationMissing: a 3D label names an asset with no calibration,
                 neither its own nor its source's.
             CalibrationResolutionMismatch: a 3D label names an asset whose
@@ -226,7 +235,7 @@ class AnnotationService:
         """
         if len(suggested_by) > len(annotations):
             raise ValueError("suggested_by has more entries than there are annotations")
-        if offers_of is None and any(source is not None for source in suggested_by):
+        if offers_of is None and any(isinstance(s, SuggestionSource) for s in suggested_by):
             raise ValueError("suggested_by needs offers_of to judge what a connection answers")
         with self._workspace.unit_of_work() as uow:
             job, batch = self._jobs.require_writable_job(uow, job_id)
@@ -235,7 +244,7 @@ class AnnotationService:
                 return []
             self._jobs.hold_open_job(uow, job)
             job = self._jobs.with_progress(uow, job, (a.asset_id for a in annotations))
-            if offers_of is not None:
+            if suggested_by:
                 annotations = _attributed(uow, annotations, suggested_by, offers_of)
             stored = self.add_in(uow, job, batch, annotations)
 
@@ -858,8 +867,8 @@ class AnnotationService:
 def _attributed(
     uow: UnitOfWork,
     annotations: Sequence[Annotation],
-    suggested_by: Sequence[SuggestionSource | None],
-    offers_of: Callable[[str | None], Sequence[ServedCapability]],
+    suggested_by: Sequence[LabelSource | None],
+    offers_of: Callable[[str | None], Sequence[ServedCapability]] | None,
 ) -> list[Annotation]:
     attributed = list(annotations)
     read: dict[UUID, tuple[InferenceConnection, Sequence[ServedCapability]] | None] = {}
@@ -869,6 +878,7 @@ def _attributed(
     ) -> tuple[InferenceConnection, Sequence[ServedCapability]] | None:
         if connection_id not in read:
             found = uow.inference_connections.get(connection_id)
+            assert offers_of is not None
             read[connection_id] = None if found is None else (found, offers_of(found.model_family))
         return read[connection_id]
 
@@ -876,6 +886,15 @@ def _attributed(
         if source is None:
             continue
         with _blaming(index):
+            if isinstance(source, ConflictingSources):
+                raise InvalidAnnotation(
+                    "a label carries suggested_by or suggested_in_browser, never both: "
+                    "the model ran on the server or in the browser"
+                )
+            if isinstance(source, BrowserSuggestionSource):
+                record = browser_inference(attributed[index], source)
+                attributed[index] = attributed[index].model_copy(update={"inference": record})
+                continue
             known = resolved(source.connection_id)
             if known is None:
                 raise InvalidAnnotation(

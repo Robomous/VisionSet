@@ -21,6 +21,13 @@ describe("computeSuggestBlocker", () => {
     expect(computeSuggestBlocker({ kind: "browser", targetId: "efficient-sam-ti" }, null, undefined)).toBe("checking");
   });
 
+  it("is 'choose-target' for a browser target that cannot be asked here, before anything else is read", () => {
+    const gone = { kind: "browser", targetId: "gone" } as const;
+    expect(computeSuggestBlocker(gone, null, undefined, true)).toBe("choose-target");
+    expect(computeSuggestBlocker(gone, "no-connections", [READY_TARGET], true)).toBe("choose-target");
+    expect(computeSuggestBlocker({ kind: "server", connectionId: "c1" }, null, [], true)).toBeNull();
+  });
+
   it("is 'not-ready' when the browser target list loaded but does not contain the active target", () => {
     expect(computeSuggestBlocker({ kind: "browser", targetId: "efficient-sam-ti" }, null, [])).toBe("not-ready");
   });

@@ -38,6 +38,7 @@ from pydantic import ValidationError
 
 from visionset.kernel.domain import (
     ALLOWED_HOSTS_ENV_VAR,
+    BROWSER_RUNTIME,
     CONNECTION_JOB_KEY,
     CREDENTIAL_ENVS_ENV_VAR,
     INTEGRITY_CHECK_JOB_TYPE,
@@ -270,7 +271,10 @@ class InferenceConnectionService:
         pointing at nothing gets, and for the same reason.
         """
         _refuse_new_values(
-            connection_type, model_revision=model_revision, endpoint_url=endpoint_url
+            connection_type,
+            model_revision=model_revision,
+            endpoint_url=endpoint_url,
+            provider_id=provider_id,
         )
         if connection_type is ConnectionType.HTTP and endpoint_url is not None:
             _refuse_endpoint_policy(endpoint_url, credential_env or None, check_credential=True)
@@ -428,6 +432,7 @@ class InferenceConnectionService:
                     current.connection_type,
                     model_revision=_moved(changes, current, "model_revision"),
                     endpoint_url=_moved(changes, current, "endpoint_url"),
+                    provider_id=_moved(changes, current, "provider_id"),
                 )
                 credential_moved = (
                     "credential_env" in changes
@@ -850,14 +855,23 @@ def _moved(changes: dict[str, object], current: InferenceConnection, field: str)
 
 
 def _refuse_new_values(
-    connection_type: ConnectionType, *, model_revision: str | None, endpoint_url: str | None
+    connection_type: ConnectionType,
+    *,
+    model_revision: str | None,
+    endpoint_url: str | None,
+    provider_id: str | None,
 ) -> None:
-    """The write-time rules on a reference and an endpoint, never applied on read.
+    """The write-time rules on a reference, an endpoint and a driver, never applied on read.
 
     Raises:
-        InferenceConnectionInvalid: the revision is a moving pointer, or an
-            ``http`` endpoint is not an http(s) URL or carries a credential.
+        InferenceConnectionInvalid: the revision is a moving pointer, an ``http``
+            endpoint is not an http(s) URL or carries a credential, or the driver
+            is the id reserved for a browser run.
     """
+    if provider_id == BROWSER_RUNTIME:
+        raise InferenceConnectionInvalid(
+            f"provider_id {BROWSER_RUNTIME!r} is reserved: no driver takes it"
+        )
     if model_revision is not None and model_revision.strip().casefold() in MOVING_REVISIONS:
         raise InferenceConnectionInvalid(
             f"model_revision {model_revision.strip()!r} is a moving pointer, not a pin; "

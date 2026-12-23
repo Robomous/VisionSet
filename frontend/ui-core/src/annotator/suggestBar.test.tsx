@@ -1377,6 +1377,74 @@ describe("Browser, once a browser runtime is wired", () => {
     expect(screen.getByTestId("suggest-target-browser").textContent).toContain("The picture and the clicks stay here");
   });
 
+  it.each(["server", "browser"] as const)(
+    "names nothing as chosen while the remembered browser model is unknown, says so, and takes a pick of %s",
+    async (pick) => {
+      const onChooseTarget = vi.fn();
+      const user = userEvent.setup();
+      render(
+        mount({
+          blocker: "choose-target",
+          runtimeWired: true,
+          browserTargets: [READY],
+          browserAcquisitions: [],
+          activeTarget: { kind: "browser", targetId: "retired-model" },
+          onChooseTarget,
+          connectionId: "c1",
+        }),
+      );
+      expect(screen.getByTestId("suggest-bar").textContent).toContain("Choose where to run");
+      expect(tip()).toContain("a click sends nothing");
+      const trigger = screen.getByTestId("suggest-target");
+      expect(trigger.getAttribute("aria-label")).toBe("Runs on: choose one");
+      expect(trigger.getAttribute("data-target")).toBe("none");
+      expect(screen.queryByTestId("suggest-device-section")).toBeNull();
+
+      await chooseRunsOn(user, pick);
+      expect(onChooseTarget).toHaveBeenCalledExactlyOnceWith(
+        pick === "server" ? { kind: "server", connectionId: "c1" } : { kind: "browser", targetId: READY.id },
+      );
+    },
+  );
+
+  it("keeps Browser in the list when it cannot run, disabled with the reason and reachable by keyboard", async () => {
+    const onChooseTarget = vi.fn();
+    const user = userEvent.setup();
+    render(
+      mount({
+        runtimeWired: true,
+        browserTargets: [],
+        browserAcquisitions: [],
+        browserUnavailable: "This browser cannot run models.",
+        activeTarget: { kind: "server", connectionId: "c1" },
+        onChooseTarget,
+      }),
+    );
+    screen.getByTestId("suggest-target").focus();
+    await user.keyboard("{Enter}");
+    const browser = await screen.findByTestId("suggest-target-browser");
+    expect(browser.getAttribute("aria-disabled")).toBe("true");
+    expect(browser.textContent).toContain("This browser cannot run models.");
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(browser);
+    await user.keyboard("{Enter}");
+    await user.click(browser);
+    expect(onChooseTarget).not.toHaveBeenCalled();
+  });
+
+  it("says it is checking this browser, not that a choice is needed, before the list arrives", () => {
+    render(
+      mount({
+        blocker: "checking",
+        runtimeWired: true,
+        activeTarget: { kind: "browser", targetId: READY.id },
+        onChooseTarget: vi.fn(),
+      }),
+    );
+    expect(screen.getByTestId("suggest-checking").textContent).toContain("Checking this browser");
+    expect(tone()).toBe("busy");
+  });
+
   it("switches to the server target when Backend is chosen", async () => {
     const onChooseTarget = vi.fn();
     const user = userEvent.setup();

@@ -576,6 +576,29 @@ def test_a_blank_provider_is_refused_because_it_says_what_absent_already_says() 
         InferenceConnection(**LOCAL, name="local", provider_id="   ")
 
 
+def test_the_browser_runtime_is_not_a_driver_a_write_can_name(connections) -> None:  # noqa: ANN001
+    with pytest.raises(InferenceConnectionInvalid, match="reserved"):
+        connections.create("local", **LOCAL, provider_id="browser")
+    made = connections.create("local", **LOCAL)
+    with pytest.raises(InferenceConnectionInvalid, match="reserved"):
+        connections.update(made.id, provider_id="browser")
+
+
+def test_a_stored_row_naming_the_browser_runtime_still_reads_and_deletes(
+    connections,  # noqa: ANN001
+) -> None:
+    other = connections.create("other", **LOCAL)
+    with connections._workspace.unit_of_work() as uow:  # noqa: SLF001 - a pre-rule row
+        stored = uow.inference_connections.add(
+            InferenceConnection(**LOCAL, name="local", provider_id="browser")
+        )
+
+    assert {one.id for one in connections.list()} == {other.id, stored.id}
+    assert connections.update(stored.id, name="renamed").name == "renamed"
+    connections.delete(stored.id)
+    assert [one.id for one in connections.list()] == [other.id]
+
+
 def test_pointing_at_another_model_forgets_the_driver_unless_the_edit_names_one(
     connections,  # noqa: ANN001
 ) -> None:

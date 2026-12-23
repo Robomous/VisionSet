@@ -27,7 +27,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from visionset import __version__
-from visionset.kernel.domain import ModelCapability, ServedFamily
+from visionset.kernel.domain import BROWSER_RUNTIME, ModelCapability, ServedFamily
 from visionset.kernel.errors import InferenceConnectionNotRunnable
 from visionset.kernel.ports import Provider
 
@@ -113,8 +113,18 @@ def installed(entries: Iterable[Registration] | None = None) -> Discovery:
                 )
             )
             continue
-        if isinstance(plugin, Provider):
-            found[plugin.provider_id] = plugin
+        if not isinstance(plugin, Provider):
+            continue
+        if plugin.provider_id == BROWSER_RUNTIME:
+            skipped.append(
+                Skipped(
+                    name=entry.name,
+                    reason=f"its provider_id {BROWSER_RUNTIME!r} is reserved for labels made "
+                    "by a model run in a browser",
+                )
+            )
+            continue
+        found[plugin.provider_id] = plugin
     return Discovery(providers=found, skipped=tuple(skipped))
 
 

@@ -50,6 +50,7 @@ from visionset.kernel.domain import (
     Attribute,
     BatchState,
     BboxGeometry,
+    BrowserSuggestionSource,
     ClassificationGeometry,
     ComponentRole,
     ConnectionType,
@@ -64,6 +65,7 @@ from visionset.kernel.domain import (
     ServedCapability,
     SuggestionSource,
     Task,
+    label_source,
     progress_after_annotating,
 )
 from visionset.kernel.services import (
@@ -1412,6 +1414,54 @@ def test_a_claim_the_connection_does_not_support_is_refused_whole(tmp_path: Path
                 job.id,
                 [_suggested(fixture.assets[0]), _suggested(fixture.assets[0], **label)],
                 suggested_by=[None, SuggestionSource(**claim)],
+                offers_of=_offers_of,
+            )
+
+        assert refused.value.index == 1, refusal
+        assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == [], refusal
+    fixture.close()
+
+
+def test_a_browser_claim_is_recorded_as_claimed_and_kept(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    claim = BrowserSuggestionSource(prompt=ModelCapability.POINT_SUGGEST, task=Task.DETECT)
+
+    (stored,) = fixture.annotations.add(
+        job.id, [_suggested(fixture.assets[0])], suggested_by=[claim]
+    )
+
+    assert stored.inference == InferenceProvenance(
+        model_id="acme/segmenter",
+        model_revision="0123abc",
+        task=Task.DETECT,
+        prompt=ModelCapability.POINT_SUGGEST,
+        runtime="browser",
+    )
+    assert stored.model_ref == _SEGMENTER_REF
+    assert fixture.annotations.get(stored.id).inference == stored.inference
+    fixture.close()
+
+
+def test_a_browser_claim_that_cannot_be_recorded_is_refused_whole(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    connection = _segmenter(fixture)
+    browser = BrowserSuggestionSource(prompt=ModelCapability.POINT_SUGGEST)
+    server = SuggestionSource(connection_id=connection.id, prompt=ModelCapability.POINT_SUGGEST)
+    person = {"provenance": "human", "model_ref": None, "confidence": None}
+    refused_claims = [
+        ({}, label_source(server, browser), "never both"),
+        (person, browser, "only for a provenance='model' label"),
+        ({"model_ref": "acme/segmenter"}, browser, "model_id@revision"),
+    ]
+
+    for label, claim, refusal in refused_claims:
+        with pytest.raises(InvalidAnnotation, match=refusal) as refused:
+            fixture.annotations.add(
+                job.id,
+                [_suggested(fixture.assets[0]), _suggested(fixture.assets[0], **label)],
+                suggested_by=[None, claim],
                 offers_of=_offers_of,
             )
 

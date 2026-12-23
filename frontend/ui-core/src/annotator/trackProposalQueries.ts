@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tan
 
 import { useApiClient } from "../data/VisionSetDataProvider";
 import { unwrap } from "../data/errors";
+import type { ClearedConnectionId } from "../data/remoteSend";
 import {
   checkAcceptTrackProposals,
   checkCancelBackgroundJob,
@@ -47,7 +48,7 @@ export function useSourceOccurrences(sourceId: string | null): UseQueryResult<re
 }
 
 export interface ProposeTracksInput {
-  readonly connectionId: string;
+  readonly connectionId: ClearedConnectionId;
   readonly sourceId: string;
   readonly start: number;
   readonly end: number;

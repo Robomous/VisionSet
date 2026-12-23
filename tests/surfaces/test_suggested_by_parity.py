@@ -170,6 +170,72 @@ def test_no_door_takes_a_record_from_the_client(
     assert _stored(world) == []
 
 
+def _browser_label(world: World, model_ref: str = "acme/sam@abc") -> dict[str, Any]:
+    label = _label(world, UUID(int=1), model_ref)
+    del label["suggested_by"]
+    label["suggested_in_browser"] = {"prompt": "point_suggest", "task": "detect"}
+    return label
+
+
+@pytest.mark.parametrize("door", DOORS)
+def test_every_door_records_a_browser_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, door: str
+) -> None:
+    world = build(tmp_path / "ws", "open")
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+
+    refusal, inference = DOORS[door](world, [_browser_label(world)], tmp_path)
+
+    expected = {**RECORD, "model_id": "acme/sam", "model_revision": "abc", "runtime": "browser"}
+    assert (refusal, inference) == (None, expected)
+    (stored,) = _stored(world)
+    assert stored.model_ref == "acme/sam@abc"
+    assert stored.inference is not None
+    assert stored.inference.model_dump(mode="json") == expected
+
+
+@pytest.mark.parametrize("case", ["both claims", "no revision"])
+@pytest.mark.parametrize("door", DOORS)
+def test_every_door_refuses_a_browser_claim_it_cannot_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, door: str, case: str
+) -> None:
+    world = build(tmp_path / "ws", "open")
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+    if case == "both claims":
+        label = _label(world, _connection(world), f"{STUB_MODEL_ID}@stub")
+        label["suggested_in_browser"] = {"prompt": "point_suggest"}
+    else:
+        label = _browser_label(world, "acme/sam")
+
+    refusal, _ = DOORS[door](world, [label], tmp_path)
+
+    assert refusal == "INVALID_ANNOTATION"
+    assert _stored(world) == []
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        {"prompt": "telepathy"},
+        {"prompt": "point_suggest", "task": "guess"},
+        {"prompt": "point_suggest", "device": "gpu"},
+    ],
+)
+def test_no_door_takes_a_malformed_browser_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, claim: dict[str, str]
+) -> None:
+    world = build(tmp_path / "ws", "open")
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+    label = {**_browser_label(world), "suggested_in_browser": claim}
+    payload = tmp_path / "malformed.json"
+    payload.write_text(json.dumps([label]))
+
+    assert _rest(world, [label], tmp_path) == ("VALIDATION_ERROR", None)
+    assert cli_run(world.root, "annotation", "add", str(world.job_id), str(payload)).exit_code == 2
+    assert call("add_annotations", job_id=str(world.job_id), annotations=[label]).is_error
+    assert _stored(world) == []
+
+
 def _stage(connection_id: UUID, role: str, **component: Any) -> dict[str, Any]:
     return {
         "connection_id": str(connection_id),

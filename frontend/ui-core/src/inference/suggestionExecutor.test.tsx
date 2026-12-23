@@ -1,23 +1,24 @@
 /**
- * The server executor's wire behaviour: its absence, its body, and its refusal.
+ * The server executor's wire behaviour: its body, and its refusal.
  *
  * The body is asserted against a **literal** rather than something computed from
  * the request, because the claim being made is that this mapping is the one
  * `useSuggestRegion` already posted — and a computed expectation would restate
  * the implementation instead of pinning it.
  */
-import { renderHook, waitFor } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import type { JSX, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { refusalProse } from "../data/refusals";
+import { clearanceOf } from "../data/remoteSend";
 import { VisionSetDataProvider } from "../data/VisionSetDataProvider";
 import { harnessClient, harnessQueryClient } from "../testing/dataHarness";
 import { useServerSuggestionExecutor, type SuggestionRequest } from "./suggestionExecutor";
 
 const PROJECT = "p1";
 const ASSET = "a1";
-const CONNECTION = "c1";
+const CONNECTION = clearanceOf({ id: "c1", name: "local sam", connection_type: "local", endpoint_url: null })!;
 
 const REQUEST: SuggestionRequest = {
   projectId: PROJECT,
@@ -106,17 +107,10 @@ afterEach(() => {
 });
 
 describe("useServerSuggestionExecutor", () => {
-  it("is null when there is no connection to send through", () => {
-    const { result } = renderHook(() => useServerSuggestionExecutor(null), { wrapper });
-
-    expect(result.current).toBeNull();
-  });
-
   it("posts the accumulated points, the allowed geometries and the tolerance", async () => {
-    const { result } = renderHook(() => useServerSuggestionExecutor(CONNECTION), { wrapper });
-    await waitFor(() => expect(result.current).not.toBeNull());
+    const { result } = renderHook(() => useServerSuggestionExecutor(), { wrapper });
 
-    await result.current!.suggest(REQUEST);
+    await result.current(CONNECTION).suggest(REQUEST);
 
     expect(sent).toEqual([
       {
@@ -136,10 +130,9 @@ describe("useServerSuggestionExecutor", () => {
 
   it("rejects with a cause the shared refusal reader can still interpret", async () => {
     refusal = REFUSAL;
-    const { result } = renderHook(() => useServerSuggestionExecutor(CONNECTION), { wrapper });
-    await waitFor(() => expect(result.current).not.toBeNull());
+    const { result } = renderHook(() => useServerSuggestionExecutor(), { wrapper });
 
-    await expect(result.current!.suggest(REQUEST)).rejects.toSatisfy(
+    await expect(result.current(CONNECTION).suggest(REQUEST)).rejects.toSatisfy(
       (cause: unknown) => refusalProse(cause) === REFUSAL.message,
     );
   });

@@ -108,7 +108,7 @@ import { DEFAULT_TOLERANCE, polygonAt } from "../geometry/simplify";
 import { classNamed } from "../state/document";
 import type { AnnotationDocument } from "../state/document";
 import type { IdFactory } from "../ids";
-import type { Annotation, AnnotationSchema, Geometry, GeometryType, LabelClass, Point, SuggestedBy } from "../types";
+import type { Annotation, AnnotationSchema, Geometry, GeometryType, LabelClass, Point, SuggestionClaim } from "../types";
 import { draftAnnotation } from "./draft";
 import { toolForClass } from "./tool";
 import type { Tool } from "./tool";
@@ -253,8 +253,8 @@ export interface Suggestion {
   readonly labelClass?: string;
   /** A detection candidate's id within its answer, stable for the session. Absent for a point answer. */
   readonly id?: string;
-  /** The stored connection that answered and how it was asked; absent where none did (a browser model). */
-  readonly suggestedBy?: SuggestedBy;
+  /** The stored connection or the browser that answered, and how it was asked; absent where neither can be named. */
+  readonly suggestedBy?: SuggestionClaim;
   /** An outline's own score from the segmenter, when a detector found it first. Never merged into `confidence`. */
   readonly maskConfidence?: number;
 }

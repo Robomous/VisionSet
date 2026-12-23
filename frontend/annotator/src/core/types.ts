@@ -387,6 +387,19 @@ export interface SuggestedBy {
   readonly components?: readonly OriginComponent[];
 }
 
+/**
+ * How a model run in this browser was asked. Mirrors `SuggestedInBrowserBody`:
+ * no connection exists to name, and the model is the label's own `model_ref`.
+ */
+export interface SuggestedInBrowser {
+  readonly prompt: string;
+  readonly task: string | null;
+  readonly connection_id?: never;
+}
+
+/** Where a model's label came from: a stored connection or this browser, never both. */
+export type SuggestionClaim = SuggestedBy | SuggestedInBrowser;
+
 /** One stored annotation, in the asset's own pixel frame. Mirrors `AnnotationOut`. */
 export interface Annotation {
   readonly id: string;
@@ -436,6 +449,7 @@ export interface AnnotationCreate {
   readonly confidence: number | null;
   /** A model's label only: the connection that suggested it, or `null` when unknown. */
   readonly suggested_by: SuggestedBy | null;
+  readonly suggested_in_browser: SuggestedInBrowser | null;
 }
 
 /**

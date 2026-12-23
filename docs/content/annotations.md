@@ -498,7 +498,16 @@ named task must be one it answers in the label's shape. Any miss refuses the who
 `INVALID_ANNOTATION` and the item's `index`. Without a named task the record takes the one task
 whose offers under that prompt produce the shape, or none - the pre-label rule. Admission is not
 consulted: a verdict decides what is offered, not what an existing connection's labels may say.
-A label written without `suggested_by` reads `inference: null`.
+A label written with neither `suggested_by` nor `suggested_in_browser` reads `inference: null`.
+
+**A model run in the browser is a client's claim.** No connection exists to name, so a new
+`provenance="model"` label carries `suggested_in_browser` instead, over REST, the CLI and MCP: a
+`prompt` kind and a `task` or `null`. The server **cannot verify** any of it. It records
+`model_ref` split at its last `@` as the model id and revision (`model_ref` itself is unchanged),
+the task and prompt as sent, `runtime: "browser"` and no `components`. A `model_ref` without both
+parts, a label that is not a model's, or both claims on one label refuses the whole call with
+`INVALID_ANNOTATION` and the item's `index`. `browser` is reserved: no inference driver can
+take that id.
 
 **A pipeline's label claims every stage.** `suggested_by` may also carry `components`: a
 composite pipeline's stages in run order, exactly as the accepted proposal's `origin.components`

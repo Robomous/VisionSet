@@ -143,6 +143,8 @@ def annotation_add(
     that suggested it in suggested_by ({"connection_id", "prompt", "task"}, and a
     pipeline's "components" as its proposal origin named them); its model
     revision, task, prompt kind and driver are then recorded from that connection.
+    One run in the client's browser says so in suggested_in_browser instead
+    ({"prompt", "task"}), an unverified claim recorded from model_ref.
     Prints the written annotations.
     """
     try:

@@ -11,6 +11,7 @@ import type { MenuAction, MenuGroups, MenuSub } from "../patterns/itemMenuModel"
 import { promptLabel, taskLabel } from "../screens/modelCopy";
 import type { ValueChip } from "./attributes";
 import { reassignChoices, type ClassLock } from "./reassignChoices";
+import { BROWSER_RUNTIME } from "./suggestClaim";
 
 /** That a track follows an object — the track's name and where, and the way to open it in the Tracks region. */
 export interface TrackMark {
@@ -78,7 +79,7 @@ export function recordLines(annotation: Pick<Annotation, "provenance" | "model_r
     { term: "Revision", value: record.model_revision },
     { term: "Task", value: record.task === null ? NOT_RECORDED : taskLabel(record.task) },
     { term: "Prompt", value: record.prompt === null ? NOT_RECORDED : promptLabel(record.prompt) },
-    { term: "Runtime", value: record.runtime ?? NOT_RECORDED },
+    { term: "Runtime", value: record.runtime === BROWSER_RUNTIME ? "In a browser" : (record.runtime ?? NOT_RECORDED) },
   ];
 }
 

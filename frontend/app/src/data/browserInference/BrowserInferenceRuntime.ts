@@ -43,6 +43,8 @@ const REAL_DEPS: Deps = {
   },
 };
 
+export const BROWSER_UNSUPPORTED = "This browser cannot run models. Try an up-to-date browser.";
+
 function unavailableStore(): BrowserArtifactStore {
   return createCacheArtifactStore(undefined);
 }
@@ -54,7 +56,8 @@ function unavailableStore(): BrowserArtifactStore {
  */
 export function createOssBrowserInferenceRuntime(deps: Deps = REAL_DEPS): VisionSetBrowserInferenceRuntime {
   let activeAssetSource: BrowserSuggestionAssetSource | null = null;
-  const admissions = deps.supported() ? [EFFICIENT_SAM_TI_ADMISSION] : [];
+  const supported = deps.supported();
+  const admissions = supported ? [EFFICIENT_SAM_TI_ADMISSION] : [];
   const catalog = createBrowserModelCatalog({
     admissions,
     store: deps.store ?? unavailableStore(),
@@ -92,6 +95,7 @@ export function createOssBrowserInferenceRuntime(deps: Deps = REAL_DEPS): Vision
           acquire: (options?: { readonly signal?: AbortSignal }) => catalog.acquire(entry.id, options),
         }));
     },
+    unavailableReason: () => (supported ? null : BROWSER_UNSUPPORTED),
     executorFor: (targetId) => catalog.executorFor(targetId),
     setActiveAsset(source) {
       activeAssetSource = source;

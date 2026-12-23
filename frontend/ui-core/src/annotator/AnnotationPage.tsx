@@ -159,12 +159,13 @@ import {
   type AnnotationDocument,
   type AnnotatorStore,
   type Clipboard,
+  type LabelClass,
   type Point,
   type Polarity,
   type ScanDocument,
   type Suggestion,
   type SuggestionState,
-  type SuggestedBy,
+  type SuggestionClaim,
   type InferenceProvenance,
   type Tool,
   type Viewport,
@@ -310,14 +311,13 @@ import {
   usableDetectConnection,
 } from "../data/inferenceQueries";
 import { entriesOf } from "../screens/inferenceCatalog";
-import type { Connection, DetectionOut, ProposalSet, SuggestionOut } from "../data/inferenceQueries";
+import type { DetectionOut, ProposalSet, SuggestionOut } from "../data/inferenceQueries";
 import { useServerDetectionExecutor, useServerSuggestionExecutor } from "../inference/suggestionExecutor";
 import type { DetectionExecutor, SuggestionExecutor } from "../inference/suggestionExecutor";
 import { useBrowserInferenceRuntime } from "../inference/VisionSetBrowserInferenceProvider.js";
 import type {
   ActiveSuggestionTarget,
   BrowserSuggestionAssetSource,
-  BrowserSuggestionTarget,
 } from "../inference/browserPort.js";
 import { computeSuggestBlocker } from "../inference/targetBlocker.js";
 import { REVIEW_ACTIONS } from "./reviewActions";
@@ -338,7 +338,10 @@ import {
   type ReviewTarget,
 } from "./reviewQueue";
 import { DEFAULT_LABEL_POLICY } from "../screens/preLabelModels";
-import { readyBrowserTargets, staleStoredBrowserTarget, type StoredSuggestTarget } from "./suggestTargets";
+import { readStoredSuggestTarget, useBrowserTargets, writeStoredSuggestTarget, type StoredSuggestTarget } from "./suggestTargets";
+import { connectionClaim, pointClaim, type Asked, type AskedConnection } from "./suggestClaim";
+import type { ClearedConnectionId } from "../data/remoteSend";
+import { useRemoteConsent } from "../inference/useRemoteConsent";
 import { KEEP_DRAWING_TOOL_PREF, PRECISE_DEVICE_HINT_PREF, readFlagPref, readPref, writePref } from "../data/prefs";
 import { assetNoun } from "../lib/assetNoun";
 import { JobProgress } from "./jobProgress";
@@ -364,30 +367,6 @@ function preferredDetectorKey(projectId: string): string {
 function preferredOutlinerKey(projectId: string): string {
   return `suggest.outliner.${projectId}`;
 }
-
-/** Where a project's browser-vs-server suggest target is remembered — separate from,
- * and never overwriting, `preferredConnectionKey`'s server-model preference. */
-function suggestTargetKey(projectId: string): string {
-  return `suggest.target.${projectId}`;
-}
-
-
-function readStoredSuggestTarget(projectId: string): StoredSuggestTarget {
-  const raw = readPref(suggestTargetKey(projectId));
-  if (raw !== null && raw.startsWith("browser:")) {
-    return { kind: "browser", targetId: raw.slice("browser:".length) };
-  }
-  return { kind: "server" };
-}
-
-function writeStoredSuggestTarget(projectId: string, target: ActiveSuggestionTarget): void {
-  writePref(suggestTargetKey(projectId), target.kind === "browser" ? `browser:${target.targetId}` : "server");
-}
-
-
-const EMPTY_BROWSER_MODELS = Object.freeze([]);
-const emptyBrowserModels = () => EMPTY_BROWSER_MODELS;
-const subscribeToNothing = () => () => {};
 
 /**
  * Where "a trackpad has been seen on this browser" is remembered.
@@ -458,13 +437,14 @@ import { toast } from "sonner";
  * others are still perfectly good proposals, and an answer that lost one shape
  * is a better outcome than an answer that lost all of them.
  */
-function readAnswer(answer: SuggestionOut, by: AskedConnection | null = null): Answer {
-  const suggestedBy = suggestedByOf(by, answer.model_ref, "point_suggest");
+function readAnswer(answer: SuggestionOut, asked: Asked): Answer {
   const suggestions: Suggestion[] = [];
   for (const region of answer.regions) {
     try {
+      const geometry = parseGeometry(region.geometry);
+      const suggestedBy = pointClaim(asked, answer.model_ref, geometry.type);
       suggestions.push({
-        geometry: parseGeometry(region.geometry),
+        geometry,
         confidence: answer.confidence,
         modelRef: answer.model_ref,
         contour: region.contour.map(
@@ -508,24 +488,12 @@ function readProposals(set: ProposalSet): Answer {
   return { modelRef: set.origin.model_ref, confidence: null, suggestions, parameters: [] };
 }
 
-type AskedConnection = Pick<Connection, "id" | "model_id" | "model_revision">;
-
-/**
- * The claim an accepted label sends about the stored connection that answered,
- * made only when the answer names that connection's own model: the server
- * records the connection's model, and refuses a label naming another.
- */
-function suggestedByOf(by: AskedConnection | null, modelRef: string, prompt: string): SuggestedBy | undefined {
-  if (by === null || modelRef !== `${by.model_id}@${by.model_revision}`) return undefined;
-  return { connection_id: by.id, prompt, task: null };
-}
-
 /**
  * A detection as the engine's answer: each candidate keeps its own score, class
  * and model, and none carries a contour, so no Detail applies to it.
  */
-function readDetection(answer: DetectionOut, by: AskedConnection | null = null): Answer {
-  const suggestedBy = suggestedByOf(by, answer.model_ref, "text_detect");
+function readDetection(answer: DetectionOut, by: AskedConnection): Answer {
+  const suggestedBy = connectionClaim(by, answer.model_ref, "text_detect");
   const suggestions: Suggestion[] = [];
   for (const candidate of answer.candidates) {
     try {
@@ -1388,7 +1356,7 @@ function Workspace({
     sceneSelected: snapshot.selection.size > 0,
     suggesting: session !== null,
   });
-  const suggestedBy = useRef(new Map<string, SuggestedBy>());
+  const suggestedBy = useRef(new Map<string, SuggestionClaim>());
   const claimed = (c: ReturnType<typeof acceptedClaims>) =>
     c.forEach(([id, by]) => suggestedBy.current.set(id, by));
   const [savedRecords, setSavedRecords] = useState<ReadonlyMap<string, InferenceProvenance>>(() => new Map());
@@ -1450,11 +1418,8 @@ function Workspace({
 
   const browserRuntime = useBrowserInferenceRuntime();
   const browserCatalog = browserRuntime?.modelCatalog;
-  const browserModels = useSyncExternalStore(
-    browserCatalog?.subscribe ?? subscribeToNothing,
-    browserCatalog?.snapshot ?? emptyBrowserModels,
-    browserCatalog?.snapshot ?? emptyBrowserModels,
-  );
+  const browser = useBrowserTargets(browserRuntime);
+  const browserModels = browser.models;
 
   useEffect(() => {
     return () => browserRuntime?.setActiveAsset?.(null);
@@ -1508,7 +1473,7 @@ function Workspace({
   const connection = defaultModel(candidates, preferredConnection);
   const serverBlocker =
     usableBlocker ?? (candidates.length === 0 ? "not-capable" : connection === undefined ? "pick-model" : null);
-  const serverExecutor = useServerSuggestionExecutor(connection?.id ?? null);
+  const serverExecutor = useServerSuggestionExecutor();
   /**
    * Which detector Detect all asks, when more than one fits — picked in the same
    * list as the click's model, one pick per ask, and remembered per project on
@@ -1522,7 +1487,7 @@ function Workspace({
     sessionKinds,
     preferredDetector,
   );
-  const serverDetectExecutor = useServerDetectionExecutor(detectConnection?.id ?? null);
+  const serverDetectExecutor = useServerDetectionExecutor();
   const [preferredOutliner, setPreferredOutliner] = useState<string | null>(() =>
     readPref(preferredOutlinerKey(projectId)),
   );
@@ -1536,52 +1501,7 @@ function Workspace({
   } | null>(null);
   const acceptingOutlines = useRef(false);
 
-  const [browserTargetsRefreshKey, setBrowserTargetsRefreshKey] = useState(0);
-  const [browserTargets, setBrowserTargets] = useState<readonly BrowserSuggestionTarget[] | undefined>(undefined);
-  useEffect(() => {
-    if (browserRuntime === null) {
-      setBrowserTargets([]);
-      return;
-    }
-    let cancelled = false;
-    setBrowserTargets(undefined);
-    void browserRuntime.listTargets().then((targets) => {
-      if (!cancelled) setBrowserTargets(targets);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [browserRuntime, browserTargetsRefreshKey, browserModels]);
-  const answerableBrowserTargets =
-    browserCatalog === undefined ? browserTargets : readyBrowserTargets(browserTargets, browserModels);
-
   const [storedTarget, setStoredTarget] = useState<StoredSuggestTarget>(() => readStoredSuggestTarget(projectId));
-  // Whether this session picked a browser target through `chooseTarget`, as opposed to one
-  // merely read back from a preference. The catalog distinguishes a known uninstalled model
-  // from a genuinely unknown stale ID; this ref still prevents an explicit in-session failure
-  // from silently switching to Server.
-  const explicitlyChosenBrowser = useRef(false);
-
-  // A stale/unavailable *stored* preference falls back to Server silently, once the browser
-  // target list has actually resolved enough to say the stored id isn't in it — not the
-  // in-memory `storedTarget` state read at mount, so it does not fire on a spurious first
-  // render before `listTargets()` has answered. It never rewrites the persisted
-  // `suggest.target.<projectId>` key, so a later reload re-checks the same id once that
-  // model has actually been re-acquired.
-  useEffect(() => {
-    const knownByCatalog =
-      storedTarget.kind === "browser" && browserCatalog?.isKnown(storedTarget.targetId) === true;
-    if (
-      staleStoredBrowserTarget(
-        storedTarget,
-        browserTargets,
-        explicitlyChosenBrowser.current,
-        knownByCatalog,
-      )
-    ) {
-      setStoredTarget({ kind: "server" });
-    }
-  }, [browserCatalog, browserTargets, browserModels, storedTarget]);
 
   const activeTarget: ActiveSuggestionTarget =
     browserRuntime !== null && storedTarget.kind === "browser"
@@ -1589,6 +1509,7 @@ function Workspace({
       : { kind: "server", connectionId: connection?.id ?? "" };
   const activeBrowserTargetId = activeTarget.kind === "browser" ? activeTarget.targetId : null;
   const suggestArmed = session !== null;
+  const refreshBrowserTargets = browser.refresh;
 
   useEffect(() => {
     if (!suggestArmed || activeBrowserTargetId === null || browserCatalog === undefined) return;
@@ -1598,10 +1519,15 @@ function Workspace({
     // fetch a missing artifact, and the catalog publishes any activation failure for the panel.
     void browserCatalog
       .activate(activeBrowserTargetId)
-      .catch(() => setBrowserTargetsRefreshKey((key) => key + 1));
-  }, [activeBrowserTargetId, browserCatalog, browserModels, suggestArmed]);
+      .catch(refreshBrowserTargets);
+  }, [activeBrowserTargetId, browserCatalog, browserModels, refreshBrowserTargets, suggestArmed]);
 
-  const blocker = computeSuggestBlocker(activeTarget, serverBlocker, answerableBrowserTargets);
+  const blocker = computeSuggestBlocker(
+    activeTarget,
+    serverBlocker,
+    browser.answerable,
+    activeBrowserTargetId !== null && browser.isGone(activeBrowserTargetId),
+  );
   // `executorFor` throws for a target that isn't actually ready yet — which is exactly the
   // state selecting "This device" starts in, before a download ever completes — so this must
   // check readiness itself rather than trust `browserRuntime !== null` alone. Derived from
@@ -1609,18 +1535,14 @@ function Workspace({
   // `computeSuggestBlocker`'s browser case is exactly that check, and re-spelling it here
   // would let this guard and that one silently drift apart. `null` here is this file's
   // existing "nothing to send through" convention, already handled by `suggestAt`'s guard.
-  const executor: SuggestionExecutor | null =
-    activeTarget.kind === "browser"
-      ? browserRuntime !== null && blocker === null
-        ? browserRuntime.executorFor(activeTarget.targetId)
-        : null
-      : serverExecutor;
-  // Server only: Local has no detector, and a detection is never sent to the
-  // server in its place.
-  const detectExecutor: DetectionExecutor | null = activeTarget.kind === "server" ? serverDetectExecutor : null;
+  const browserExecutor: SuggestionExecutor | null =
+    activeTarget.kind === "browser" && browserRuntime !== null && blocker === null
+      ? browserRuntime.executorFor(activeTarget.targetId)
+      : null;
 
   function chooseTarget(target: ActiveSuggestionTarget): void {
-    if (target.kind === "browser") explicitlyChosenBrowser.current = true;
+    // A pick is also the way to ask again after the list could not be read.
+    if (target.kind === "browser") refreshBrowserTargets();
     setStoredTarget(target.kind === "browser" ? { kind: "browser", targetId: target.targetId } : { kind: "server" });
     writeStoredSuggestTarget(projectId, target);
   }
@@ -1726,7 +1648,18 @@ function Workspace({
    * tool's kinds and the current setting.
    */
   function ask(next: SuggestionState): void {
-    if (executor === null) return;
+    if (activeTarget.kind === "browser") {
+      const model = browserModels.find((entry) => entry.id === activeTarget.targetId) ?? {};
+      if (browserExecutor !== null) send(next, browserExecutor, { kind: "browser", model });
+      return;
+    }
+    if (connection === undefined) return;
+    consent.through([connection], "image", ([cleared]) =>
+      send(next, serverExecutor(cleared), { kind: "server", connection }),
+    );
+  }
+
+  function send(next: SuggestionState, executor: SuggestionExecutor, by: Asked): void {
     const declared = store.document.schema.classes.find(
       (candidate) => candidate.name === next.labelClass,
     );
@@ -1735,7 +1668,6 @@ function Workspace({
     setSession(next);
     const asked = next.serial;
     const prompt = promptOf(next);
-    const by = activeTarget.kind === "server" ? (connection ?? null) : null;
     void executor
       .suggest({
         projectId,
@@ -1764,20 +1696,25 @@ function Workspace({
    * Detect all: every instance of the session's class, through the server.
    *
    * A new ask with no points, stamped by `detecting` so an answer to anything
-   * asked before is dropped. Offered only where `detectExecutor` exists — a
-   * ready text-detection connection on Server — and never on Local, which has no
-   * detector and is never routed to the server in its place.
+   * asked before is dropped. Offered only with a ready text-detection connection
+   * on Server, and never on Local, which has no detector and is never routed to
+   * the server in its place.
    */
   function detectAll(): void {
-    if (session === null || readOnly || detectExecutor === null) return;
+    if (session === null || readOnly || activeTarget.kind !== "server" || detectConnection == null) return;
     const declared = store.document.schema.classes.find((candidate) => candidate.name === session.labelClass);
     if (declared === undefined) return;
     const next = detecting(session);
     if (next === session) return;
+    consent.through([detectConnection], "image", ([cleared]) =>
+      sendDetection(next, serverDetectExecutor(cleared), declared, detectConnection),
+    );
+  }
+
+  function sendDetection(next: SuggestionState, executor: DetectionExecutor, declared: LabelClass, by: AskedConnection): void {
     setSession(next);
     const asked = next.serial;
-    const by = detectConnection ?? null;
-    void detectExecutor
+    void executor
       .detect({
         projectId,
         assetId: asset.id,
@@ -1805,6 +1742,17 @@ function Workspace({
     if (declared === undefined) return;
     const next = detecting(session);
     if (next === session) return;
+    consent.through([pipeline.detector, pipeline.outliner], "image", ([detectorId, segmenterId]) =>
+      sendOutline(next, declared.name, detectorId, segmenterId),
+    );
+  }
+
+  function sendOutline(
+    next: SuggestionState,
+    labelClass: string,
+    detectorId: ClearedConnectionId,
+    segmenterId: ClearedConnectionId,
+  ): void {
     setSession(next);
     const asked = next.serial;
     setOutlineAsk({ serial: asked, set: null });
@@ -1812,9 +1760,9 @@ function Workspace({
       .mutateAsync({
         jobId,
         assetId: asset.id,
-        detectorId: pipeline.detector.id,
-        segmenterId: pipeline.outliner.id,
-        labelClass: declared.name,
+        detectorId,
+        segmenterId,
+        labelClass,
       })
       .then(
         (set) => {
@@ -2578,8 +2526,8 @@ function Workspace({
     if (!popoverOpen) return;
     const close = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
-      // A popover inside the panel closes on its own Escape and gives the focus back to its button.
-      if (event.target instanceof Element && event.target.closest('[data-slot="popover-content"]') !== null) return;
+      // A popover or a dialog opened from the panel closes on its own Escape and gives the focus back.
+      if (event.target instanceof Element && event.target.closest('[data-slot="popover-content"], [data-slot="dialog-content"]') !== null) return;
       event.preventDefault();
       event.stopPropagation();
       setPopover(null);
@@ -2635,6 +2583,26 @@ function Workspace({
   const canAnnotate = declares(asset, ASSET_ACTION.annotate);
   const readOnly = !canAnnotate || acceptHold !== null;
   const viewingOnly = acceptHold ?? "Viewing only";
+
+  // Before an ask leaves through an `http` connection for the first time, a person agrees to it.
+  // The subject is everything an ask is made from, so one held over a change is never sent.
+  const consent = useRemoteConsent({
+    connections: connections.data?.items,
+    subject: [
+      asset.id,
+      readOnly,
+      session,
+      activeTool,
+      activeTarget.kind,
+      activeBrowserTargetId,
+      connection?.id,
+      detectConnection?.id,
+      pipeline?.detector.id,
+      pipeline?.outliner?.id,
+    ],
+    onReturnFocus: returnFocus,
+  });
+
   const observeWithheld = readOnly
     ? viewingOnly
     : declares(asset, ASSET_ACTION.observe)
@@ -3321,6 +3289,8 @@ function Workspace({
       data-testid="annotation-page"
       data-asset={asset.id}
     >
+      {consent.dialog}
+      {proposalReview.consent}
       <header className="@container col-span-full flex min-w-0 items-center border-b border-border bg-card">
         {/* The back arrow heads the tool rail's column, so the rail reads as one strip. */}
         <div className="flex w-12 shrink-0 items-center justify-center self-stretch border-r border-border">
@@ -3480,8 +3450,10 @@ function Workspace({
                 // matching while parked — the one reading that has to name it.
                 heldClass={activeClass}
                 blocker={blocker}
-                browserTargets={browserRuntime === null ? undefined : answerableBrowserTargets}
-                browserAcquisitions={browserRuntime?.listAcquisitions?.()}
+                runtimeWired={browserRuntime !== null}
+                browserUnavailable={browser.unavailable}
+                browserTargets={browserRuntime === null ? undefined : browser.answerable}
+                browserAcquisitions={browser.acquisitions}
                 {...(browserCatalog === undefined
                   ? {}
                   : {
@@ -3491,7 +3463,7 @@ function Workspace({
                     })}
                 activeTarget={activeTarget}
                 onChooseTarget={chooseTarget}
-                onAcquired={() => setBrowserTargetsRefreshKey((key) => key + 1)}
+                onAcquired={refreshBrowserTargets}
                 refusal={suggesting.refusal}
                 candidates={candidates}
                 connectionId={connection?.id ?? null}
