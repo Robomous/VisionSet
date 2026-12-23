@@ -903,8 +903,27 @@ COMPOSED: tuple[Scenario, ...] = (
         group_by="class",
         expected=_UNAVAILABLE,
     ),
+    _composed(
+        "analytics-review-status",
+        metric="review_status_breakdown",
+        expected={
+            "rows": [["labeled", 2, 2], ["reviewed_empty", 1, 1], ["unreviewed", 0, 0]],
+            "denominator": {"name": "assets", "value": 3},
+        },
+    ),
+    _composed(
+        "analytics-reviewed-negatives",
+        metric="reviewed_negatives",
+        expected={
+            "rows": [["reviewed_empty", 1, 1], ["unreviewed_empty", 0, 0]],
+            "denominators": [
+                {"name": "assets without labels", "value": 1},
+                {"name": "assets", "value": 3},
+            ],
+        },
+    ),
     *(
-        _composed(f"analytics-{metric}", metric=metric, expected=_UNAVAILABLE)
+        _composed(f"analytics-release-{metric}", metric=metric, release=True, expected=_UNAVAILABLE)
         for metric in ("review_status_breakdown", "reviewed_negatives")
     ),
     *(

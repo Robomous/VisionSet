@@ -78,6 +78,13 @@ const FACETS: Readonly<Record<string, string>> = {
   unreviewed_model: "Unreviewed model label",
 };
 
+const REVIEW_STATES: Readonly<Record<string, string>> = {
+  labeled: "Labeled",
+  reviewed_empty: "Reviewed, empty",
+  unreviewed: "Not reviewed",
+  unreviewed_empty: "Empty, not reviewed",
+};
+
 const ORIGINS: Readonly<Record<string, string>> = { human: "By a person", model: "By a model", import: "Imported" };
 
 const SIMILARITY: Readonly<Record<string, string>> = { near_duplicate: "Near-duplicate groups", singleton: "Unique images" };
@@ -141,6 +148,9 @@ function keyLabel(result: AnalyticsResult, key: string): string {
     }
     case "review_queue":
       return `Label ${key.slice(0, 8)}`;
+    case "review_status_breakdown":
+    case "reviewed_negatives":
+      return REVIEW_STATES[key] ?? spelled(key);
   }
   switch (result.group_by) {
     case "class":
@@ -224,6 +234,9 @@ const DEFINITIONS: Readonly<Record<string, string>> = {
   diversity: "Groups of images whose vectors reach the cosine below, joined through any such pair. A singleton is in no group.",
   split_leakage: "Groups of content found in two folds: identical bytes, or near-duplicate vectors when a model compares them.",
   quality_issue_counts: "Images past each default image-signal threshold, and content hashes two or more assets share.",
+  review_status_breakdown:
+    "Assets by how far a person reviewed them: at least one judged label, no label and settled as annotated or accepted, or neither.",
+  reviewed_negatives: "Assets with no label, split by whether a job settled them as annotated or accepted.",
 };
 
 /** The words for a provenance threshold this build knows; any other is spelled from its name. */

@@ -32,6 +32,7 @@ from visionset.kernel.domain import (
     AnalyticsScope,
     AnalyticsStatus,
     Annotation,
+    AssetReview,
     BboxGeometry,
     Geometry,
     GeometryType,
@@ -86,6 +87,9 @@ class MemberEvidence(Protocol):
     def height(self) -> int | None: ...
     @property
     def modality(self) -> str: ...
+    #: How far a person judged the asset; ``None`` where the scope does not record it.
+    @property
+    def review(self) -> AssetReview | None: ...
 
 
 @dataclass(frozen=True)

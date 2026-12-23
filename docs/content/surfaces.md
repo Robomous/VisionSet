@@ -305,9 +305,8 @@ tiers say which surface carries a capability. A CLI cell names its commands as t
 | Split report of a release | supported: each fold's share and asset count in the release history | supported | supported | supported: `release split-report` | supported |  |
 | Analytics of composition and geometry: `class_counts`, `class_distribution`, `split_breakdown`, `image_dimensions`, `object_count_histogram`, `spatial_distribution` | supported: the Dataset section's Analytics view | supported | supported | supported: `analytics metrics`, `analytics query` | supported | Within the [analytics bounds](#analytics-bounds) |
 | Analytics of curation quality: `quality_issue_counts`, `split_leakage`, `diversity`, `image_quality_distribution`, `embedding_score_distribution` | supported: the Analytics view, scores as histograms and split pairs as a matrix | supported | supported | supported: `analytics query` | supported | Within the [analytics bounds](#analytics-bounds). A finding is for a person to review: nothing is deleted, merged or moved to another fold |
-| Analytics of review: `label_verification`, `confidence_distribution`, `review_queue` | supported: the Analytics view | supported | supported | supported: `analytics query` | supported | From stored labels only. A reported confidence is not a calibrated probability, and the queue never accepts or edits a label |
+| Analytics of review: `label_verification`, `confidence_distribution`, `review_queue`, `review_status_breakdown`, `reviewed_negatives` | supported: the Analytics view | supported | supported | supported: `analytics query` | supported | From stored labels and job progress only. A reported confidence is not a calibrated probability, and the queue never accepts or edits a label |
 | The occurrences behind an analytics count (selection tokens) | supported: the Analytics view's gallery | supported | supported | supported: `analytics occurrences` | supported | Refused as stale once the scope's evidence moves; query again |
-| Analytics of review history: `review_status_breakdown`, `reviewed_negatives` | unavailable ([#1995](https://github.com/Robomous/VisionSet/issues/1995)) | unavailable ([#1995](https://github.com/Robomous/VisionSet/issues/1995)) | unavailable ([#1995](https://github.com/Robomous/VisionSet/issues/1995)) | unavailable ([#1995](https://github.com/Robomous/VisionSet/issues/1995)) | unavailable ([#1995](https://github.com/Robomous/VisionSet/issues/1995)) | Catalogued, and always answered `unavailable` |
 | Analytics that need predictions: `disagreement`, `class_confusion`, `precision_recall` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Catalogued, and always answered `unavailable`: no predictions are stored for a dataset or a release |
 | Comparing two selections, or two releases | unavailable ([#1854](https://github.com/Robomous/VisionSet/issues/1854)) | supported | supported | supported: `analytics compare` | supported | A selection token or a release tag is the baseline; see [analytics](analytics.md) |
 | Compare predictions with confirmed annotations | unavailable, no tracking issue yet | experimental: `PredictionComparisonService` is not in `visionset.kernel.services.__all__` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | See [comparing predictions](quality.md#comparing-predictions-with-confirmed-annotations) |
@@ -346,8 +345,8 @@ The supported analytics rows hold within these bounds on every surface. The full
   always reads zero, because the recipe keeps identical bytes in one fold, and
   `DUPLICATE_CONTENT` over a dataset's trunk is always zero, because a project holds one asset
   per content hash. Neither says that no two images look alike.
-- **Releases do not record review.** `label_verification` and `review_queue` answer
-  `unavailable` over a release.
+- **Releases do not record review.** `label_verification`, `review_queue`,
+  `review_status_breakdown` and `reviewed_negatives` answer `unavailable` over a release.
 - **Query limits.** `bins` 2 to 64, `limit` 1 to 200 buckets, at most 16 classes in a filter, and
   a selection token of at most 8,192 characters. A token is neither secret nor an authorization.
 

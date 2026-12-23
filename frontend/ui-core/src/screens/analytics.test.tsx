@@ -148,12 +148,14 @@ const CATALOGUE = {
   items: [
     { name: "class_counts", unit: "annotations", group_by: ["class", "geometry_kind", "split"], available: true, reason: null },
     { name: "split_breakdown", unit: "annotations", group_by: ["split"], available: true, reason: null },
-    { name: "review_status_breakdown", unit: "assets", group_by: [], available: false, reason: "review progress is per-job evidence" },
+    { name: "disagreement", unit: "annotations", group_by: [], available: false, reason: "needs predictions; none are stored" },
+    { name: "review_status_breakdown", unit: "assets", group_by: [], available: true, reason: null },
+    { name: "reviewed_negatives", unit: "assets", group_by: [], available: true, reason: null },
     { name: "image_quality_distribution", unit: "assets", group_by: ["sharpness", "brightness", "contrast", "clipped_fraction", "short_edge"], available: true, reason: null },
     { name: "embedding_score_distribution", unit: "assets", group_by: ["uniqueness", "representativeness", "outlier_score"], available: true, reason: null },
     { name: "split_leakage", unit: "groups", group_by: ["split_pair"], available: true, reason: null },
   ],
-  total: 6,
+  total: 8,
 };
 
 function dataset(assets = 3): void {
@@ -311,9 +313,52 @@ describe("the answer's states", () => {
     await openAnalytics();
     await screen.findByTestId("analytics-chart");
     await userEvent.click(screen.getByTestId("analytics-metric"));
-    const withheld = await screen.findByTestId("analytics-metric-review_status_breakdown");
+    const withheld = await screen.findByTestId("analytics-metric-disagreement");
     expect(withheld.getAttribute("aria-disabled")).toBe("true");
-    expect(withheld.textContent).toMatch(/Review progress.*Review progress is per-job evidence\./);
+    expect(withheld.textContent).toMatch(/Model disagreement.*Needs predictions; none are stored\./);
+  });
+
+  it.each([
+    ["review_status_breakdown", ["labeled", "reviewed_empty", "unreviewed"], ["Labeled: 2, 2 assets", "Reviewed, empty: 0, 0 assets", "Not reviewed: 1, 1 asset"]],
+    ["reviewed_negatives", ["reviewed_empty", "unreviewed_empty"], ["Reviewed, empty: 2, 2 assets", "Empty, not reviewed: 0, 0 assets"]],
+  ])("words the buckets of %s, empty ones included, and defines the measure", async (metric, keys, expected) => {
+    dataset();
+    const counts = metric === "review_status_breakdown" ? [2, 0, 1] : [2, 0];
+    answers((body) =>
+      body.metric === metric
+        ? result({ metric, unit: "assets", group_by: null, buckets: keys.map((key, at) => ({ ...bucket(key, counts[at] ?? 0, "tok-vehicle"), assets: counts[at] ?? 0 })) })
+        : result(),
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await userEvent.click(screen.getByTestId("analytics-metric"));
+    await userEvent.click(await screen.findByTestId(`analytics-metric-${metric}`));
+    await waitFor(() =>
+      expect(within(screen.getByTestId("analytics-chart")).getAllByRole("option").map((one) => one.getAttribute("aria-label"))).toEqual(expected),
+    );
+    await userEvent.click(screen.getByTestId("analytics-about-toggle"));
+    expect((await screen.findByTestId("analytics-definition")).textContent).toMatch(/settled (them )?as annotated or accepted/);
+  });
+
+  it("says why a filtered answer counts nothing, when the server says why", async () => {
+    dataset();
+    answers((body) => {
+      const filtered = ((body.filters as { classes: string[] }).classes ?? []).length > 0;
+      return filtered
+        ? result({ reason: "a class filter keeps only labeled assets", denominators: [{ name: "assets without labels", value: 0 }, { name: "assets", value: 2 }], buckets: [bucket("reviewed_empty", 0, "tok-none")].map((one) => ({ ...one, assets: 0 })) })
+        : result();
+    });
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await userEvent.click(screen.getByTestId("analytics-filter"));
+    await userEvent.click(await screen.findByTestId("analytics-filter-class"));
+    await userEvent.click(await screen.findByTestId("analytics-filter-class-lane"));
+    await userEvent.keyboard("{Escape}");
+    expect((await screen.findByTestId("analytics-empty")).textContent).toMatch(/matches these filters\. A class filter keeps only labeled assets\./);
+    expect(screen.getByTestId("analytics-denominators").textContent).toBe("0 assets without labels · 2 assets");
+    expect(screen.getByTestId("analytics-empty-clear")).toBeTruthy();
   });
 });
 

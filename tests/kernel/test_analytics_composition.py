@@ -37,6 +37,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsStatus,
     Annotation,
+    AssetReview,
     BboxGeometry,
     ClassificationGeometry,
     Cuboid3DGeometry,
@@ -418,16 +419,17 @@ def test_a_grouping_a_metric_does_not_have_is_unavailable_or_invalid(seeded: See
 @pytest.mark.parametrize(
     "metric", [AnalyticsMetric.REVIEW_STATUS_BREAKDOWN, AnalyticsMetric.REVIEWED_NEGATIVES]
 )
-def test_review_metrics_are_catalogued_as_unavailable_with_a_reason(
+def test_review_metrics_are_answered_over_a_dataset_and_not_a_release(
     seeded: Seeded, metric: AnalyticsMetric
 ) -> None:
     (info,) = [one for one in CATALOGUE if one.name is metric]
-    assert not info.available and info.reason and "per-job" in info.reason
+    assert info.available and info.reason is None
 
-    for kind in (DATASET, RELEASE):
-        result = seeded.query(metric, kind)
-        assert result.status is AnalyticsStatus.UNAVAILABLE and result.reason == info.reason
-        assert result.buckets == () and result.selection is None
+    assert seeded.query(metric).status is AnalyticsStatus.AVAILABLE
+    result = seeded.query(metric, RELEASE)
+    assert result.status is AnalyticsStatus.UNAVAILABLE
+    assert result.reason and "release does not record who judged" in result.reason
+    assert result.buckets == () and result.selection is None
 
 
 @pytest.mark.parametrize("bins", [ANALYTICS_MIN_BINS, 7, ANALYTICS_MAX_BINS])
@@ -456,6 +458,7 @@ class _Member:
     width: int | None = 10
     height: int | None = 10
     modality: str = "image"
+    review: AssetReview | None = None
 
 
 def _label(geometry: Geometry) -> _Label:

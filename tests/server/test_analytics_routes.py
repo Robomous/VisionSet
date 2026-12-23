@@ -53,6 +53,8 @@ def test_the_catalogue_lists_every_metric(client: TestClient, dataset: str) -> N
         "review_queue",
         "image_quality_distribution",
         "embedding_score_distribution",
+        "review_status_breakdown",
+        "reviewed_negatives",
     }
     assert served == {metric.value: metric.value in built for metric in AnalyticsMetric}
     assert client.get(f"/datasets/{uuid4()}/analytics/metrics").json()["code"] == (
