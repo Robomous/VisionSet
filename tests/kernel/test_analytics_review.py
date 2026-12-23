@@ -490,8 +490,9 @@ def test_a_label_queued_for_two_reasons_drills_and_pages_once_per_reason(tmp_pat
 class _Reviews:
     """Six dataset members, one per way of being reviewed or not.
 
-    ``labeled`` carries a person's label. ``emptied`` and ``twice`` were settled with no label,
-    ``twice`` also sitting unannotated in a later correction job. ``skipped`` was skipped,
+    ``labeled`` carries a person's label and an unreviewed model's. ``emptied`` and ``twice``
+    were settled with no label, ``twice`` also sitting unannotated in a later correction job.
+    ``skipped`` was skipped,
     ``guessed`` carries only a model's label nobody reviewed, and ``untouched`` is in no job.
     """
 
@@ -513,6 +514,7 @@ class _Reviews:
         assert fixture.working(again.id).progress[self.twice] is AssetProgress.UNANNOTATED
         with fixture.workspace.unit_of_work() as uow:
             uow.annotations.add(_model(self.guessed, "sign", 0.6))
+            uow.annotations.add(_model(self.labeled, "sign", 0.6))
             for asset_id in fixture.assets:
                 uow.dataset_members.add(
                     DatasetMember(dataset_id=fixture.dataset_id, asset_id=asset_id)
