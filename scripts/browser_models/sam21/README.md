@@ -112,10 +112,38 @@ click that caught only a small part of the object would leave one or two. The lo
 the strict one: a bank with its spatial axes swapped can still score an IoU
 above 0.99 on this clip while its logits move by more than 20.
 
-### Not covered
+### Not covered by parity
 
-- WebGPU, or any browser. Python ONNX Runtime on the CPU is the only runtime measured here.
+- A browser. Python ONNX Runtime on the CPU is the only runtime parity measures;
+  [the next section](#quality-in-a-browser) is the one that runs Chrome.
 - Tracking quality on real footage. The clip is synthetic, and its object is there or gone, never partly
   hidden.
 - Several seeded frames, corrections on a tracked frame, or more than 11 pointers in the bank.
 - `SAM2VideoPredictor`'s bfloat16 memories and its CUDA hole filling. The reference is float32.
+
+## Quality in a browser
+
+`host_loop.mjs` is the JavaScript port of `host_loop.py`, with the pixel work the server's processor
+does around it: the frame and seed-mask resize, and the lift of `low_res_mask` to the frame.
+`quality.py` runs it in Chrome on ONNX Runtime Web and compares its masks with the server's admitted
+SAM 2.1 driver, on the clip, the seeds and the IoU thresholds that driver was admitted with. It does
+not repeat the admission's other checks. The gates and the measured result are in
+[the evaluation page](../../../docs/content/architecture/frontend/temporal-onnx-browser-evaluation.md#mask-quality-against-the-server-driver).
+
+```bash
+SCRATCH=/path/outside/the/repository
+mkdir -p "$SCRATCH"
+npm install --prefix "$SCRATCH" onnxruntime-web@1.29.0 playwright
+
+uv run python scripts/browser_models/sam21/quality.py --scratch "$SCRATCH" --out "$SCRATCH/report.json"
+```
+
+It needs Chrome, a passing `parity.py`, and `facebook/sam2.1-hiera-tiny` in the Hugging Face cache at
+the admitted revision with the server's own dependencies installed; it downloads nothing.
+`--provider webgpu` or `--provider wasm` runs one of the two, `--device cpu` moves the server
+reference off CUDA. WebGPU opens a Chrome window, and closing it ends the run; WebAssembly runs
+headless. The exit status is 1 unless every provider asked for is a `go`.
+
+The two passes over one clip are where `host_loop.mjs` goes further than `host_loop.py`: it carries
+the object forward to the end and then backward to the start, and the backward pass attends to what
+the forward one tracked, as the server's does.

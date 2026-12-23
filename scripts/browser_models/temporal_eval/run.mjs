@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-import { createRequire } from "node:module";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { pathToFileURL } from "node:url";
+import { launchChrome, loadChromium } from "./chrome.mjs";
 import { analyzeModel, parseCpuOperators, parseWebgpuOperators } from "./onnx_ops.mjs";
 import { startServer } from "./server.mjs";
 
@@ -90,15 +89,6 @@ for (const name of graphNames) {
   }
 }
 
-let chromium;
-try {
-  const resolved = createRequire(path.join(scratch, "package.json")).resolve("playwright");
-  const loaded = await import(pathToFileURL(resolved).href);
-  ({ chromium } = loaded.default ?? loaded);
-} catch {
-  fail(2, `playwright is not installed in ${scratch}/node_modules`);
-}
-
 const config = {
   graphs: graphNames,
   providers: values.providers.split(","),
@@ -110,22 +100,15 @@ const config = {
   dumpInputs: Boolean(values["dump-inputs"]),
 };
 
+const chromium = await loadChromium(scratch).catch((e) => fail(2, e.message));
+
 const server = await startServer({
   mounts: { ort: ortDist, graphs: values.graphs, ref: values.reference },
   dumpDir: values["dump-inputs"],
   manifest: { graphs: graphNames },
 });
 
-const browser = await chromium.launch({
-  channel: "chrome",
-  headless: false,
-  args: [
-    "--enable-unsafe-webgpu",
-    "--enable-features=Vulkan,WebGPU",
-    "--use-angle=vulkan",
-    "--ignore-gpu-blocklist",
-  ],
-});
+const browser = await launchChrome(chromium);
 
 let report;
 try {

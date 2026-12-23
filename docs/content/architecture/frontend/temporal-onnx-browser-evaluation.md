@@ -4,9 +4,11 @@ This page records an evaluation, not a feature. [#1742](https://github.com/Robom
 asked whether published sequence-capable ONNX graphs - models that carry memory from one video
 frame to the next - can run on the ONNX Runtime Web build
 [`@visionset/browser-inference`](browser-inference.md) pins, and what a browser sequence target would
-have to settle first. Nothing here is shipped: no code in the repository loads these graphs, no
-model is added to a catalog, and no weights are bundled or committed. The evidence is one run on
-one machine, and the sections below say what it does and does not cover.
+have to settle first. [#1978](https://github.com/Robomous/VisionSet/issues/1978) then asked
+whether the repository's own SAM 2.1 export tracks as well in a browser as the server does.
+Nothing here is shipped: only the evaluation scripts load these graphs, no model is added to a
+catalog, and no weights are bundled or committed. All the evidence comes from one machine, and the
+sections below say what it does and does not cover.
 
 The server-side counterpart is [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation),
 which is admitted on `cuda` and `cpu` through `Sam2VideoModel`. The browser runtime today answers
@@ -16,15 +18,18 @@ point prompts for single images only ([browser execution evidence](../../inferen
 
 | Candidate | Verdict | Why |
 | --- | --- | --- |
+| SAM 2.1 Hiera-Tiny, fp32, [the repository's own export](#open-steps) | **Go on mask quality,** on WebGPU (one NVIDIA adapter) and on WebAssembly | [Agrees with the server driver](#mask-quality-against-the-server-driver) to a mean IoU of 0.9997 or better per object on the generated clip, and meets the IoU thresholds the driver was admitted with. About 0.3 s per frame on WebGPU once the memory bank is full and 16 s on WebAssembly, [on a busy machine](#latency-with-a-growing-memory-bank). 191 MB |
 | SAM 2.1 Hiera-Tiny, fp32 video export (`square-zero-labs/sam2.1-tiny-video-onnx`) | **Go for an integration spike.** WebGPU verified on one NVIDIA adapter only | All five graphs load and run on WebAssembly and on WebGPU; outputs agree with ONNX Runtime Python on CPU to 2.4e-4 or better on every output. About 0.21 s per frame on WebGPU as the sum of the four per-frame graphs, about 6 to 7 s on WebAssembly. 190 MB |
 | EdgeTAM video export (`jax-image-tools/edgetam-video-onnx`) | **Go for an integration spike.** WebGPU verified on one NVIDIA adapter only | Same result with smaller graphs: agreement 8.9e-5 or better, about 0.13 s per frame on WebGPU, 1.0 s on WebAssembly. 65 MB. Dynamic memory-bank shapes |
 | SAM 2.1 Hiera-Tiny, fp16 video export (`diffusionstudio/sam2.1-tiny-video-onnx-fp16`) | **No-go on the adapter tested** | WebGPU refuses it explicitly, at session creation or at the first run, because the device has no `shader-f16`. WebAssembly runs it, at 153 s for one encoder pass. Not tried on an adapter that exposes `shader-f16` |
 | Cutie and XMem (`hkchengrex/Cutie-onnx`, `hkchengrex/XMem-onnx`) | **Not evaluated; deferred** | The graphs ship without their weights and need an application-side rebuild and frame loop. One weightless Cutie graph ran. The Cutie README asks for ONNX Runtime Web 1.30 or later; this repository pins 1.29.0 |
 | `onnx-community/sam2.1-hiera-tiny-ONNX` and `sam2-hiera-tiny-ONNX` | **Not a candidate** | Only these two repositories were inspected; the larger `onnx-community` SAM 2 repositories were not. Two graphs, `vision_encoder` and `prompt_encoder_mask_decoder`. No memory encoder, no memory attention: single-image only |
 
-A go here means the graphs execute and agree numerically with a reference on one setup. It is not
-a statement about tracking quality, about the exports' provenance, or about any other GPU, driver or
-browser. [What was not verified](#what-was-not-verified) is part of every verdict. All numbers come from random inputs on one adapter.
+For the third-party exports, a go means the graphs execute and agree numerically with a reference on
+one setup, from random inputs. It is not a statement about tracking quality, about the exports'
+provenance, or about any other GPU, driver or browser. The own-export row is the only one that
+tracked a clip, a generated one. [What was not verified](#what-was-not-verified) is part of every
+verdict.
 
 ## Candidates
 
@@ -47,8 +52,9 @@ attention graph and a decoder only, no memory encoder), `auiphc/sam2.1-tiny-vide
 `square-zero-labs` graphs again plus int8 variants), `diarizeapp/`, `obraia/` and `jax-image-tools/`
 SAM 2.1 Tiny repositories, the `diffusionstudio` small, base-plus and large fp16 exports, and
 `onnx-community/sam3-tracker-ONNX` (a 1.9 GB fp32 encoder, over the size this evaluation downloads).
-Larger SAM 2.1 variants were not evaluated. Every graph measured on this page is a third party's:
-the repository's [own SAM 2.1 Tiny export](#open-steps) came later and has not been run in a browser.
+Larger SAM 2.1 variants were not evaluated. Every graph measured on this page is a third party's, except in
+[Mask quality against the server driver](#mask-quality-against-the-server-driver), which measures the
+repository's own SAM 2.1 Tiny export and none of the graphs in this table.
 
 The `square-zero-labs` repository's README describes the tracking loop an application must write
 around its graphs: a memory bank of fixed shape (up to 7 frame memories, the conditioning memory,
@@ -218,6 +224,100 @@ from the WebGPU operator table at `v1.29.0`. It created and ran on both `wasm` a
 tested at a real size. The Cutie README asks for 1.30 or later, which would mean changing the pinned
 version; that is a decision for the task that adopts a graph, not this one.
 
+## Mask quality against the server driver
+
+Measured on 2026-12-22 for [#1978](https://github.com/Robomous/VisionSet/issues/1978), on the
+repository's own SAM 2.1 Hiera-Tiny export, not on any third-party graph above. The browser side is
+[`host_loop.mjs`](../../../../scripts/browser_models/sam21/host_loop.mjs), a JavaScript port of the
+memory-bank assembly and of the pixel work around the graphs. The reference is the shipped server
+driver on `facebook/sam2.1-hiera-tiny` at its admitted revision, fp32 on CUDA (`torch` 2.16.0,
+`transformers` 5.27.1). **Both providers are a go: every gate passed.** That is a result about mask
+quality in an evaluation script. It admits no model and ships no browser sequence target.
+
+### Clip and gates
+
+The clip, the seeds and the thresholds are the ones
+[the server path was admitted with](../backend/model-admission.md#sam-21-mask-propagation), imported
+from `scripts/verify_real_propagation.py` rather than restated: 16 generated frames of 384 by 288, in
+a *motion* and an *occluder* scenario, with an ellipse seeded by its box on frame 8, a square by its
+mask on frame 8 and the ellipse by its mask on frame 0. A seed on frame 8 is carried forward to the
+end and then backward to the start. Each provider runs everything twice, with new sessions, new image
+embeddings and a new memory bank; both runs share one page and one ONNX Runtime instance. A provider is a go when:
+
+- every frame of every object is answered in both runs, with identical masks and no non-finite output;
+- in *motion*, each object's IoU against ground truth averages at least 0.85, with no frame below 0.70;
+- in both scenarios, each object agrees with the server driver to a mean IoU of at least 0.95;
+- in both scenarios, each object's seeded frame agrees with the server driver's to at least 0.95.
+
+As in the admission, the box seed is judged as boxes and *occluder* quality is recorded, not gated.
+Two empty answers agree fully, and one empty answer scores 0. These are the admission's IoU
+thresholds, not its whole gate. Three of its checks were not run: agreement with Meta's own predictor,
+stopping early, and memory released after a session, the last two of which need a sequence runtime
+that does not exist yet. The seeded frame is compared with the server driver's, where the admission
+compares it with the single-image model's.
+
+### Result
+
+WebGPU and WebAssembly gave the same scores to four decimals, in both runs, so one column serves both.
+Each cell is the mean over 16 frames, then the lowest frame.
+
+| Object | IoU with ground truth, server | IoU with ground truth, browser | Agreement with the server |
+| --- | --- | --- | --- |
+| *motion*, ellipse, box at 8 | 0.968, 0.933 | 0.968, 0.933 | 1.0, 1.0 |
+| *motion*, square, mask at 8 | 0.999, 0.999 | 0.999, 0.999 | 1.0, 0.9996 |
+| *motion*, ellipse, mask at 0 | 0.997, 0.995 | 0.997, 0.995 | 0.9998, 0.9989 |
+| *occluder*, ellipse, box at 8 | 0.955, 0.718 | 0.955, 0.718 | 1.0, 1.0 |
+| *occluder*, square, mask at 8 | 0.877, 0.088 | 0.877, 0.088 | 0.9999, 0.9994 |
+| *occluder*, ellipse, mask at 0 | 0.572, 0 | 0.572, 0 | 0.9997, 0.9984 |
+
+The masks behind the two box rows also agreed with the server's to an IoU of 1.0 on every frame. In
+the last row, both sides answered nothing on 5 of the 16 frames, 11 to 15, where the object is lost;
+those count as full agreement, and the mean over the other 11 frames is 0.9995. No other row has such
+a frame.
+
+The two runs of each provider differed in no pixel. The browser loses the occluded objects on the
+same frames as the server: [that limit](../backend/model-admission.md#sam-21-mask-propagation) is the
+model's.
+
+IoU is a loose test of a port, so stricter numbers were recorded beside the gates. The
+preprocessed first frame matched the server processor's to 2.4e-7. For the ellipse seeded on frame 0
+in *motion*, the mask logits of all 16 frames were within 2.8e-3 (WebGPU) and 1.0e-3 (WebAssembly) of
+`host_loop.py` on ONNX Runtime Python, with no pixel of the 256 px mask different. Every browser mask
+equals its own logits resized to the frame by PyTorch the way the server does it, pixel for pixel.
+
+### Latency with a growing memory bank
+
+The bank holds only the memories that exist, so the input of `memory_attention` grows until it has 7
+memories. Medians in milliseconds, first run then second, upload and read-back included:
+
+| Provider | `vision_encoder` | `mask_decoder` | `memory_encoder` | `memory_attention`, 1 memory | 4 memories | 7 memories |
+| --- | --- | --- | --- | --- | --- | --- |
+| WebGPU | 108, 94 | 69, 61 | 18, 15 | 45, 35 | 87, 85 | 156, 146 |
+| WebAssembly, 4 threads | 8,418, 7,184 | 119, 118 | 330, 310 | 3,621, 3,037 | 6,106, 5,886 | 7,553, 8,463 |
+
+With 7 memories, `memory_attention` took 133 to 253 ms in the first WebGPU run and 128 to 435 ms in
+the second, where the 435 ms was one step on its own; the next slowest took 189 ms. On WebAssembly it
+took 4.8 to 11.5 s and then 4.9 to 12.7 s. The very first WebGPU call took 100 ms, against 42 ms for
+later ones of that shape.
+
+**These timings are not a benchmark.** The machine was running unrelated work throughout. An earlier
+measurement under a lighter load gave 0.24 s for a full-bank frame on WebGPU and 7.5 s on WebAssembly,
+where these runs gave 0.31 to 0.35 s and 16 to 17 s, and one WebGPU measurement under a heavier load
+gave 0.48 to 0.73 s. What holds across them is the
+order of magnitude: WebAssembly gives the right masks at a speed that does not suit interactive use.
+
+### What the comparison does not cover
+
+- One machine, one browser version (Chrome 145), one WebGPU adapter (NVIDIA Blackwell, headed) and
+  Linux. WebAssembly ran headless.
+- A generated clip of 16 frames. No real footage was run, and more than 15 object pointers never
+  occurred, so the cap of 16 was not reached.
+- Point seeds, several seeded frames for one object, and corrections on a tracked frame.
+- Where operators ran. ONNX Runtime may place some of a WebGPU session's operators on the CPU, and
+  placement was not recorded.
+- The package's worker, cancelling, memory held or released, and the download of 191 MB.
+- Hiera-Tiny only, in fp32.
+
 ## Unsupported operators and explicit failure
 
 Against the `v1.29.0` WebGPU operator table, across all graphs analysed, the operators outside it
@@ -236,13 +336,15 @@ in three at the first run. No wrong numbers were returned in any failing case.
 
 ## What was not verified
 
-- **Tracking quality.** No real frame, no mask, no IoU. Every input was random. A graph agreeing
-  with ONNX Runtime Python says the export is executed faithfully, not that the export is faithful
+- **Tracking quality of the third-party exports.** No real frame, no mask, no IoU. Every input was
+  random. A graph agreeing with ONNX Runtime Python says the export is executed faithfully, not that the export is faithful
   to the model. The `square-zero-labs` README claims a worst per-frame IoU of 0.9967 against the
   PyTorch reference on a synthetic clip; that claim was not reproduced.
-- **A multi-frame loop.** The memory bank, object-pointer handling, padding rules and the temporal
-  positional encoding table were not implemented, and nothing was chained from one graph's output
-  to the next graph's input.
+- **A multi-frame loop around the third-party exports.** Their memory bank, object-pointer handling,
+  padding rules and temporal positional encoding table were not implemented, and nothing was chained
+  from one graph's output to the next graph's input.
+- **Tracking quality on real footage.** The repository's own export was compared with the server on a
+  generated clip only, [with the limits listed there](#what-the-comparison-does-not-cover).
 - **Other devices.** One adapter, one driver, one browser build, one operating system. No other GPU,
   no integrated GPU, no Firefox, no Safari, no mobile, no headless adapter, no `shader-f16` device.
 - **Where nodes ran.** Operator placement was not profiled.
@@ -269,12 +371,11 @@ in three at the first run. No wrong numbers were returned in any failing case.
    graphs measured above: the memory bank has a variable length and holds only the memories that
    exist, as upstream's does, where the third-party export takes a fixed one padded by
    duplication; a seed can be a mask as well as points; and the pointer encoding is inside
-   `memory_attention`. No browser has run these graphs, and how WebGPU copes with an attention
-   input that grows over the first frames is unmeasured. Nothing loads or publishes them: where
+   `memory_attention`. [A browser has since run them](#mask-quality-against-the-server-driver),
+   the growing attention input included. No shipped code loads them and nothing publishes them: where
    191 MB of graphs would be hosted, and what download is acceptable, is still open.
-2. **Quality against the server path.** Run a real clip through a JavaScript port of the bank
-   assembly and compare masks with the admitted server-side driver, using the same generated
-   fixture and gates as [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation).
+2. **Quality against the server path.** Done for the repository's own SAM 2.1 Hiera-Tiny export, on
+   the generated clip: [Mask quality against the server driver](#mask-quality-against-the-server-driver).
 3. **A second device class.** At least one adapter with `shader-f16` (to settle the fp16 export),
    one integrated GPU, and one non-Chromium browser, each as its own row of the matrix.
 4. **A probe, not a create.** A browser sequence runtime would need to run each graph once at load
@@ -325,9 +426,15 @@ Two things differ from the original run, and a re-run is a re-measurement, not a
 The matrix above holds only the original run's numbers; none was re-measured when the harness was
 committed.
 
+The [comparison with the server driver](#mask-quality-against-the-server-driver) has a script of its
+own, [`quality.py`](../../../../scripts/browser_models/sam21/quality.py). It uses the same scratch
+install, the graphs `export.py` and `parity.py` left, and the server checkpoint from the Hugging Face
+cache; [the exporter's README](../../../../scripts/browser_models/sam21/README.md#quality-in-a-browser)
+gives the commands.
+
 ## Scope
 
-This issue is an evaluation. It changes no runtime code and adds no model, so it adds no runtime
+This page is an evaluation. It changes no runtime code and adds no model, so it adds no runtime
 tests: the committed harness is the repeatable evidence. An operator-level explicit failure was not
 observed (see [Unsupported operators and explicit failure](#unsupported-operators-and-explicit-failure)),
 so enforcing it is for the runtime that adopts a graph, not for this evaluation.

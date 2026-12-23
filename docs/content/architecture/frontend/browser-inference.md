@@ -209,8 +209,9 @@ Whether published SAM 2.1 and EdgeTAM video exports run on this pinned ONNX Runt
 which provider, and what is still unproven is recorded in
 [Temporal ONNX graphs in the browser](temporal-onnx-browser-evaluation.md). The repository has its
 own SAM 2.1 Hiera-Tiny export with a parity check, in
-[`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/); this package does not
-load it.
+[`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/), and
+[its masks were compared with the server's](temporal-onnx-browser-evaluation.md#mask-quality-against-the-server-driver);
+this package does not load it.
 
 ## Failure has a vocabulary
 
