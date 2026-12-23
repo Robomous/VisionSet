@@ -20,6 +20,7 @@ from visionset.kernel.services.annotation_service import AnnotationService
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.batch_service import BatchService, FinishedBatch
 from visionset.kernel.services.calibration_service import CalibrationService
+from visionset.kernel.services.correction_service import CorrectionService
 from visionset.kernel.services.curation_view_service import CurationViewService
 from visionset.kernel.services.dataset_service import DatasetService
 from visionset.kernel.services.depth_service import DepthService
@@ -73,6 +74,7 @@ __all__ = [
     "BatchService",
     "FinishedBatch",
     "CalibrationService",
+    "CorrectionService",
     "CurationViewService",
     "DatasetService",
     "DepthService",

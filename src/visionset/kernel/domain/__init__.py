@@ -211,6 +211,14 @@ from visionset.kernel.domain.compatibility import (
     compatible_offers,
     shapes_of,
 )
+from visionset.kernel.domain.correction import (
+    CorrectionLeftOut,
+    CorrectionLeftOutReason,
+    CorrectionPlan,
+    CreatedCorrections,
+    PlannedCorrection,
+    correction_names,
+)
 from visionset.kernel.domain.curation_view import (
     CURATION_VIEW_DEFAULT_LIMIT,
     CURATION_VIEW_MAX_ITEMS,
@@ -1405,6 +1413,12 @@ __all__ = [
     "CURATION_VIEW_MAX_WEIGHT",
     "CURATION_VIEW_SPEC_VERSION",
     "REVIEW_QUEUE_REASONS",
+    "CorrectionLeftOut",
+    "CorrectionLeftOutReason",
+    "CorrectionPlan",
+    "CreatedCorrections",
+    "PlannedCorrection",
+    "correction_names",
     "CurationCoverage",
     "CurationEvidenceCheck",
     "CurationFreshness",

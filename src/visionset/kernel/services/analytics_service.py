@@ -493,6 +493,20 @@ class AnalyticsService:
             )
         )
 
+    def selected_assets(self, token: str) -> tuple[UUID, frozenset[UUID]]:
+        """The dataset a selection token was made over, or its release was cut from, and its assets.
+
+        An asset reached at several frame occurrences is there once.
+
+        Raises:
+            As :meth:`resolve_selection`, but for the window.
+        """
+        _nesting(token)
+        scope, chosen = self._selected(token, {})
+        if scope.kind is AnalyticsScopeKind.DATASET:
+            return scope.id, frozenset(chosen)
+        return self._releases.get(scope.id).dataset_id, frozenset(chosen)
+
     def compare(self, query: AnalyticsComparisonQuery) -> AnalyticsComparison:
         """Measure one metric over two sides, and say whether and how the answers differ.
 

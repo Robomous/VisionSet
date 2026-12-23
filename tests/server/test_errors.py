@@ -182,6 +182,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "AnalyticsComparisonRefused": (422, "ANALYTICS_COMPARISON_REFUSED"),
     "AnalyticsScopeUnsupported": (422, "ANALYTICS_SCOPE_UNSUPPORTED"),
     "AnalyticsSelectionStale": (409, "ANALYTICS_SELECTION_STALE"),
+    "NothingToCorrect": (409, "NOTHING_TO_CORRECT"),
     "DiscoveryScopeNotReady": (409, "DISCOVERY_SCOPE_NOT_READY"),
     "DiscoveryScopeStale": (409, "DISCOVERY_SCOPE_STALE"),
     "EmptyDiscoveryScope": (422, "EMPTY_DISCOVERY_SCOPE"),
