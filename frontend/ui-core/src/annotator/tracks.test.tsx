@@ -9,7 +9,7 @@
  * part of a track, and a frame of a source that is not a sequence.
  */
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1162,6 +1162,16 @@ describe("writing", () => {
     expect(screen.getByTestId("track-start-why").textContent).toBe("New track: That object is already on vehicle 17");
   });
 
+  it("reads a withheld write's reason to a screen reader from its tooltip", async () => {
+    await open();
+    await focusTrack("track-1");
+    const add = screen.getByTestId("track-observe");
+    const reason = add.getAttribute("data-reason");
+    expect(reason).not.toBeNull();
+    act(() => add.focus());
+    await waitFor(() => expect(document.getElementById(add.getAttribute("aria-describedby") ?? "")?.textContent).toContain(reason));
+  });
+
   it("says no reason line for a write in flight, only for a standing reason", async () => {
     let release: () => void = () => {};
     world.observeGate = new Promise((resolve) => {
@@ -1523,6 +1533,13 @@ describe("a propagation under review, on the page", () => {
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
     await waitFor(() => expect(previews()).toEqual(["p2*:mask"]));
     expect(screen.getByTestId("tracks-popover")).toBeTruthy();
+
+    const row = await screen.findByTestId("propagation-proposal-p2");
+    expect(row.contains(document.activeElement)).toBe(true);
+    fireEvent.pointerMove(screen.getByTestId("propagation-counts"));
+    expect(previews()).toEqual(["p2*:mask"]);
+    act(() => screen.getByTestId("propagation-select-pending").focus());
+    expect(previews()).toEqual([]);
   });
 
   it("with the popover closed, lets go of the row pointed at, keeps a ticked one drawn, and reads nothing on a save", async () => {
@@ -1577,7 +1594,7 @@ describe("the Tracks popover's height", () => {
     vi.restoreAllMocks();
   });
 
-  it("stops above the frame dock under it, reads the dock again on a resize, and never goes below its least", async () => {
+  it("stops above the frame dock under it, reads the dock again on a resize, and stays inside a window too short for both", async () => {
     vi.stubGlobal("innerHeight", 600);
     await open();
     await screen.findByTestId("tool-tracks");
@@ -1591,6 +1608,10 @@ describe("the Tracks popover's height", () => {
     await waitFor(() => expect(popover.style.maxHeight).toBe(`${600 - top - (600 - 400 + 8)}px`));
     dockAt(100);
     fireEvent(window, new Event("resize"));
-    await waitFor(() => expect(popover.style.maxHeight).toBe("160px"));
+    await waitFor(() => expect(popover.style.maxHeight).toBe(`${600 - top - 16}px`));
+    vi.stubGlobal("innerHeight", 200);
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(Number.parseFloat(popover.style.top) + Number.parseFloat(popover.style.maxHeight)).toBe(184));
+    expect(Number.parseFloat(popover.style.maxHeight)).toBeGreaterThanOrEqual(160);
   });
 });

@@ -55,6 +55,7 @@ import {
   MARK_ORDER,
   MARK_WORDS,
   SIGN_WORDS,
+  frameNamer,
   type CellSign,
   type SequenceMark,
   type TimelineAsset,
@@ -193,6 +194,7 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
       {shownSet !== undefined && (
         <TrackProposalReview
           set={shownSet}
+          nameAt={frameNamer(occurrences, props.jobAssets)}
           session={session}
           onSession={onSession}
           withheld={props.withheld}

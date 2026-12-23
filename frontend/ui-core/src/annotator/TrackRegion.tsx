@@ -736,7 +736,7 @@ function PositionPicker({
       variant={iconOnly ? "ghost" : "outline"}
       size={iconOnly ? "icon-xs" : "xs"}
       aria-label={iconOnly ? label : undefined}
-      aria-describedby={describedBy}
+      {...(describedBy === undefined ? {} : { "aria-describedby": describedBy })}
       data-testid={testId}
       onClick={() => {
         const [only] = positions;

@@ -47,6 +47,17 @@ export function frameNameIn(position: number, jobIndex: number | null | undefine
   return name.charAt(0).toLowerCase() + name.slice(1);
 }
 
+/** {@link frameNameIn} by source position, for the frames of one source. */
+export function frameNamer(
+  frames: readonly { readonly position: number; readonly asset_id: string }[],
+  jobAssets: ReadonlyMap<string, TimelineAsset>,
+): (position: number) => string {
+  return (position) => {
+    const at = frames.find((one) => one.position === position);
+    return frameNameIn(position, at === undefined ? undefined : jobAssets.get(at.asset_id)?.index);
+  };
+}
+
 /** What one occurrence shows of keyframes and a propagation: icon and words, never a colour alone. */
 export type SequenceMark = "keyframe" | "pending" | "accepted" | "stale" | "rejected" | "gap";
 

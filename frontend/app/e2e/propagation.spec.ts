@@ -157,7 +157,7 @@ async function launched(page: Page, tracks: TrackWorld): Promise<Request[]> {
 }
 
 async function repropagate(page: Page): Promise<void> {
-  await expect(page.getByTestId("propagation-invalidated-count")).toHaveText("1 suggestion invalidated — source frame 3.");
+  await expect(page.getByTestId("propagation-invalidated-count")).toHaveText("1 suggestion invalidated — frame 2 · source 3.");
   await expect(page.getByTestId("propagation-invalidated-reasons")).toContainText("A keyframe was edited since the run.");
   await page.getByTestId("propagation-repropagate").click();
   await expect(page.getByTestId("propagation-refresh-status")).toBeVisible();
@@ -180,7 +180,7 @@ test("stale suggestions say why, and repropagating swaps them in once the run su
     proposals: proposed(...SWAPPED),
     refresh: { affected: ["occ-3"], carried: [{ old_id: "prop-b", new_id: "prop-b2" }], superseded: ["prop-a"] },
   });
-  await expect(page.getByTestId("propagation-done")).toContainText("Repropagated source frame 3", { timeout: 15_000 });
+  await expect(page.getByTestId("propagation-done")).toContainText("Repropagated frame 2 · source 3", { timeout: 15_000 });
   await expect(page.getByTestId("propagation-list").locator("li")).toHaveCount(2);
   await expect(page.getByTestId("propagation-proposal-prop-a2")).toHaveCount(1);
   await expect(page.getByTestId("propagation-proposal-prop-a")).toHaveCount(0);

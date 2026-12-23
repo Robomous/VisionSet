@@ -511,12 +511,14 @@ disabled with *Viewing only*. The arrows step frames there.
 follows one object through the frame occurrences of one video, image-sequence or point-cloud-sequence source. The
 rail's Tracks button (`tool-tracks`, the tracks glyph) toggles a popover beside it holding the region, on a scan as on a
 picture. An object row's track
-glyph (when the track is what its status shows) and its menu's *Show track* open the popover too, on that track. Escape or a press outside closes it and the canvas keeps the keyboard; only one
-popover, Tags or Tracks, is open at a time, and moving to another frame shuts it. The Tracks popover
-is 560px wide and never scrolls sideways; where it spans the frame dock it stops above the dock, so the
-dock stays in reach, and it reads the dock again when the window is resized. It is never shorter than
-160px, so on a short window its own scroller still reaches the propagation review's action bar, and a
-row focused under that sticky bar scrolls clear of it. The button is there when the frame sits in a
+glyph (when the track is what its status shows) and its menu's *Show track* open the popover too, on that track. Escape or a press anywhere outside it, its rail button included, closes it and the canvas keeps the
+keyboard; only one popover, Tags or Tracks, is open at a time, and stepping to another frame keeps it
+open. The Tracks popover is 560px wide and never scrolls sideways; where it spans the frame dock it
+stops above the dock, so the dock stays visible (the press that closes the popover does not reach it),
+and it reads the dock again when the window is resized. It always ends inside the window: where fewer
+than 160px are left above the dock it opens higher, and where the window has no such room it covers the
+dock. Its own scroller therefore always reaches the propagation review's action bar, and a row focused
+under that sticky bar scrolls clear of it. The button is there when the frame sits in a
 sequence whose tracks were read, and also when that read failed, so the failure has somewhere to be said. The
 region reads the frame's occurrences in every source (`GET
 /projects/{id}/assets/{id}/occurrences`) and renders only when it has some; a folder's frame and an
@@ -546,7 +548,8 @@ read), `‹` and `›` either side of where it is on this frame (`On this frame 
 panel names a frame — a proposal row, a seed, a keyframe chip, a timeline cell, a write's outcome, a
 repair, a repropagation's keyframes, a refused undo — it says both, in one form (`Frame 2 · source 41`, `frameName` in `trackTimelineModel.ts`),
 and `Source frame 41` for a frame the job does not hold. A range or a list of frames — the frame fields, a run's span, an acceptance preview, the frames a
-correction invalidated, what an undo removes — is in source positions and says so (`source frames 41–48`).
+correction invalidated, what an undo removes — is in source positions and says so (`source frames 41–48`), except
+that a list of one names its frame both ways.
 
 **A step opens the asset of the track's previous or next observation, through the same save-first
 path as the stepper**, and only an asset this job carries: observations on assets another job holds — the
@@ -699,7 +702,7 @@ already propagated onto the frame; a cause this build does not know reads *somet
 on changed*, and a review that names none falls back to the client's own reading.
 
 **After a correction** — a keyframe edited, deleted or added, or anything else that makes proposals
-stale — the review heads its list with *N suggestions invalidated — source frames …* and the distinct
+stale — the review heads its list with *N suggestions invalidated — source frames …* (a single one by name, *frame 2 · source 41*) and the distinct
 causes. *Repropagate affected frames* is the one way to recompute, and never runs on its own: it
 saves first, then sends the run's origin and proposals unchanged with the run's own keyframes — by
 the label each named, which the server reads as it is now — plus any keyframe checked in the form
@@ -740,9 +743,11 @@ screen, and the row pointed at or focused, are drawn over the picture in a look 
 thin solid outline in the class colour over a light fill, the pointed-at one haloed — never an
 automatic review's dashes, which mean a candidate left unchosen; never stored and never pressed.
 Only a box or a mask is drawn, and only the frame on screen's. A proposal leaves the picture when it
-is unticked, accepted, rejected or discarded; pointing ends when the pointer and the focus leave its
-row or the popover closes, so the ticked ones stay to be judged with the popover shut. A row's frame
-link keeps both: the frame it opens draws the ticked proposals and the row followed there. With the
+is unticked, accepted, rejected or discarded; the row under the
+pointer is drawn over the focused one, which is drawn again once the pointer leaves; both are let go
+when the popover closes, so the ticked ones stay to be judged with the popover shut. A row's frame
+link keeps both: the frame it opens draws the ticked proposals and the row followed there, which takes
+the focus back in the list, so it is let go as any focused row is. With the
 popover shut the drawing comes from what was last read: a save rereads no status and a run is not
 polled until the popover opens again.
 
@@ -835,7 +840,7 @@ undo with nothing removed; once the delete is sent it completes. A refusal from 
 batch no longer open, a finished job — is said in words. The labels leave the frame on screen once
 the delete lands, any other unsaved work kept. The check and the delete are two requests, so an edit
 made through another client between them is not seen. *Redo accept* sends the same proposals through the same atomic
-acceptance, which may refuse them as stale and says so. Each is withheld while the job does not
+acceptance, which may refuse them as stale and says so. A redo's proposals leave the selection, so none stays drawn over its stored label. Each is withheld while the job does not
 declare `pre_label` and while the other is in flight; the focus moves to the counterpart a press
 brings in. `mod+z` and `mod+shift+z` — and the tool strip's undo and redo, which then read *Undo
 accept — …* — reach it only while it is the last step taken: the first edit of a frame's document

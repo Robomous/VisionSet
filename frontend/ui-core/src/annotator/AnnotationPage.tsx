@@ -219,7 +219,7 @@ import type { AttributesHandle } from "./AttributesForm";
 import { FrameDock } from "./FrameDock";
 import { DepthLegend, DepthMenu, useDepthDisplay } from "./DepthDisplay";
 import { DEFAULT_DEPTH_VIEW, type DepthView } from "./depthView";
-import { DOCK_RESERVE_PX, popoverBottomReserve, popoverMaxHeight } from "./frameDockLayout";
+import { DOCK_RESERVE_PX, popoverBottomReserve, popoverFit } from "./frameDockLayout";
 import { FrameInfo } from "./FrameInfo";
 import { FrameTags } from "./FrameTags";
 import { JobReview } from "./JobReview";
@@ -241,7 +241,7 @@ import { historyHold, PropagationHistoryContext, usePropagationHistory } from ".
 import { AcceptHistoryNotice, AcceptHoldBanner, acceptHostAction, useAcceptHistoryKeys } from "./acceptHistoryWiring";
 import { HistoryIsland } from "./historyIsland";
 import { usePropagationPreviewShapes } from "./SequencePropagation";
-import { previewedProposal } from "./propagationModel";
+import { rowsLetGo } from "./propagationModel";
 import { adjacentTrack, frameNameIn, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
@@ -840,12 +840,12 @@ function JobScreen({
   const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
   // A tracking run, its answer and the reviewer's choices outlive a step for the track focus's reason.
   const [trackRun, setTrackRun] = useState<TrackRunSession>(IDLE_TRACK_RUN);
-  // A row pointed at survives a step to its frame, and is let go only when the Tracks popover closes.
+  // A row pointed at or focused survives a step to its frame, and is let go when the Tracks popover closes.
   const tracksOpen = popover?.kind === "tracks";
   useEffect(() => {
     if (tracksOpen) return;
     setTrackRun((now) => {
-      const propagation = previewedProposal(now.propagation, null);
+      const propagation = rowsLetGo(now.propagation);
       return propagation === now.propagation ? now : { ...now, propagation };
     });
   }, [tracksOpen]);
@@ -4204,7 +4204,7 @@ function Workspace({
               // The propagation review's action bar is sticky at the bottom; a row focused under it scrolls clear.
               popover.kind === "tracks" && "scroll-pb-16",
             )}
-            style={{ top: popover.top, left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind], maxHeight: popoverMaxHeight(popover.top, popover.bottom, window.innerHeight) }}
+            style={{ ...popoverFit(popover.top, popover.bottom, window.innerHeight), left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind] }}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.stopPropagation();

@@ -779,7 +779,9 @@ describe("reviewing what a propagation proposed", () => {
     await userEvent.click(screen.getByTestId("propagation-proposal-p3-restore"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
     elsewhere();
-    await waitFor(() => expect(drawn()).toBe("p3:bbox"));
+    await waitFor(() => expect(drawn()).toBe("p3*:bbox"));
+    await userEvent.unhover(screen.getByTestId("propagation-proposal-p3"));
+    expect(drawn()).toBe("p3:bbox");
     world.accepted = new Set(["p2", "p3"]);
     await userEvent.click(screen.getByTestId("propagation-accept"));
     await screen.findByTestId("propagation-done");
@@ -799,6 +801,28 @@ describe("reviewing what a propagation proposed", () => {
     fireEvent.click(screen.getByTestId("harness-close"));
     await screen.findByTestId("propagation-list");
     expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+  });
+
+  it("lets go of a row whose list remounted away from the pointer, at the pointer's next move", async () => {
+    await reviewing();
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p3"));
+    fireEvent.click(screen.getByTestId("harness-close"));
+    fireEvent.click(screen.getByTestId("harness-close"));
+    await screen.findByTestId("propagation-list");
+    expect(screen.getByTestId("harness-previews").textContent).toBe("p3*:bbox");
+    fireEvent.pointerMove(screen.getByTestId("propagation-counts"));
+    expect(screen.getByTestId("harness-previews").textContent).toBe("");
+  });
+
+  it("draws the focused row again once another row is no longer pointed at", async () => {
+    await reviewing();
+    const drawn = (): string => screen.getByTestId("harness-previews").textContent ?? "";
+    act(() => screen.getByTestId("propagation-proposal-p3-select").focus());
+    expect(drawn()).toBe("p3*:bbox");
+    await userEvent.hover(screen.getByTestId("propagation-proposal-p4"));
+    expect(drawn()).toBe("");
+    await userEvent.unhover(screen.getByTestId("propagation-proposal-p4"));
+    expect(drawn()).toBe("p3*:bbox");
   });
 
   it("draws a mask proposal as a mask", async () => {
@@ -976,7 +1000,7 @@ describe("reviewing in bulk", () => {
     await reviewing();
     await userEvent.click(screen.getByTestId("propagation-proposal-p4-reject"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p2-select"));
-    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on source frame 2, all or none.");
+    expect(screen.getByTestId("propagation-preview-summary").textContent).toBe("Stores 1 label on frame 3 · source 2, all or none.");
     await userEvent.click(screen.getByTestId("propagation-accept"));
     await waitFor(() => expect(status("p2")).toBe("accepted"));
     expect(accepts().map((one) => one.proposals.map((p) => p.id))).toEqual([["p2"]]);
@@ -1110,7 +1134,7 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-proposal-p4-select"));
     await userEvent.click(screen.getByTestId("propagation-proposal-p4b-select"));
     const preview = screen.getByTestId("propagation-preview");
-    expect(preview.textContent).toBe("Accept is withheld: Source frame 4 holds two proposals — keep one.");
+    expect(preview.textContent).toBe("Accept is withheld: Frame 5 · source 4 holds two proposals — keep one.");
     expect(preview.querySelector("svg")).not.toBeNull();
   });
 
@@ -1166,6 +1190,8 @@ describe("reviewing in bulk", () => {
     expect(invert.textContent).toBe("Invert selection");
     expect(invert.getAttribute("aria-disabled")).toBeNull();
     expect(screen.queryByTestId("propagation-invert-why")).toBeNull();
+    act(() => invert.focus());
+    await waitFor(() => expect(document.getElementById(invert.getAttribute("aria-describedby") ?? "")?.textContent).toContain("It rejects nothing"));
     await userEvent.click(screen.getByTestId("propagation-select-pending"));
     await userEvent.click(screen.getByTestId("propagation-reject-selected"));
     expect(invert.getAttribute("aria-disabled")).toBe("true");
@@ -1232,7 +1258,7 @@ describe("reviewing in bulk", () => {
     await userEvent.click(screen.getByTestId("propagation-accept"));
     expect((await screen.findByTestId("propagation-error")).textContent).toContain("Nothing was stored.");
     await waitFor(() => expect(status("p3")).toBe("stale"));
-    expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Source frame 3: stale — not sent; propagate again for it.");
+    expect(screen.getByTestId("propagation-preview-stale").textContent).toBe("Frame 4 · source 3: stale — not sent; propagate again for it.");
     expect(screen.getByTestId("propagation-proposal-p3-stale").textContent).toBe(EDITED);
     world.refuseAccept = null;
     await userEvent.click(screen.getByTestId("propagation-accept"));
@@ -1248,7 +1274,7 @@ describe("reviewing in bulk", () => {
     world.accepted = new Set(["p2"]);
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
     expect(screen.getByTestId("propagation-preview-holding").textContent).toBe(
-      "Source frame 1 already holds labels — each proposal is added beside them; nothing stored is changed.",
+      "Frame 2 · source 1 already holds labels — each proposal is added beside them; nothing stored is changed.",
     );
     expect(screen.getByTestId("propagation-preview-unread")).toBeTruthy();
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
@@ -1347,7 +1373,7 @@ describe("after a correction", () => {
     });
     await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
     expect((await screen.findByTestId("propagation-done")).textContent).toBe(
-      "Repropagated source frame 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
+      "Repropagated frame 4 · source 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
     );
     await waitFor(() => expect(status("q3")).toBe("pending"));
     expect(screen.queryByTestId("propagation-proposal-p2")).toBeNull();
@@ -1734,6 +1760,26 @@ describe("undoing an accept", () => {
     expect((await screen.findByTestId("propagation-error")).textContent).toMatch(/^Undo refused — nothing was removed\. /);
     expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
     expect(screen.getByTestId("propagation-undo-accept")).toBeTruthy();
+  });
+
+  it("draws nothing of an accept undone or redone by the keys with the list closed, though its proposals were ticked again", async () => {
+    await accepted();
+    const drawn = (): string => screen.getByTestId("harness-previews").textContent ?? "";
+    await userEvent.click(screen.getByTestId("harness-key-undo"));
+    await screen.findByTestId("propagation-redo-accept");
+    expect(drawn()).toBe("");
+    await waitFor(() => expect(screen.getByTestId("propagation-proposal-p3").dataset["status"]).toBe("pending"));
+    await userEvent.click(screen.getByTestId("propagation-proposal-p3-select"));
+    act(() => screen.getByTestId("propagation-select-clear").focus());
+    fireEvent.pointerMove(document.body);
+    expect(drawn()).toBe("p3:bbox");
+    fireEvent.click(screen.getByTestId("harness-close"));
+    fireEvent.click(screen.getByTestId("harness-key-redo"));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toContain("Accept redone"));
+    expect(drawn()).toBe("");
+    fireEvent.click(screen.getByTestId("harness-key-undo"));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toContain("Accept undone"));
+    expect(drawn()).toBe("");
   });
 
   it("says a redo refused as stale and stores nothing", async () => {

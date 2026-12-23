@@ -40,7 +40,7 @@ import {
   type HistoryScope,
   type StoredLabel,
 } from "./propagationCorrection";
-import { propagationAcceptanceWords, propagationRefusal, type PropagationOutcome, type PropagationSession } from "./propagationModel";
+import { propagationAcceptanceWords, propagationRefusal, proposalsStored, type PropagationOutcome, type PropagationSession } from "./propagationModel";
 import { useAcceptSequenceProposals } from "./propagationQueries";
 import type { TimelineAsset } from "./trackTimelineModel";
 
@@ -99,6 +99,8 @@ export interface PropagationHistoryHandle {
   /** Why neither may run now, or null. */
   readonly withheld: string | null;
   readonly pending: "undo" | "redo" | null;
+  /** The frames a step wrote, in words. */
+  readonly words: (step: AcceptStep) => string;
   readonly undo: (place: HistoryPlace) => void;
   readonly redo: (place: HistoryPlace) => void;
 }
@@ -192,7 +194,7 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
             await remove.mutateAsync({ created: [], updated: [], deleted: ids });
             if (mounted.current) forget(ids);
             settle((later) =>
-              said(place, { tone: "done", text: `Accept undone — removed ${acceptStepWords(step)}. Redo stores them again.` })({
+              said(place, { tone: "done", text: `Accept undone — removed ${acceptStepWords(step, jobAssets)}. Redo stores them again.` })({
                 ...later,
                 history: undoneAccept(later.history, step.key),
               }),
@@ -212,7 +214,7 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
           (result) =>
             settle((now) =>
               said(place, { tone: "done", text: `Accept redone — ${propagationAcceptanceWords(result)}` })({
-                ...now,
+                ...proposalsStored(now, new Set(step.proposals.map((one) => one.id))),
                 history: redoneAccept(now.history, step.key, result.written),
               }),
             ),
@@ -235,6 +237,7 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
     keyRedo: keyRedo(history, scope) !== null && reason === null,
     withheld: reason,
     pending,
+    words: (step) => acceptStepWords(step, jobAssets),
     undo,
     redo,
   };

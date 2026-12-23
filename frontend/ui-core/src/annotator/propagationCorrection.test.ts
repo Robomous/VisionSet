@@ -152,7 +152,7 @@ describe("stale reasons in words", () => {
       reasons: ["a keyframe was edited since the run", UNKNOWN_STALE_REASON],
       proposeAgain: false,
     });
-    expect(invalidationWords(invalidation!)).toBe("3 suggestions invalidated — source frames 2–3, 6.");
+    expect(invalidationWords(invalidation!, String)).toBe("3 suggestions invalidated — source frames 2–3, 6.");
     expect(invalidationOf(proposals, new Map([["p2", "pending"]]), reasons)).toBeNull();
   });
 
@@ -181,7 +181,8 @@ describe("a repropagation", () => {
       selected: new Set(["p2", "p3"]),
       rejected: new Set(["p4", "p5"]),
       lastRejected: new Set(["p4"]),
-      previewed: "p3",
+      pointed: "p3",
+      focused: "p2",
       refresh: { runId: "run-2", fromRunId: "run-1", cancelAsked: false },
     };
     const next = refreshedSession(
@@ -194,7 +195,7 @@ describe("a repropagation", () => {
     expect([...next.selected]).toEqual(["q2"]);
     expect([...next.rejected]).toEqual(["q4"]);
     expect([...next.lastRejected]).toEqual(["q4"]);
-    expect(next.previewed).toBeNull();
+    expect([next.pointed, next.focused]).toEqual([null, null]);
     expect(next.refresh).toBeNull();
     expect(next.outcome).toEqual({ tone: "done", text: "said" });
   });
@@ -202,8 +203,8 @@ describe("a repropagation", () => {
   it("says by frame what it changed", () => {
     const set = { origin: ORIGIN, proposals: [proposal(2), proposal(3), proposal(4)], skipped: [], discarded: 0, frames_run: 1 };
     const changes = { affected: ["occ-3"], carried: [{ old_id: "x2", new_id: "p2" }, { old_id: "x4", new_id: "p4" }], superseded: ["x3"] };
-    expect(refreshDoneWords(changes, set, (id) => Number(id.slice(4)))).toBe(
-      "Repropagated source frame 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
+    expect(refreshDoneWords(changes, set, (id) => Number(id.slice(4)), (at) => `frame 2 · source ${at}`)).toBe(
+      "Repropagated frame 2 · source 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
     );
   });
 

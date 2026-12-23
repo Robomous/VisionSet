@@ -6,7 +6,6 @@ import { Redo2, Undo2 } from "lucide-react";
 
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { modKey } from "./modKey";
-import { acceptStepWords } from "./propagationCorrection";
 import { PENDING_BINDINGS, type PropagationHistoryHandle } from "./propagationHistory";
 
 interface Stepped {
@@ -42,7 +41,7 @@ function acceptEntry(keys: readonly Binding[] | undefined, history: PropagationH
   return {
     ...base,
     can: true,
-    label: `${undo ? "Undo" : "Redo"} accept — ${acceptStepWords(taken)}`,
+    label: `${undo ? "Undo" : "Redo"} accept — ${history.words(taken)}`,
     run: () => (undo ? history.undo("keys") : history.redo("keys")),
   };
 }

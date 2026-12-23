@@ -23,7 +23,7 @@ import {
   type ProposalStatus,
   type SequenceRun,
 } from "./propagationModel";
-import { frameNameIn, type TimelineAsset } from "./trackTimelineModel";
+import { frameNameIn, frameNamer, type TimelineAsset } from "./trackTimelineModel";
 
 export type StaleReason = components["schemas"]["ProposalStaleReason"];
 export type StoredLabel = components["schemas"]["AnnotationOut"];
@@ -66,9 +66,9 @@ export function invalidationOf(
   };
 }
 
-export function invalidationWords(invalidation: Invalidation): string {
+export function invalidationWords(invalidation: Invalidation, nameAt: (position: number) => string): string {
   const head = `${invalidation.count} ${invalidation.count === 1 ? "suggestion" : "suggestions"} invalidated`;
-  return `${head} — ${positionsWords(invalidation.positions)}.`;
+  return `${head} — ${positionsWords(invalidation.positions, nameAt)}.`;
 }
 
 /** A refresh asked for: the run it corrects, and whether a cancel was asked. */
@@ -216,7 +216,8 @@ export function refreshedSession(session: PropagationSession, runId: string, cha
     selected: follow(session.selected),
     rejected: follow(session.rejected),
     lastRejected: follow(session.lastRejected),
-    previewed: null,
+    pointed: null,
+    focused: null,
     refresh: null,
     cancelAsked: false,
     outcome: { tone: "done", text: said },
@@ -224,13 +225,18 @@ export function refreshedSession(session: PropagationSession, runId: string, cha
 }
 
 /** What a refresh changed, in words, by frame. */
-export function refreshDoneWords(changes: SequenceRefreshChanges, set: PropagationProposalSet, positionOf: (occurrenceId: string) => number | undefined): string {
+export function refreshDoneWords(
+  changes: SequenceRefreshChanges,
+  set: PropagationProposalSet,
+  positionOf: (occurrenceId: string) => number | undefined,
+  nameAt: (position: number) => string,
+): string {
   const affected = changes.affected.flatMap((id) => {
     const at = positionOf(id);
     return at === undefined ? [] : [at];
   });
   const fresh = set.proposals.filter((one) => changes.affected.includes(one.occurrence_id)).length;
-  const head = affected.length === 0 ? "Repropagated — no frame was affected" : `Repropagated ${positionsWords(affected)}`;
+  const head = affected.length === 0 ? "Repropagated — no frame was affected" : `Repropagated ${positionsWords(affected, nameAt)}`;
   const parts = [`${plural(fresh, "new suggestion", "new suggestions")}`, `${plural(changes.carried.length, "kept as it was", "kept as they were")}`];
   if (changes.superseded.length > 0) parts.push(`${changes.superseded.length} replaced`);
   return `${head} — ${parts.join(" · ")}. Nothing is stored until you accept.`;
@@ -427,13 +433,13 @@ export function keyRedo(history: AcceptHistory, scope: HistoryScope): AcceptStep
 }
 
 /** The frames an acceptance wrote, in words. */
-export function acceptStepWords(step: AcceptStep): string {
+export function acceptStepWords(step: AcceptStep, jobAssets: ReadonlyMap<string, TimelineAsset>): string {
   const positions = new Map(step.proposals.map((one) => [one.id, one.position]));
   const at = step.written.flatMap((one) => {
     const position = positions.get(one.id);
     return position === undefined ? [] : [position];
   });
-  return `${plural(step.written.length, "label", "labels")} on ${positionsWords(at)}`;
+  return `${plural(step.written.length, "label", "labels")} on ${positionsWords(at, frameNamer(step.proposals, jobAssets))}`;
 }
 
 function projected(one: StoredLabel): string {

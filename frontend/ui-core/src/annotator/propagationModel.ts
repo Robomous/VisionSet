@@ -24,7 +24,7 @@ import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import type { components, KnownMembers } from "../generated/api";
 import type { AcceptHistory, KnownRun, PropagationRefreshLaunch } from "./propagationCorrection";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import { byPosition, frameName, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
+import { byPosition, frameName, frameNameIn, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
 
 export type SequenceRun = components["schemas"]["SequenceRunOut"];
 export type PropagationProposal = components["schemas"]["PropagationProposalBody"];
@@ -318,7 +318,7 @@ export function checkPropagation(
     };
   }
   const outside = seeds.find((one) => one.position < start || one.position > end);
-  if (outside !== undefined) return { ok: false, reason: `The keyframe at source frame ${outside.position} is outside source frames ${start}–${end}.` };
+  if (outside !== undefined) return { ok: false, reason: `The keyframe on ${frameNameIn(outside.position, jobAssets.get(outside.assetId)?.index)} is outside source frames ${start}–${end}.` };
   const range = { start, end };
   const reach = [...reachEach(occurrences, seeds, range, form.direction).values()];
   if (reach.length === 0) {
@@ -395,8 +395,10 @@ export interface PropagationSession {
   readonly rejected: ReadonlySet<string>;
   /** The proposals the last *Reject selected* rejected, so it can be undone at once. */
   readonly lastRejected: ReadonlySet<string>;
-  /** The proposal row the reviewer points at or has focused, drawn on its frame. */
-  readonly previewed: string | null;
+  /** The proposal row under the pointer, drawn on its frame; it wins over the focused one. */
+  readonly pointed: string | null;
+  /** The proposal row holding the focus, drawn on its frame while none is pointed at. */
+  readonly focused: string | null;
   readonly outcome: PropagationOutcome | null;
   /** A repropagation asked for after a correction, until it settles. */
   readonly refresh: PropagationRefreshLaunch | null;
@@ -420,7 +422,8 @@ export const IDLE_PROPAGATION: PropagationSession = {
   selected: NONE,
   rejected: NONE,
   lastRejected: NONE,
-  previewed: null,
+  pointed: null,
+  focused: null,
   outcome: null,
   refresh: null,
   runs: [],
@@ -438,7 +441,8 @@ export function propagationLaunched(session: PropagationSession, launch: Propaga
     selected: NONE,
     rejected: NONE,
     lastRejected: NONE,
-    previewed: null,
+    pointed: null,
+    focused: null,
     outcome: null,
     refresh: null,
     runs: [...session.runs, { id: launch.runId, sourceId: launch.sourceId }],
@@ -447,7 +451,7 @@ export function propagationLaunched(session: PropagationSession, launch: Propaga
 
 /** Forget the run. Nothing was written, so nothing is undone; an accept already stored keeps its undo. */
 export function propagationDiscarded(session: PropagationSession): PropagationSession {
-  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, previewed: null, outcome: null, refresh: null };
+  return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, pointed: null, focused: null, outcome: null, refresh: null };
 }
 
 export function toggledSeed(session: PropagationSession, seed: SeedCandidate): PropagationSession {
@@ -542,12 +546,27 @@ export function undoneRejection(
   return selectedToo({ ...session, rejected, lastRejected: NONE }, proposals, statuses, back);
 }
 
-export const previewedProposal = (session: PropagationSession, id: string | null): PropagationSession =>
-  session.previewed === id ? session : { ...session, previewed: id };
+/** Row `id` gained or lost the pointer or the focus; losing it leaves another row's alone. */
+export function proposalAttention(session: PropagationSession, by: "pointed" | "focused", id: string, on: boolean): PropagationSession {
+  if (on === (session[by] === id)) return session;
+  return { ...session, [by]: on ? id : null };
+}
 
-/** Let go of `id`'s preview, leaving another row's alone. */
-export const unpreviewedProposal = (session: PropagationSession, id: string): PropagationSession =>
-  session.previewed === id ? { ...session, previewed: null } : session;
+/** No row is pointed at or focused any more. */
+export function rowsLetGo(session: PropagationSession): PropagationSession {
+  return session.pointed === null && session.focused === null ? session : { ...session, pointed: null, focused: null };
+}
+
+/** The proposals `ids` are stored: none is left to choose or to draw. */
+export function proposalsStored(session: PropagationSession, ids: ReadonlySet<string>): PropagationSession {
+  const kept = (id: string | null): string | null => (id !== null && ids.has(id) ? null : id);
+  return {
+    ...session,
+    selected: new Set([...session.selected].filter((id) => !ids.has(id))),
+    pointed: kept(session.pointed),
+    focused: kept(session.focused),
+  };
+}
 
 /** A pending proposal drawn over its frame while the reviewer weighs it. */
 export interface PropagationPreview {
@@ -580,11 +599,11 @@ export function propagationPreviews(input: {
 }
 
 /** Why the chosen proposals cannot be sent together, or null. */
-export function selectionProblem(chosen: readonly PropagationProposal[]): string | null {
+export function selectionProblem(chosen: readonly PropagationProposal[], jobAssets: ReadonlyMap<string, TimelineAsset>): string | null {
   const byAsset = new Map<string, number>();
   for (const one of chosen) {
     const other = byAsset.get(one.asset_id);
-    if (other === one.position) return `Source frame ${other} holds two proposals — keep one.`;
+    if (other === one.position) return `${frameName(other, jobAssets.get(one.asset_id)?.index)} holds two proposals — keep one.`;
     if (other !== undefined) return `Source frames ${other} and ${one.position} show the same picture — keep one proposal there.`;
     byAsset.set(one.asset_id, one.position);
   }
@@ -862,7 +881,7 @@ export function acceptancePreview(input: {
     read: input.read,
     sending,
     holding: sending.filter((one) => (input.jobAssets.get(one.asset_id)?.annotations ?? 0) > 0).map((one) => one.position),
-    conflict: selectionProblem(sending),
+    conflict: selectionProblem(sending, input.jobAssets),
     accepted: having("accepted").map((one) => one.position),
     stale: having("stale").map((one) => one.position),
   };
@@ -876,9 +895,10 @@ export function acceptWithheld(preview: AcceptancePreview): string | null {
   return "Select the proposals to keep";
 }
 
-/** Source positions in words, consecutive ones as a span: `source frames 2–4, 7`. */
-export function positionsWords(positions: readonly number[]): string {
+/** Source positions in words, consecutive ones as a span: `source frames 2–4, 7`. One alone is named by `nameAt`. */
+export function positionsWords(positions: readonly number[], nameAt: (position: number) => string): string {
   const sorted = [...new Set(positions)].sort((a, b) => a - b);
+  if (sorted.length === 1) return nameAt(sorted[0]!);
   const spans: string[] = [];
   for (let at = 0; at < sorted.length; ) {
     let to = at;
@@ -886,7 +906,7 @@ export function positionsWords(positions: readonly number[]): string {
     spans.push(to === at ? `${sorted[at]}` : `${sorted[at]}–${sorted[to]}`);
     at = to + 1;
   }
-  return `${sorted.length === 1 ? "source frame" : "source frames"} ${spans.join(", ")}`;
+  return `source frames ${spans.join(", ")}`;
 }
 
 export interface PreviewLine {
@@ -899,21 +919,21 @@ export interface PreviewLine {
  * The preview's detail under its summary. While a conflict withholds the
  * acceptance nothing would be stored, so what storing would do is not said.
  */
-export function previewLines(preview: AcceptancePreview): readonly PreviewLine[] {
+export function previewLines(preview: AcceptancePreview, nameAt: (position: number) => string): readonly PreviewLine[] {
   const lines: PreviewLine[] = [];
   const storable = preview.conflict === null && preview.sending.length > 0;
   if (storable && preview.holding.length > 0) {
     lines.push({
       key: "holding",
       tone: "plain",
-      text: `${capitalised(positionsWords(preview.holding))} already ${preview.holding.length === 1 ? "holds" : "hold"} labels — each proposal is added beside them; nothing stored is changed.`,
+      text: `${capitalised(positionsWords(preview.holding, nameAt))} already ${preview.holding.length === 1 ? "holds" : "hold"} labels — each proposal is added beside them; nothing stored is changed.`,
     });
   }
   if (preview.accepted.length > 0) {
-    lines.push({ key: "accepted", tone: "plain", text: `${capitalised(positionsWords(preview.accepted))}: already accepted — not sent again.` });
+    lines.push({ key: "accepted", tone: "plain", text: `${capitalised(positionsWords(preview.accepted, nameAt))}: already accepted — not sent again.` });
   }
   if (preview.stale.length > 0) {
-    lines.push({ key: "stale", tone: "warning", text: `${capitalised(positionsWords(preview.stale))}: stale — not sent; propagate again for ${preview.stale.length === 1 ? "it" : "them"}.` });
+    lines.push({ key: "stale", tone: "warning", text: `${capitalised(positionsWords(preview.stale, nameAt))}: stale — not sent; propagate again for ${preview.stale.length === 1 ? "it" : "them"}.` });
   }
   if (storable && !preview.read) {
     lines.push({ key: "unread", tone: "warning", text: "Where each proposal stands is not read yet — the server judges each again when you accept." });
@@ -922,10 +942,10 @@ export function previewLines(preview: AcceptancePreview): readonly PreviewLine[]
 }
 
 /** The preview's one-line summary, the part read aloud when it changes: the conflict that withholds it, else what it stores. */
-export function previewSummary(preview: AcceptancePreview): string {
+export function previewSummary(preview: AcceptancePreview, nameAt: (position: number) => string): string {
   if (preview.conflict !== null) return preview.conflict;
   if (preview.sending.length === 0) return "Nothing to store.";
-  return `Stores ${plural(preview.sending.length, "label", "labels")} on ${positionsWords(preview.sending.map((one) => one.position))}, all or none.`;
+  return `Stores ${plural(preview.sending.length, "label", "labels")} on ${positionsWords(preview.sending.map((one) => one.position), nameAt)}, all or none.`;
 }
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

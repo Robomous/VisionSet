@@ -45,7 +45,7 @@ import {
   type SequenceRun,
 } from "./propagationModel";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import type { TimelineAsset } from "./trackTimelineModel";
+import { frameNamer, type TimelineAsset } from "./trackTimelineModel";
 
 const SOURCE = "source-a";
 
@@ -70,6 +70,8 @@ const JOB_ASSETS = new Map<string, TimelineAsset>([
   ["a4", asset(4, "pre_labeled")],
   ["a7", asset(5, "annotated", 0)],
 ]);
+
+const nameAt = frameNamer(OCCURRENCES, JOB_ASSETS);
 
 function observation(position: number) {
   const at = OCCURRENCES[position]!;
@@ -187,7 +189,7 @@ describe("checking a run", () => {
       "Choose a first and a last source frame — positions of this sequence.",
       "The range ends before it starts.",
       "Source frame 9 is not a position of this sequence.",
-      "The keyframe at source frame 1 is outside source frames 2–7.",
+      "The keyframe on frame 2 · source 1 is outside source frames 2–7.",
       "No frame of source frames 0–1 lies after the keyframes before another keyframe — widen the range or change direction.",
     ]);
   });
@@ -414,8 +416,8 @@ describe("choosing proposals", () => {
   });
 
   it("refuses two proposals on one picture", () => {
-    expect(selectionProblem([proposal("q1", 1), proposal("q5", 5)])).toBe("Source frames 1 and 5 show the same picture — keep one proposal there.");
-    expect(selectionProblem([proposal("p4", 4), proposal("p7", 7)])).toBeNull();
+    expect(selectionProblem([proposal("q1", 1), proposal("q5", 5)], JOB_ASSETS)).toBe("Source frames 1 and 5 show the same picture — keep one proposal there.");
+    expect(selectionProblem([proposal("p4", 4), proposal("p7", 7)], JOB_ASSETS)).toBeNull();
   });
 });
 
@@ -491,33 +493,34 @@ describe("reviewing in bulk", () => {
     expect(preview.sending.map((one) => one.id)).toEqual(["p5"]);
     expect(preview).toMatchObject({ holding: [5], conflict: null, accepted: [4], stale: [7] });
     expect(acceptWithheld(preview)).toBeNull();
-    expect(previewSummary(preview)).toBe("Stores 1 label on source frame 5, all or none.");
-    expect(Object.fromEntries(previewLines(preview).map((one) => [one.key, one.text]))).toEqual({
-      holding: "Source frame 5 already holds labels — each proposal is added beside them; nothing stored is changed.",
-      accepted: "Source frame 4: already accepted — not sent again.",
-      stale: "Source frame 7: stale — not sent; propagate again for it.",
+    expect(previewSummary(preview, nameAt)).toBe("Stores 1 label on frame 2 · source 5, all or none.");
+    expect(Object.fromEntries(previewLines(preview, nameAt).map((one) => [one.key, one.text]))).toEqual({
+      holding: "Frame 2 · source 5 already holds labels — each proposal is added beside them; nothing stored is changed.",
+      accepted: "Frame 5 · source 4: already accepted — not sent again.",
+      stale: "Frame 6 · source 7: stale — not sent; propagate again for it.",
     });
   });
 
   it("withholds an acceptance two proposals on one picture would have refused, and says an all-accepted selection is nothing to do", () => {
     const both = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p5", "p5b"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: true });
-    expect(acceptWithheld(both)).toBe("Source frame 5 holds two proposals — keep one.");
-    expect(previewSummary(both)).toBe("Source frame 5 holds two proposals — keep one.");
-    expect(previewLines(both)).toEqual([]);
+    expect(acceptWithheld(both)).toBe("Frame 2 · source 5 holds two proposals — keep one.");
+    expect(previewSummary(both, nameAt)).toBe("Frame 2 · source 5 holds two proposals — keep one.");
+    expect(previewLines(both, nameAt)).toEqual([]);
     const done = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4"]), statuses: new Map([["p4", "accepted" as const]]), jobAssets: JOB_ASSETS, read: true });
     expect(acceptWithheld(done)).toBe("Every selected proposal is already stored — nothing to accept");
     const gone = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4"]), statuses: new Map([["p4", "stale" as const]]), jobAssets: JOB_ASSETS, read: true });
     expect(acceptWithheld(gone)).toBe("The selected proposals went stale — propagate again for those frames");
     const unread = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p7"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: false });
-    expect(previewLines(unread).map((one) => one.key)).toEqual(["unread"]);
-    expect(previewSummary(gone)).toBe("Nothing to store.");
+    expect(previewLines(unread, nameAt).map((one) => one.key)).toEqual(["unread"]);
+    expect(previewSummary(gone, nameAt)).toBe("Nothing to store.");
     const heldAndBoth = acceptancePreview({ proposals: SET.proposals, selected: new Set(["p4", "p5", "p5b"]), statuses: PENDING, jobAssets: JOB_ASSETS, read: false });
-    expect(previewLines(heldAndBoth)).toEqual([]);
+    expect(previewLines(heldAndBoth, nameAt)).toEqual([]);
   });
 
   it("says frame spans compactly, and an acceptance that found everything already stored as nothing new", () => {
-    expect(positionsWords([7, 2, 3, 4, 9, 3])).toBe("source frames 2–4, 7, 9");
-    expect(positionsWords([5])).toBe("source frame 5");
+    expect(positionsWords([7, 2, 3, 4, 9, 3], nameAt)).toBe("source frames 2–4, 7, 9");
+    expect(positionsWords([5, 5], nameAt)).toBe("frame 2 · source 5");
+    expect(positionsWords([8], nameAt)).toBe("source frame 8");
     expect(propagationAcceptanceWords({ written: [], already_accepted: 3 })).toBe("Nothing new was stored — all 3 were already accepted.");
     expect(propagationAcceptanceWords({ written: [], already_accepted: 0 })).toBe("Nothing new was stored.");
   });

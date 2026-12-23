@@ -32,7 +32,6 @@ import {
   refreshWithheld,
   REFRESH_OVERTAKEN,
   sequenceJobs,
-  type RefreshSeed,
   type SequenceJobRow,
 } from "./propagationCorrection";
 import { PropagationHistoryContext } from "./propagationHistory";
@@ -63,7 +62,7 @@ import {
   useSequenceRun,
 } from "./propagationQueries";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import { frameNameIn, type TimelineAsset } from "./trackTimelineModel";
+import { frameNamer, type TimelineAsset } from "./trackTimelineModel";
 
 const NOTHING: readonly never[] = [];
 
@@ -102,7 +101,8 @@ export type PropagationAnswer = ReturnType<typeof usePropagationAnswer>;
 export function usePropagationPreviewShapes(jobId: string, assetId: string, session: PropagationSession): readonly PreviewShape[] {
   const answer = usePropagationAnswer(jobId, session.launch?.sourceId ?? "", session, false);
   const { set, statuses } = answer;
-  const { selected, previewed } = session;
+  const { selected } = session;
+  const previewed = session.pointed ?? session.focused;
   return useMemo(
     () => previewShapes(propagationPreviews({ set, statuses, selected, previewed, assetId })),
     [set, statuses, selected, previewed, assetId],
@@ -177,10 +177,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
     historyPending: history?.pending != null,
     proposeAgain: invalidation?.proposeAgain ?? false,
   });
-  const seedFrame = (seed: RefreshSeed): string => {
-    const assetId = props.occurrences.find((one) => one.id === seed.occurrenceId)?.asset_id;
-    return frameNameIn(seed.position, assetId === undefined ? undefined : props.jobAssets.get(assetId)?.index);
-  };
+  const nameAt = frameNamer(props.occurrences, props.jobAssets);
 
   return (
     <>
@@ -226,11 +223,12 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
           correction={
             <InvalidatedSuggestions
               invalidation={invalidation}
+              nameAt={nameAt}
               refreshing={refreshing}
               standing={refreshStanding(actions.refreshRun.data, session.refresh?.cancelAsked ?? false)}
               cancelAsked={session.refresh?.cancelAsked ?? false}
               withheld={refreshReason}
-              seedsNote={actions.refreshSeeds.length === 0 ? "" : refreshSeedWords(actions.refreshSeeds, seedFrame)}
+              seedsNote={actions.refreshSeeds.length === 0 ? "" : refreshSeedWords(actions.refreshSeeds, (seed) => nameAt(seed.position))}
               onRepropagate={actions.repropagate}
               onCancel={actions.cancelRefresh}
             />
@@ -268,7 +266,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
 
 /** Launching a run, cancelling it, and accepting what the reviewer kept. */
 function usePropagationActions(
-  { jobId, batchId, sourceId, occurrences, track, session, onSession, answer, saveThen }: SequencePropagationProps,
+  { jobId, batchId, sourceId, occurrences, jobAssets, track, session, onSession, answer, saveThen }: SequencePropagationProps,
   check: ReturnType<typeof checkPropagation>,
   listed: ReturnType<typeof seedList>,
 ) {
@@ -468,11 +466,11 @@ function usePropagationActions(
         return { ...now, refresh: null, outcome: { tone: run.state === "cancelled" ? "done" : "error", text: kept ?? REFRESH_OVERTAKEN } };
       }
       const positionOf = (id: string): number | undefined => occurrences.find((one) => one.id === id)?.position;
-      return refreshedSession(now, run.id, run.refresh, refreshDoneWords(run.refresh, run.proposals, positionOf));
+      return refreshedSession(now, run.id, run.refresh, refreshDoneWords(run.refresh, run.proposals, positionOf, frameNamer(occurrences, jobAssets)));
     });
     rereadJobs();
     if (hadFocus) requestAnimationFrame(() => outcomeRef.current?.focus());
-  }, [settledRefresh, session.refresh, onSession, occurrences, rereadJobs]);
+  }, [settledRefresh, session.refresh, onSession, occurrences, jobAssets, rereadJobs]);
 
   return {
     launching: propose.isPending,

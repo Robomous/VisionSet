@@ -29,6 +29,9 @@ import {
   type TrackProposalSet,
   type TrackRunLaunch,
 } from "./trackRunModel";
+import { frameNameIn } from "./trackTimelineModel";
+
+const nameAt = (position: number): string => frameNameIn(position, 2);
 
 function occurrences(count: number, from = 0): FrameOccurrence[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -50,7 +53,8 @@ describe("the range", () => {
 
   it("names a proposal's span in source positions, saying so", () => {
     const at = (position: number) => ({ occurrence_id: `occ-${position}`, position, asset_id: "a", confidence: 0.9, geometry: { type: "bbox", x: 0, y: 0, width: 1, height: 1 } });
-    expect(proposalWords({ id: "p", label_class: "car", frames: [at(41), at(48)] } as Parameters<typeof proposalWords>[0])).toBe("car · 2 frames · source frames 41–48");
+    expect(proposalWords({ id: "p", label_class: "car", frames: [at(41), at(48)] } as Parameters<typeof proposalWords>[0], nameAt)).toBe("car · 2 frames · source frames 41–48");
+    expect(proposalWords({ id: "p", label_class: "car", frames: [at(41)] } as Parameters<typeof proposalWords>[0], nameAt)).toBe("car · 1 frame · frame 3 · source 41");
   });
 
   it("refuses a range over 300 occurrences, one out of order, and a position the source does not hold", () => {
@@ -247,8 +251,8 @@ describe("words for a run", () => {
   });
 
   it("explains a stop at a reviewed boundary, and says nothing when the run covered its range", () => {
-    expect(stopWords(SET)).toMatch(/^Stopped at source frame 7 of 0–9: it is annotated\..*never proposes over work somebody did/);
-    expect(stopWords({ ...SET, stopped_progress: "pre_labeled" })).toMatch(/a model's labels nobody has judged/);
-    expect(stopWords({ ...SET, stopped_at: null })).toBeNull();
+    expect(stopWords(SET, nameAt)).toMatch(/^Stopped at frame 3 · source 7 of source frames 0–9: it is annotated\..*never proposes over work somebody did/);
+    expect(stopWords({ ...SET, stopped_progress: "pre_labeled" }, nameAt)).toMatch(/a model's labels nobody has judged/);
+    expect(stopWords({ ...SET, stopped_at: null }, nameAt)).toBeNull();
   });
 });

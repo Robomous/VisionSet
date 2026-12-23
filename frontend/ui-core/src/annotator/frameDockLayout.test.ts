@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { POPOVER_EDGE_PX, POPOVER_MIN_PX, popoverBottomReserve, popoverMaxHeight } from "./frameDockLayout";
+import { POPOVER_EDGE_PX, POPOVER_MIN_PX, popoverBottomReserve, popoverFit } from "./frameDockLayout";
 
 describe("the room a popover leaves the frame dock", () => {
   const dock = { top: 700, left: 400, right: 800 };
@@ -20,13 +20,28 @@ describe("the room a popover leaves the frame dock", () => {
   });
 });
 
-describe("a popover's height", () => {
-  it("runs from its top to the room kept clear below", () => {
-    expect(popoverMaxHeight(56, 58, 600)).toBe(486);
+describe("where a popover fits", () => {
+  it("runs from its anchor to the room kept clear below", () => {
+    expect(popoverFit(56, 58, 600)).toEqual({ top: 56, maxHeight: 486 });
   });
 
-  it("never drops under its least, however short the window", () => {
-    expect(popoverMaxHeight(400, 300, 600)).toBe(POPOVER_MIN_PX);
-    expect(popoverMaxHeight(56, 58, 56 + 58 + POPOVER_MIN_PX + 1)).toBe(POPOVER_MIN_PX + 1);
+  it("is raised, keeping the dock clear, where its anchor leaves it less than its least", () => {
+    expect(popoverFit(400, 58, 600)).toEqual({ top: 600 - 58 - POPOVER_MIN_PX, maxHeight: POPOVER_MIN_PX });
+  });
+
+  it("covers the dock only where the window has no room above it", () => {
+    expect(popoverFit(56, 500, 600)).toEqual({ top: 56, maxHeight: 600 - 56 - POPOVER_EDGE_PX });
+  });
+
+  it("always ends inside the window, however short", () => {
+    for (let height = 40; height <= 900; height += 20) {
+      for (const top of [56, 300, 700]) {
+        for (const bottom of [POPOVER_EDGE_PX, 58, 300]) {
+          const fit = popoverFit(top, bottom, height);
+          expect(fit.top).toBeGreaterThanOrEqual(POPOVER_EDGE_PX);
+          expect(fit.top + fit.maxHeight).toBeLessThanOrEqual(height - POPOVER_EDGE_PX);
+        }
+      }
+    }
   });
 });

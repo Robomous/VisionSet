@@ -25,10 +25,17 @@ export function popoverBottomReserve(
   return Math.max(POPOVER_EDGE_PX, viewportHeight - dock.top + DOCK_GAP_PX);
 }
 
-/** The least a popover is given, so its own scroller still reaches its last row on a short window. */
+/** The least height worth keeping the dock clear for; with less room the popover may cover it. */
 export const POPOVER_MIN_PX = 160;
 
-/** A popover's height from `top` down to the room `bottom` keeps clear, never under {@link POPOVER_MIN_PX}. */
-export function popoverMaxHeight(top: number, bottom: number, viewportHeight: number): number {
-  return Math.max(POPOVER_MIN_PX, viewportHeight - top - bottom);
+/**
+ * Where a popover anchored at `top` sits and how tall it may be, always ending
+ * inside the window. Short of {@link POPOVER_MIN_PX} above the room `bottom`
+ * keeps clear it is raised, and where even that is short it covers the dock.
+ */
+export function popoverFit(top: number, bottom: number, viewportHeight: number): { readonly top: number; readonly maxHeight: number } {
+  const raised = Math.max(POPOVER_EDGE_PX, Math.min(top, viewportHeight - bottom - POPOVER_MIN_PX));
+  const room = viewportHeight - bottom - raised;
+  if (room >= POPOVER_MIN_PX || bottom <= POPOVER_EDGE_PX) return { top: raised, maxHeight: Math.max(0, room) };
+  return popoverFit(top, POPOVER_EDGE_PX, viewportHeight);
 }
