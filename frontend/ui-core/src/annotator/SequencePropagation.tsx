@@ -32,6 +32,7 @@ import {
   refreshWithheld,
   REFRESH_OVERTAKEN,
   sequenceJobs,
+  type RefreshSeed,
   type SequenceJobRow,
 } from "./propagationCorrection";
 import { PropagationHistoryContext } from "./propagationHistory";
@@ -62,7 +63,7 @@ import {
   useSequenceRun,
 } from "./propagationQueries";
 import type { FrameOccurrence, Track } from "./trackQueries";
-import type { TimelineAsset } from "./trackTimelineModel";
+import { frameNameIn, type TimelineAsset } from "./trackTimelineModel";
 
 const NOTHING: readonly never[] = [];
 
@@ -176,6 +177,10 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
     historyPending: history?.pending != null,
     proposeAgain: invalidation?.proposeAgain ?? false,
   });
+  const seedFrame = (seed: RefreshSeed): string => {
+    const assetId = props.occurrences.find((one) => one.id === seed.occurrenceId)?.asset_id;
+    return frameNameIn(seed.position, assetId === undefined ? undefined : props.jobAssets.get(assetId)?.index);
+  };
 
   return (
     <>
@@ -225,7 +230,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
               standing={refreshStanding(actions.refreshRun.data, session.refresh?.cancelAsked ?? false)}
               cancelAsked={session.refresh?.cancelAsked ?? false}
               withheld={refreshReason}
-              seedsNote={actions.refreshSeeds.length === 0 ? "" : refreshSeedWords(actions.refreshSeeds)}
+              seedsNote={actions.refreshSeeds.length === 0 ? "" : refreshSeedWords(actions.refreshSeeds, seedFrame)}
               onRepropagate={actions.repropagate}
               onCancel={actions.cancelRefresh}
             />

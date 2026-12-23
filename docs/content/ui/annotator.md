@@ -544,9 +544,9 @@ read), `‹` and `›` either side of where it is on this frame (`On this frame 
 **A frame has two numbers, and the panel says both.** The editor counts a job's frames from 1
 (`Frame 2 of 40`); a source numbers its positions, and a clip need not start at 0. Wherever the
 panel names a frame — a proposal row, a seed, a keyframe chip, a timeline cell, a write's outcome, a
-repair — it says both, in one form (`Frame 2 · source 41`, `frameName` in `trackTimelineModel.ts`),
-and `Source frame 41` for a frame the job does not hold. A range — the frame fields, a run's span, an
-acceptance preview — is in source positions and says so (`source frames 41–48`).
+repair, a repropagation's keyframes, a refused undo — it says both, in one form (`Frame 2 · source 41`, `frameName` in `trackTimelineModel.ts`),
+and `Source frame 41` for a frame the job does not hold. A range or a list of frames — the frame fields, a run's span, an acceptance preview, the frames a
+correction invalidated, what an undo removes — is in source positions and says so (`source frames 41–48`).
 
 **A step opens the asset of the track's previous or next observation, through the same save-first
 path as the stepper**, and only an asset this job carries: observations on assets another job holds — the
@@ -699,15 +699,16 @@ already propagated onto the frame; a cause this build does not know reads *somet
 on changed*, and a review that names none falls back to the client's own reading.
 
 **After a correction** — a keyframe edited, deleted or added, or anything else that makes proposals
-stale — the review heads its list with *N suggestions invalidated — frames …* and the distinct
+stale — the review heads its list with *N suggestions invalidated — source frames …* and the distinct
 causes. *Repropagate affected frames* is the one way to recompute, and never runs on its own: it
 saves first, then sends the run's origin and proposals unchanged with the run's own keyframes — by
 the label each named, which the server reads as it is now — plus any keyframe checked in the form
 that is an observation of the run's own track (the followed track, when it holds one of the run's
 keyframes), to `POST .../sequence-proposals/refresh`, which writes nothing. Unchecking a keyframe in
 the form never drops one of the run's, and a keyframe of another object of the same class is never
-sent; the group's note names what is sent (*From the run's keyframe 1 and keyframe 4 added
-from its track as they are now, plus any label accepted from it that you edited since*). The server
+sent; the group's note names what is sent (*From the run's keyframe on frame 2 · source 41 and
+keyframe on frame 5 · source 44 added from its track as they are now, plus any label accepted from
+it that you edited since*). The server
 adds each such edited label as a keyframe of the same object, so the refreshed run's own keyframes
 include it. It is withheld, with the reason, on the same job declaration as
 *Propagate*, while a run or an acceptance is in progress, while an accept is being undone or redone,
@@ -716,7 +717,7 @@ model, which a repropagation cannot answer, it is withheld and says to propose a
 how far it got and offers *Cancel repropagation* (the queue's cancel), which takes the focus, and
 *Accept selected* is withheld. When it succeeds its proposals replace the list: the selection, the
 rejections and the last bulk rejection follow each carried proposal to its new id, and a superseded
-or rerun proposal leaves them; the outcome says which frames were rerun, how many suggestions are
+or rerun proposal leaves them and the picture; the outcome says which source frames were rerun, how many suggestions are
 new, kept or replaced, and the focus moves to it. Accepted labels and every frame it did not affect
 are untouched. A cancelled run, a failed one, one something it relied on changed under while it ran
 (`PROPOSAL_STALE`, which the run reports for a keyframe, the schema pin and the model alike, so the
@@ -821,10 +822,11 @@ never changed.
 
 **An acceptance is one editor step.** *Undo accept*, beside the acceptance's outcome, removes
 exactly the labels that acceptance stored (named in its description: *Removes the 3 labels on
-frames 2–4 the last accept stored*): it saves first, reads each label back (at most four frames at
+source frames 42–44 the last accept stored*): it saves first, reads each label back (at most four frames at
 a time), and deletes them in one request through the page's own delete path (`DELETE
 /jobs/{id}/annotations`) only when every one is still as stored. One edited or removed since refuses
-the whole undo with the frame and nothing removed, so a correction is never deleted. From the press
+the whole undo, naming the frame (*The label on frame 3 · source 42 was edited since the accept*),
+with nothing removed, so a correction is never deleted. From the press
 until the undo or redo lands the frame on screen — and any frame stepped to meanwhile — takes no
 edits: the canvas, the tools, the track actions and the frame's own undo are read-only, and a banner
 says why (*Undoing the accept — this frame takes no edits until it is done.*), so nothing can be

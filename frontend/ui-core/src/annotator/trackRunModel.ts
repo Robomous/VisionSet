@@ -100,7 +100,7 @@ function wholeNumber(text: string): number | null {
 export function checkRange(occurrences: readonly FrameOccurrence[], startText: string, endText: string): RangeCheck {
   const start = wholeNumber(startText);
   const end = wholeNumber(endText);
-  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last frame — positions of this sequence." };
+  if (start === null || end === null) return { ok: false, reason: "Choose a first and a last source frame — positions of this sequence." };
   if (start > end) return { ok: false, reason: "The range ends before it starts." };
   const held = new Set(occurrences.map((one) => one.position));
   for (const position of [start, end]) {

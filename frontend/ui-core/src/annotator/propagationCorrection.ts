@@ -23,6 +23,7 @@ import {
   type ProposalStatus,
   type SequenceRun,
 } from "./propagationModel";
+import { frameNameIn, type TimelineAsset } from "./trackTimelineModel";
 
 export type StaleReason = components["schemas"]["ProposalStaleReason"];
 export type StoredLabel = components["schemas"]["AnnotationOut"];
@@ -126,12 +127,12 @@ export function refreshSeeds(
   return [...own, ...added].sort((a, b) => a.position - b.position);
 }
 
-/** The keyframes a refresh sends, in words. */
-export function refreshSeedWords(seeds: readonly RefreshSeed[]): string {
-  const at = (from: RefreshSeed["from"]) => seeds.filter((one) => one.from === from).map((one) => one.position);
+/** The keyframes a refresh sends, in words, each frame named by `nameOf`. */
+export function refreshSeedWords(seeds: readonly RefreshSeed[], nameOf: (seed: RefreshSeed) => string): string {
+  const at = (from: RefreshSeed["from"]) => seeds.filter((one) => one.from === from).map(nameOf);
   const own = at("run");
   const added = at("added");
-  const list = (positions: readonly number[]) => `${positions.length === 1 ? "keyframe" : "keyframes"} ${positions.join(", ")}`;
+  const list = (names: readonly string[]) => `${names.length === 1 ? "keyframe" : "keyframes"} on ${names.join(", ")}`;
   const head = own.length === 0 ? "" : `the run's ${list(own)}`;
   const more = added.length === 0 ? "" : `${head === "" ? "" : " and "}${list(added)} added from its track`;
   return `From ${head}${more} as they are now, plus any label accepted from it that you edited since.`;
@@ -215,6 +216,7 @@ export function refreshedSession(session: PropagationSession, runId: string, cha
     selected: follow(session.selected),
     rejected: follow(session.rejected),
     lastRejected: follow(session.lastRejected),
+    previewed: null,
     refresh: null,
     cancelAsked: false,
     outcome: { tone: "done", text: said },
@@ -443,14 +445,18 @@ function projected(one: StoredLabel): string {
  * every label must still be there exactly as stored. A label edited or removed
  * since refuses the whole undo, so a correction is never deleted.
  */
-export function undoGuard(step: AcceptStep, now: ReadonlyMap<string, StoredLabel>): string | null {
+export function undoGuard(
+  step: AcceptStep,
+  now: ReadonlyMap<string, StoredLabel>,
+  jobAssets: ReadonlyMap<string, TimelineAsset>,
+): string | null {
   const positions = new Map(step.proposals.map((one) => [one.id, one.position]));
   for (const stored of step.written) {
     const current = now.get(stored.id);
     const where = positions.get(stored.id);
-    const frame = where === undefined ? "A label" : `Frame ${where}'s label`;
-    if (current === undefined) return `${frame} was removed since the accept — nothing was removed.`;
-    if (projected(current) !== projected(stored)) return `${frame} was edited since the accept — nothing was removed, so the correction stays.`;
+    const label = where === undefined ? "A label" : `The label on ${frameNameIn(where, jobAssets.get(stored.asset_id)?.index)}`;
+    if (current === undefined) return `${label} was removed since the accept — nothing was removed.`;
+    if (projected(current) !== projected(stored)) return `${label} was edited since the accept — nothing was removed, so the correction stays.`;
   }
   return null;
 }

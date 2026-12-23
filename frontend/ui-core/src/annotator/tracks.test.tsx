@@ -271,6 +271,7 @@ const PROPAGATED = {
     runtime: "transformers",
     algorithm: "nearest_seed_v1",
     known: [],
+    earlier_seeds: [],
   },
   proposals: [
     { id: "p1", occurrence_id: "occ-1", position: 1, asset_id: A1, geometry: { type: "bbox", x: 300, y: 300, width: 40, height: 30 } },
@@ -313,11 +314,11 @@ function propagationAnswer(method: string, path: string, body: unknown): Respons
     );
   }
   if (method === "GET" && path === `/jobs/${JOB}/sequence-proposals/${RUN}`) {
-    return json({ id: RUN, state: "succeeded", done: 2, total: 2, error_code: null, outcome: "completed", proposals: PROPAGATED, unanswered: 0 });
+    return json({ id: RUN, state: "succeeded", done: 2, total: 2, error_code: null, outcome: "completed", proposals: PROPAGATED, unanswered: 0, refresh: null });
   }
   if (method === "POST" && path === `/jobs/${JOB}/sequence-proposals/review`) {
     const asked = body as { proposals: { id: string }[]; rejected: string[] };
-    return json({ proposals: asked.proposals.map((one) => ({ proposal: one, status: asked.rejected.includes(one.id) ? "rejected" : "pending" })) });
+    return json({ proposals: asked.proposals.map((one) => ({ proposal: one, status: asked.rejected.includes(one.id) ? "rejected" : "pending", reasons: [] })) });
   }
   return null;
 }
@@ -1521,6 +1522,7 @@ describe("a propagation under review, on the page", () => {
     await userEvent.click(within(screen.getByTestId("propagation-proposal-p2")).getByRole("button", { name: "Frame 2 · source 2" }));
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
     await waitFor(() => expect(previews()).toEqual(["p2*:mask"]));
+    expect(screen.getByTestId("tracks-popover")).toBeTruthy();
   });
 
   it("with the popover closed, lets go of the row pointed at, keeps a ticked one drawn, and reads nothing on a save", async () => {
@@ -1539,6 +1541,29 @@ describe("a propagation under review, on the page", () => {
     expect(reviewReads()).toBe(reviewed);
     expect(runReads()).toBe(ran);
     expect(previews()).toEqual(["p1:bbox"]);
+  });
+
+  it("never makes a drawn proposal part of the frame: no object, no undo, nothing unsaved, and nothing of it in a save", async () => {
+    await reviewing();
+    const annotationWrites = () => writes().filter((one) => one.path.endsWith("/annotations"));
+    const rows = screen.getAllByTestId(/^object-select-/).length;
+    await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
+    await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
+    await new Promise((resolve) => setTimeout(resolve, AUTOSAVE_MS + 200));
+    expect(annotationWrites()).toEqual([]);
+    expect(screen.getByTestId("save-state").dataset["state"]).toBe("idle");
+    expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Nothing to undo");
+    expect(screen.getAllByTestId(/^object-select-/)).toHaveLength(rows);
+
+    await openClassMenu(userEvent, 1);
+    await userEvent.click(await screen.findByTestId("reclass-1-pedestrian"));
+    await waitFor(() => expect(annotationWrites()).toHaveLength(1), { timeout: 4000 });
+    expect(previews()).toEqual(["p1:bbox"]);
+    expect(annotationWrites()[0]!.method).toBe("PATCH");
+    const saved = JSON.stringify(annotationWrites()[0]!.body);
+    expect(saved).toContain("pedestrian");
+    expect(saved).not.toContain("p1");
+    expect(saved).not.toContain('"x":300');
   });
 });
 

@@ -2437,6 +2437,18 @@ function Workspace({
     },
     [commit],
   );
+  /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
+  const timelineAssets = useMemo(
+    () =>
+      timelineAssetsOf(assets, (index) => {
+        const one = assets[index]!;
+        return declares(one, ASSET_ACTION.annotate)
+          ? null
+          : (REFUSAL_PROSE[withheldCode(one, ASSET_ACTION.annotate) ?? ""] ??
+              `${PROGRESS_LABEL[one.progress ?? "unannotated"] ?? one.progress ?? "unannotated"}, not writable here`);
+      }),
+    [assets],
+  );
   const quietRef = useRef(false);
   const propagationHistory = usePropagationHistory({
     jobId,
@@ -2447,6 +2459,7 @@ function Workspace({
     saveThen: attempt,
     forget: (ids) => frameSession.forget(ids, quietRef.current),
     scope: historyScope,
+    jobAssets: timelineAssets,
   });
 
   /**
@@ -2682,18 +2695,6 @@ function Workspace({
     });
   }, [refetchOccurrences, refetchTracksOf, trackReads.bySource]);
   const regionFailure = occurrences.error ?? sourceNames.error;
-  /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
-  const timelineAssets = useMemo(
-    () =>
-      timelineAssetsOf(assets, (index) => {
-        const one = assets[index]!;
-        return declares(one, ASSET_ACTION.annotate)
-          ? null
-          : (REFUSAL_PROSE[withheldCode(one, ASSET_ACTION.annotate) ?? ""] ??
-              `${PROGRESS_LABEL[one.progress ?? "unannotated"] ?? one.progress ?? "unannotated"}, not writable here`);
-      }),
-    [assets],
-  );
   const followed = trackFocus === null ? undefined : readTracks.find((one) => one.id === trackFocus.trackId);
   const followedOccurrences = useSourceOccurrences(followed?.source_id ?? null);
 

@@ -402,6 +402,7 @@ describe("reviewing what a run proposed", () => {
   it("lists the proposals with their provenance and the reviewed-boundary stop", async () => {
     await reviewing();
     expect(screen.getByTestId("track-proposal-provenance").textContent).toContain("org/detector @ main");
+    expect(screen.getByTestId("track-proposal-provenance").textContent).toContain("Source frames 0–4");
     expect(screen.getByTestId("track-proposal-parameters").textContent).toContain("greedy_iou_v1");
     expect(screen.getByTestId("track-proposal-prop-1").textContent).toContain("org/detector @ main · greedy_iou_v1");
     expect(screen.getByTestId("track-proposal-prop-1").textContent).toContain("80%");

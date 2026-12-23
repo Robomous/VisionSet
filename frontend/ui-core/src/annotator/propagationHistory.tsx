@@ -42,6 +42,7 @@ import {
 } from "./propagationCorrection";
 import { propagationAcceptanceWords, propagationRefusal, type PropagationOutcome, type PropagationSession } from "./propagationModel";
 import { useAcceptSequenceProposals } from "./propagationQueries";
+import type { TimelineAsset } from "./trackTimelineModel";
 
 export type HistoryPlace = "keys" | "review";
 
@@ -116,9 +117,11 @@ export interface PropagationHistoryInput {
   readonly forget: (ids: readonly string[]) => void;
   /** The job and the open frame's sequences: a step of another is neither shown nor taken back. */
   readonly scope: HistoryScope;
+  /** The job's frames, so a refusal names one as the editor counts it too. */
+  readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
 }
 
-export function usePropagationHistory({ jobId, batchId, session, onSession, withheld, saveThen, forget, scope }: PropagationHistoryInput): PropagationHistoryHandle {
+export function usePropagationHistory({ jobId, batchId, session, onSession, withheld, saveThen, forget, scope, jobAssets }: PropagationHistoryInput): PropagationHistoryHandle {
   const client = useApiClient();
   const remove = useSaveAnnotations(jobId, undefined);
   const accept = useAcceptSequenceProposals(jobId, batchId);
@@ -182,7 +185,7 @@ export function usePropagationHistory({ jobId, batchId, session, onSession, with
       () =>
         void readBack(step)
           .then(async (now) => {
-            const guard = undoGuard(step, now);
+            const guard = undoGuard(step, now, jobAssets);
             if (guard !== null) return refused(guard);
             if (!mounted.current || latest.current.editedDuring) return refused(EDITED_DURING);
             const ids = step.written.map((one) => one.id);

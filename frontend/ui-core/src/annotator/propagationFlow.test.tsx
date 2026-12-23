@@ -25,7 +25,7 @@ import { EDITED_DURING, PropagationHistoryContext, usePropagationHistory } from 
 
 /** What a row says for the review's `seed_edited`, the reason this world gives every stale proposal. */
 const EDITED = staleSentence(["seed_edited"]);
-const REFRESH_NOTE = "From the run's keyframe 1 as they are now, plus any label accepted from it that you edited since.";
+const REFRESH_NOTE = "From the run's keyframe on frame 2 · source 1 as they are now, plus any label accepted from it that you edited since.";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
 import type { TimelineAsset } from "./trackTimelineModel";
 import type { Track, TrackSequence } from "./trackQueries";
@@ -364,7 +364,7 @@ function WithHistory({
     (update) => onSession((now) => ({ ...now, propagation: typeof update === "function" ? update(now.propagation) : update })),
     [onSession],
   );
-  const handle = usePropagationHistory({ jobId: JOB, batchId: "batch", session: session.propagation, onSession: onPropagation, withheld, saveThen, forget, scope });
+  const handle = usePropagationHistory({ jobId: JOB, batchId: "batch", session: session.propagation, onSession: onPropagation, withheld, saveThen, forget, scope, jobAssets: JOB_ASSETS });
   return (
     <PropagationHistoryContext.Provider value={handle}>
       <button type="button" data-testid="harness-key-undo" onClick={() => handle.undo("keys")} />
@@ -1303,7 +1303,7 @@ describe("after a correction", () => {
     world.run = sequenceRun("succeeded", { done: 3, total: 3, outcome: "completed", proposals: proposalSet([2, 3, 4]) });
     world.stale = new Set(["p2", "p3"]);
     renderWithData(<Harness initial={LAUNCHED_FROM_1} />);
-    expect((await screen.findByTestId("propagation-invalidated-count")).textContent).toBe("2 suggestions invalidated — frames 2–3.");
+    expect((await screen.findByTestId("propagation-invalidated-count")).textContent).toBe("2 suggestions invalidated — source frames 2–3.");
     expect(within(screen.getByTestId("propagation-invalidated-reasons")).getAllByRole("listitem").map((one) => one.textContent)).toEqual([
       "A keyframe was edited since the run.",
       "The batch now pins another schema version.",
@@ -1347,7 +1347,7 @@ describe("after a correction", () => {
     });
     await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
     expect((await screen.findByTestId("propagation-done")).textContent).toBe(
-      "Repropagated frame 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
+      "Repropagated source frame 3 — 1 new suggestion · 2 kept as they were · 1 replaced. Nothing is stored until you accept.",
     );
     await waitFor(() => expect(status("q3")).toBe("pending"));
     expect(screen.queryByTestId("propagation-proposal-p2")).toBeNull();
@@ -1383,14 +1383,14 @@ describe("after a correction", () => {
       refresh: { affected: ["occ-3", "occ-4"], carried: [], superseded: ["p3", "p4"] },
     });
     await queryClient.invalidateQueries({ queryKey: ["sequence-runs"] });
-    expect((await screen.findByTestId("propagation-done")).textContent).toContain("Repropagated frames 3–4 — 2 new suggestions");
+    expect((await screen.findByTestId("propagation-done")).textContent).toContain("Repropagated source frames 3–4 — 2 new suggestions");
     await waitFor(() => expect(status("q3")).toBe("pending"));
     expect(screen.queryByTestId("propagation-proposal-p3")).toBeNull();
     expect(screen.queryByTestId("propagation-invalidated")).toBeNull();
 
     world.stale = new Set(["q4"]);
     await queryClient.invalidateQueries({ queryKey: ["jobs", JOB, "sequence-review"] });
-    expect((await screen.findByTestId("propagation-refresh-note")).textContent).toContain("From the run's keyframes 1, 2 as they are now");
+    expect((await screen.findByTestId("propagation-refresh-note")).textContent).toContain("From the run's keyframes on frame 2 · source 1, frame 3 · source 2 as they are now");
   });
 
   it("cancels a repropagation and keeps the suggestions shown", async () => {
@@ -1584,12 +1584,12 @@ describe("undoing an accept", () => {
 
   it("removes exactly the labels the accept stored through the delete path, after a save, and a redo stores them again", async () => {
     await accepted();
-    expect(screen.getByTestId("propagation-undo-what").textContent).toBe("Removes the 3 labels on frames 2–4 the last accept stored.");
+    expect(screen.getByTestId("propagation-undo-what").textContent).toBe("Removes the 3 labels on source frames 2–4 the last accept stored.");
     expect(screen.getByTestId("harness-key-binds").textContent).toBe("undo");
     world.labels.set("unrelated", { ...stored(proposal(3)), id: "unrelated" });
     sent.length = 0;
     await userEvent.click(screen.getByTestId("propagation-undo-accept"));
-    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Accept undone — removed 3 labels on frames 2–4. Redo stores them again.");
+    expect((await screen.findByTestId("propagation-done")).textContent).toBe("Accept undone — removed 3 labels on source frames 2–4. Redo stores them again.");
     expect(deletes()).toHaveLength(1);
     expect(sent.find((one) => one.method === "DELETE")!.path).toBe(`/jobs/${JOB}/annotations`);
     expect([...world.labels.keys()]).toEqual(["unrelated"]);
@@ -1615,7 +1615,7 @@ describe("undoing an accept", () => {
     world.labels.set("p3", { ...world.labels.get("p3")!, geometry: { type: "bbox", x: 12, y: 10, width: 20, height: 20 } });
     await userEvent.click(screen.getByTestId("propagation-undo-accept"));
     expect((await screen.findByTestId("propagation-error")).textContent).toBe(
-      "Undo refused — Frame 3's label was edited since the accept — nothing was removed, so the correction stays.",
+      "Undo refused — The label on frame 4 · source 3 was edited since the accept — nothing was removed, so the correction stays.",
     );
     expect(deletes()).toEqual([]);
     expect([...world.labels.keys()].sort()).toEqual(["p2", "p3", "p4"]);
@@ -1749,7 +1749,7 @@ describe("undoing an accept", () => {
   it("answers the keys' undo where the keys were pressed, and refuses it with the job's reason while writes are closed", async () => {
     await accepted();
     await userEvent.click(screen.getByTestId("harness-key-undo"));
-    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept undone — removed 3 labels on frames 2–4. Redo stores them again."));
+    await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept undone — removed 3 labels on source frames 2–4. Redo stores them again."));
     expect(screen.getByTestId("propagation-done").textContent).toBe("Stored 3 labels.");
     await userEvent.click(screen.getByTestId("harness-key-redo"));
     await waitFor(() => expect(screen.getByTestId("harness-key-notice").textContent).toBe("Accept redone — Stored 3 labels."));

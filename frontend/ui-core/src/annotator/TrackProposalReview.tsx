@@ -51,7 +51,7 @@ export function TrackProposalReview({ set, session, onSession, withheld, accepti
           {parameterWords(origin)}
         </span>
         <span className="text-muted-foreground">
-          Frames {origin.start}–{origin.end} · {set.frames_run} asked · {set.detections_unlinked} boxes left unlinked
+          Source frames {origin.start}–{origin.end} · {set.frames_run} asked · {set.detections_unlinked} boxes left unlinked
           {set.detections_discarded > 0 ? ` · ${set.detections_discarded} discarded` : ""}
           {set.detections_out_of_bounds > 0 ? ` · ${set.detections_out_of_bounds} outside the picture` : ""}
         </span>

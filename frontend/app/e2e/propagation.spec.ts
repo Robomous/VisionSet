@@ -157,7 +157,7 @@ async function launched(page: Page, tracks: TrackWorld): Promise<Request[]> {
 }
 
 async function repropagate(page: Page): Promise<void> {
-  await expect(page.getByTestId("propagation-invalidated-count")).toHaveText("1 suggestion invalidated — frame 3.");
+  await expect(page.getByTestId("propagation-invalidated-count")).toHaveText("1 suggestion invalidated — source frame 3.");
   await expect(page.getByTestId("propagation-invalidated-reasons")).toContainText("A keyframe was edited since the run.");
   await page.getByTestId("propagation-repropagate").click();
   await expect(page.getByTestId("propagation-refresh-status")).toBeVisible();
@@ -180,7 +180,7 @@ test("stale suggestions say why, and repropagating swaps them in once the run su
     proposals: proposed(...SWAPPED),
     refresh: { affected: ["occ-3"], carried: [{ old_id: "prop-b", new_id: "prop-b2" }], superseded: ["prop-a"] },
   });
-  await expect(page.getByTestId("propagation-done")).toContainText("Repropagated frame 3", { timeout: 15_000 });
+  await expect(page.getByTestId("propagation-done")).toContainText("Repropagated source frame 3", { timeout: 15_000 });
   await expect(page.getByTestId("propagation-list").locator("li")).toHaveCount(2);
   await expect(page.getByTestId("propagation-proposal-prop-a2")).toHaveCount(1);
   await expect(page.getByTestId("propagation-proposal-prop-a")).toHaveCount(0);
@@ -233,7 +233,7 @@ test("Ctrl+Z takes an accept back, and Ctrl+Shift+Z stores it again", async ({ p
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+z");
   const notice = page.getByTestId("accept-history-notice");
-  await expect(notice).toContainText("Accept undone — removed 2 labels on frames 3–4");
+  await expect(notice).toContainText("Accept undone — removed 2 labels on source frames 3–4");
   const deletes = requestsTo(sent, "DELETE", "/annotations");
   expect(deletes).toHaveLength(1);
   expect(new URL(deletes[0]!.url()).searchParams.getAll("id").sort()).toEqual(["prop-a", "prop-b"]);
@@ -259,7 +259,7 @@ test("an undo is refused, and nothing removed, when an accepted label was edited
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(page.getByTestId("accept-history-notice")).toHaveText(
-    "Undo refused — Frame 3's label was edited since the accept — nothing was removed, so the correction stays.",
+    "Undo refused — The label on frame 2 · source 3 was edited since the accept — nothing was removed, so the correction stays.",
   );
   expect(requestsTo(sent, "DELETE", "/annotations")).toEqual([]);
   expect(tracks.propagation!.labels!.filter((one) => one.id.startsWith("prop-"))).toHaveLength(2);

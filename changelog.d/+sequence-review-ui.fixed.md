@@ -1,1 +1,0 @@
-Propagation review is clearer: a ticked or pointed-at proposal is drawn on its frame, the Tracks panel names each frame as the editor counts it and by its source position, seeds keep their order, and withheld controls, rejections and counts are said on screen. The popover clears the frame dock.
