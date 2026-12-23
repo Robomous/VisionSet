@@ -176,7 +176,8 @@ jobs:
   # shard is the complement of the other two, built from the same two lists, so a test
   # directory nobody listed still runs. Ruff, mypy, import contracts, the drift gates and
   # the documentation tests run once, in shard 2. The required context is `python`, the
-  # job after this one, which passes only when every shard did.
+  # job after this one, which passes only when every shard did. The split is by measured
+  # test time, about a third each.
   python:
     name: python (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
@@ -192,8 +193,8 @@ jobs:
             gates: true
           - shard: 3
     env:
-      PYTEST_SHARD_1: tests/server tests/inference tests/security tests/jobs
-      PYTEST_SHARD_2: tests/cli tests/mcp
+      PYTEST_SHARD_1: tests/server tests/surfaces tests/security
+      PYTEST_SHARD_2: tests/cli tests/mcp tests/inference tests/formats tests/jobs
     steps:
       # `persist-credentials: false` on every checkout in this file, and the reason
       # is the step that comes after it rather than this one. By default the action
@@ -272,10 +273,12 @@ jobs:
         if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run python scripts/export_augmentation_matrix.py --check
 
-      # `-n auto` resolves to the runner's core count.
+      # `-n auto` resolves to the runner's core count. Temporary files go to memory: on the
+      # runner's disk, SQLite waiting for each commit to be flushed was about half the suite.
       - name: Pytest
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         env:
+          TMPDIR: /dev/shm
           SHARD: ${{ matrix.shard }}
         run: |
           case "$SHARD" in
@@ -1284,6 +1287,8 @@ jobs:
       # No `-q`: `addopts` in pyproject.toml already carries one, and a second
       # suppresses the count line this job exists to put on the record.
       - name: The inference surface, with the runtime present
+        env:
+          TMPDIR: /dev/shm
         run: |
           uv run pytest \
             tests/inference \
