@@ -296,6 +296,17 @@ describe("the answer's states", () => {
     expect(screen.getByTestId("gallery-none")).toBeTruthy();
   });
 
+  it("says how much an answer left out beside its chart, and why", async () => {
+    dataset();
+    answers(result({ reason: "media is missing or does not decode", coverage: { total: 6, measured: 3, missing: 2, stale: 1 } }));
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    expect((await screen.findByTestId("analytics-coverage-gap")).textContent).toMatch(/^2 missing and 1 out-of-date .* are not in this answer\.$/);
+    const why = screen.getByTestId("analytics-coverage-reason");
+    expect(why.getAttribute("aria-label")).toBe("Warning: Some were not measured");
+    expect(document.getElementById(why.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Media is missing or does not decode.");
+  });
+
   it("marks a stale answer and measures again on request", async () => {
     dataset();
     let calls = 0;
