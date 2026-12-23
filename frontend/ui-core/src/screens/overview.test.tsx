@@ -2943,8 +2943,9 @@ describe("batchRows", () => {
   });
 
   it("never says correction twice when the name already does", () => {
-    const [row] = batchRows([batch({ name: "Highway — correction", parent_batch_id: "x" })], undefined);
-    expect(row?.name).toBe("Highway — correction");
+    for (const name of ["Highway — correction", "Highway — correction 2", "sign — correction - Highway"]) {
+      expect(batchRows([batch({ name, parent_batch_id: "x" })], undefined)[0]?.name).toBe(name);
+    }
   });
 
   it("names a correction for the batch it corrects, and carries the pinned schema version", () => {

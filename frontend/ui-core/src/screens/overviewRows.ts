@@ -42,9 +42,9 @@ export function batchRows(
       const read = hasJobs(batch.state) ? jobsOf?.get(batch.id) : undefined;
       return {
         id: batch.id,
-        // A correction says so — unless its name already does, which the
-        // suggested name for one does.
-        name: batch.parent_batch_id === null || batch.name.endsWith("— correction") ? batch.name : `${batch.name} — correction`,
+        // A correction says so — unless its name already does, as every suggested
+        // name does, with a number or the corrected batch's name after it.
+        name: batch.parent_batch_id === null || batch.name.includes("— correction") ? batch.name : `${batch.name} — correction`,
         phase: batchPhase(batch),
         schemaVersion: batch.schema_version ?? null,
         done: hasJobs(batch.state) ? annotatedShare(batch.progress).done : null,
