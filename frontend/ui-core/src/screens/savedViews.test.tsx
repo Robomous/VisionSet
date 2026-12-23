@@ -14,6 +14,7 @@ import { restoredState, savedBucket, specOf } from "./dataset/analytics/savedVie
 import type { AnalyticsResult } from "./analyticsQueries";
 import type { CurationSpec } from "./curationViewQueries";
 import { renderWithData } from "../testing/dataHarness";
+import { stubResizeObserver } from "../testing/resizeObserver";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const DATASET = "22222222-2222-4222-8222-222222222222";
@@ -186,14 +187,7 @@ beforeEach(() => {
   sent = [];
   refuse = null;
   answer = () => result();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    },
-  );
+  stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
     const path = decodeURIComponent(url.pathname);
@@ -233,12 +227,17 @@ function release(tag: string): Json {
 }
 
 describe("saving a view", () => {
-  it("sends what is measured with the selected bar, says what is kept, and announces it", async () => {
+  it("says what is kept and any refusal in words, sends what is measured with the selected bar, and is withheld on the map", async () => {
     await openAnalytics();
     await press("analytics-bucket-1");
     await press("save-view");
     expect(screen.getByTestId("save-view-summary").textContent).toMatch(/Working copy.*Label counts.*only lane/);
     await userEvent.type(screen.getByTestId("save-view-name"), "lanes");
+    refuse = (method, path) => (method === "POST" && path.endsWith("/curation-views") ? { status: 409, body: { code: "CURATION_VIEW_NAME_TAKEN", message: `project ${PROJECT} already has one` } } : undefined);
+    await press("save-view-submit");
+    expect((await screen.findByTestId("save-view-error")).textContent).toBe("This project already has a saved view with that name — choose another.");
+    refuse = null;
+    sent = [];
     await press("save-view-submit");
     await waitFor(() => expect(screen.getByTestId("analytics-said").textContent).toContain("Saved lanes."));
     expect(posted("/curation-views")).toEqual([
@@ -252,6 +251,11 @@ describe("saving a view", () => {
         }),
       },
     ]);
+
+    await userEvent.click(screen.getByTestId("analytics-metric"));
+    await press("analytics-metric-embedding-map");
+    expect((await screen.findByTestId("save-view-withheld")).textContent).toMatch(/cannot be saved/);
+    expect(screen.getByTestId<HTMLButtonElement>("save-view").disabled).toBe(true);
   });
 
   it("saves everything counted only once the person agrees, when another bar shares the key", async () => {
@@ -266,24 +270,6 @@ describe("saving a view", () => {
     await press("save-view-submit");
     await waitFor(() => expect(posted("/curation-views")).toHaveLength(1));
     expect(posted("/curation-views")[0]).toMatchObject({ spec: { parameters: { bucket: null } } });
-  });
-
-  it("says a refusal in words and keeps the dialog", async () => {
-    refuse = (method, path) => (method === "POST" && path.endsWith("/curation-views") ? { status: 409, body: { code: "CURATION_VIEW_NAME_TAKEN", message: `project ${PROJECT} already has one` } } : undefined);
-    await openAnalytics();
-    await press("save-view");
-    await userEvent.type(screen.getByTestId("save-view-name"), "lanes");
-    await press("save-view-submit");
-    const error = await screen.findByTestId("save-view-error");
-    expect(error.textContent).toBe("This project already has a saved view with that name — choose another.");
-  });
-
-  it("withholds saving on the embedding map, with its reason", async () => {
-    await openAnalytics();
-    await userEvent.click(screen.getByTestId("analytics-metric"));
-    await press("analytics-metric-embedding-map");
-    expect((await screen.findByTestId("save-view-withheld")).textContent).toMatch(/cannot be saved/);
-    expect(screen.getByTestId<HTMLButtonElement>("save-view").disabled).toBe(true);
   });
 });
 
@@ -312,15 +298,18 @@ describe("the spec, both ways", () => {
     expect(savedBucket(selected("a", "x"), answered({ buckets: [bucket("a", "x"), bucket("a", "y")] }))).toEqual({ kind: "unclear", why: "shared" });
   });
 
-  it.each([
-    ["another kind", spec({ kind: "near_duplicates", parameters: {}, embedding_model: MODEL })],
-    ["two classes", spec({ filters: { classes: ["a", "b"], geometry_kinds: [], splits: [] } })],
-    ["other bins", spec({}, { bins: 5 })],
-    ["another mode", spec({}, { mode: "compute" })],
-    ["a model this measure does not read", spec({ embedding_model: MODEL })],
-    ["a later spec version", spec({ version: 2 })],
-  ])("refuses to open %s", (_what, given) => {
-    expect(restoredState("v", given as unknown as CurationSpec).blocked).toMatch(/\w/);
+  it("refuses to open what Analytics would answer differently", () => {
+    const refused: Record<string, Json> = {
+      "another kind": spec({ kind: "near_duplicates", parameters: {}, embedding_model: MODEL }),
+      "two classes": spec({ filters: { classes: ["a", "b"], geometry_kinds: [], splits: [] } }),
+      "other bins": spec({}, { bins: 5 }),
+      "another mode": spec({}, { mode: "compute" }),
+      "a model this measure does not read": spec({ embedding_model: MODEL }),
+      "a later spec version": spec({ version: 2 }),
+    };
+    for (const [what, given] of Object.entries(refused)) {
+      expect(restoredState("v", given as unknown as CurationSpec).blocked, what).toMatch(/\w/);
+    }
   });
 });
 
@@ -353,19 +342,17 @@ describe("opening a view", () => {
     expect(screen.getByTestId("gallery-title").textContent).toBe("Everything counted");
   });
 
-  it("reads further pages for the saved bar", async () => {
+  it("reads further pages for the saved bar, and says when no page holds it", async () => {
     answer = (body) => (body["cursor"] === null ? result({ next_cursor: "p2" }) : result({ buckets: [bucket("sign")] }));
-    views = [stored("signs", { spec: spec({}, { bucket: "sign" }) })];
+    views = [stored("signs", { spec: spec({}, { bucket: "sign" }) }), stored("cones", { spec: spec({}, { bucket: "cone" }) })];
     await openView("signs");
     await press("saved-view-open");
     await waitFor(() => expect(screen.getByTestId("gallery-title").textContent).toBe("sign"));
-  });
 
-  it("says the saved bar is gone and shows everything counted", async () => {
-    views = [stored("signs", { spec: spec({}, { bucket: "sign" }) })];
-    await openView("signs");
+    await press("saved-views-trigger");
+    await press("saved-view-cones");
     await press("saved-view-open");
-    await waitFor(() => expect(screen.getByTestId("analytics-said").textContent).toMatch(/sign, is not in this answer any more, so everything counted is shown/));
+    await waitFor(() => expect(screen.getByTestId("analytics-said").textContent).toMatch(/cone, is not in this answer any more, so everything counted is shown/));
     expect(screen.getByTestId("gallery-title").textContent).toBe("Everything counted");
   });
 
@@ -383,54 +370,56 @@ describe("opening a view", () => {
 });
 
 describe("a view's result", () => {
-  it("reads as not run yet until it is run, and computes nothing by being read", async () => {
-    views = [stored("lanes", { computed: false, number: 1 })];
+  it("computes nothing by being read, says a refused run in words, runs on request, and withholds Run once frozen", async () => {
+    views = [stored("lanes", { number: 1, computed: false })];
+    refuse = (_method, path) => (path.endsWith("/run") ? { status: 409, body: { code: "CURATION_VIEW_FROZEN", message: "revision 2 of 'lanes' is frozen" } } : undefined);
     await openView("lanes");
     expect(screen.getByTestId("saved-view-freshness").textContent).toContain("Not run yet");
     expect(screen.queryByTestId("saved-view-items")).toBeNull();
-    expect(posted("/run")).toHaveLength(0);
+    expect(posted("/run").length + posted("/freeze").length).toBe(0);
+    await press("saved-view-run");
+    expect((await screen.findByTestId("saved-view-compute-error")).textContent).toMatch(/^This view's result is frozen/);
+
+    refuse = null;
     await press("saved-view-run");
     await said(/^Ran lanes: 2 items, kept as revision 2\.$/);
     expect(await screen.findByTestId("saved-view-items")).toBeTruthy();
-  });
 
-  it.each([
-    ["stale", /Out of date/, /What it measured: changed since/],
-    ["missing", /Evidence missing/, /What it measured: cannot be read/],
-  ] as const)("says %s evidence by its parts and runs nothing", async (freshness, chip, part) => {
-    views = [stored("lanes", { freshness })];
-    await openView("lanes");
-    expect(screen.getByTestId("saved-view-freshness").textContent).toMatch(chip);
-    expect(screen.getByTestId("saved-view-evidence").textContent).toMatch(part);
-    expect(screen.getByTestId("saved-view-evidence").textContent).toMatch(/How it is computed: unchanged/);
-    expect(posted("/run").length + posted("/freeze").length).toBe(0);
-  });
-
-  it("withholds Run on a frozen result with its reason, and freezes it again", async () => {
-    views = [stored("lanes", { mode: "frozen" })];
-    await openView("lanes");
-    expect(screen.getByTestId<HTMLButtonElement>("saved-view-run").disabled).toBe(true);
-    expect(screen.getByTestId("saved-view-frozen").textContent).toMatch(/Freeze it again/);
-    expect(screen.getByTestId("saved-view-freeze").textContent).toBe("Freeze again");
     await press("saved-view-freeze");
     await said(/^Froze lanes: 2 items, kept as revision 3\.$/);
+    expect((await screen.findByTestId("saved-view-frozen")).textContent).toMatch(/Freeze it again/);
+    expect(screen.getByTestId<HTMLButtonElement>("saved-view-run").disabled).toBe(true);
+    expect(screen.getByTestId("saved-view-freeze").textContent).toBe("Freeze again");
+    await press("saved-view-freeze");
+    await said(/^Froze lanes: 2 items, kept as revision 4\.$/);
   });
 
-  it("says a refused run in words", async () => {
-    refuse = (_method, path) => (path.endsWith("/run") ? { status: 409, body: { code: "CURATION_VIEW_FROZEN", message: "revision 2 of 'lanes' is frozen" } } : undefined);
-    views = [stored("lanes")];
-    await openView("lanes");
-    await press("saved-view-run");
-    expect((await screen.findByTestId("saved-view-compute-error")).textContent).toMatch(/^This view's result is frozen/);
+  it("says stale and missing evidence by their parts and runs nothing", async () => {
+    views = [stored("moved", { freshness: "stale" }), stored("lost", { freshness: "missing" })];
+    await openView("moved");
+    expect(screen.getByTestId("saved-view-freshness").textContent).toMatch(/Out of date/);
+    expect(screen.getByTestId("saved-view-evidence").textContent).toMatch(/What it measured: changed since.*How it is computed: unchanged/);
+    await press("saved-views-back");
+    await press("saved-view-lost");
+    expect((await screen.findByTestId("saved-view-freshness")).textContent).toMatch(/Evidence missing/);
+    expect(screen.getByTestId("saved-view-evidence").textContent).toMatch(/What it measured: cannot be read/);
+    expect(posted("/run").length + posted("/freeze").length).toBe(0);
   });
 });
 
 describe("reviewing the items", () => {
-  it("marks an item on the revision shown, from the keyboard, and moves the focus on when it leaves the filter", async () => {
+  it("says a refused status beside its item, marks it on the revision shown from the keyboard, and moves the focus on when it leaves the filter", async () => {
     views = [stored("lanes")];
     await openView("lanes");
     await press("saved-view-filter-pending");
     const row = await screen.findByTestId(`saved-item-${CAR}/-`);
+    refuse = (_method, path) => (path.endsWith("/item-status") ? { status: 404, body: { code: "CURATION_ITEM_NOT_FOUND", message: "no item" } } : undefined);
+    await userEvent.click(within(row).getByTestId("item-status-skipped"));
+    expect((await within(row).findByTestId("item-status-error")).textContent).toBe("That item is no longer in this view.");
+    expect(within(row).getByTestId("item-status-pending").getAttribute("data-state")).toBe("on");
+
+    refuse = null;
+    sent = [];
     within(row).getByTestId("item-status-pending").focus();
     await userEvent.keyboard("{ArrowRight}{Enter}");
     await said(/^Marked frame 1 reviewed\.$/);
@@ -441,26 +430,7 @@ describe("reviewing the items", () => {
     expect(screen.getByTestId("saved-view-filter-reviewed").textContent).toBe("Reviewed 1");
   });
 
-  it("says a refused status beside its item", async () => {
-    refuse = (_method, path) => (path.endsWith("/item-status") ? { status: 404, body: { code: "CURATION_ITEM_NOT_FOUND", message: "no item" } } : undefined);
-    views = [stored("lanes")];
-    await openView("lanes");
-    const row = await screen.findByTestId(`saved-item-${CAR}/-`);
-    await userEvent.click(within(row).getByTestId("item-status-skipped"));
-    expect((await within(row).findByTestId("item-status-error")).textContent).toBe("That item is no longer in this view.");
-    expect(within(row).getByTestId("item-status-pending").getAttribute("data-state")).toBe("on");
-  });
-
-  it("pages through the items", async () => {
-    views = [stored("many", { items: Array.from({ length: 30 }, (_, at) => ({ ...item(CAR), key: `k${at}` })) })];
-    await openView("many");
-    expect(screen.queryByTestId("saved-item-k24")).toBeNull();
-    await press("saved-view-next");
-    expect(await screen.findByTestId("saved-item-k24")).toBeTruthy();
-    expect(screen.getByTestId<HTMLButtonElement>("saved-view-next").disabled).toBe(true);
-  });
-
-  it("leaves the focus where the person put it when a marked item is paged away", async () => {
+  it("pages through the items, leaving the focus where the person put it when a marked one is paged away", async () => {
     views = [stored("many", { items: Array.from({ length: 60 }, (_, at) => ({ ...item(CAR), key: `k${at}` })) })];
     await openView("many");
     await userEvent.click(within(await screen.findByTestId("saved-item-k0")).getByTestId("item-status-reviewed"));
@@ -468,6 +438,9 @@ describe("reviewing the items", () => {
     await press("saved-view-next");
     expect(await screen.findByTestId("saved-item-k24")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByTestId("saved-view-next"));
+    await press("saved-view-next");
+    expect(await screen.findByTestId("saved-item-k48")).toBeTruthy();
+    expect(screen.getByTestId<HTMLButtonElement>("saved-view-next").disabled).toBe(true);
   });
 });
 
