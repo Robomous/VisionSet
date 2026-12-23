@@ -297,8 +297,6 @@ def test_a_split_query_without_folds_is_unavailable_not_an_error(tmp_path: Path)
         AnalyticsMetric.COMPARISON,
         AnalyticsMetric.CLASS_CONFUSION,
         AnalyticsMetric.PRECISION_RECALL,
-        AnalyticsMetric.REVIEW_STATUS_BREAKDOWN,
-        AnalyticsMetric.REVIEWED_NEGATIVES,
     ],
 )
 def test_unserved_metrics_are_unavailable_with_a_reason(

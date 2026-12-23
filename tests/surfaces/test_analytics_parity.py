@@ -494,7 +494,7 @@ def test_the_cli_prints_every_denominator_the_edges_and_what_went_unmeasured(
     argv = ["analytics", "query", "-p", world_.PROJECT, "--metric"]
     shares = cli_run(world.root, *argv, "class_distribution")
     widths = cli_run(world.root, *argv, "image_dimensions", "--bins", "2")
-    reviewed = cli_run(world.root, *argv, "reviewed_negatives")
+    reviewed = cli_run(world.root, *argv, "reviewed_negatives", "--class", "sign")
 
     assert shares.exit_code == widths.exit_code == reviewed.exit_code == 0
     lines = shares.stdout.splitlines()
@@ -506,7 +506,7 @@ def test_the_cli_prints_every_denominator_the_edges_and_what_went_unmeasured(
         ["0", "[32.0,", "32.5)", "3", "3"],
         ["1", "[32.5,", "33.0]", "0", "0"],
     ]
-    assert "reason: review progress is per-job evidence" in reviewed.stdout
+    assert "note: a class or shape filter keeps only labelled assets" in reviewed.stdout
 
 
 REVIEW_QUERIES = [
@@ -517,6 +517,9 @@ REVIEW_QUERIES = [
     ("dataset", {"metric": "review_queue", "limit": 2}),
     ("release", {"metric": "confidence_distribution"}),
     ("release", {"metric": "review_queue"}),
+    ("dataset", {"metric": "review_status_breakdown"}),
+    ("dataset", {"metric": "reviewed_negatives"}),
+    ("release", {"metric": "reviewed_negatives"}),
     ("dataset", {"metric": "class_confusion"}),
 ]
 

@@ -1,4 +1,5 @@
-"""Review analytics (#1853): label verification, reported confidence and the review queue.
+"""Review analytics (#1853): label verification, reported confidence and the review queue,
+and the review state of assets (#1995).
 
 Every expectation below is counted by hand from `_reviewed_world`'s docstring, not from the
 code under test.
@@ -14,6 +15,7 @@ from uuid import UUID
 import pytest
 from tests.fixtures.store_reads import executed_statements
 from tests.kernel.test_analytics_service import _seeded
+from tests.kernel.test_annotation_conformance import ANNOTATED, Fixture, _valid
 
 from visionset.kernel import AnalyticsSelectionStale, AnalyticsTokenInvalid
 from visionset.kernel.domain import (
@@ -25,11 +27,13 @@ from visionset.kernel.domain import (
     Annotation,
     AssetProgress,
     BboxGeometry,
+    DatasetMember,
     PolygonGeometry,
+    QualityCode,
     decode_token,
     encode_token,
 )
-from visionset.kernel.services import AnalyticsService
+from visionset.kernel.services import AnalyticsService, QualityService
 
 DATASET = AnalyticsScopeKind.DATASET
 RELEASE = AnalyticsScopeKind.RELEASE
@@ -328,7 +332,12 @@ def test_over_a_release_only_reported_confidence_is_answered(tmp_path: Path) -> 
         frozen = world.query("confidence_distribution", RELEASE, scope_id=release.id, bins=4)
         refused = {
             metric: world.query(metric, RELEASE, scope_id=release.id)
-            for metric in ("label_verification", "review_queue")
+            for metric in (
+                "label_verification",
+                "review_queue",
+                "review_status_breakdown",
+                "reviewed_negatives",
+            )
         }
         world.assets(frozen.buckets[1].selection.token)
     writes = [
@@ -476,3 +485,135 @@ def test_a_label_queued_for_two_reasons_drills_and_pages_once_per_reason(tmp_pat
         ("unreviewed_model", 1.0),
     ]
     assert sum(1 for _, facet, _ in walked if facet == "duplicate") == 4
+
+
+class _Reviews:
+    """Six dataset members, one per way of being reviewed or not.
+
+    ``labeled`` carries a person's label. ``emptied`` and ``twice`` were settled with no label,
+    ``twice`` also sitting unannotated in a later correction job. ``skipped`` was skipped,
+    ``guessed`` carries only a model's label nobody reviewed, and ``untouched`` is in no job.
+    """
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.fixture = fixture = Fixture(tmp_path, images=6)
+        self.labeled, self.emptied, self.twice, self.skipped, self.guessed, self.untouched = (
+            fixture.assets
+        )
+        self.service = AnalyticsService(fixture.workspace)
+        fixture.batches.remove_assets(fixture.batch_id, [self.guessed, self.untouched])
+        job = fixture.working()
+        fixture.annotations.add(job.id, [_valid(self.labeled, "sign")])
+        fixture.jobs.mark(job.id, self.emptied, ANNOTATED)
+        fixture.jobs.mark(job.id, self.twice, ANNOTATED)
+        fixture.jobs.mark(job.id, self.skipped, AssetProgress.SKIPPED)
+        fixture.jobs.complete(job.id)
+        fixture.batches.complete(fixture.batch_id)
+        again = fixture.batches.create_correction(fixture.batch_id, "again", [self.twice])
+        assert fixture.working(again.id).progress[self.twice] is AssetProgress.UNANNOTATED
+        with fixture.workspace.unit_of_work() as uow:
+            uow.annotations.add(_model(self.guessed, "sign", 0.6))
+            for asset_id in fixture.assets:
+                uow.dataset_members.add(
+                    DatasetMember(dataset_id=fixture.dataset_id, asset_id=asset_id)
+                )
+
+    def query(self, metric: str, **knobs: Any) -> AnalyticsResult:
+        return self.service.query(
+            AnalyticsQuery.model_validate(
+                {
+                    "scope": {"kind": DATASET, "id": self.fixture.dataset_id},
+                    "metric": metric,
+                    **knobs,
+                }
+            )
+        )
+
+    def buckets(self, result: AnalyticsResult) -> list[tuple[str, set[UUID]]]:
+        found = []
+        for bucket in result.buckets:
+            page = self.service.resolve_selection(bucket.selection.token, limit=200)
+            assets = {ref.asset_id for ref in page.items}
+            assert bucket.value == bucket.assets == page.total == len(assets)
+            found.append((bucket.key, assets))
+        assert result.selection is not None
+        assert result.selection.assets == sum(len(assets) for _, assets in found)
+        return found
+
+
+def _denominators(result: AnalyticsResult) -> list[tuple[str, int]]:
+    every = result.denominators or (result.denominator,)
+    return [(one.name, one.value) for one in every if one is not None]
+
+
+def test_review_status_and_negatives_follow_the_quality_reports_rule(tmp_path: Path) -> None:
+    world = _Reviews(tmp_path)
+
+    status = world.query("review_status_breakdown")
+    negatives = world.query("reviewed_negatives")
+
+    assert world.buckets(status) == [
+        ("labeled", {world.labeled}),
+        ("reviewed_empty", {world.emptied, world.twice}),
+        ("unreviewed", {world.skipped, world.guessed, world.untouched}),
+    ]
+    assert _denominators(status) == [("assets", 6)]
+    assert world.buckets(negatives) == [
+        ("reviewed_empty", {world.emptied, world.twice}),
+        ("unreviewed_empty", {world.skipped, world.untouched}),
+    ]
+    assert _denominators(negatives) == [("assets without labels", 4), ("assets", 6)]
+    assert status.reason is None and negatives.reason is None
+
+    quality = QualityService(world.fixture.workspace)
+    missing = quality.assess_missing_annotations(world.fixture.dataset_id)
+    assert (
+        missing.labeled_assets,
+        missing.reviewed_empty_assets,
+        missing.unreviewed_assets,
+    ) == tuple(bucket.value for bucket in status.buckets)
+    report = quality.assess_dataset(world.fixture.dataset_id)
+    (unlabeled,) = [one for one in report.issues if one.code is QualityCode.UNLABELED_ASSET]
+    assert set(unlabeled.evidence) == {str(world.skipped), str(world.untouched)}
+
+
+def test_a_class_filter_keeps_labelled_assets_and_says_why_no_negative_is_left(
+    tmp_path: Path,
+) -> None:
+    world = _Reviews(tmp_path)
+    signs = {"classes": ["sign"]}
+
+    status = world.query("review_status_breakdown", filters=signs)
+    negatives = world.query("reviewed_negatives", filters=signs)
+
+    assert world.buckets(status) == [
+        ("labeled", {world.labeled}),
+        ("reviewed_empty", set()),
+        ("unreviewed", {world.guessed}),
+    ]
+    assert _denominators(status) == [("assets", 2)]
+    assert world.buckets(negatives) == [("reviewed_empty", set()), ("unreviewed_empty", set())]
+    assert _denominators(negatives) == [("assets without labels", 0), ("assets", 2)]
+    assert negatives.reason and "without labels" in negatives.reason
+
+
+def test_reviewing_an_unlabeled_asset_moves_the_revision_and_stales_its_token(
+    tmp_path: Path,
+) -> None:
+    world = _Reviews(tmp_path)
+    before = world.query("reviewed_negatives")
+    token = before.buckets[1].selection.token
+
+    fixture = world.fixture
+    late = fixture.batches.create(fixture.project.id, "late", [world.untouched])
+    job = fixture.working(late.id)
+    assert world.query("reviewed_negatives").scope.evidence_revision == (
+        before.scope.evidence_revision
+    )
+    fixture.jobs.mark(job.id, world.untouched, ANNOTATED)
+
+    after = world.query("reviewed_negatives")
+    assert after.scope.evidence_revision != before.scope.evidence_revision
+    assert [bucket.value for bucket in after.buckets] == [3, 1]
+    with pytest.raises(AnalyticsSelectionStale):
+        world.service.resolve_selection(token)
