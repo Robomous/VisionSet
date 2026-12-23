@@ -155,5 +155,7 @@ def test_a_run_stops_at_the_first_touched_or_foreign_frame() -> None:
 
 def test_mask_propagation_is_named_and_refused() -> None:
     require_supported_mode(TrackingMode.DETECTION_ASSOCIATION)
-    with pytest.raises(TrackingModeUnsupported):
+    with pytest.raises(TrackingModeUnsupported) as refused:
         require_supported_mode(TrackingMode.MASK_PROPAGATION)
+    assert "keyframe propagation (sequence proposals)" in str(refused.value)
+    assert "detection_association" in str(refused.value)

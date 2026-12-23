@@ -312,8 +312,9 @@ Outside the mandatory scope of 0.1.0 and 0.2.0, as set by epic #1310 and carried
 - advanced 3D segmentation
 
 These are not approved future work: no maintainer has scheduled them. [Limitations](limitations.md)
-names five of them as possible future work; new foundation models are out of the mandatory scope
-and are not named there.
+names four of them as possible future work. New foundation models are out of the mandatory scope
+and are not named there, and dataset embeddings have shipped since
+([support tiers](surfaces.md#support-tiers)).
 
 ## Maintainer decisions
 

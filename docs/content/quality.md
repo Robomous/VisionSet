@@ -255,8 +255,8 @@ was produced.
   one; anything else is refused with `ASSET_NOT_IN_DATASET` (404 over REST). Each model is weighed
   on its own.
 - **The reviewed labels themselves**, for duplicates. This needs no predictions.
-- **Embeddings are not available.** Finding a label whose crop looks unlike the rest of its class
-  needs image embeddings. VisionSet stores them (#1769) but no finding reads them yet (#1723), so none
+- **Embeddings are not used.** Finding a label whose crop looks unlike the rest of its class
+  needs image embeddings. VisionSet stores them (#1769) but no finding reads them yet, so none
   is embedding-based and none stands in for one.
 
 **What is reviewed.** Every label on a trunk member, except one whose job holds its asset at
@@ -1878,8 +1878,8 @@ re-meaning a field, a score or a status does.
 
 - **REST is not offered.** The published OpenAPI document is near its size ceiling, and a route
   would grow it for a report whose only consumer so far is a person at a terminal or an agent; raising
-  the ceiling is a separate decision. The browser has no scatter view yet either. See
-  [surfaces](surfaces.md#intended-limits).
+  the ceiling is a separate decision. The browser has no scatter view yet either. Both are tracked in
+  [#1994](https://github.com/Robomous/VisionSet/issues/1994).
 - **PCA is linear.** It shows the directions of greatest variance; clusters that differ along
   other directions overlap, and on real embeddings the two components often carry a small share of
   the variance (see `explained_variance_ratio`). No nonlinear method is shipped; see above.
