@@ -583,6 +583,28 @@ the selection it was opened for. Afterwards it lists what was created and left o
 each batch. The action is disabled, with its reason, while an answer is being measured, when the
 answer has no selection, and on the embedding map, whose report has no selection token.
 
+### Comparing in the browser
+
+*Compare*, in the view's band, asks [`POST /analytics/compare`](#comparing-two-sides) in place of the
+open version's own query (`ComparePane.tsx`). With a bar selected it compares that bar's assets with
+the whole version they are in; otherwise it compares the open version with the release before it, or
+with any other version when there is none. With neither, the tool says so and does nothing.
+
+- **Sides.** *Baseline* and *Proposed* each choose the working copy, a release, or a bar kept from the
+  open version; the same side cannot be chosen twice. A bar is kept by comparing it, so two bars
+  compare once each has been. Opening another version ends the comparison and drops the kept bars.
+  The measure, its grouping and the filters apply to both sides.
+- **The answer.** Each side's status, coverage, denominators and algorithm stand side by side, then the
+  assets on both sides or on one, then a table with a row per delta. The view computes none of it. A
+  value a side does not have, and a change the server withheld, are a dash and never a zero.
+- **Sides that do not compare.** The view says that no change is given and lists every incompatibility
+  with both sides' values; a `field` it has no words for is spelled out. The values are still shown.
+- **Behind a value.** A value or an overlap count selects its token's assets in the gallery. While
+  comparing, nothing can be removed from the dataset, sent to correction or saved as a view, and the
+  embedding map is not offered.
+- **A selection the dataset moved past.** The kept bar's token is stale for good, so the view offers to
+  choose another side or to drop the kept bars and compare whole versions.
+
 ### The embedding map
 
 *Embedding map* in the *Measure* list is a view, not a metric: no analytics query is asked for while
