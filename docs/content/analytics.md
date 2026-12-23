@@ -127,6 +127,8 @@ three frames is three objects on three assets.
 | `label_verification` | `class`, `provenance` | Labels, with `facet` `verified` or `unreviewed` | Assets carrying them | Labels | Assets |
 | `confidence_distribution` | none | Model labels whose reported confidence is in the bin | Assets carrying them | Scored model labels | Model labels |
 | `review_queue` | none | The entry's score | The label's asset | Queued labels | Assets |
+| `review_status_breakdown` | none | Assets in the review state | The same assets | Assets | Assets |
+| `reviewed_negatives` | none | Assets without labels, reviewed or not | The same assets | Assets without labels, then assets | Assets |
 
 `class_counts` agrees with `GET /datasets/{dataset_id}/stats` over a dataset.
 
@@ -151,7 +153,7 @@ class or geometry filter, only assets carrying a matching annotation are binned.
 
 `object_count_histogram` keys are annotation counts in numeric order. `0` means no stored
 annotation matching the filters. It is not a reviewed-negative claim: whether anyone reviewed
-an asset and found nothing is job evidence, which a trunk or release does not keep.
+an asset and found nothing is what `reviewed_negatives` answers, over a dataset only.
 
 `spatial_distribution` places each annotation's centre, the middle of its axis-aligned extent,
 divided by the asset's width and height, on an n by n grid. Cell `i` spans `[i / n, (i + 1) / n)`
@@ -164,8 +166,18 @@ box. These are never placed, and land in `coverage.missing` with a `reason` nami
 on an asset with no recorded size; an empty mask or a skeleton with no labelled vertex; a mask
 whose size is not the asset's; and a centre outside the image.
 
-`review_status_breakdown` and `reviewed_negatives` are catalogued and always `unavailable`: review
-progress is per-job evidence that neither a dataset's trunk nor a release records.
+`review_status_breakdown` lists `labeled`, `reviewed_empty` and `unreviewed` in that order, empty
+buckets included, over the [review state of each asset](#verified-and-unreviewed-labels). The
+denominator is the assets the filters keep. A class or geometry filter keeps the assets carrying
+a matching label; each asset's state is still judged from all its labels.
+
+`reviewed_negatives` looks only at assets with no stored label and lists `reviewed_empty` and
+`unreviewed_empty`, empty buckets included. Its denominators are `assets without labels`, then
+`assets`, every asset the filters keep. An asset holding only unreviewed model labels has labels,
+so it is in neither bucket. A class or geometry filter keeps only labelled assets, so both buckets
+are 0 and `reason` says why: it is not a claim that there are no negatives.
+
+Both answer `unavailable` over a release, which does not record who judged its assets.
 
 `quality_issue_counts` (grouped by `issue`) counts the [image signals](quality.md#image-signals) per
 code over the scope's images, and adds a `DUPLICATE_CONTENT` bucket whose value is the number of
@@ -320,8 +332,9 @@ A bin's selection token also carries a digest of every image measured and its va
 or now measures differently, since the query makes the token `ANALYTICS_SELECTION_STALE` rather
 than resolving to other assets; query again.
 
-`label_verification` and `review_queue` answer `unavailable` over a release. The review metrics
-below read stored labels only: they take no predictions and never run a model.
+`label_verification`, `review_queue`, `review_status_breakdown` and `reviewed_negatives` answer
+`unavailable` over a release. The review metrics below read stored labels and job progress only:
+they take no predictions and never run a model.
 
 Every other catalogued metric not listed above answers `unavailable` in this build.
 
@@ -331,6 +344,15 @@ A label is **verified** when a person judged it: its job holds its asset at a ju
 or it has no job and is not a model's (a person's or an import's label). Every other label is
 **unreviewed**. This is the rule the suspect-annotation report uses. Model labels in a
 pre-labeled, unannotated or skipped asset stay unreviewed until someone reviews them.
+
+An asset has one review state, the rule of the
+[missing-annotation report](quality.md#missing-annotations):
+
+- `labeled`: at least one of its labels is verified;
+- `reviewed_empty`: it has no label, and a job settled it as `annotated` or `accepted`. When an
+  asset sits in several jobs, any one of them settling it is enough; a skipped asset is not
+  settled;
+- `unreviewed`: neither, including an asset whose only labels are unreviewed.
 
 `label_verification` puts each class (or each provenance: `human`, `model`, `import`) in two
 buckets, with `facet` `verified` or `unreviewed`. A bucket's `value` counts labels (objects)
@@ -470,13 +492,14 @@ frame occurrences, so it moves whenever the trunk does, or a clip or scan sequen
 shows a member. A query that compared stored vectors appends `+` and a digest
 of which vectors were current, so storing or replacing one moves the revision even of a release;
 a query that read no vector keeps the plain revision.
-It covers each label's provenance, its confidence and whether a person judged it, so a
-confidence edit or a withdrawn review moves it too. Since this release it covers them for every
+It covers each label's provenance, its confidence and whether a person judged it, and each
+asset's review state, so a confidence edit, a withdrawn review or an unlabeled asset marked
+reviewed moves it too. Since this release it covers them for every
 metric, so a dataset token or cursor minted by an earlier release is refused as stale: query again.
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
 grouping, the bucket, the filters and, for `class_distribution`, `split_breakdown`,
-`image_dimensions`, `object_count_histogram`, `spatial_distribution`, the three review
+`image_dimensions`, `object_count_histogram`, `spatial_distribution`, the five review
 metrics and the two score distributions, the bins, plus a digest
 of the thresholds, parameters and algorithm version for `quality_issue_counts` and the score
 distributions, and for a query that compared

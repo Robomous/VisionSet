@@ -104,7 +104,7 @@ When a revision is computed it records what it was computed from:
 
 | Component | Recorded value |
 | --- | --- |
-| `scope` | The scope's evidence revision: a digest of a dataset's members, their labels and frame occurrences, or a release's id. A release whose members have frame occurrences adds a digest of them, so a later clip that shows a member makes it `stale` |
+| `scope` | The scope's evidence revision: a digest of a dataset's members, their labels, review states and frame occurrences, or a release's id. A release whose members have frame occurrences adds a digest of them, so a later clip that shows a member makes it `stale` |
 | `algorithm` | A digest of the algorithm and its version, and for a review queue the queue's thresholds. A result that compared vectors, other than a subset preview, stored before unanswered comparisons were refused reads `stale` here: run it again |
 | `vectors` | For a kind that reads vectors, the identity of the current stored vectors of the scope |
 
