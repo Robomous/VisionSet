@@ -75,6 +75,28 @@ function forWall(event: KeyboardEvent): boolean {
   return target === document.body || target.closest('[data-testid="trunk-grid"],[data-testid="image-detail"]') !== null;
 }
 
+interface WallPage {
+  readonly items: readonly DatasetAsset[];
+  readonly total: number;
+  /** How many of a release's assets have left the dataset since. */
+  readonly gone: number;
+  readonly pending: boolean;
+}
+
+/** One page of a version's images. While it loads, the last page still says the total, so the paging stays; its images are not this page's. */
+function useWallPage(datasetId: string | undefined, version: DatasetVersion, offset: number): WallPage {
+  const release = version.release;
+  const page = useDatasetAssets(datasetId, offset, release?.id);
+  const pending = page.isPending || page.isPlaceholderData;
+  const total = page.data?.total ?? 0;
+  return {
+    items: pending ? [] : (page.data?.items ?? []),
+    total,
+    gone: release !== null && page.data !== undefined ? release.asset_count - total : 0,
+    pending,
+  };
+}
+
 export interface VersionViewProps {
   readonly projectId: string;
   readonly datasetId: string | undefined;
@@ -94,12 +116,7 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   const heading = useRef<HTMLHeadingElement>(null);
   const remover = useRef<HTMLElement | null>(null);
   const release = version.release;
-  const page = useDatasetAssets(datasetId, offset, release?.id);
-  // While a page loads, the last one still says the total, so the paging stays; its images are not this page's.
-  const pending = page.isPending || page.isPlaceholderData;
-  const items = pending ? [] : (page.data?.items ?? []);
-  const total = page.data?.total ?? 0;
-  const gone = release !== null && page.data !== undefined ? release.asset_count - total : 0;
+  const { items, total, gone, pending } = useWallPage(datasetId, version, offset);
   const asset = selected === null ? undefined : items[selected];
 
   /** Selects the image at `at` among all of the version's, turning the page when it lies on another. */
