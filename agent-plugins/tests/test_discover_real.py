@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _support
 from discover import OVERRIDE_ENV, Host, ProbeResult, Tier, discover, load_bundle, run_bounded
@@ -248,6 +249,29 @@ class RunBoundedTest(unittest.TestCase):
         _, stderr = runner.communicate(timeout=10)
         self.assertIn(b"KeyboardInterrupt", stderr)
         self.assertTrue(gone(child))
+
+    def test_an_interrupt_while_the_child_is_starting_kills_it(self) -> None:
+        real_popen = subprocess.Popen
+        children: list[subprocess.Popen[bytes]] = []
+
+        def popen(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+            child = real_popen(*args, **kwargs)  # type: ignore[call-overload]
+            children.append(child)
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(0.2)
+            return child  # type: ignore[no-any-return]
+
+        try:
+            with (
+                mock.patch.object(subprocess, "Popen", popen),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                run_bounded(["/bin/sleep", "30"], "/", {}, 60, 1024)
+            self.assertEqual([child.poll() for child in children], [-signal.SIGKILL])
+        finally:
+            for child in children:
+                child.kill()
+                child.wait()
 
     def test_output_beyond_the_cap_kills_the_process(self) -> None:
         start = time.monotonic()
