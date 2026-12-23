@@ -57,6 +57,8 @@ import {
   sideSelection,
   type CompareRow,
 } from "./compareWords";
+import { FOCUS_OUTLINE, PAST_THE_RING } from "./focusOutline";
+import { LeavingButton, metricTrigger } from "./LeavingButton";
 import { ScoreAbout } from "./ScoreAbout";
 import type { ComparisonRead } from "./useComparison";
 
@@ -275,9 +277,9 @@ function SidesSummary({ data, onRetry }: { readonly data: AnalyticsComparison; r
         </TableBody>
       </Table>
       {ROLES.some((role) => data[role].status === "stale") && (
-        <Button variant="outline" size="sm" onClick={onRetry} data-testid="compare-measure-again">
+        <LeavingButton variant="outline" size="sm" fallback={metricTrigger} onClick={onRetry} data-testid="compare-measure-again">
           Measure again
-        </Button>
+        </LeavingButton>
       )}
     </div>
   );
@@ -292,7 +294,7 @@ function Overlap({ data, busy, ...pick }: Omit<PaneProps, "versions"> & { readon
           <li key={part}>
             <SelectionButton {...pick} busy={busy} selection={overlapSelection(data, part)} name={`${OVERLAP_LABELS[part]}: ${assetsText(data.overlap[part].assets)}`} testId={`compare-overlap-${part}`} className="flex-col items-start ring-1 ring-border">
               <span className="font-medium tabular-nums">{formatCount(data.overlap[part].assets)}</span>
-              <span className="text-xs text-muted-foreground">{OVERLAP_LABELS[part]}</span>
+              <span className="text-xs text-muted-foreground group-aria-pressed/pick:text-foreground">{OVERLAP_LABELS[part]}</span>
             </SelectionButton>
           </li>
         ))}
@@ -390,9 +392,9 @@ function Nothing({ data, state, dispatch }: Omit<PaneProps, "versions"> & { read
       {...(filtered
         ? {
             action: (
-              <Button variant="outline" size="sm" onClick={() => dispatch({ type: "clearFilters" })} data-testid="compare-empty-clear">
+              <LeavingButton variant="outline" size="sm" fallback={metricTrigger} onClick={() => dispatch({ type: "clearFilters" })} data-testid="compare-empty-clear">
                 Clear filters
-              </Button>
+              </LeavingButton>
             ),
           }
         : {})}
@@ -447,9 +449,10 @@ function SelectionButton({
         dispatch({ type: "bucket", bucket: null });
       }}
       className={cn(
-        "flex w-full cursor-pointer gap-0.5 rounded-md px-2 py-1 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default",
+        "group/pick flex w-full cursor-pointer gap-0.5 rounded-md px-2 py-1 text-left text-sm hover:bg-muted/50 disabled:cursor-default",
+        FOCUS_OUTLINE,
         className,
-        selected && "bg-muted ring-2 ring-foreground",
+        selected && ["bg-muted ring-2 ring-foreground", PAST_THE_RING],
       )}
     >
       {children}

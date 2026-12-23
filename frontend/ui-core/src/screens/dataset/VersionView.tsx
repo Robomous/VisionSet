@@ -48,6 +48,7 @@ import { formatCount } from "../../lib/format";
 import { AssetThumbnail } from "../AssetThumbnail";
 import { trunkAssetLabel } from "../datasetAsset";
 import { TRUNK_PAGE_SIZE, useDatasetAssets, type DatasetAsset } from "../queries";
+import { FOCUS_OUTLINE } from "./analytics/focusOutline";
 import { RemoveAssetDialog } from "./dialogs";
 import { MemberDetail } from "./Member";
 import { publishedOn, type DatasetVersion } from "./versions";
@@ -88,6 +89,8 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   const [focus, setFocus] = useState(false);
   const [removing, setRemoving] = useState<DatasetAsset | null>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const remover = useRef<HTMLElement | null>(null);
   const release = version.release;
   const page = useDatasetAssets(datasetId, offset, release?.id);
   const items = page.data?.items ?? [];
@@ -143,7 +146,7 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   return (
     <>
       <section className={cn("flex min-w-0 flex-1 flex-col", focus && "hidden")} aria-label={version.title} data-testid="trunk-assets">
-        <WallHead version={version} gone={gone} total={total} offset={offset} onTurn={turn} switcher={switcher} />
+        <WallHead heading={heading} version={version} gone={gone} total={total} offset={offset} onTurn={turn} switcher={switcher} />
         <div className="vs-scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
           <WallGrid
             projectId={projectId}
@@ -184,7 +187,15 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
             onPick={pick}
             onToggle={() => setFocus((on) => !on)}
             onClose={() => setSelected(null)}
-            onRemove={release === null ? () => setRemoving(asset) : null}
+            onRemove={
+              release === null
+                ? () => {
+                    const pressed = document.activeElement;
+                    remover.current = pressed instanceof HTMLElement && pressed !== document.body ? pressed : null;
+                    setRemoving(asset);
+                  }
+                : null
+            }
           />
         )}
       </DetailPane>
@@ -193,8 +204,11 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
         <RemoveAssetDialog
           datasetId={datasetId}
           asset={removing}
+          returnFocus={() => (remover.current?.isConnected === true ? remover.current : heading.current)}
           onClose={() => setRemoving(null)}
           onRemoved={() => {
+            // Its pane is leaving, and stays in the page while it does.
+            remover.current = null;
             // The selection held an index into a page that no longer has this
             // member, and that index now names the next one over — closing is
             // the honest answer rather than silently showing a neighbour.
@@ -210,12 +224,14 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   );
 }
 
-function WallHead({ version, gone, total, offset, onTurn, switcher }: { readonly version: DatasetVersion; readonly gone: number; readonly total: number; readonly offset: number; readonly onTurn: (offset: number) => void; readonly switcher: ReactNode }): JSX.Element {
+function WallHead({ heading, version, gone, total, offset, onTurn, switcher }: { readonly heading: RefObject<HTMLHeadingElement | null>; readonly version: DatasetVersion; readonly gone: number; readonly total: number; readonly offset: number; readonly onTurn: (offset: number) => void; readonly switcher: ReactNode }): JSX.Element {
   return (
     // The app's band over a panel: the icon, the title, its count, and what it is, quieter.
     <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
       <ImageIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-      <h2 className="shrink-0 text-sm font-semibold tracking-tight whitespace-nowrap">{version.title}</h2>
+      <h2 ref={heading} tabIndex={-1} className={cn("shrink-0 rounded-sm text-sm font-semibold tracking-tight whitespace-nowrap", FOCUS_OUTLINE)} data-testid="wall-title">
+        {version.title}
+      </h2>
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="wall-count">
         {formatCount(total)}
       </span>

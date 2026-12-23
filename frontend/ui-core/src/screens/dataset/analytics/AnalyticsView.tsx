@@ -79,7 +79,9 @@ import { awaitsWholeGrid, chartNoun, spatialGridOf, type ChartNoun } from "./spa
 import { drawingOf } from "./mapPoints";
 import { EmbeddingMap, MapKindControl } from "./EmbeddingMap";
 import { MAP_LABEL, mapSelectionWords } from "./mapWords";
+import { FOCUS_OUTLINE } from "./focusOutline";
 import { Gallery, type GalleryHost } from "./Gallery";
+import { LeavingButton, metricTrigger } from "./LeavingButton";
 import { MapGallery } from "./MapGallery";
 import { SavedViewTools } from "./SavedViewTools";
 import { openedWords } from "./savedViewWords";
@@ -325,6 +327,7 @@ function FilterBar({
   readonly opened: string | null;
   readonly filterNames: readonly FilterDimension[];
 }): JSX.Element {
+  const status = useRef<HTMLParagraphElement>(null);
   const said = pressed ?? opened;
   const applied = filterNames.filter((one) => one.value !== null);
   const selected = state.bucket !== null || (state.map !== null && state.map.points.length > 0);
@@ -339,15 +342,22 @@ function FilterBar({
               <li key={one.key} className="inline-flex h-6 items-center gap-1 rounded-md bg-background pr-0.5 pl-2 text-xs shadow-xs ring-1 ring-foreground/10" data-testid={`analytics-chip-${one.key}`}>
                 <span className="text-muted-foreground">{one.label}</span>
                 <span className="font-medium">{choice?.label ?? one.value}</span>
-                <Button variant="ghost" size="icon-sm" className="size-5" aria-label={`Remove the ${one.label.toLowerCase()} filter`} onClick={() => one.onChange(null)}>
+                <LeavingButton
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-5"
+                  aria-label={`Remove the ${one.label.toLowerCase()} filter`}
+                  fallback={(leaving) => neighbouringChip(leaving) ?? status.current}
+                  onClick={() => one.onChange(null)}
+                >
                   <X aria-hidden="true" className="size-3" />
-                </Button>
+                </LeavingButton>
               </li>
             );
           })}
         </ul>
       )}
-      <p role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums" data-testid="analytics-selection-status">
+      <p ref={status} tabIndex={-1} role="status" aria-live="polite" className={cn("min-w-0 flex-1 truncate rounded-sm text-xs text-muted-foreground tabular-nums", FOCUS_OUTLINE)} data-testid="analytics-selection-status">
         {words}
         {said !== null && (
           <span className="text-foreground" data-testid="analytics-said">
@@ -357,22 +367,37 @@ function FilterBar({
         )}
       </p>
       {selected && (
-        <Button
+        <LeavingButton
           variant="ghost"
           size="sm"
           data-testid="analytics-clear-selection"
+          fallback={() => status.current}
           onClick={() => dispatch(state.map === null ? { type: "bucket", bucket: null } : { type: "points", points: [] })}
         >
           <X data-icon="inline-start" aria-hidden="true" className="size-3.5" />
           Clear selection
-        </Button>
+        </LeavingButton>
       )}
-      <Button variant="ghost" size="sm" data-testid="analytics-reset" disabled={!anything} onClick={() => dispatch({ type: "reset" })}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="aria-disabled:opacity-50"
+        data-testid="analytics-reset"
+        aria-disabled={!anything || undefined}
+        onClick={() => {
+          if (anything) dispatch({ type: "reset" });
+        }}
+      >
         <RotateCcw data-icon="inline-start" aria-hidden="true" className="size-3.5" />
         Reset
       </Button>
     </div>
   );
+}
+
+function neighbouringChip(leaving: HTMLElement): HTMLElement | null {
+  const chip = leaving.closest("li");
+  return (chip?.nextElementSibling ?? chip?.previousElementSibling)?.querySelector("button") ?? null;
 }
 
 function selectionWords(state: AnalyticsViewState, result: AnalyticsResult | undefined, found: PickedBuckets): string {
@@ -535,9 +560,9 @@ function StaleAnswer({ result, onRetry }: { readonly result: AnalyticsResult; re
       <p className="text-pretty">
         This answer is out of date{result.reason === null ? "." : `: ${reasonProse(result.reason)}`}
       </p>
-      <Button variant="outline" size="sm" onClick={onRetry} data-testid="analytics-measure-again">
+      <LeavingButton variant="outline" size="sm" fallback={metricTrigger} onClick={onRetry} data-testid="analytics-measure-again">
         Measure again
-      </Button>
+      </LeavingButton>
     </div>
   );
 }
@@ -582,9 +607,9 @@ function CountedAnswer({
       {...(filtered
         ? {
             action: (
-              <Button variant="outline" size="sm" onClick={() => dispatch({ type: "clearFilters" })} data-testid="analytics-empty-clear">
+              <LeavingButton variant="outline" size="sm" fallback={metricTrigger} onClick={() => dispatch({ type: "clearFilters" })} data-testid="analytics-empty-clear">
                 Clear filters
-              </Button>
+              </LeavingButton>
             ),
           }
         : {})}
@@ -653,7 +678,8 @@ function BucketChart({ result, state, dispatch, holding }: BucketChartProps): JS
               onClick={() => listbox.press(index)}
               onKeyDown={(event) => listbox.onKey(event, index)}
               className={cn(
-                "group/bar grid cursor-pointer grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50",
+                "group/bar grid cursor-pointer grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50",
+                FOCUS_OUTLINE,
                 selected && "bg-muted",
               )}
             >
@@ -668,9 +694,9 @@ function BucketChart({ result, state, dispatch, holding }: BucketChartProps): JS
                 </span>
               </span>
               <span aria-hidden="true" className="h-2 overflow-hidden rounded-[2px] bg-foreground/10">
-                <span className={cn("block h-full rounded-[2px]", selected ? "bg-primary" : holds ? "bg-foreground/70" : "bg-muted-foreground/70")} style={{ width: `${share}%` }} />
+                <span className={cn("block h-full rounded-[2px]", selected ? "bg-primary" : holds ? "bg-foreground/70" : "bg-muted-foreground")} style={{ width: `${share}%` }} />
               </span>
-              <span className="w-24 text-right text-xs text-muted-foreground tabular-nums">
+              <span className={cn("w-24 text-right text-xs tabular-nums", selected ? "text-foreground" : "text-muted-foreground")}>
                 <span className="font-medium text-foreground">{valueText(bucket.value)}</span> · {formatCount(bucket.assets)}
               </span>
             </li>

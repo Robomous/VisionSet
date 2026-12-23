@@ -1,6 +1,6 @@
 /** The gallery of the embedding map: the assets behind the points, named by the report itself. */
 
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { EmptyState } from "../../../patterns/AsyncStates";
 import type { EmbeddingProjection } from "../../analyticsQueries";
@@ -15,11 +15,12 @@ export function MapGallery({ report, map, ...host }: Omit<GalleryHost, "onOpenBa
   const [paging, setPaging] = useState({ shown, offset: 0 });
   const offset = paging.shown === shown ? paging.offset : 0;
   const items = report === undefined ? [] : occurrencesOf(report.points, map.points);
+  const heading = useRef<HTMLHeadingElement>(null);
   const title = mapTitle(map);
   // The report mints no selection token, which is what a correction is made from.
   const action = <CorrectSelectionButton withheld="A map selection cannot be sent to correction." />;
   return (
-    <GalleryFrame {...host} title={title} action={action} count={items.length === 0 ? null : galleryNoun(map.kind, items.length)} total={items.length} offset={offset} onPage={(next) => setPaging({ shown, offset: next })}>
+    <GalleryFrame {...host} heading={heading} title={title} action={action} count={items.length === 0 ? null : galleryNoun(map.kind, items.length)} total={items.length} offset={offset} onPage={(next) => setPaging({ shown, offset: next })}>
       {items.length === 0 ? (
         <EmptyState size="inline" art="dataset" data-testid="gallery-none" title="Nothing to show yet." description="Once a map is drawn, the assets on it appear here." />
       ) : (

@@ -16,6 +16,7 @@ import { formatCount } from "../../../lib/format";
 import type { AnalyticsBucket, AnalyticsResult } from "../../analyticsQueries";
 import { bucketId, bucketLabel, splitWord, valueText } from "./analyticsWords";
 import { selectionOf, type BucketChartProps } from "./bucketListbox";
+import { FOCUS_OUTLINE, PAST_THE_RING } from "./focusOutline";
 import { cellKey, type Kind, type PairMatrix } from "./pairMatrix";
 
 const KIND_WORDS: Readonly<Record<Kind, { readonly caption: string; readonly unit: string }>> = {
@@ -110,15 +111,16 @@ function PairCell({
         }
       }}
       className={cn(
-        "flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left outline-none ring-1 ring-border hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50",
-        selected && "bg-muted ring-2 ring-foreground",
+        "flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left ring-1 ring-border hover:bg-muted/50",
+        FOCUS_OUTLINE,
+        selected && ["bg-muted ring-2 ring-foreground", PAST_THE_RING],
       )}
     >
       <span className="flex items-center gap-1 font-medium tabular-nums">
         {holds && <CircleDot aria-hidden="true" className="size-3 text-foreground" strokeWidth={2} />}
         {valueText(bucket.value)}
       </span>
-      <span className="text-xs text-muted-foreground tabular-nums">{assets}</span>
+      <span className={cn("text-xs tabular-nums", selected ? "text-foreground" : "text-muted-foreground")}>{assets}</span>
     </button>
   );
 }

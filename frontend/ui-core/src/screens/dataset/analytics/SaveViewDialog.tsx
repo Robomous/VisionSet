@@ -4,6 +4,7 @@ import { useState, type FormEvent, type JSX } from "react";
 
 import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label } from "@robomous/ui-core";
 
+import { asApiError } from "../../../data/errors";
 import { refusalProse } from "../../../data/refusals";
 import { focusQuietly } from "../../../patterns/iconFocus";
 import type { AnalyticsResult, AnalyticsScope } from "../../analyticsQueries";
@@ -31,6 +32,8 @@ const WHY = {
   shared: "Another bar in this answer has the same key, and a saved view keeps only the key.",
   partial: "Not every bar of this answer has been read, so another one may have the same key, and a saved view keeps only the key.",
 } as const;
+
+const NAME_REFUSED: readonly string[] = ["CURATION_VIEW_NAME_TAKEN", "INVALID_NAME"];
 
 export function SaveViewDialog({ projectId, scope, title, state, result, returnFocus, onClose, onSaved }: SaveViewDialogProps): JSX.Element {
   const create = useCreateCurationView(projectId);
@@ -99,10 +102,20 @@ export function SaveViewDialog({ projectId, scope, title, state, result, returnF
           )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="save-view-name">Name</Label>
-            <Input id="save-view-name" data-testid="save-view-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="small-signs" autoComplete="off" autoFocus />
-            <FieldDescription>Lowercase letters, digits, dots, hyphens and underscores. Unique in this project.</FieldDescription>
+            <Input
+              id="save-view-name"
+              data-testid="save-view-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="small-signs"
+              autoComplete="off"
+              autoFocus
+              aria-describedby={create.isError ? "save-view-rules save-view-error" : "save-view-rules"}
+              aria-invalid={(create.isError && NAME_REFUSED.includes(asApiError(create.error).code)) || undefined}
+            />
+            <FieldDescription id="save-view-rules">Lowercase letters, digits, dots, hyphens and underscores. Unique in this project.</FieldDescription>
           </div>
-          {create.isError && <FieldError data-testid="save-view-error">{reasonProse(refusalProse(create.error))}</FieldError>}
+          {create.isError && <FieldError id="save-view-error" data-testid="save-view-error">{reasonProse(refusalProse(create.error))}</FieldError>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel

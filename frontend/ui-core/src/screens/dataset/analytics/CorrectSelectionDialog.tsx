@@ -16,6 +16,7 @@ import { useCorrectionPlan, useCreateSelectionCorrections, type CorrectionLeftOu
 import { SETTLE_MS, useSettled } from "../recipe/assessment";
 import { reasonProse } from "./analyticsWords";
 import { assetsWords, createdWords, leftOutWords, planWords, suggestedName } from "./correctionWords";
+import { FOCUS_OUTLINE } from "./focusOutline";
 import { useOnePress } from "./useOnePress";
 
 export interface CorrectedSelection {
@@ -208,7 +209,8 @@ function CorrectionRows({
       tabIndex={0}
       data-testid="correct-selection-batches"
       className={cn(
-        "flex max-h-[min(18rem,40dvh)] flex-col gap-3 overflow-y-auto rounded-md border border-border/70 p-3 text-sm outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none",
+        "flex max-h-[min(18rem,40dvh)] flex-col gap-3 overflow-y-auto rounded-md border border-border/70 p-3 text-sm transition-opacity motion-reduce:transition-none",
+        FOCUS_OUTLINE,
         outdated && "opacity-60",
       )}
     >

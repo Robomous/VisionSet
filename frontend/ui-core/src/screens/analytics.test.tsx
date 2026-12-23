@@ -433,7 +433,7 @@ describe("linked selection", () => {
     renderWithData(<DatasetScreen projectId={PROJECT} />);
     await openAnalytics();
     await screen.findByTestId("analytics-chart");
-    expect((screen.getByTestId("analytics-reset") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("analytics-reset").getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(screen.getByTestId("analytics-bucket-0"));
     await userEvent.click(screen.getByTestId("analytics-clear-selection"));
     expect(screen.getByTestId("analytics-bucket-0").getAttribute("aria-selected")).toBe("false");
