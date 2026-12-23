@@ -32,6 +32,7 @@ test and cannot also be the evidence.
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -73,13 +74,32 @@ def call_destructive(tool: str, /, **arguments: Any) -> CallToolResult:
     seam ``build_server`` exists for: the posture is a *startup* decision, so
     exercising both means starting two.
     """
-    return _call(build_server(allow_destructive=True), tool, arguments)
+    return _call(_destructive_server(), tool, arguments)
+
+
+@cache
+def _destructive_server() -> Any:
+    return build_server(allow_destructive=True)
+
+
+@cache
+def _listing(target: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The output schemas and compiled validators a client keeps for ``target``."""
+    return {}, {}
 
 
 def _call(target: Any, tool: str, arguments: dict[str, Any]) -> CallToolResult:
     async def go() -> CallToolResult:
         async with Client(target) as client:
-            return await client.call_tool(tool, arguments)
+            # Every result is still validated. A new client would list all the tools and
+            # compile the schema again first, which is most of what a call costs.
+            schemas, validators = _listing(target)
+            client.session._tool_output_schemas = schemas
+            client.session._tool_output_validators = validators
+            result = await client.call_tool(tool, arguments)
+            schemas.update(client.session._tool_output_schemas)
+            validators.update(client.session._tool_output_validators)
+            return result
 
     return anyio.run(go)
 
@@ -126,7 +146,7 @@ def tool_names(*, allow_destructive: bool = False) -> list[str]:
     environment variable, for ``call_allowing_destruction``'s reason: the
     module-level one registers at import and a test cannot get in front of that.
     """
-    listing = build_server(allow_destructive=True) if allow_destructive else server
+    listing = _destructive_server() if allow_destructive else server
 
     async def go() -> list[str]:
         async with Client(listing) as client:
