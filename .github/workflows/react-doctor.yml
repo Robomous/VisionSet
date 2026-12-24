@@ -47,7 +47,16 @@ jobs:
       # fetch-depth: 0 gives React Doctor the full git history it needs to find the merge base with the target branch. Without it a shallow checkout has no merge base, so PR runs can't compare against the base and fall back to reporting every issue in the changed files (pre-existing ones included) instead of only the ones the PR introduced.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # The pull request's own commit, not its merge with `main`: when `main` has moved
+          # on, the merge also holds changes that are not the pull request's, and React
+          # Doctor drops the comparison and reports every existing issue.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+
+      # The action still fetches the base commit with `--depth=1`, which cuts this full
+      # history at that commit and can lose the merge base. The commit is already here and
+      # the action ignores a failed fetch, so refuse it.
+      - run: git config --local protocol.allow never
 
       # Pinned to a commit, not the floating `v2` tag: this job can write PR comments,
       # issues and statuses, and a tag is a pointer its owner can move. The CLI is
