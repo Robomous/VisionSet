@@ -167,7 +167,10 @@ test("model proposals are reviewed and corrected beside a person's pose and an i
   await expect(page.getByTestId("pose-row-3")).toHaveAttribute("data-selected", "true");
   await expect(page.getByTestId("pose-inspector-provenance")).toHaveText("A model (proposal)");
   await expect(page.getByTestId("pose-inspector-confidence")).toHaveText("0.91 for the person");
-  await expect(page.getByTestId("pose-inspector")).toContainText("simulated/pose-fixture@0");
+  await page.getByTestId("pose-record-open").click();
+  await expect(page.getByTestId("pose-record")).toContainText("simulated/pose-fixture@0");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("pose-record")).toBeHidden();
   await expect(page.getByTestId("pose-inspector-joint")).toHaveText("nose · Visible");
 
   // Correct it: the occluded left_elbow (7) is plainly visible, and the

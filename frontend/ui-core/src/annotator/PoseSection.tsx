@@ -1,6 +1,6 @@
 /**
  * The panel's poses: one row per person in draw order, the selected one opened
- * into what it is — class, joints placed, who made it and how, and the model's
+ * into what it is — class, joints placed, who made it (how a model did, on request), and the model's
  * confidence for the whole person — and its joints by name, each with its
  * visibility. Where a model or an import made any, a review keeps the ones
  * ticked and discards the rest.
@@ -19,6 +19,7 @@ import { classColor } from "../palette";
 
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import type { JointRow, PoseRow, PoseWorkspace } from "./poseWorkspace";
+import { ModelDetailsButton } from "./ModelDetails";
 import { NOT_RECORDED, recordLines } from "./objectRowModel";
 import { RowLine } from "./ObjectRows";
 
@@ -221,8 +222,9 @@ function PoseInspector({
           </>
         )}
         <dt className="text-muted-foreground">Made by</dt>
-        <dd className="min-w-0 text-foreground/90" data-testid="pose-inspector-provenance">
+        <dd className="flex min-w-0 items-center gap-1.5 text-foreground/90" data-testid="pose-inspector-provenance">
           {madeBy(row)}
+          {record !== null && <ModelDetailsButton subject={`person ${row.number}`} lines={record} testId="pose-record" />}
         </dd>
         {annotation.provenance === "model" && (
           <>
@@ -232,12 +234,6 @@ function PoseInspector({
             </dd>
           </>
         )}
-        {record?.map((line) => (
-          <div key={line.term} className="contents">
-            <dt className="text-muted-foreground">{line.term}</dt>
-            <dd className={cn("min-w-0 truncate", line.value === NOT_RECORDED ? "text-muted-foreground" : "text-foreground/90")}>{line.value}</dd>
-          </div>
-        ))}
       </dl>
       {row.locked !== null && (
         <p className="flex items-start gap-1.5 text-muted-foreground" data-testid="pose-inspector-locked">

@@ -927,30 +927,77 @@ describe("what a model produced, on the row a reviewer accepts it from", () => {
     expect(screen.getByTestId("object-row-1").textContent).not.toContain("41");
   });
 
-  it("shows the selected label's inference record, field by field", async () => {
-    const record = {
-      model_id: "IDEA-Research/grounding-dino-tiny",
-      model_revision: "a2bb814dd30d776dcf7e30523b00659f4f141c71",
-      task: "detect",
-      prompt: "text_detect",
-      runtime: null,
-      components: [],
-    };
-    render(mount(storeWith([predicted("m", { inference: record })])));
-    await userEvent.click(screen.getByTestId("object-select-0"));
+  const RECORD = {
+    model_id: "IDEA-Research/grounding-dino-tiny",
+    model_revision: "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+    task: "detect",
+    prompt: "text_detect",
+    runtime: null,
+    components: [],
+  };
 
-    const lines = within(screen.getByTestId("object-record-0"));
+  it("opens the label's inference record from its model mark, field by field, and not by selecting it", async () => {
+    render(mount(storeWith([predicted("m", { inference: RECORD })])));
+    await userEvent.click(screen.getByTestId("object-select-0"));
+    expect(screen.queryByTestId("object-record-0")).toBeNull();
+    expect(screen.queryByTestId("object-summary-0")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("object-model-0"));
+    const lines = within(screen.getByRole("dialog", { name: "Model details of object 1" }));
     expect(lines.getByTestId("object-record-0-model").textContent).toBe("IDEA-Research/grounding-dino-tiny");
-    expect(lines.getByTestId("object-record-0-revision").textContent).toBe(record.model_revision);
+    expect(lines.getByTestId("object-record-0-revision").textContent).toBe("a2bb814");
+    expect(lines.getByTestId("object-record-0-revision").title).toBe(RECORD.model_revision);
     expect(lines.getByTestId("object-record-0-task").textContent).toBe("Detect");
     expect(lines.getByTestId("object-record-0-prompt").textContent).toBe("Text prompt");
     // A field the record left empty says so, never a guess.
     expect(lines.getByTestId("object-record-0-runtime").textContent).toBe("Not recorded");
+
+    // The same button puts it away.
+    await userEvent.click(screen.getByTestId("object-model-0"));
+    expect(screen.queryByTestId("object-record-0")).toBeNull();
+  });
+
+  it("copies the whole revision, though it shows a short one", async () => {
+    const user = userEvent.setup();
+    render(mount(storeWith([predicted("m", { inference: RECORD })])));
+    await user.click(screen.getByTestId("object-model-0"));
+    await user.click(screen.getByRole("button", { name: "Copy revision" }));
+
+    expect(await navigator.clipboard.readText()).toBe(RECORD.model_revision);
+  });
+
+  it("closes on Escape alone: the label stays selected and the canvas has the keyboard back", async () => {
+    const store = storeWith([predicted("m", { inference: RECORD })]);
+    render(besideImage(store));
+    await userEvent.click(screen.getByTestId("object-select-0"));
+    const before = document.activeElement;
+    expect(before).not.toBe(document.body);
+    await userEvent.click(screen.getByTestId("object-model-0"));
+    expect(screen.getByTestId("object-record-0").contains(document.activeElement)).toBe(true);
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("object-record-0")).toBeNull();
+    expect(store.selection.has("m")).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(before));
+  });
+
+  it("opens from the row's menu when a missing value takes the mark's place, and stays open", async () => {
+    const vehicle = SCHEMA.classes.find((one) => one.name === "vehicle")!;
+    const demanding = { ...SCHEMA, classes: [{ ...vehicle, attributes: [{ name: "color", kind: "string", required: true, options: null, default: null }] }] };
+    render(mount(storeWith([predicted("m", { inference: RECORD })], demanding)));
+    expect(screen.queryByTestId("object-model-0")).toBeNull();
+    expect(screen.getByTestId("object-missing-0")).toBeDefined();
+
+    await openRowMenu(0);
+    await userEvent.click(await screen.findByTestId("object-menu-model-details-0"));
+    await screen.findByTestId("object-record-0");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId("object-record-0")).toBeDefined();
   });
 
   it("says plainly when a model's label carries no record", async () => {
     render(mount(storeWith([predicted("m")])));
-    await userEvent.click(screen.getByTestId("object-select-0"));
+    await userEvent.click(screen.getByTestId("object-model-0"));
 
     const lines = within(screen.getByTestId("object-record-0"));
     expect(lines.getByTestId("object-record-0-model").textContent).toBe("IDEA-Research/grounding-dino-tiny@abc123");
@@ -958,11 +1005,12 @@ describe("what a model produced, on the row a reviewer accepts it from", () => {
     expect(lines.queryByTestId("object-record-0-task")).toBeNull();
   });
 
-  it("shows no record on a label a person drew", async () => {
+  it("offers no model details on a label a person drew", async () => {
     render(mount(storeWith([annotation("h", "vehicle", "bbox")])));
-    await userEvent.click(screen.getByTestId("object-select-0"));
-
-    expect(screen.queryByTestId("object-record-0")).toBeNull();
+    expect(screen.queryByTestId("object-model-0")).toBeNull();
+    await openRowMenu(0);
+    await screen.findByTestId("object-menu-visibility-0");
+    expect(screen.queryByTestId("object-menu-model-details-0")).toBeNull();
   });
 });
 

@@ -22,7 +22,7 @@
  * left so the words under them dissolve rather than clip. They are laid over the
  * line, never laid out in it, so nothing moves. The ⋯ holds the rest — class ▸
  * (the same `reassignChoices` the canvas uses, digits included), the object's
- * track, hide, delete — and a right-click on the row opens the same menu.
+ * track, how a model made it, hide, delete — and a right-click on the row opens the same menu.
  *
  * ## The selected row
  *
@@ -30,7 +30,8 @@
  * so it can be caught mid-way) with its values as quiet chips and each missing
  * value as an outlined chip with the warning dot. Display only: values change in
  * the attributes form, from the row's edit action, Enter on the selected row, or
- * the canvas bar.
+ * the canvas bar. How a model made the label is not here: the sparkles, a button,
+ * open it beside the panel (`ModelDetails`), so selecting a label moves nothing for it.
  *
  * ## One surface, siblings above it
  *
@@ -41,7 +42,7 @@
 
 import { awaitsTranscription, type Annotation, type AnnotationSchema, type InferenceProvenance, type LabelClass, type ScanAnnotation } from "@visionset/annotator";
 import { Eye, EyeOff, MoreHorizontal, Route, SlidersHorizontal, Sparkles, TextCursorInput, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { ItemMenuBody } from "../patterns/ItemMenu";
@@ -50,7 +51,8 @@ import type { MenuGroups } from "../patterns/itemMenuModel";
 import { missingRequired, rowChips, type ValueChip } from "./attributes";
 import { TracksIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
-import { NOT_RECORDED, marksOf, objectMenuGroups, recordLines, valueWords, type Mark, type RecordLine, type TrackMark } from "./objectRowModel";
+import { ModelDetails } from "./ModelDetails";
+import { marksOf, objectMenuGroups, recordLines, valueWords, type Mark, type TrackMark } from "./objectRowModel";
 import type { ClassLock } from "./reassignChoices";
 import { revealInScroller } from "./revealInScroller";
 import { ValueChips } from "./ValueChips";
@@ -70,13 +72,20 @@ function MarkGlyph({ kind }: { readonly kind: Mark["kind"] }): JSX.Element {
   }
 }
 
+/** The model mark as a button: what it opens is the row's, since the row's menu opens it too. */
+interface DetailsTrigger {
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}
+
 /**
  * The one status glyph, in a 16px slot that is always there. The glyph is the most
  * urgent mark; the name and the tooltip say them all. When that mark is the track,
  * the glyph is a button opening the track in the Tracks region, as the row's track
- * badge was.
+ * badge was; when it is the model, a button opening how the model made the label.
  */
-export function StatusMark({ index, marks, track }: { readonly index: number; readonly marks: readonly Mark[]; readonly track?: TrackMark | undefined }): JSX.Element {
+export function StatusMark({ index, marks, track, details }: { readonly index: number; readonly marks: readonly Mark[]; readonly track?: TrackMark | undefined; readonly details?: DetailsTrigger | undefined }): JSX.Element {
   const first = marks[0];
   if (first === undefined) return <span className="size-4 shrink-0" aria-hidden="true" />;
   const label = marks.map((one) => one.words).join(". ");
@@ -104,19 +113,35 @@ export function StatusMark({ index, marks, track }: { readonly index: number; re
           >
             {glyph}
           </button>
+        ) : first.kind === "model" && details !== undefined ? (
+          <button
+            ref={details.trigger}
+            type="button"
+            {...common}
+            aria-haspopup="dialog"
+            aria-expanded={details.open}
+            onMouseDown={keepCanvasFocus}
+            onClick={details.onToggle}
+            // The press reaches 24px; the slot stays 16px.
+            className="pointer-events-auto relative grid size-4 shrink-0 place-items-center rounded-[4px] text-muted-foreground outline-none after:absolute after:-inset-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 aria-expanded:text-foreground"
+          >
+            {glyph}
+          </button>
         ) : (
           <span role="img" {...common} className="pointer-events-auto relative grid size-4 shrink-0 place-items-center text-muted-foreground">
             {glyph}
           </span>
         )}
       </TooltipTrigger>
-      <TooltipContent side="left" collisionPadding={8} className="max-w-64">
-        {marks.map((one) => (
-          <span key={one.kind} className="block [overflow-wrap:anywhere]">
-            {one.words}
-          </span>
-        ))}
-      </TooltipContent>
+      {details?.open !== true && (
+        <TooltipContent side="left" collisionPadding={8} className="max-w-64">
+          {marks.map((one) => (
+            <span key={one.kind} className="block [overflow-wrap:anywhere]">
+              {one.words}
+            </span>
+          ))}
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 }
@@ -328,11 +353,13 @@ export function RowMenu({
   groups,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   readonly index: number;
   readonly groups: MenuGroups;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onCloseAutoFocus?: (event: Event) => void;
 }): JSX.Element {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
@@ -341,7 +368,7 @@ export function RowMenu({
           <MoreHorizontal className="size-3.5" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-52 max-w-72">
+      <DropdownMenuContent align="end" className="min-w-52 max-w-72" {...(onCloseAutoFocus === undefined ? {} : { onCloseAutoFocus })}>
         <ItemMenuBody as="dropdown" groups={groups} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -354,16 +381,13 @@ export function SelectedValues({
   chips,
   missing,
   open,
-  record = null,
 }: {
   readonly index: number;
   readonly chips: readonly ValueChip[];
   readonly missing: readonly string[];
   readonly open: boolean;
-  /** How a model made the label, for a model's label; `null` for a person's. */
-  readonly record?: readonly RecordLine[] | null;
 }): JSX.Element | null {
-  if (chips.length === 0 && missing.length === 0 && record === null) return null;
+  if (chips.length === 0 && missing.length === 0) return null;
   return (
     <div
       className={cn(
@@ -374,7 +398,6 @@ export function SelectedValues({
     >
       <div className="min-h-0 overflow-hidden">
         <div className="pr-2 pb-2 pl-[50px]" data-testid={`object-summary-${index}`}>
-          {(chips.length > 0 || missing.length > 0) && (
           <ValueChips chips={chips}>
             {missing.map((name) => (
               <span key={name} data-testid={`object-needs-${index}-${name}`} className="flex h-[18px] items-center gap-1 rounded-[4px] px-1.5 text-[11px] text-muted-foreground ring-1 ring-border ring-inset">
@@ -384,35 +407,9 @@ export function SelectedValues({
               </span>
             ))}
           </ValueChips>
-          )}
-          {record !== null && <ModelRecord index={index} lines={record} />}
         </div>
       </div>
     </div>
-  );
-}
-
-/** How a model made the label, as the stored record says: the selected row's inspector. */
-function ModelRecord({ index, lines }: { readonly index: number; readonly lines: readonly RecordLine[] }): JSX.Element {
-  return (
-    <dl
-      aria-label="How the model made this label"
-      data-testid={`object-record-${index}`}
-      className="mt-1 grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px] first:mt-0"
-    >
-      {lines.map((line) => (
-        <Fragment key={line.term}>
-          <dt className="text-muted-foreground">{line.term}</dt>
-          <dd
-            className={cn("min-w-0 truncate", line.value === NOT_RECORDED ? "text-muted-foreground" : "text-foreground/90")}
-            title={line.value}
-            data-testid={`object-record-${index}-${line.term.toLowerCase().replaceAll(" ", "-")}`}
-          >
-            {line.value}
-          </dd>
-        </Fragment>
-      ))}
-    </dl>
   );
 }
 
@@ -450,6 +447,43 @@ function restingWords(words: string, selected: boolean, chipCount: number): stri
   return selected && chipCount > 0 ? "" : words;
 }
 
+/**
+ * Whether a row's model details are open, and what had the keyboard before. The menu
+ * asks for them and they open only once it has shut: a closing menu moves the focus,
+ * which an open popover would take as a dismissal.
+ */
+function useModelDetails(): DetailsTrigger & {
+  readonly returnTo: Element | null;
+  readonly close: () => void;
+  readonly noteFocus: () => void;
+  readonly askFromMenu: () => void;
+  readonly onMenuClosed: (event: Event) => void;
+} {
+  const [opened, setOpened] = useState<{ readonly from: Element | null } | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const beforeMenu = useRef<Element | null>(null);
+  const asked = useRef(false);
+  return {
+    trigger,
+    open: opened !== null,
+    returnTo: opened?.from ?? null,
+    onToggle: () => setOpened(opened === null ? { from: document.activeElement } : null),
+    close: () => setOpened(null),
+    noteFocus: () => {
+      beforeMenu.current = document.activeElement;
+    },
+    askFromMenu: () => {
+      asked.current = true;
+    },
+    onMenuClosed: (event) => {
+      if (!asked.current) return;
+      asked.current = false;
+      event.preventDefault();
+      setOpened({ from: beforeMenu.current });
+    },
+  };
+}
+
 /** One drawn object. */
 export function ObjectRow({
   annotation,
@@ -469,6 +503,8 @@ export function ObjectRow({
   onReassign,
 }: ObjectRowProps): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
+  const details = useModelDetails();
+  const record = recordLines(savedRecord === undefined ? annotation : { ...annotation, inference: savedRecord });
   const number = index + 1;
   const editable = declared !== undefined && declared.attributes.length > 0;
   const chips = rowChips(annotation, declared);
@@ -484,12 +520,18 @@ export function ObjectRow({
     lock: classLock,
     trackMark,
     onEditAttributes: editable ? onEditAttributes : undefined,
+    onModelDetails: record === null ? undefined : details.askFromMenu,
     onToggleVisible,
     onReassign,
     onRemove,
     onClose: () => setMenuOpen(false),
     readOnly: onRemove === undefined,
   });
+
+  function openMenu(open: boolean): void {
+    if (open) details.noteFocus();
+    setMenuOpen(open);
+  }
 
   return (
     <RowShell index={index} annotationId={annotation.id} selected={selected} hidden={hidden}>
@@ -501,7 +543,7 @@ export function ObjectRow({
         onEnterSelected={selected && editable ? onEditAttributes : undefined}
         onMenu={() => {
           onSelect();
-          setMenuOpen(true);
+          openMenu(true);
         }}
       />
       <RowLine
@@ -513,9 +555,9 @@ export function ObjectRow({
         wordsTestId={words === "" ? undefined : `object-values-${index}`}
         selected={selected}
         hidden={hidden}
-        status={<StatusMark index={index} marks={marks} track={trackMark} />}
+        status={<StatusMark index={index} marks={marks} track={trackMark} details={record === null ? undefined : details} />}
       />
-      <FloatingActions selected={selected || menuOpen || attributesOpen}>
+      <FloatingActions selected={selected || menuOpen || attributesOpen || details.open}>
         {editable && (
           <ActionButton label={`Edit attributes of object ${number}`} tooltip="Edit attributes" testId={`object-attributes-${index}`} onPress={onEditAttributes} aria-haspopup="dialog" aria-expanded={attributesOpen}>
             <SlidersHorizontal className="size-3.5" aria-hidden="true" />
@@ -524,9 +566,12 @@ export function ObjectRow({
         <ActionButton label={hidden ? `Show object ${number}` : `Hide object ${number}`} tooltip={hidden ? "Show" : "Hide"} testId={`object-visibility-${index}`} onPress={onToggleVisible}>
           {hidden ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
         </ActionButton>
-        <RowMenu index={index} groups={groups} open={menuOpen} onOpenChange={setMenuOpen} />
+        <RowMenu index={index} groups={groups} open={menuOpen} onOpenChange={openMenu} onCloseAutoFocus={details.onMenuClosed} />
       </FloatingActions>
-      <SelectedValues index={index} chips={chips} missing={missing} open={selected} record={recordLines(savedRecord === undefined ? annotation : { ...annotation, inference: savedRecord })} />
+      <SelectedValues index={index} chips={chips} missing={missing} open={selected} />
+      {details.open && record !== null && (
+        <ModelDetails subject={`object ${number}`} lines={record} testId={`object-record-${index}`} trigger={details.trigger} returnTo={details.returnTo} onClose={details.close} />
+      )}
     </RowShell>
   );
 }

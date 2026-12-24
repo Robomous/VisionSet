@@ -142,7 +142,10 @@ test("a model's mask is picked on the canvas, shows how it was made, and a disca
   await page.mouse.click(inside.x, inside.y);
   await expect(page.getByTestId("mask-row-1")).toHaveAttribute("data-selected", "true");
   await expect(page.getByTestId("mask-inspector-provenance")).toHaveText("A model");
-  await expect(page.getByTestId("mask-inspector")).toContainText("sam-vit-b");
+  await page.getByTestId("mask-record-open").click();
+  await expect(page.getByTestId("mask-record")).toContainText("sam-vit-b");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("mask-record")).toBeHidden();
 
   await page.getByTestId("mask-keep-1").click();
   await page.getByTestId("mask-review-apply").click();
