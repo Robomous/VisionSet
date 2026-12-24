@@ -260,6 +260,11 @@ function keyLabel(part: string, apple: boolean): ReactNode {
   );
 }
 
+/** `+` joins the keys and is also a key itself, always the last one. */
+function keysOf(chord: string): readonly string[] {
+  return chord.match(/[^+]+|\+$/g) ?? [];
+}
+
 /**
  * A chord in the spelling a person reads, one box per key.
  *
@@ -269,7 +274,7 @@ function keyLabel(part: string, apple: boolean): ReactNode {
 function Chord({ chord, apple }: { readonly chord: string; readonly apple: boolean }): JSX.Element {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      {chord.split("+").map((part, at) => (
+      {keysOf(chord).map((part, at) => (
         <Fragment key={part}>
           {at > 0 && <span className="text-xs text-muted-foreground">+</span>}
           <kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-nowrap">

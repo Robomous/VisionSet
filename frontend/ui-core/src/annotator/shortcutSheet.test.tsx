@@ -51,6 +51,12 @@ describe("shortcut sheet", () => {
     expect(screen.getByTestId("shortcut-sheet").textContent).not.toMatch(/Arrow(left|right|up|down)/);
   });
 
+  it("draws the plus key as one box", () => {
+    render(<ShortcutSheet open onOpenChange={() => undefined} registry={defaultRegistry(schema)} />);
+    const row = screen.getByTestId("shortcut-rows").querySelector('[data-chord="+"]')!;
+    expect([...row.querySelectorAll("kbd")].map((key) => key.textContent)).toEqual(["+"]);
+  });
+
   it.each([
     ["picture", <ShortcutSheet key="picture" open onOpenChange={() => undefined} registry={defaultRegistry(schema)} />],
     ["scan", <ScanShortcutSheet key="scan" open onOpenChange={() => undefined} />],
