@@ -52,7 +52,7 @@ import { missingRequired, rowChips, type ValueChip } from "./attributes";
 import { TracksIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { ModelDetails } from "./ModelDetails";
-import { marksOf, objectMenuGroups, recordLines, valueWords, type Mark, type TrackMark } from "./objectRowModel";
+import { marksOf, objectMenuGroups, recordLines, valueWords, type Mark, type RecordLine, type TrackMark } from "./objectRowModel";
 import type { ClassLock } from "./reassignChoices";
 import { revealInScroller } from "./revealInScroller";
 import { ValueChips } from "./ValueChips";
@@ -448,33 +448,43 @@ function restingWords(words: string, selected: boolean, chipCount: number): stri
 }
 
 /**
- * Whether a row's model details are open, and what had the keyboard before. The menu
+ * How a model made a row's label, whether that is open, and what had the keyboard
+ * before. A person's label has no record, so nothing to open it with. The menu
  * asks for them and they open only once it has shut: a closing menu moves the focus,
  * which an open popover would take as a dismissal.
  */
-function useModelDetails(): DetailsTrigger & {
+function useModelDetails(annotation: Annotation, savedRecord: InferenceProvenance | undefined): {
+  readonly lines: readonly RecordLine[] | null;
+  readonly mark: DetailsTrigger | undefined;
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly open: boolean;
   readonly returnTo: Element | null;
   readonly close: () => void;
   readonly noteFocus: () => void;
-  readonly askFromMenu: () => void;
+  readonly askFromMenu: (() => void) | undefined;
   readonly onMenuClosed: (event: Event) => void;
 } {
   const [opened, setOpened] = useState<{ readonly from: Element | null } | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const beforeMenu = useRef<Element | null>(null);
   const asked = useRef(false);
+  const lines = recordLines(savedRecord === undefined ? annotation : { ...annotation, inference: savedRecord });
+  const open = opened !== null;
+  const onToggle = (): void => setOpened(open ? null : { from: document.activeElement });
+  const askFromMenu = (): void => {
+    asked.current = true;
+  };
   return {
+    lines,
+    mark: lines === null ? undefined : { trigger, open, onToggle },
     trigger,
-    open: opened !== null,
+    open,
     returnTo: opened?.from ?? null,
-    onToggle: () => setOpened(opened === null ? { from: document.activeElement } : null),
     close: () => setOpened(null),
     noteFocus: () => {
       beforeMenu.current = document.activeElement;
     },
-    askFromMenu: () => {
-      asked.current = true;
-    },
+    askFromMenu: lines === null ? undefined : askFromMenu,
     onMenuClosed: (event) => {
       if (!asked.current) return;
       asked.current = false;
@@ -482,6 +492,41 @@ function useModelDetails(): DetailsTrigger & {
       setOpened({ from: beforeMenu.current });
     },
   };
+}
+
+/** An object's own controls: its attributes where its class has any, its eye, then the row's menu. */
+function ObjectActions({
+  index,
+  shown,
+  hidden,
+  attributesOpen,
+  onEditAttributes,
+  onToggleVisible,
+  children,
+}: {
+  readonly index: number;
+  readonly shown: boolean;
+  readonly hidden: boolean;
+  readonly attributesOpen: boolean;
+  /** Absent for a class with no attributes. */
+  readonly onEditAttributes: (() => void) | undefined;
+  readonly onToggleVisible: () => void;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const number = index + 1;
+  return (
+    <FloatingActions selected={shown}>
+      {onEditAttributes !== undefined && (
+        <ActionButton label={`Edit attributes of object ${number}`} tooltip="Edit attributes" testId={`object-attributes-${index}`} onPress={onEditAttributes} aria-haspopup="dialog" aria-expanded={attributesOpen}>
+          <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+        </ActionButton>
+      )}
+      <ActionButton label={hidden ? `Show object ${number}` : `Hide object ${number}`} tooltip={hidden ? "Show" : "Hide"} testId={`object-visibility-${index}`} onPress={onToggleVisible}>
+        {hidden ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
+      </ActionButton>
+      {children}
+    </FloatingActions>
+  );
 }
 
 /** One drawn object. */
@@ -503,8 +548,7 @@ export function ObjectRow({
   onReassign,
 }: ObjectRowProps): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
-  const details = useModelDetails();
-  const record = recordLines(savedRecord === undefined ? annotation : { ...annotation, inference: savedRecord });
+  const details = useModelDetails(annotation, savedRecord);
   const number = index + 1;
   const editable = declared !== undefined && declared.attributes.length > 0;
   const chips = rowChips(annotation, declared);
@@ -520,7 +564,7 @@ export function ObjectRow({
     lock: classLock,
     trackMark,
     onEditAttributes: editable ? onEditAttributes : undefined,
-    onModelDetails: record === null ? undefined : details.askFromMenu,
+    onModelDetails: details.askFromMenu,
     onToggleVisible,
     onReassign,
     onRemove,
@@ -555,22 +599,21 @@ export function ObjectRow({
         wordsTestId={words === "" ? undefined : `object-values-${index}`}
         selected={selected}
         hidden={hidden}
-        status={<StatusMark index={index} marks={marks} track={trackMark} details={record === null ? undefined : details} />}
+        status={<StatusMark index={index} marks={marks} track={trackMark} details={details.mark} />}
       />
-      <FloatingActions selected={selected || menuOpen || attributesOpen || details.open}>
-        {editable && (
-          <ActionButton label={`Edit attributes of object ${number}`} tooltip="Edit attributes" testId={`object-attributes-${index}`} onPress={onEditAttributes} aria-haspopup="dialog" aria-expanded={attributesOpen}>
-            <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-          </ActionButton>
-        )}
-        <ActionButton label={hidden ? `Show object ${number}` : `Hide object ${number}`} tooltip={hidden ? "Show" : "Hide"} testId={`object-visibility-${index}`} onPress={onToggleVisible}>
-          {hidden ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
-        </ActionButton>
+      <ObjectActions
+        index={index}
+        shown={selected || menuOpen || attributesOpen || details.open}
+        hidden={hidden}
+        attributesOpen={attributesOpen}
+        onEditAttributes={editable ? onEditAttributes : undefined}
+        onToggleVisible={onToggleVisible}
+      >
         <RowMenu index={index} groups={groups} open={menuOpen} onOpenChange={openMenu} onCloseAutoFocus={details.onMenuClosed} />
-      </FloatingActions>
+      </ObjectActions>
       <SelectedValues index={index} chips={chips} missing={missing} open={selected} />
-      {details.open && record !== null && (
-        <ModelDetails subject={`object ${number}`} lines={record} testId={`object-record-${index}`} trigger={details.trigger} returnTo={details.returnTo} onClose={details.close} />
+      {details.open && details.lines !== null && (
+        <ModelDetails subject={`object ${number}`} lines={details.lines} testId={`object-record-${index}`} trigger={details.trigger} returnTo={details.returnTo} onClose={details.close} />
       )}
     </RowShell>
   );

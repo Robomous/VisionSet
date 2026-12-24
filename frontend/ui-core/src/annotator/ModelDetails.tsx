@@ -33,6 +33,11 @@ function lineAnchor(marker: RefObject<HTMLElement | null>): { getBoundingClientR
   };
 }
 
+/** Which model it was, as against how it ran. */
+function isIdentity({ term }: RecordLine): boolean {
+  return term === "Model" || term === "Revision";
+}
+
 /** The popover itself, mounted while it is open; its anchor is the element it is placed in. */
 export function ModelDetails({
   subject,
@@ -55,8 +60,8 @@ export function ModelDetails({
   const marker = useRef<HTMLSpanElement | null>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const [anchor] = useState(() => ({ current: lineAnchor(marker) }));
-  const identity = lines.filter((line) => line.term === "Model" || line.term === "Revision");
-  const run = lines.filter((line) => !identity.includes(line));
+  const identity = lines.filter(isIdentity);
+  const run = lines.filter((line) => !isIdentity(line));
 
   return (
     <>
