@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import urllib.error
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -129,3 +132,59 @@ def test_a_failed_pypi_fetch_exits_two(
     monkeypatch.setattr(audit, "fetch_info", offline)
     assert audit.main(["python", str(requirements)]) == 2
     assert "could not complete" in capsys.readouterr().err
+
+
+def _pypi(
+    monkeypatch: pytest.MonkeyPatch, *answers: Exception | bytes
+) -> tuple[Callable[[], object], list[float]]:
+    """``fetch_info`` against scripted answers, and the pauses it took between them."""
+    left = list(answers)
+    pauses: list[float] = []
+
+    def answer(url: str, timeout: float) -> io.BytesIO:
+        one = left.pop(0)
+        if isinstance(one, Exception):
+            raise one
+        return io.BytesIO(one)
+
+    monkeypatch.setattr(audit.urllib.request, "urlopen", answer)
+    monkeypatch.setattr(audit.time, "sleep", pauses.append)
+    return lambda: audit.fetch_info("a", "1.0"), pauses
+
+
+def _http(code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://pypi.org", code, "refused", None, None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        urllib.error.URLError("reset"),
+        TimeoutError("read"),
+        http.client.IncompleteRead(b""),
+        _http(429),
+        _http(503),
+    ],
+)
+def test_a_transient_pypi_failure_is_tried_again(
+    failure: Exception, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetch, pauses = _pypi(monkeypatch, failure, b'{"info": {"license": "MIT"}}')
+
+    assert fetch() == {"license": "MIT"}
+    assert len(pauses) == 1
+
+
+def test_a_lasting_pypi_failure_is_raised_and_a_refusal_is_not_repeated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = len(audit.RETRY_PAUSES) + 1
+    fetch, pauses = _pypi(monkeypatch, *[urllib.error.URLError("down")] * attempts)
+    with pytest.raises(urllib.error.URLError, match="down"):
+        fetch()
+    assert pauses == list(audit.RETRY_PAUSES)
+
+    fetch, pauses = _pypi(monkeypatch, _http(404))
+    with pytest.raises(urllib.error.HTTPError):
+        fetch()
+    assert pauses == []
