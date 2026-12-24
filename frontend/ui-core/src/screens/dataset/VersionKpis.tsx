@@ -20,9 +20,9 @@ import type { JSX } from "react";
 
 import { formatCount } from "../../lib/format";
 import { KpiCards, type KpiCard } from "../../patterns/project/KpiCards";
-import { useActiveSchema, type DatasetStats, type Release } from "../queries";
+import { useActiveSchema, useReleaseSplitReport, type DatasetStats, type Release } from "../queries";
 import { classesState, schemaChange, splitSaid, splitText } from "./states";
-import { publishedOn, signed, type DatasetVersion } from "./versions";
+import { actualShares, publishedOn, signed, splitShares, type DatasetVersion, type FoldShares } from "./versions";
 
 function count(n: number, one: string, many: string): string {
   return `${formatCount(n)} ${n === 1 ? one : many}`;
@@ -41,10 +41,11 @@ function perAsset(annotations: number, assets: number): string {
 export function VersionKpis({ projectId, version, versions, stats }: { readonly projectId: string; readonly version: DatasetVersion; readonly versions: readonly DatasetVersion[]; readonly stats: DatasetStats | undefined }): JSX.Element {
   const schema = useActiveSchema(projectId);
   const release = version.release;
+  const measured = actualShares(useReleaseSplitReport(release?.split == null ? undefined : release.id).data);
   const cards: KpiCard[] =
     release === null
       ? workingCards(version, versions, stats, schema.data?.classes.map((one) => one.name), schema.data?.version)
-      : releaseCards(version, release);
+      : releaseCards(version, release, measured);
   return <KpiCards cards={cards} data-testid="dataset-kpis" />;
 }
 
@@ -104,8 +105,25 @@ function workingCards(version: DatasetVersion, versions: readonly DatasetVersion
   ];
 }
 
-function releaseCards(version: DatasetVersion, release: Release): KpiCard[] {
-  const split = splitText(release);
+/** The split's card: the shares the folds hold once the report is read, else those asked for, said as such. */
+function splitCard(release: Release, measured: FoldShares | null): Pick<KpiCard, "value" | "context"> {
+  const asked = splitShares(release.split);
+  if (release.split == null || asked === null) return { value: "None", context: "No train, validation or test folds" };
+  const shares = measured ?? asked;
+  const note = measured === null ? " · asked" : splitText(measured) === splitText(asked) ? "" : ` · ${splitText(asked)} asked`;
+  return {
+    value: splitText(shares),
+    context: (
+      <span data-testid={`split-${release.tag}`}>
+        Seed {release.split.seed}
+        {note}
+        <span className="sr-only">. {splitSaid(shares)}</span>
+      </span>
+    ),
+  };
+}
+
+function releaseCards(version: DatasetVersion, release: Release, measured: FoldShares | null): KpiCard[] {
   return [
     {
       key: "images",
@@ -127,16 +145,7 @@ function releaseCards(version: DatasetVersion, release: Release): KpiCard[] {
       key: "split",
       label: "Split",
       icon: Split,
-      value: split ?? "None",
-      context:
-        release.split == null ? (
-          "No train, validation or test folds"
-        ) : (
-          <span data-testid={`split-${release.tag}`}>
-            Seed {release.split.seed}
-            <span className="sr-only">. {splitSaid(release)}</span>
-          </span>
-        ),
+      ...splitCard(release, measured),
       "data-testid": "kpi-split",
     },
     {

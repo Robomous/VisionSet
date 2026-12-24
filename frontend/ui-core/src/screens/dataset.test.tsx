@@ -2098,21 +2098,50 @@ describe("the line of versions", () => {
 
     const nav = await screen.findByTestId("version-nav");
     // Every release's line carries its split, closed or open.
-    expect((await within(nav).findByTestId("version-split-v1")).textContent).toBe("Split 70/20/10");
+    expect((await within(nav).findByTestId("version-split-v1")).textContent).toBe("Requested split 70/20/10");
     // Nothing is asked of the server for a release nobody has opened.
     expect(sent.some((request) => request.url.endsWith("/split-report"))).toBe(false);
 
     await openRelease();
     const folds = within(nav).getByTestId("version-folds-v1");
-    await waitFor(() => expect(folds.textContent).toContain("Train70%·8"));
-    expect(folds.textContent).toContain("Validation20%·3");
-    expect(folds.textContent).toContain("Test10%·1");
+    await waitFor(() => expect(folds.textContent).toContain("Train67%·870% asked"));
+    expect(folds.textContent).toContain("Validation25%·320% asked");
+    expect(folds.textContent).toContain("Test8%·110% asked");
     expect(folds.textContent).toContain("Seed 7");
     expect(within(folds).getByRole("img", { name: "About the split" })).toBeTruthy();
     const bar = screen.getByTestId("split-v1");
-    expect(bar.textContent).toContain("Train 70%");
-    expect(bar.textContent).toContain("Validation 20%");
-    expect(bar.textContent).toContain("Test 10%");
+    expect(bar.textContent).toContain("Train 67%");
+    expect(bar.textContent).toContain("Validation 25%");
+    expect(bar.textContent).toContain("Test 8%");
+    expect(screen.getByTestId("kpi-split").textContent).toContain("67/25/8");
+    expect(bar.textContent).toContain("70/20/10 asked");
+    expect(within(nav).getByTestId("version-split-v1").textContent).toBe("Split 67/25/8");
+  });
+
+  it.each([
+    ["the folds hold what was asked", 20, [14, 4, 2], 200, ["Train70%·14", "Validation20%·4", "Test10%·2"], "70/20/10"],
+    ["the report cannot be read", 0, [0, 0, 0], 500, ["Train70%·—asked", "Validation20%·—asked", "Test10%·—asked"], "asked"],
+    ["the release holds no assets", 0, [0, 0, 0], 200, ["Train70%·0asked", "Validation20%·0asked", "Test10%·0asked"], "asked"],
+  ])("says the split plainly when %s", async (_, assets, [train, val, test], status, words, card) => {
+    const split = { train: 0.7, val: 0.2, test: 0.1, seed: 7 };
+    const fold = (held: number): Record<string, unknown> => ({ actual: assets === 0 ? 0 : held / assets, annotations: {}, assets: held, groups: held, requested: 0, units: held });
+    on("GET", /\/releases$/, { status: 200, body: { items: [{ ...RELEASE_ROW, split }], total: 1 } });
+    on("GET", /\/split-report$/, {
+      status,
+      body: { assets, bridged_labels: 0, merged_by_content: 0, recipe: split, train: fold(train!), val: fold(val!), test: fold(test!), unlabelled_assets: 0, warnings: [] },
+    });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openRelease();
+
+    const folds = screen.getByTestId("version-folds-v1");
+    await waitFor(() => expect(folds.textContent).toContain(words[0]));
+    for (const said of words.slice(1)) expect(folds.textContent).toContain(said);
+    if (card === "asked") expect(screen.getByTestId("split-v1").textContent).toContain("· asked");
+    else {
+      expect(folds.textContent).not.toContain("asked");
+      expect(screen.getByTestId("kpi-split").textContent).not.toContain("asked");
+    }
   });
 
   it("leads a closed line with what changes a model, and keeps a closed entry's glyphs out of reach", async () => {
