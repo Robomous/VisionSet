@@ -2451,7 +2451,12 @@ export function usePublishRelease(datasetId: string) {
         }),
         checkPublishRelease,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: datasetKeys.releases(datasetId) }),
+    onSuccess: () =>
+      Promise.all([
+        queries.invalidateQueries({ queryKey: datasetKeys.releases(datasetId) }),
+        // Each asset's `release_tags` changes too, and is compared with the latest tag.
+        queries.invalidateQueries({ queryKey: datasetKeys.allAssets(datasetId) }),
+      ]),
   });
 }
 

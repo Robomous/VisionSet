@@ -557,6 +557,41 @@ describe("publishing", () => {
     });
   });
 
+  it("re-reads the images, so none stays marked as not released", async () => {
+    let published = false;
+    const second = { ...ASSET_ROW, id: ANNOTATIONS[0]!.id, frame_index: 8 };
+    handlers.push((request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === "POST" && /\/releases$/.test(path)) {
+        published = true;
+        return { status: 201, body: { ...RELEASE_ROW, tag: "v2" } };
+      }
+      if (request.method === "GET" && /\/releases$/.test(path)) {
+        const items = published ? [RELEASE_ROW, { ...RELEASE_ROW, id: PROJECT, tag: "v2", created_at: "2026-08-02T10:00:00.000000Z" }] : [RELEASE_ROW];
+        return { status: 200, body: { items, total: items.length } };
+      }
+      if (request.method === "GET" && /\/assets$/.test(path)) {
+        const items = [
+          { ...ASSET_ROW, release_tags: published ? ["v1", "v2"] : ["v1"] },
+          { ...second, release_tags: published ? ["v2"] : [] },
+        ];
+        return { status: 200, body: { items, total: items.length } };
+      }
+      return undefined;
+    });
+    baseline();
+
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await screen.findByTestId(`fresh-${second.id}`);
+    await userEvent.click(screen.getByTestId("publish-release"));
+    await userEvent.type(screen.getByTestId("release-tag"), "v2");
+    await userEvent.click(screen.getByTestId("publish-submit"));
+
+    await screen.findByTestId("version-v2");
+    await waitFor(() => expect(screen.queryByTestId(`fresh-${second.id}`)).toBeNull());
+    expect(screen.queryByTestId(`fresh-${ASSET}`)).toBeNull();
+  });
+
   it("names the classes the active schema no longer describes, and what to do", async () => {
     baseline();
     on("POST", /\/releases$/, {
