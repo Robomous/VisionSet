@@ -1241,6 +1241,7 @@ from visionset.kernel.domain.source_overlap import (
 from visionset.kernel.domain.split_leakage import (
     SPLIT_LEAKAGE_REPORT_VERSION,
     NearDuplicateStatus,
+    SharedSequenceStatus,
     SplitLeakageEvidence,
     SplitLeakageFinding,
     SplitLeakageQuery,
@@ -2481,6 +2482,7 @@ __all__ = [
     "NearDuplicateSubject",
     "SPLIT_LEAKAGE_REPORT_VERSION",
     "NearDuplicateStatus",
+    "SharedSequenceStatus",
     "SplitLeakageEvidence",
     "SplitLeakageFinding",
     "SplitLeakageQuery",

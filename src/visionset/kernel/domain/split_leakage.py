@@ -9,7 +9,8 @@ of evidence, each a property of one pair of assets in different folds:
 - ``exact_identity``: the two hold the same content digest. The recipe keeps identical bytes in
   one fold, so this is a consistency check: it fires only on a forged or corrupt manifest.
 - ``shared_sequence``: the two occur in one sequence (an image or point-cloud sequence source,
-  or the clip a video import cut them from), or carry one group label.
+  or the clip a video import cut them from), or carry one group label. A sequence recipe froze
+  the clip positions in the manifest; for any other recipe they are read from the workspace.
 - ``near_duplicate``: their current stored vectors of one embedding model score at least the
   threshold, by the vector index's own arithmetic.
 
@@ -46,7 +47,7 @@ from visionset.kernel.domain.near_duplicates import (
 )
 from visionset.kernel.domain.release import ManifestAsset, ManifestSource, SplitFold
 
-SPLIT_LEAKAGE_REPORT_VERSION: Final = 1
+SPLIT_LEAKAGE_REPORT_VERSION: Final = 2
 """Bumped when a kind of evidence, the listed pairs, the order or a field changes meaning."""
 
 FOLD_ORDER: Final[tuple[SplitFold, ...]] = ("train", "val", "test")
@@ -73,6 +74,19 @@ class NearDuplicateStatus(StrEnum):
     MODEL_ABSENT = "model_absent"
     NO_VECTORS = "no_vectors"
     TOO_MANY_VECTORS = "too_many_vectors"
+
+
+class SharedSequenceStatus(StrEnum):
+    """Where the clip positions behind shared-sequence evidence were read.
+
+    ``manifest`` means the recipe froze them, ``workspace`` that they were read from the
+    workspace's frame occurrences now. Under ``not_determinable`` the positions of at least one
+    asset could not be found: a low or zero total then does not rule out shared clips.
+    """
+
+    MANIFEST = "manifest"
+    WORKSPACE = "workspace"
+    NOT_DETERMINABLE = "not_determinable"
 
 
 class SplitLeakageQuery(BaseModel):
@@ -151,7 +165,8 @@ class SplitLeakageReport(BaseModel):
     holding none, and ``saturated`` the vectors whose last retrieved candidate still cleared the
     threshold, so more near pairs may exist. ``findings_total`` counts the findings ``evidence``
     admits, before ``limit``; the three per-kind totals count every finding holding that kind,
-    whatever ``evidence`` admits.
+    whatever ``evidence`` admits. ``unplaced`` counts the assets in a fold whose clip positions
+    could not be read from the workspace, zero when ``shared_sequence_status`` is ``manifest``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -163,6 +178,8 @@ class SplitLeakageReport(BaseModel):
     candidates: int
     evidence: tuple[SplitLeakageEvidence, ...]
     near_duplicate_status: NearDuplicateStatus
+    shared_sequence_status: SharedSequenceStatus
+    unplaced: int = Field(ge=0)
     model: EmbeddingModel | None
     identity: str | None
     vectors: int = Field(ge=0)

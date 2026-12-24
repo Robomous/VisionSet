@@ -684,8 +684,9 @@ def find_split_leakage(
     `near_duplicate` (the curated model's stored image vectors score at least `threshold`;
     `similarity` is the cosine whenever both hold a vector). Two assets of one fold are never
     a finding. Unless `near_duplicate_status` is `computed`, no pair was judged by vectors and
-    `vectors` is 0. Findings rank by kind of evidence, so `evidence` narrows the list; the
-    per-kind totals always count every finding.
+    `vectors` is 0. `shared_sequence_status` `not_determinable` means `unplaced` assets had no
+    clip positions, so shared clips are not ruled out. Findings rank by kind of evidence, so
+    `evidence` narrows the list; the per-kind totals always count every finding.
     Nothing runs a model, and nothing is reassigned, deleted or moved. Refuses with
     `NO_SPLIT_RECIPE` for a release published without a recipe.
     """

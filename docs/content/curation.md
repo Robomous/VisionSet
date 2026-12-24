@@ -91,7 +91,9 @@ metric, an analytics `bucket` the answer does not hold, or a subset preview with
 choose from, is refused the same way and stores nothing. So is a view whose result
 depends on comparing stored vectors when the scope holds no current one of the model, or more
 than one comparison takes. The refusal names which; a `near_duplicates` view over the limit
-answers the computation's own `EMBEDDING_INVALID`.
+answers the computation's own `EMBEDDING_INVALID`. A `split_leakage` view whose `evidence` holds
+`shared_sequence` is also refused when the report's `shared_sequence_status` is
+`not_determinable`; leave `shared_sequence` out of `evidence`.
 
 A revision whose result depends on comparing vectors records its `coverage`: `vectors` compared,
 `unembedded` assets or regions with no vector to compare, about which the result says nothing,

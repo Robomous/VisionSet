@@ -2518,6 +2518,8 @@ class SplitLeakage(TypedDict):
     candidates: int
     evidence: list[str]
     near_duplicate_status: str
+    shared_sequence_status: str
+    unplaced: int
     model: EmbeddingModelIdentity | None
     identity: str | None
     vectors: int

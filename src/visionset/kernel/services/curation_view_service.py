@@ -83,7 +83,11 @@ from visionset.kernel.domain.near_duplicates import (
     NEAR_DUPLICATE_MAX_VECTORS,
     NEAR_DUPLICATE_REPORT_VERSION,
 )
-from visionset.kernel.domain.split_leakage import SPLIT_LEAKAGE_REPORT_VERSION
+from visionset.kernel.domain.split_leakage import (
+    SPLIT_LEAKAGE_REPORT_VERSION,
+    SharedSequenceStatus,
+    SplitLeakageEvidence,
+)
 from visionset.kernel.domain.suspect_annotations import SuspicionThresholds
 from visionset.kernel.domain.vector_index import (
     VECTOR_INDEX_VERSION,
@@ -656,6 +660,15 @@ class CurationViewService:
         report = self._quality.assess_split_leakage(
             project_id, split_leakage_query(spec), spec.embedding_model
         )
+        if (
+            SplitLeakageEvidence.SHARED_SEQUENCE in report.evidence
+            and report.shared_sequence_status is SharedSequenceStatus.NOT_DETERMINABLE
+        ):
+            raise CurationViewSpecInvalid(
+                f"shared sequences are {report.shared_sequence_status}: the clip positions of "
+                f"{report.unplaced} assets could not be read; leave `shared_sequence` out of "
+                "the `evidence` parameter"
+            )
         coverage = None
         if asks_near_duplicates(spec):
             if report.near_duplicate_status is not NearDuplicateStatus.COMPUTED:

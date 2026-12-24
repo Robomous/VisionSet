@@ -3284,6 +3284,8 @@ def split_leakage(value: SplitLeakageReport) -> shapes.SplitLeakage:
         "candidates": value.candidates,
         "evidence": [one.value for one in value.evidence],
         "near_duplicate_status": value.near_duplicate_status.value,
+        "shared_sequence_status": value.shared_sequence_status.value,
+        "unplaced": value.unplaced,
         "model": None if value.model is None else embedding_model(value.model),
         "identity": value.identity,
         "vectors": value.vectors,

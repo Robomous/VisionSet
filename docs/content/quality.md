@@ -1946,7 +1946,7 @@ strongest first:
 | Evidence | The two assets |
 | --- | --- |
 | `exact_identity` | hold the same content digest. The recipe keeps identical bytes in one fold, so this is a consistency check: it fires only on a forged or corrupt manifest |
-| `shared_sequence` | occur in one sequence (an image or point-cloud sequence source, or the clip a video import cut them from, read from the frozen manifest), or carry one group label |
+| `shared_sequence` | occur in one sequence (an image or point-cloud sequence source, or the clip a video import cut them from), or carry one group label. [Where the clip positions are read](#where-the-clip-positions-are-read) says when |
 | `near_duplicate` | hold current image vectors of the model whose cosine is at least `threshold` |
 
 Listing every pair of a long sequence split across folds would bury the report, so the pairs
@@ -1971,14 +1971,26 @@ the threshold, so an adjacent frame that is also a near duplicate says both.
 | `limit` | 1 to 200, default 50: the most findings listed |
 | `evidence` | the kinds a listed finding must hold at least one of (`--evidence`, repeatable, on the CLI); default all three |
 
+### Where the clip positions are read
+
+| Release | Image and point-cloud sequences, group labels | Video clip positions |
+| --- | --- | --- |
+| sequence recipe (manifest version 15 and later) | the manifest | the manifest |
+| any other recipe, any manifest version | the manifest | the workspace's frame occurrences, when the report is computed |
+
+A workspace reading is not part of the release: it can change if a clip sharing those frames is
+imported later.
+
 ### What a split-leakage report carries
 
-`version` (currently 1), `scope`, `assets` (the release's assets in a fold), `threshold`,
+`version` (currently 2), `scope`, `assets` (the release's assets in a fold), `threshold`,
 `candidates`, `evidence` (the filter applied), then:
 
 | Field | Meaning |
 | --- | --- |
 | `near_duplicate_status` | `computed`; `model_absent` (no model given); `no_vectors` (no image of the release holds a current vector of the model); or `too_many_vectors` (more than 1,000, so none were read). Anything but `computed` means no pair was judged by its vectors, and no `near_duplicate` finding says nothing about near duplicates |
+| `shared_sequence_status` | where the clip positions came from: `manifest` (frozen by a sequence recipe); `workspace` (read now); or `not_determinable` (the positions of at least one asset could not be found, so a low or zero `shared_sequence_total` does not rule out shared clips) |
+| `unplaced` | assets in a fold that the workspace no longer holds, or that were drawn from a video source and have no recorded position; 0 under `manifest` |
 | `model`, `identity` | the model compared, and the identity of the index the candidates came from; null when none was built |
 | `vectors`, `unembedded`, `saturated` | current vectors compared (0 unless `near_duplicate_status` is `computed`), images holding none, and vectors whose last retrieved candidate still cleared the threshold, as for [near duplicates](#what-a-report-carries) |
 | `findings` | each with `split_pair` (`train`, `val`, `test` order), `left` and `right` (`asset_id`, `fold`, `content_hash`; left in the earlier fold), `evidence`, `similarity` (null when either image holds no vector), `sequence` (`source_id` and the nearest `left_position` and `right_position` the two share) and `group_label` |
@@ -2034,8 +2046,9 @@ With SigLIP 2 (`google/siglip2-base-patch16-224`), the reports at 0.85, 0.90 and
 | 0.97 | 0.824 | 0.646 | 0.822 | 14/51 | 4/3340 | 1.0 | 0.857 | 0.0 |
 | 0.99 | 1.0 | 0.338 | 0.622 | 0/51 | 0/3340 | 0.815 | 0.0 | 0.0 |
 
-**Selected method.** Sequence and group evidence is exact and read from the manifest, so it
-carries no false positive on this fixture; its pair recall is bounded by listing neighbours only.
+**Selected method.** Sequence and group evidence is exact and compares recorded positions and
+labels ([where they are read](#where-the-clip-positions-are-read)), so it carries no false positive
+on this fixture; its pair recall is bounded by listing neighbours only.
 Near duplicates reuse the near-duplicate retrieval with exact rescoring and the shared 0.95
 default threshold, restricted to other folds, rather than a new method. What the numbers say, and
 do not: with no model, only clips are caught, and crops and re-encodes are missed; a vector
@@ -2053,7 +2066,9 @@ the threshold on labeled pairs from your own data. Each report took under 0.2 s 
 - **Neighbours, not every pair.** A sequence split across folds is reported at its boundaries;
   frames further apart in two folds are implied, not listed. A group label is reported once per
   pair of folds.
-- **The release as frozen.** Sequences and group labels are the manifest's; a group label is the
+- **The release as frozen, except for video clips.** Image and point-cloud sequences and group
+  labels are the manifest's. Video clip positions are the workspace's unless a sequence recipe
+  froze them ([where they are read](#where-the-clip-positions-are-read)). A group label is the
   importer's declaration, and frames ingested as stills carry no sequence.
 - **Nothing acts on it.** No fold changes and nothing is deleted; publish another release with
   another recipe (`--group-by sequence` or `group_label`) to change the cut.
