@@ -36,7 +36,7 @@ import { useEffect, useState, type JSX } from "react";
 import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@robomous/ui-core";
 import { ProgressBar } from "../../patterns/ProgressBar";
 import type { BadgeTone } from "../batchState";
-import { useIngestJob, useResumeIngest, useStartIngest, type IngestFailure, type IngestJob, type Source } from "../queries";
+import { queryKeys, useIngestJob, useResumeIngest, useStartIngest, type IngestFailure, type IngestJob, type Source } from "../queries";
 import { ingestFraction, keyedFailures } from "./ingestWords";
 import { NEW_BATCH, type Target } from "./intoTarget";
 
@@ -105,6 +105,8 @@ export function useIngestRun(projectId: string): IngestRun {
   useEffect(() => {
     if (state !== "completed" && state !== "failed") return;
     void queries.invalidateQueries({ queryKey: ["projects", projectId] });
+    // Exact: the list shows this project's counts, and a prefix would refetch every other project.
+    void queries.invalidateQueries({ queryKey: queryKeys.projects(), exact: true });
   }, [state, projectId, queries]);
 
   const startReset = start.reset;

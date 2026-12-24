@@ -37,7 +37,8 @@ function AddImages(props: Omit<AddImagesDialogProps, "open" | "onOpenChange">): 
 }
 import { VisionSetMediaProvider } from "../media/VisionSetMediaProvider";
 import type { VisionSetMediaRuntime } from "../media/port";
-import { renderWithData } from "../testing/dataHarness";
+import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
+import { queryKeys } from "./queries";
 import { batchActions } from "../testing/wire.fixtures.js";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -500,6 +501,28 @@ describe("importing a clip", () => {
     const outcome = await screen.findByTestId("import-outcome");
     expect(outcome.textContent).toContain("drive.mp4");
     expect(sent.some((one) => one.url.endsWith("/commit"))).toBe(true);
+  });
+
+  it("marks the projects list stale once the clip is committed", async () => {
+    const queryClient = harnessQueryClient();
+    queryClient.setQueryData(queryKeys.projects(), { items: [], total: 0 });
+    const fake = fakeRuntime(READABLE);
+    renderWithData(
+      <VisionSetMediaProvider runtime={fake.runtime}>
+        <AddImages projectId={PROJECT} onOpenBatch={vi.fn()} />
+      </VisionSetMediaProvider>,
+      { queryClient },
+    );
+    await choose(clip());
+    await cut();
+    await userEvent.click(screen.getByTestId("start-video-import"));
+    await waitFor(() => expect(fake.release).not.toBeNull());
+    expect(queryClient.getQueryState(queryKeys.projects())?.isInvalidated).toBe(false);
+
+    fake.release?.();
+
+    await screen.findByTestId("import-outcome");
+    expect(queryClient.getQueryState(queryKeys.projects())?.isInvalidated).toBe(true);
   });
 
   it("aborts the materializer and the session together on a cancel", async () => {
