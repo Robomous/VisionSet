@@ -48,6 +48,7 @@
  * screen, which is also what scrolls a long job to the right place.
  */
 import { Button, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
+import { isTextEntry } from "@visionset/annotator/react";
 import { ChevronLeft, ChevronRight, LayoutGrid, Maximize2, Minimize2, Minus, Plus, Scan, X } from "lucide-react";
 import {
   forwardRef,
@@ -215,12 +216,16 @@ export function FrameDock({
     onFramesOpenChange(false);
     if (returnFocus) onReturnFocus?.();
   });
-  // Escape shuts it wherever the focus is, before the canvas hears a cancel; a
+  // Escape and `g` shut it wherever the focus is, before the canvas hears them; a
   // press outside shuts it and leaves the focus where the press put it.
   useEffect(() => {
     if (!framesOpen) return undefined;
     const onKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
+      const toggle =
+        event.key.toLowerCase() === "g" &&
+        !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) &&
+        !isTextEntry(event.target as HTMLElement);
+      if (event.key !== "Escape" && !toggle) return;
       event.preventDefault();
       event.stopPropagation();
       close(true);
