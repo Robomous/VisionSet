@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./errors.js";
-import { consentTitle, describeLostDetails, describeTargetDrops, lostAssets, refusalProse, type ClassCompatibility, type ModalityCompatibility } from "./refusals.js";
+import { consentTitle, describeLossSummary, describeLostDetails, describeTargetDrops, lostAssets, refusalProse, type ClassCompatibility, type ModalityCompatibility } from "./refusals.js";
 
 describe("refusalProse — browser target refusals", () => {
   it("explains that this device is positive-point only, without inventing a server-error sentence", () => {
@@ -199,5 +199,28 @@ describe("describeLostDetails", () => {
     expect(describeLostDetails("KITTI depth", ["depth_precision"])).toBe("KITTI depth rounds depth maps to a 256th of a metre.");
     expect(describeLostDetails("COCO", ["depth"])).toBe("COCO does not write depth maps.");
     expect(describeLostDetails("COCO", ["attributes", "depth"])).toBe("COCO does not write the attributes these labels hold. COCO does not write depth maps.");
+  });
+});
+
+describe("describeLossSummary", () => {
+  const yolo = { label: "YOLO11", geometries: ["bbox"] };
+  const row = (augmented_by: string | null, geometry = "bbox"): ClassCompatibility =>
+    ({ label_class: "sign", geometry, status: "dropped", annotations: 2, assets: 2, reason: null, augmented_by }) as ClassCompatibility;
+
+  it("counts the augmentations once each, however many rows they split off", () => {
+    const rows = ["rotate", "rotate", "shear", "zoom", "translate", "coarse_dropout"].map((op) => row(op));
+    expect(describeLossSummary(yolo, rows)).toBe("5 augmentations hide or crop some objects.");
+    expect(describeLossSummary(yolo, [row("rotate")])).toBe("1 augmentation hides or crops some objects.");
+  });
+
+  it("keeps what the target refuses and what fog hazes apart from the augmentations", () => {
+    expect(describeLossSummary(yolo, [row(null, "polygon"), row("rotate"), row("fog", "classification_tag")])).toBe(
+      "YOLO11 accepts boxes only — 2 polygons would be dropped. 1 augmentation hides or crops some objects. Fog may leave some tags unrecognizable.",
+    );
+  });
+
+  it("is the full sentence when no augmentation is involved", () => {
+    const rows = [row(null, "polygon")];
+    expect(describeLossSummary(yolo, rows)).toBe(describeTargetDrops(yolo, rows));
   });
 });
