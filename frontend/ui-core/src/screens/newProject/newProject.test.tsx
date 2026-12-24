@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { geometryPage } from "../../testing/geometries";
 import { renderWithData } from "../../testing/dataHarness";
+import { ProjectsScreen } from "../ProjectsScreen";
+import type { ProjectListItem } from "../queries";
 import { NewProjectDialog } from "./NewProjectDialog";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -61,6 +63,30 @@ function on(method: string, pattern: RegExp, answer: Answer | (() => Answer)): v
 const CREATED = { id: PROJECT, name: "north-gate", description: null, thumbnail_asset_id: null, thumbnail_hash: null, created_at: null };
 const SOURCE_OUT = { id: SOURCE, project_id: PROJECT, kind: "image_directory", name: "gate", registered_at: "2026-07-31T00:00:00.000000Z", frame: null, video: null };
 const JOB_DONE = { id: JOB, source_id: SOURCE, state: "completed", error: null, batch_id: BATCH, batch_name: "first", processed: 2, total: 2, failures: [], group_label: null };
+
+function listed(digest: Partial<ProjectListItem["digest"]>): ProjectListItem {
+  return {
+    ...CREATED,
+    digest: {
+      asset_count: 0,
+      annotated_asset_count: 0,
+      annotated_fraction: 0,
+      class_count: 0,
+      batch_count: 0,
+      frames_left: 0,
+      frames_in_review: 0,
+      dataset_asset_count: 0,
+      latest_release: null,
+      last_activity_at: null,
+      stage: "empty",
+      ...digest,
+    },
+  };
+}
+
+function listOf(items: readonly ProjectListItem[]): Answer {
+  return { status: 200, body: { items, total: items.length } };
+}
 
 /** The writes after the project's own all answer. */
 function serverAccepts(): void {
@@ -189,6 +215,46 @@ describe("New project", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open north-gate" }));
     expect(onCreated).toHaveBeenCalledWith(PROJECT);
     expect(sent.filter((one) => one.path === "/projects")).toHaveLength(1);
+  });
+
+  it.each([
+    ["completed", JOB_DONE],
+    ["failed", { ...JOB_DONE, state: "failed", error: "the disk is full", batch_id: null, processed: 1 }],
+  ])("refreshes the projects list behind it when the import has %s", async (_, job) => {
+    serverAccepts();
+    let settled = false;
+    on("GET", /\/ingest-jobs\//, () => {
+      settled = true;
+      return { status: 200, body: job };
+    });
+    on("GET", /^\/projects$/, () => listOf(sent.length === 0 ? [] : [listed({ asset_count: settled ? 2 : 0, class_count: 2 })]));
+    renderWithData(<ProjectsScreen onOpenProject={vi.fn()} />);
+    await userEvent.click(screen.getByTestId("new-project"));
+    await walkToReview();
+
+    await userEvent.click(screen.getByTestId("create-submit"));
+
+    const assets = async (): Promise<string | null | undefined> => (await screen.findByTestId("project-north-gate")).querySelectorAll("td")[1]?.textContent;
+    await waitFor(async () => expect(await assets()).toBe("2"));
+  });
+
+  it("shows the classes on the projects list when the upload after them is refused", async () => {
+    serverAccepts();
+    on("POST", /\/sources\/images$/, { status: 500, body: { code: "INTERNAL", message: "The upload could not be saved." } });
+    let classes = 0;
+    on("POST", /\/schema\/versions$/, () => {
+      classes = 2;
+      return { status: 201, body: { published: { project_id: PROJECT, version: 1, classes: [] }, advanced_batches: [] } };
+    });
+    on("GET", /^\/projects$/, () => listOf(sent.length === 0 ? [] : [listed({ class_count: classes })]));
+    renderWithData(<ProjectsScreen onOpenProject={vi.fn()} />);
+    await userEvent.click(screen.getByTestId("new-project"));
+    await walkToReview();
+
+    await userEvent.click(screen.getByTestId("create-submit"));
+
+    await screen.findByTestId("create-error");
+    await waitFor(() => expect(screen.getByTestId("project-north-gate").querySelectorAll("td")[3]?.textContent).toBe("2"));
   });
 
   it("asks before closing on what was entered, and closes at once on nothing", async () => {

@@ -693,6 +693,8 @@ export function useCreateSchemaVersion(projectId: string) {
     // agree with it.
     onSuccess: () => {
       void queries.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      // The list shows each project's classes.
+      void queries.invalidateQueries({ queryKey: queryKeys.projects(), exact: true });
       void queries.invalidateQueries({ queryKey: ["batches"] });
     },
   });
@@ -1147,7 +1149,11 @@ export function useCommitVideoImport(projectId: string) {
         }),
         checkCommitVideoImport,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ["projects", projectId] }),
+    onSuccess: () =>
+      Promise.all([
+        queries.invalidateQueries({ queryKey: ["projects", projectId] }),
+        queries.invalidateQueries({ queryKey: queryKeys.projects(), exact: true }),
+      ]),
   });
 }
 
