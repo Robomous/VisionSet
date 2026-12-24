@@ -292,7 +292,7 @@ function SheetScroll({ children }: { readonly children: ReactNode }): JSX.Elemen
     <div
       data-testid="shortcut-scroll"
       tabIndex={0}
-      className="grid min-h-0 gap-4 overflow-y-auto rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+      className="-mx-2 grid min-h-0 gap-4 overflow-y-auto rounded-md px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
     >
       {children}
     </div>
@@ -420,13 +420,13 @@ export function ShortcutSheet({ open, onOpenChange, registry, onReturnFocus }: S
           }
         }}
       >
-        <SheetScroll>
-          <DialogTitle>Shortcuts and gestures</DialogTitle>
-          <DialogDescription>
-            Every chord the annotator claims, read from the live binding table, and the
-            gestures that move the picture.
-          </DialogDescription>
+        <DialogTitle>Shortcuts and gestures</DialogTitle>
+        <DialogDescription>
+          Every chord the annotator claims, read from the live binding table, and the
+          gestures that move the picture.
+        </DialogDescription>
 
+        <SheetScroll>
           <Rows testId="shortcut-rows" rows={engine} apple={apple} />
 
           {classes.length > 0 && (
@@ -524,18 +524,18 @@ export function ScanShortcutSheet({ open, onOpenChange, onReturnFocus }: ScanSho
           }
         }}
       >
-        <SheetScroll>
-          <DialogTitle>Shortcuts and gestures</DialogTitle>
-          <DialogDescription>
-            Every chord the scan editor claims, read from its binding table. They answer while the
-            scan view has focus.
-          </DialogDescription>
+        <DialogTitle>Shortcuts and gestures</DialogTitle>
+        <DialogDescription>
+          Every chord the scan editor claims, read from its binding table. They answer while the
+          scan view has focus.
+        </DialogDescription>
 
+        <SheetScroll>
           <table className="w-full border-separate border-spacing-y-1" data-testid="shortcut-rows">
             <tbody>
               {SCAN_KEY_BINDINGS.map((binding) => (
                 <tr key={binding.chord} data-chord={binding.chord}>
-                  <td className="w-32 align-top">
+                  <td className="w-32 pr-4 align-top">
                     <Chord chord={binding.chord} apple={apple} />
                   </td>
                   <td className="text-sm text-muted-foreground">{SCAN_PHRASES[binding.intent]}</td>
@@ -605,7 +605,7 @@ function Rows({
       <tbody>
         {rows.map((row) => (
           <tr key={row.chord} data-chord={row.chord}>
-            <td className="w-32 align-top">
+            <td className="w-32 pr-4 align-top">
               <Chord chord={row.chord} apple={apple} />
             </td>
             <td className="text-sm text-muted-foreground">
