@@ -4,7 +4,7 @@
  * ## There is a floor, and saying so is the feature
  *
  * The annotation page renders at any width and cannot *work* below roughly a
- * tablet: the top bar carries eleven controls, the side panel is a fixed 288px,
+ * tablet: the top bar carries eleven controls, the side panel is at least 256px,
  * and the canvas gets what is left. Annotating is a pointer-precision task on a
  * large surface, so supporting a 390px phone is not a goal — and a cramped,
  * half-usable editor with no explanation is a worse answer than a sentence.

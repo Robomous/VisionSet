@@ -148,6 +148,45 @@ test("Enter closes a ring while one is open and does nothing when none is; → s
   await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 });
 
+test("the panel's left edge sets its width, the picture stays whole, and the width is kept", async ({ page }) => {
+  await openJob(page, []);
+  const panel = page.locator('aside[aria-label="Frame"]');
+  const handle = page.getByRole("separator", { name: "Resize the side panel" });
+  const stage = page.getByTestId("canvas-stage");
+  const width = async (): Promise<number> => Math.round((await panel.boundingBox())!.width);
+  const dragBy = async (dx: number): Promise<void> => {
+    const box = (await handle.boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + dx, at.y, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  await expect(page.getByTestId("annotator-image")).toBeVisible();
+  const before = (await stage.boundingBox())!.width;
+  await dragBy(-200);
+  expect(await width()).toBe(456);
+  expect((await stage.boundingBox())!.width).toBeCloseTo(before - 200, 0);
+  await expect(async () => {
+    const frame = (await stage.boundingBox())!;
+    const picture = (await page.getByTestId("annotator-image").boundingBox())!;
+    expect(picture.x).toBeGreaterThanOrEqual(frame.x);
+    expect(picture.x + picture.width).toBeLessThanOrEqual(frame.x + frame.width);
+  }).toPass();
+  await expect(page.getByTestId("annotator-root")).toBeFocused();
+
+  // At 1440 wide the window allows the full range.
+  await dragBy(-1000);
+  expect(await width()).toBe(640);
+  await dragBy(1000);
+  expect(await width()).toBe(256);
+
+  await dragBy(-100);
+  await page.reload();
+  await expect.poll(width).toBe(356);
+});
+
 /**
  * The panel's and the context bar's geometry.
  *

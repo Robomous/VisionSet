@@ -134,6 +134,7 @@ function Aside({ id, open, label, expanded = false, defaultWidth = 384, minWidth
  */
 export function ResizeHandle({
   controls,
+  label = "Resize the details",
   width,
   min,
   ceiling,
@@ -142,6 +143,7 @@ export function ResizeHandle({
   onReset,
 }: {
   readonly controls: string;
+  readonly label?: string;
   readonly width: number;
   readonly min: number;
   readonly ceiling: () => number;
@@ -191,7 +193,7 @@ export function ResizeHandle({
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize the details"
+      aria-label={label}
       aria-controls={controls}
       aria-valuenow={width}
       aria-valuemin={min}
