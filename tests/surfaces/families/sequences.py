@@ -523,6 +523,11 @@ class CliVerbs:
         return self._sequence(argv, lambda doc: _done(self, accepted=doc))
 
 
+def _without_job_start(document: dict[str, Any]) -> dict[str, Any]:
+    # ``job_started`` is MCP's alone (autostart on write); the other surfaces do not answer it.
+    return {key: value for key, value in document.items() if key != "job_started"}
+
+
 class McpVerbs:
     def _sequence(self, tool: str, shape: Any, **arguments: Any) -> Outcome:
         result = self._fold(tool, lambda doc: doc, **arguments)
@@ -600,7 +605,7 @@ class McpVerbs:
         held = _selection(self, run, edit)
         return self._sequence(
             "accept_sequence_proposals",
-            lambda doc: _done(self, accepted=doc),
+            lambda doc: _done(self, accepted=_without_job_start(doc)),
             job_id=_id(self, job),
             origin=held["origin"],
             proposals=held["proposals"],

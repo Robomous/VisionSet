@@ -211,8 +211,8 @@ wants the steps apart.
 
 A job moves `pending → in_progress → completed`, and over this surface **nothing asks you to make
 the first move**. Every tool that writes - the three annotation tools, `set_asset_progress`,
-`confirm_pre_labeled`, and
-`complete_job` itself - starts a `pending` job on the way in, and every one of them publishes
+`confirm_pre_labeled`, the acceptance tools `accept_proposals`, `accept_track_proposals` and
+`accept_sequence_proposals`, and `complete_job` itself - starts a `pending` job on the way in, and every one of them publishes
 **`job_started`** in its answer, so the move is a fact you are told rather than one that happens
 behind you. `job_started` is `false` on every later call.
 

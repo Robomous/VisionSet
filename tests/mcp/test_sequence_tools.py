@@ -39,7 +39,7 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> Pool:
 
 @pytest.fixture()
 def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pool: Pool) -> TrackWorld:
-    return track_world(workspace(monkeypatch, tmp_path), tmp_path)
+    return track_world(workspace(monkeypatch, tmp_path), tmp_path, start_jobs=False)
 
 
 @pytest.fixture()
@@ -91,6 +91,10 @@ def _labels(root: Path, world: TrackWorld) -> list[Any]:
                 UUID(world.jobs[1]), UUID(world.assets[position])
             )
         ]
+
+
+def _job_state(world: TrackWorld) -> str:
+    return str(payload(call("get_job", job_id=world.jobs[1]))["state"])
 
 
 def _proposed(world: TrackWorld, connection: str) -> dict[str, Any]:
@@ -208,17 +212,43 @@ def test_accept_stores_all_or_none_and_once(
     refused = error(call("accept_sequence_proposals", **arguments, proposals=edited))
     assert refused["code"] == "PROPOSAL_MISMATCH"
     assert _labels(_root(tmp_path), world) == []
+    assert _job_state(world) == "pending"
 
     accepted = payload(call("accept_sequence_proposals", **arguments, proposals=held["proposals"]))
+    assert accepted["job_started"] is True
+    assert _job_state(world) == "in_progress"
     assert [one["id"] for one in accepted["written"]] == [one["id"] for one in held["proposals"]]
     assert accepted["already_accepted"] == 0
     again = payload(call("accept_sequence_proposals", **arguments, proposals=held["proposals"]))
-    assert again["already_accepted"] == 2
+    assert (again["already_accepted"], again["job_started"]) == (2, False)
     assert len(_labels(_root(tmp_path), world)) == 2
     statuses = payload(call("review_sequence_proposals", **arguments, proposals=held["proposals"]))[
         "proposals"
     ]
     assert {one["status"] for one in statuses} == {"accepted"}
+
+
+def test_a_refused_acceptance_leaves_the_job_pending(
+    world: TrackWorld, connection: str, tmp_path: Path
+) -> None:
+    held = _proposed(world, connection)["proposals"]
+    seed = next(one for one in _labels_at(tmp_path, world, 3) if str(one.id) == world.spare[3])
+    with WorkspaceService.open(_root(tmp_path)) as opened:
+        AnnotationService(opened).update(
+            UUID(world.jobs[1]),
+            [seed.model_copy(update={"geometry": seed.geometry.model_copy(update={"x": 2.0})})],
+        )
+
+    refused = call(
+        "accept_sequence_proposals",
+        job_id=world.jobs[1],
+        origin=held["origin"],
+        proposals=held["proposals"],
+    )
+
+    assert error(refused)["code"] == "PROPOSAL_STALE"
+    assert "job_started" not in refused.structured_content
+    assert _job_state(world) == "pending"
 
 
 def test_refresh_is_recorded_and_answers_what_the_correction_changed(

@@ -620,6 +620,11 @@ class CliVerbs:
         return self._cli(argv, lambda doc: _done(self, accepted=doc))
 
 
+def _without_job_start(document: dict[str, Any]) -> dict[str, Any]:
+    # ``job_started`` is MCP's alone (autostart on write); the other surfaces do not answer it.
+    return {key: value for key, value in document.items() if key != "job_started"}
+
+
 class McpVerbs:
     def _mcp(self, tool: str, shape: Any, **arguments: Any) -> Outcome:
         result = self._fold(tool, lambda doc: doc, **arguments)
@@ -753,7 +758,7 @@ class McpVerbs:
         document = _edited(_proposed_document(self, run), edit)
         return self._mcp(
             "accept_track_proposals",
-            lambda doc: _done(self, accepted=doc),
+            lambda doc: _done(self, accepted=_without_job_start(doc)),
             job_id=_id(self, job),
             origin=document["origin"],
             tracks=document["tracks"],

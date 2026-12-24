@@ -18,7 +18,7 @@ from uuid import UUID
 
 import anyio.from_thread
 from mcp.server.mcpserver import Context
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, with_config
 
 from visionset import wire
 from visionset.inference import named_prompt, record_tracking_run
@@ -36,6 +36,7 @@ from visionset.kernel.services import (
     SourceService,
     TrackService,
 )
+from visionset.mcp._autostart import autostarting
 from visionset.mcp._progress import call_cancelled, reporting
 from visionset.mcp._resolve import identifier
 from visionset.mcp._workspace import opened_workspace
@@ -60,6 +61,14 @@ OccurrenceRef = Annotated[
 LabelClassRef = Annotated[
     str, Field(min_length=1, description="A class the batch's pinned schema declares.")
 ]
+
+
+closed = with_config(ConfigDict(extra="forbid"))
+
+
+@closed
+class TrackProposalsAccepted(shapes.TrackProposalAcceptance):
+    job_started: bool
 
 
 def list_frame_occurrences(source_id: SourceRef) -> shapes.Page[shapes.FrameOccurrence]:
@@ -512,7 +521,7 @@ def accept_track_proposals(
             min_length=1,
         ),
     ],
-) -> shapes.TrackProposalAcceptance:
+) -> TrackProposalsAccepted:
     """Store proposed tracks `propose_tracks` returned, as a person's acceptance. All or none.
 
     Only a person may authorize this: call it when the person explicitly accepted
@@ -522,7 +531,8 @@ def accept_track_proposals(
     track is refused with PROPOSAL_MISMATCH; one made against pixels, a schema
     pin or a model revision that has since changed with PROPOSAL_STALE - propose
     again. A track already stored counts in `already_accepted` and is not written
-    twice; a frame settled since is ASSET_NOT_WRITABLE.
+    twice; a frame settled since is ASSET_NOT_WRITABLE. Starts a pending job, and
+    `job_started` says so.
     """
     with opened_workspace() as workspace:
         try:
@@ -530,7 +540,7 @@ def accept_track_proposals(
             parsed = wire.track_proposals_from([one.model_dump(mode="json") for one in tracks])
         except (ValueError, InvalidSequenceRange) as exc:
             raise ProposalMismatch(f"the proposed tracks do not parse as proposed: {exc}") from None
-        accepted = TrackService(workspace).accept_proposals(
-            identifier(job_id, what="job_id"), parsed_origin, parsed
-        )
-    return wire.track_proposal_acceptance(accepted)
+        resolved = identifier(job_id, what="job_id")
+        with autostarting(workspace, resolved) as start:
+            accepted = TrackService(workspace).accept_proposals(resolved, parsed_origin, parsed)
+    return {**wire.track_proposal_acceptance(accepted), "job_started": start.started}
