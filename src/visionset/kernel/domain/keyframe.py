@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -38,6 +39,19 @@ def annotation_revision(annotation: Annotation) -> str:
         separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def labels_revision(annotations: Iterable[Annotation]) -> str:
+    """The sha256 hex digest of one frame's labels, in any order.
+
+    Covers each label's :func:`annotation_revision` and who made it. Ids are left
+    out, because undoing a delete stores the same label under a new one.
+    """
+    labels = sorted(
+        [annotation_revision(one), one.provenance, one.model_ref or "", repr(one.confidence)]
+        for one in annotations
+    )
+    return hashlib.sha256(json.dumps(labels).encode("utf-8")).hexdigest()
 
 
 class Keyframe(BaseModel):

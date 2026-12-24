@@ -997,7 +997,9 @@ without a record, and the page says so in a warning rather than dropping it quie
 propose it again to record it.
 
 A candidate cannot be edited before it is accepted: accept it, then correct it, and Undo takes
-the acceptance back. A refused acceptance (the proposal went stale or no longer matches, the
+the acceptance back. On a frame that was pre-labeled, undoing it to the labels it had, once saved,
+also [returns the frame to review](../annotations.md#undoing-an-acceptance-returns-the-frame-to-review),
+and Redo settles it again. A refused acceptance (the proposal went stale or no longer matches, the
 batch is not in annotation, the job is finished, the frame is not writable, a stale write) keeps
 the candidates, says why in the product's own words and offers **Propose again**. A label a person
 already reviewed is still protected by the server. Changing the job, frame, pinned version,

@@ -137,6 +137,35 @@ def test_propose_then_accept_then_accept_again(world: World) -> None:
     assert again.json() == {"written": [], "already_accepted": 1}
 
 
+def test_undoing_an_acceptance_on_a_pre_labeled_frame_puts_it_back_in_review(world: World) -> None:
+    job_url = f"/jobs/{world.job_id}"
+    launched = world.client.post(
+        f"{job_url}/pre-label", json={"connection_id": world.connection_id, "task": "classify"}
+    )
+    assert launched.status_code == 202, launched.text
+    world.runner.wait()
+    before = _stored(world)
+    waiting = world.client.get(f"{job_url}").json()["progress"]
+    assert waiting["pre_labeled"] == 2
+
+    body = _proposed(world)
+    accepted = world.client.post(
+        f"{job_url}/assets/{world.asset_id}/proposals/accept",
+        json={"origin": body["origin"], "proposals": body["proposals"], "intent": "reviewed"},
+    ).json()["written"]
+    assert world.client.get(f"{job_url}").json()["progress"]["pre_labeled"] == 1
+
+    undone = world.client.delete(
+        f"{job_url}/annotations", params={"id": [one["id"] for one in accepted]}
+    )
+    assert undone.status_code == 200, undone.text
+    assert _stored(world) == before
+    assert world.client.get(f"{job_url}").json()["progress"] == waiting
+    world.client.post(f"{job_url}/start")
+    refused = world.client.post(f"{job_url}/complete")
+    assert (refused.status_code, refused.json()["code"]) == (409, "JOB_NOT_COMPLETE")
+
+
 def test_a_proposal_that_was_not_the_one_made_is_422_and_writes_nothing(world: World) -> None:
     """Edited, malformed (a 422, never a 500), or sent to another asset's route."""
     body = _proposed(world)

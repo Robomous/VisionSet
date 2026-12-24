@@ -799,6 +799,19 @@ def test_a_model_label_nobody_has_judged_is_not_observed(world: World) -> None:
     assert world.tracks.get(track.id).observations == ()
 
 
+def test_undoing_an_acceptance_keeps_a_frame_whose_label_is_observed_judged(world: World) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    track = world.tracks.create(clip.source_id, "car").track
+    asset_id = clip.at(0).asset_id
+    model_box = _pre_labeled(world, job, asset_id)
+    (accepted,) = world.annotations.add(job.id, [model_box.model_copy(update={"id": uuid4()})])
+    world.tracks.observe(job.id, track.id, clip.at(0).id, model_box.id)
+
+    world.annotations.delete(job.id, [accepted.id])
+    assert world.progress(job, asset_id) is AssetProgress.ANNOTATED
+
+
 def test_a_model_label_a_person_edited_is_observed_and_survives_a_replacing_run(
     world: World,
 ) -> None:

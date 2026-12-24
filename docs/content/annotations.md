@@ -612,13 +612,14 @@ not the destruction of a lifecycle entity the way deleting a project or a batch 
 lifecycle gates are the guard instead: once the work closes - the batch, or just this job -
 nothing here can touch it at all.
 
-## Progress follows the annotations - five edges of it
+## Progress follows the annotations - six edges of it
 
 | Current | Has annotations | Becomes |
 | --- | --- | --- |
 | `unannotated` | yes, judged (`add`) | `annotated` |
 | `unannotated` | yes, unjudged (`enter_unreviewed`) | `pre_labeled` |
 | `annotated` | no | `unannotated` |
+| `annotated`, by an acceptance on a `pre_labeled` frame | exactly the labels it held before it | `pre_labeled` |
 | `pre_labeled` | yes, edited by a person (`add`/`update`) or confirmed (`confirm`) | `annotated` |
 | `pre_labeled` | no | `unannotated` |
 | anything else | either | *unchanged* |
@@ -634,6 +635,27 @@ it against `ASSET_PROGRESS_TRANSITIONS` rather than against prose - and `Annotat
 applies it inside its own transaction, so labels and progress commit together. It never calls
 `JobService.mark`, which would open a second session and write from it while the first is
 still open.
+
+### Undoing an acceptance returns the frame to review
+
+Accepting a model's shapes on a `pre_labeled` frame settles it: `annotated`. The frame's earlier
+labels were never judged on their own, so removing what was accepted takes that back. The write that
+adds only `provenance="model"` labels to a `pre_labeled` frame records, on the job's row for that
+asset, a digest of the labels it found. While only `add`, `update` and `delete` touch the frame, the
+write that leaves exactly those labels returns it to `pre_labeled`, and accepting again settles it
+again. This is read from the stored labels, not asked for: no parameter requests it, and it holds
+for the editor's Undo, a deletion by hand and every other surface alike.
+
+The frame stays `annotated` when:
+
+- it was already `annotated` before the acceptance, by a confirmation, an edit or a label drawn by hand;
+- any label it held is still changed or missing, or any label was added;
+- its progress was set since, by `mark`, or its tracks were edited, since either is a person's
+  act on the frame. A frame with an observed label never returns to `pre_labeled`, where a
+  replacing pre-label run could delete it.
+
+Undoing a label drawn by hand, or an edit, on a `pre_labeled` frame does not return it: that work
+took the frame over. A frame accepted on before format 45 has no digest and stays `annotated`.
 
 ## A frame can be reviewed and hold nothing
 

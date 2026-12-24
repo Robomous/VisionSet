@@ -575,6 +575,7 @@ class UnitOfWork(Protocol):
         progress: AssetProgress,
         touched_at: datetime,
         bulk: bool = False,
+        pre_labeled_revision: str | None = None,
     ) -> AssetProgress | None:
         """Move one asset's progress, and only if it is still where it was read.
 
@@ -613,8 +614,20 @@ class UnitOfWork(Protocol):
         job's pre-labeled frames, so every other move, including the next one
         on a frame a bulk confirmation moved, records that it was not one.
 
+        ``pre_labeled_revision`` is stamped the same way: a label write passes it
+        to record, or to keep, the labels an acceptance landed over, and every
+        other move clears it. See :meth:`pre_labeled_revision`.
+
         Raises ``EntityNotFound`` if the job does not carry that asset at all,
         matching ``Repository.update`` on an id that is not stored.
+        """
+        ...
+
+    def pre_labeled_revision(self, job_id: UUID, asset_id: UUID) -> str | None:
+        """The ``labels_revision`` this asset held when an acceptance took it over, or ``None``.
+
+        ``None`` when no acceptance moved it off ``pre_labeled``, or when anything
+        but a label write has touched it since.
         """
         ...
 

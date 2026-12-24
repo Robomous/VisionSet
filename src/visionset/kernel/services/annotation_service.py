@@ -57,6 +57,11 @@ Five things shape this module:
   still ``pre_labeled`` can have its model labels replaced, labels out and
   labels in and progress in one transaction, and nothing a person touched is
   ever named there.
+- **Undoing an acceptance undoes what it settled.** Accepting a model's shapes on
+  a ``pre_labeled`` frame moves it to ``annotated`` and records the labels it
+  held. While only label writes follow, the write that leaves exactly those
+  labels returns the frame to ``pre_labeled``, because nobody judged them.
+  Nothing a caller passes asks for it.
 
 Both gates above the asset are ``JobService``'s, reused rather than restated:
 this service calls ``require_job``, ``require_open_batch`` and
@@ -72,7 +77,7 @@ open :class:`WorkspaceService` and nothing else, and never names an adapter.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID
@@ -115,6 +120,7 @@ from visionset.kernel.domain.geometry import (
     geometry_intersects_asset,
     mask_fits_asset,
 )
+from visionset.kernel.domain.keyframe import labels_revision
 from visionset.kernel.domain.pre_label_resume import PRE_LABEL_WRITES_KEY
 from visionset.kernel.domain.schema_validation import validate_schema_annotation
 from visionset.kernel.errors import (
@@ -315,8 +321,9 @@ class AnnotationService:
                 # commit time, where nothing could say which one was at fault.
                 _require_untagged(tagged, annotation)
 
+        accepted_over = _pre_labels_accepted_over(uow, job, proposed)
         stored = uow.annotations.add_many(proposed)
-        _refresh_progress(uow, job, (a.asset_id for a in proposed))
+        _refresh_progress(uow, job, (a.asset_id for a in proposed), accepted_over=accepted_over)
         return stored
 
     def enter_unreviewed(
@@ -1419,12 +1426,29 @@ def _validate(annotation: Annotation, schema: AnnotationSchema) -> None:
     )
 
 
+def _pre_labels_accepted_over(
+    uow: UnitOfWork, job: AnnotationJob, proposed: Sequence[Annotation]
+) -> dict[UUID, str]:
+    """The labels each ``pre_labeled`` asset holds before a write adding only a model's shapes.
+
+    An asset that also receives a person's own label is left out: drawing on a
+    frame is taking it over, not accepting.
+    """
+    by_hand = {a.asset_id for a in proposed if a.provenance != "model"}
+    return {
+        asset_id: labels_revision(uow.annotations.list(asset_id))
+        for asset_id in dict.fromkeys(a.asset_id for a in proposed)
+        if asset_id not in by_hand and job.progress[asset_id] is AssetProgress.PRE_LABELED
+    }
+
+
 def _refresh_progress(
     uow: UnitOfWork,
     job: AnnotationJob,
     asset_ids: Iterable[UUID],
     *,
     judged: bool = True,
+    accepted_over: Mapping[UUID, str] | None = None,
 ) -> None:
     """Move each touched asset to wherever its annotations now put it.
 
@@ -1459,15 +1483,37 @@ def _refresh_progress(
     ``judged`` is passed through to the domain rule rather than decided here: which
     of two entry states a write earns is a domain question, and this function's job
     is to commit whatever answer comes back inside the caller's transaction.
+
+    ``accepted_over`` is what :func:`_pre_labels_accepted_over` read before an
+    acceptance. It is stored on the asset for as long as it stays ``annotated`` by
+    label writes alone, and a write that leaves exactly those labels has undone the
+    acceptance. A label a track observes counts as judged, because observing one is
+    a person's act on the frame and a re-run would delete it from the track.
     """
+    entered = accepted_over or {}
     touched_at = datetime.now(UTC)
     for asset_id in dict.fromkeys(asset_ids):
         remaining = uow.annotations.list(asset_id)
         current = job.progress[asset_id]
-        moved = progress_after_annotating(current, has_annotations=bool(remaining), judged=judged)
+        accepted = entered.get(asset_id)
+        if accepted is None and current is AssetProgress.ANNOTATED:
+            accepted = uow.pre_labeled_revision(job.id, asset_id)
+        moved = progress_after_annotating(
+            current,
+            has_annotations=bool(remaining),
+            judged=judged,
+            acceptance_undone=accepted is not None
+            and accepted == labels_revision(remaining)
+            and all(uow.observation_of(one.id) is None for one in remaining),
+        )
         target = current if moved is None else moved
         stored = uow.set_asset_progress(
-            job.id, asset_id, expected=current, progress=target, touched_at=touched_at
+            job.id,
+            asset_id,
+            expected=current,
+            progress=target,
+            touched_at=touched_at,
+            pre_labeled_revision=accepted if target is AssetProgress.ANNOTATED else None,
         )
         if stored is not None and stored is not target:
             raise StaleWrite(

@@ -11,6 +11,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from io import BytesIO
+from itertools import product
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -690,8 +691,10 @@ def test_every_move_annotating_can_make_is_one_the_table_allows() -> None:
     """
     moved = set()
     for current in AssetProgress:
-        for has_annotations in (True, False):
-            target = progress_after_annotating(current, has_annotations=has_annotations)
+        for has_annotations, undone in product((True, False), repeat=2):
+            target = progress_after_annotating(
+                current, has_annotations=has_annotations, acceptance_undone=undone
+            )
             if target is not None:
                 assert target in ASSET_PROGRESS_TRANSITIONS[current], current
                 moved.add(current)
@@ -1084,6 +1087,74 @@ def test_unreviewed_labels_land_pre_labeled_and_stay_editable(tmp_path: Path) ->
     # The point of the whole change: a person can correct it with no move first.
     fixture.annotations.add(job.id, [_box(asset_id)])
     assert fixture.progress_of(job, asset_id) is AssetProgress.ANNOTATED
+    fixture.close()
+
+
+def _pre_labeled(tmp_path: Path) -> tuple[Fixture, AnnotationJob, UUID, Annotation]:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    asset_id = fixture.assets[0]
+    (guess,) = fixture.annotations.enter_unreviewed(job.id, [_prediction(asset_id)])
+    return fixture, job, asset_id, guess
+
+
+def test_undoing_an_acceptance_returns_the_frame_to_review(tmp_path: Path) -> None:
+    fixture, job, asset_id, guess = _pre_labeled(tmp_path)
+    for _ in ("accept", "redo"):
+        accepted = fixture.annotations.add(job.id, [_prediction(asset_id), _prediction(asset_id)])
+        assert fixture.progress_of(job, asset_id) is ANNOTATED
+        fixture.annotations.delete(job.id, [accepted[0].id])
+        assert fixture.progress_of(job, asset_id) is ANNOTATED
+        fixture.annotations.delete(job.id, [accepted[1].id])
+        assert fixture.progress_of(job, asset_id) is PRE_LABELED
+    assert fixture.annotations.for_asset(job.id, asset_id) == [guess]
+    fixture.close()
+
+
+def test_work_after_an_acceptance_must_be_undone_too(tmp_path: Path) -> None:
+    """The save sends deletes, then edits, then creations, so any of them can come last."""
+    fixture, job, asset_id, guess = _pre_labeled(tmp_path)
+    (accepted,) = fixture.annotations.add(job.id, [_prediction(asset_id)])
+    (drawn,) = fixture.annotations.add(job.id, [_box(asset_id)])
+    fixture.annotations.update(
+        job.id, [guess.model_copy(update={"attributes": {"occluded": True}})]
+    )
+
+    fixture.annotations.delete(job.id, [accepted.id, drawn.id])
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
+    fixture.annotations.update(job.id, [guess])
+    assert fixture.progress_of(job, asset_id) is PRE_LABELED
+
+    (accepted,) = fixture.annotations.add(job.id, [_prediction(asset_id)])
+    fixture.annotations.delete(job.id, [accepted.id, guess.id])
+    assert fixture.progress_of(job, asset_id) is UNANNOTATED
+    fixture.close()
+
+
+@pytest.mark.parametrize("judgment", ["confirm", "bulk confirm", "edit", "draw", "retake"])
+def test_a_frame_a_person_judged_stays_annotated_when_an_acceptance_is_undone(
+    tmp_path: Path, judgment: str
+) -> None:
+    fixture, job, asset_id, guess = _pre_labeled(tmp_path)
+    if judgment == "confirm":
+        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
+    elif judgment == "bulk confirm":
+        fixture.jobs.confirm_pre_labeled(job.id)
+    elif judgment == "edit":
+        fixture.annotations.update(
+            job.id, [guess.model_copy(update={"attributes": {"occluded": True}})]
+        )
+    elif judgment == "draw":
+        (drawn,) = fixture.annotations.add(job.id, [_box(asset_id)])
+        fixture.annotations.delete(job.id, [drawn.id])
+    assert (fixture.progress_of(job, asset_id) is PRE_LABELED) is (judgment == "retake")
+
+    (accepted,) = fixture.annotations.add(job.id, [_prediction(asset_id)])
+    if judgment == "retake":
+        fixture.jobs.mark(job.id, asset_id, REVIEW_PENDING)
+        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
+    fixture.annotations.delete(job.id, [accepted.id])
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
     fixture.close()
 
 

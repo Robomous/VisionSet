@@ -171,6 +171,7 @@ stateDiagram-v2
     annotated --> review_pending: submit_for_review
     annotated --> skipped
     annotated --> unannotated
+    annotated --> pre_labeled: an acceptance undone
     skipped --> unannotated
     review_pending --> accepted: accept
     review_pending --> annotated: return_to_annotator
