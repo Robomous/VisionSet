@@ -110,6 +110,8 @@ export interface PointCloudStageProps {
   readonly onToggleHelp?: () => void;
   /** `i`: the scan's information card, on the stage's corner. */
   readonly onToggleInfo?: () => void;
+  /** `g`: the panel of the job's scans. */
+  readonly onToggleGallery?: () => void;
   /** `u` / `l`: the review queue's next frame, on the host's save-first path. */
   readonly onReviewNext?: (target: "unsettled" | "low-score") => void;
   /**
@@ -204,6 +206,7 @@ export function PointCloudStage({
   onSave,
   onToggleHelp,
   onToggleInfo,
+  onToggleGallery,
   onReviewNext,
   controlsSlot,
   viewRef,
@@ -247,6 +250,7 @@ export function PointCloudStage({
       {...(onSave === undefined ? {} : { onSave })}
       {...(onToggleHelp === undefined ? {} : { onToggleHelp })}
       {...(onToggleInfo === undefined ? {} : { onToggleInfo })}
+      {...(onToggleGallery === undefined ? {} : { onToggleGallery })}
       {...(onReviewNext === undefined ? {} : { onReviewNext })}
       {...(viewRef === undefined ? {} : { viewRef })}
     />
@@ -264,6 +268,7 @@ function ScanView({
   onSave,
   onToggleHelp,
   onToggleInfo,
+  onToggleGallery,
   onReviewNext,
   controlsSlot,
   sourceFailure,
@@ -486,6 +491,10 @@ function ScanView({
         return true;
       case "info":
         onToggleInfo?.();
+        return true;
+      case "toggle-gallery":
+        if (onToggleGallery === undefined) return false;
+        onToggleGallery();
         return true;
       case "select-tool":
         if (!writable) return false;

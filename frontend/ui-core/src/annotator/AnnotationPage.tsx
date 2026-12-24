@@ -3629,6 +3629,7 @@ function Workspace({
               }}
               onToggleHelp={() => setHelpOpen((open) => !open)}
               onToggleInfo={() => setInfoOpen((open) => !open)}
+              onToggleGallery={() => setGalleryOpen((open) => !open)}
               onReviewNext={goToReview}
               viewRef={scanViewRef}
             />
@@ -3949,6 +3950,8 @@ function Workspace({
             noun={noun}
             nouns={nouns}
             onStep={go}
+            // On a scan the arrows orbit the view.
+            arrowsStep={!isScan}
             onGoTo={goTo}
             framesOpen={galleryOpen}
             onFramesOpenChange={setGalleryOpen}

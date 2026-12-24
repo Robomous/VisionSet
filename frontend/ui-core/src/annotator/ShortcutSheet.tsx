@@ -483,6 +483,7 @@ const SCAN_PHRASES: Readonly<Record<ScanKeyIntent, string>> = {
   commit: "Finish a polyline, or a cuboid's width or height",
   help: "Show or hide this sheet",
   info: "Open or close the scan's information",
+  "toggle-gallery": "Show or hide the job's scans",
   "select-tool": "Select: adjust a label, a left drag editing",
   "orbit-tool": "Orbit: look round the scan, a left drag orbiting",
   "frame-selection": "Bring the selected label into view",

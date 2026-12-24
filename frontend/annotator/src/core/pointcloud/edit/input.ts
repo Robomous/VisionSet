@@ -37,6 +37,7 @@ export type ScanKeyIntent =
   | "save"
   | "help"
   | "info"
+  | "toggle-gallery"
   | "select-tool"
   | "orbit-tool"
   | "frame-selection"
@@ -69,6 +70,7 @@ export const SCAN_KEY_BINDINGS: readonly ScanKeyBinding[] = [
   { chord: "Enter", intent: "commit" },
   { chord: "?", intent: "help" },
   { chord: "i", intent: "info" },
+  { chord: "g", intent: "toggle-gallery" },
   { chord: "v", intent: "select-tool" },
   { chord: "h", intent: "orbit-tool" },
   { chord: "f", intent: "frame-selection" },
