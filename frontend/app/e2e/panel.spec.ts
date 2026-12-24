@@ -63,9 +63,12 @@ test("the panel lists what is drawn, and the selection round-trips", async ({ pa
 
 test("selecting a row far down a long list scrolls the list and nothing around it (#1693)", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
+  // Loaded at this size: a fitted picture moves when the window does, and the frame is measured once.
+  await page.goto(SHOWCASE);
   const frame = await frameOf(page);
   for (let index = 0; index < 14; index += 1) {
-    const x = 60 + (index % 7) * 130;
+    // Clear of the demo's tool strip, which floats over the picture's left edge.
+    const x = 100 + (index % 7) * 130;
     const y = 80 + Math.floor(index / 7) * 200;
     await drawBbox(page, frame, { x, y }, { x: x + 100, y: y + 120 });
   }
