@@ -1889,10 +1889,12 @@ each with its untouched count and checked by default when that count is above ze
 button says what it will reach - *Auto-label · 233 images*, the untouched images of the checked
 batches - and posts `POST /projects/{id}/batches/pre-label` with exactly the checked ids, so what
 runs is what was seen. **The pick is per batch and the launch is per job**: the answer holds one row for every
-open job of every checked batch, and the dialog lists each as queued or as having joined a run
-already in flight, under its batch's name and linking into that batch's panel, so a batch cut into
-three jobs contributes three rows - each read as `BATCH · job N`, since a batch that fanned out
-would otherwise repeat one name over rows nothing tells apart. The batch's row in the Overview table shows a **Drafting n/m** meter while the
+open job of every checked batch, and the dialog lists each under its batch's name, linking into
+that batch's panel and saying so when it joined a run already in flight; a batch cut into three
+jobs reads as three rows, `BATCH · job N`. Each row follows its own run through
+`GET /background-jobs/{id}`: *Queued*, *Labeling* with its count, then *Done*, *Cancelled* or
+*Failed* with the reason in prose. When a run ends the Overview re-reads the project once, with the
+dialog open or closed. The batch's row in the Overview table shows a **Drafting n/m** meter while the
 batch's `pre_label_run` - the newest run across its jobs - is live, and each job's own dialog
 reads that job's run afterwards. A refusal - a pin with no class the model's shapes can be
 written as, naming the batch to leave out - renders as prose in the dialog, and no job is
