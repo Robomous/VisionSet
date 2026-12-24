@@ -1353,7 +1353,9 @@ async function drawBoxAt(page: Page, frame: Frame, className: string, at: { x: n
   await drag(page, frame.at(at.x, at.y), frame.at(at.x + at.width, at.y + at.height));
 }
 
-function hasVisibleFocus(style: { boxShadow: string; outlineStyle: string; outlineWidth: string }): boolean {
+function hasVisibleFocus(style: { boxShadow: string; outlineStyle: string; outlineWidth: string; line: string | null }): boolean {
+  // A window splitter shows focus by colouring the line it draws, which is transparent at rest.
+  if (style.line !== null) return style.line !== "rgba(0, 0, 0, 0)";
   const outlined = style.outlineStyle !== "none" && style.outlineWidth !== "0px";
   return outlined || / 0px 0px 0px [1-9]\d*px/.test(style.boxShadow);
 }
@@ -1467,6 +1469,10 @@ test("keyboard-only: a class is chosen, a shape pasted, deleted, undone, redone,
             boxShadow: style.boxShadow,
             outlineStyle: style.outlineStyle,
             outlineWidth: style.outlineWidth,
+            line:
+              element.getAttribute("role") === "separator" && element.firstElementChild !== null
+                ? getComputedStyle(element.firstElementChild).backgroundColor
+                : null,
           };
         });
       let focused = await sample();

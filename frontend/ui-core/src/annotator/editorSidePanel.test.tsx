@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,7 +9,7 @@ const KEY = "detail-width:annotator";
 
 function windowWidth(px: number): void {
   window.innerWidth = px;
-  act(() => void window.dispatchEvent(new Event("resize")));
+  fireEvent.resize(window);
 }
 
 function mount(onReturnFocus: () => void = () => undefined) {
