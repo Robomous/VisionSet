@@ -31,7 +31,7 @@ import {
 } from "@tanstack/react-query";
 
 import { useApiClient } from "../data/VisionSetDataProvider";
-import { usePollingQuery } from "../data/polling";
+import { pollingQueryOptions, usePollingQuery } from "../data/polling";
 import { asApiError, unwrap } from "../data/errors";
 import type { Refusal } from "../data/refusals";
 import type { VisionSetDataClient } from "../data/port";
@@ -959,6 +959,8 @@ export function useBatches(projectId: string, enabled = true): UseQueryResult<Ba
       )
         ? BATCH_POLL_MS
         : false,
+    // As `usePollingQuery` does: a run is started and left, often in a hidden tab.
+    refetchIntervalInBackground: true,
   });
 }
 
@@ -1615,8 +1617,11 @@ export interface ProjectPreLabelInput {
  * `annotation.pre_label` row per batch, joined where one is already in flight.
  * The batches listing is invalidated because each row is a fact the table
  * shows (`pre_label_run`).
+ *
+ * `onLaunched` runs even when the dialog closed before the answer arrived, which
+ * a callback given to `mutate` does not.
  */
-export function usePreLabelProject(projectId: string) {
+export function usePreLabelProject(projectId: string, onLaunched: (runIds: readonly string[]) => void) {
   const client = useApiClient();
   const queries = useQueryClient();
   return useMutation({
@@ -1635,6 +1640,7 @@ export function usePreLabelProject(projectId: string) {
         checkPreLabelProjectBatches,
       ),
     onSuccess: (out) => {
+      onLaunched(out.items.map((item) => item.job.id));
       void queries.invalidateQueries({ queryKey: ingestKeys.batches(projectId) });
       for (const item of out.items) {
         void queries.invalidateQueries({ queryKey: batchKeys.batch(item.batch_id) });
@@ -2811,7 +2817,28 @@ export function useReleaseSplitReport(releaseId: string | undefined): UseQueryRe
  */
 export function useBackgroundJob(jobId: string | null): UseQueryResult<BackgroundJob, Error> {
   const client = useApiClient();
-  return usePollingQuery({
+  return useQuery(backgroundJobOptions(client, jobId));
+}
+
+/** Watch several at once, and answer the ids of those that have settled. */
+export function useSettledBackgroundJobs(jobIds: readonly string[]): readonly string[] {
+  const client = useApiClient();
+  return useQueries({
+    queries: jobIds.map((jobId) => backgroundJobOptions(client, jobId)),
+    combine: settledIds,
+  });
+}
+
+function settledIds(results: readonly UseQueryResult<BackgroundJob, Error>[]): readonly string[] {
+  return results.flatMap(({ data }) => (data !== undefined && isSettledJob(data) ? [data.id] : []));
+}
+
+function isSettledJob(job: BackgroundJob): boolean {
+  return job.state === "succeeded" || job.state === "failed" || job.state === "cancelled";
+}
+
+function backgroundJobOptions(client: VisionSetDataClient, jobId: string | null) {
+  return pollingQueryOptions<BackgroundJob>({
     queryKey: ["background-jobs", jobId ?? "none"],
     queryFn: async () =>
       unwrap(
@@ -2820,8 +2847,7 @@ export function useBackgroundJob(jobId: string | null): UseQueryResult<Backgroun
         }),
         checkGetBackgroundJob,
       ),
-    isSettled: (job) =>
-      job.state === "succeeded" || job.state === "failed" || job.state === "cancelled",
+    isSettled: isSettledJob,
     enabled: jobId !== null,
   });
 }

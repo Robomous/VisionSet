@@ -11,7 +11,7 @@
 import { CLASSIFY_OFFERS, withOffers } from "../testing/offers";
 import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearPrefs } from "../data/prefs";
 import { OverviewPanel } from "./OverviewPanel";
@@ -615,4 +615,277 @@ it("will not offer a whole-image model for a schema with no image-level class", 
   expect(await screen.findByTestId("prelabel-no-connections")).toBeTruthy();
   expect(screen.getByTestId("project-prelabel-start").hasAttribute("disabled")).toBe(true);
   expect(screen.queryByTestId("prelabel-policy")).toBeNull();
+});
+
+// --- following the runs a launch started, to their end ---------------------------
+
+const ANNOTATION_JOB = "77777777-7777-4777-8777-777777777777";
+const ANNOTATION_JOB_2 = "88888888-8888-4888-8888-888888888888";
+
+type Run = ReturnType<typeof jobOf>;
+
+/** The server's queue, moved by the test. */
+let queue: Map<string, Omit<Run, "error" | "error_code"> & { error: string | null; error_code: string | null }>;
+
+function moveRun(id: string, change: Record<string, unknown>): void {
+  queue.set(id, { ...(queue.get(id) ?? jobOf(id)), ...change });
+}
+
+function runOf(id: string, annotationJob: string) {
+  const { state, processed, total, error, error_code } = queue.get(id)!;
+  return {
+    job_id: id,
+    annotation_job_id: annotationJob,
+    state,
+    assets_processed: processed,
+    assets_total: total,
+    error,
+    error_code,
+    stopped_early: null,
+    assets_labeled: null,
+    regions_discarded: null,
+    regions_out_of_bounds: null,
+    annotations_replaced: null,
+    assets_protected: null,
+    owner: null,
+    owner_liveness: null,
+  };
+}
+
+/** The batch listing as the server would answer it now, and the queue's own reads. */
+function stubRuns(items: () => unknown[]): void {
+  handlers.push((request) =>
+    request.method === "GET" && new RegExp(`/projects/${PROJECT}/batches$`).test(new URL(request.url).pathname)
+      ? { status: 200, body: { items: items(), total: items().length } }
+      : undefined,
+  );
+  handlers.push((request) => {
+    const id = /\/background-jobs\/([^/]+)$/.exec(new URL(request.url).pathname)?.[1];
+    const run = id === undefined ? undefined : queue.get(id);
+    return run === undefined ? undefined : { status: 200, body: run };
+  });
+  stubBatches([]);
+}
+
+function stubLaunch(...rows: { run: string; annotationJob: string; joined?: boolean }[]): void {
+  handlers.push((request) => {
+    if (request.method !== "POST" || !request.url.endsWith("/batches/pre-label")) return undefined;
+    for (const { run } of rows) if (!queue.has(run)) moveRun(run, {});
+    return {
+      status: 202,
+      body: {
+        items: rows.map(({ run, annotationJob, joined = false }) => ({
+          batch_id: OPEN,
+          batch_name: "drive-01",
+          annotation_job_id: annotationJob,
+          joined,
+          job: jobOf(run),
+        })),
+        total: rows.length,
+      },
+    };
+  });
+}
+
+const statsReads = (): number => sent.filter((request) => /\/stats$/.test(new URL(request.url).pathname)).length;
+const nextPoll = (): Promise<unknown> => vi.advanceTimersByTimeAsync(2_100);
+const resultRowsShown = (): HTMLElement[] => within(screen.getByTestId("project-prelabel-result")).getAllByRole("listitem");
+
+async function launchFromLine(): Promise<void> {
+  await openProjectDialog();
+  await waitFor(() => expect(screen.getByTestId("project-prelabel-start").hasAttribute("disabled")).toBe(false));
+  await userEvent.click(screen.getByTestId("project-prelabel-start"));
+  await screen.findByTestId("project-prelabel-result");
+}
+
+/** One batch whose newest run is `JOB`; once it has succeeded the batch no longer declares the action. */
+function drivenBatch() {
+  const run = queue.get(JOB);
+  const done = run?.state === "succeeded";
+  return {
+    ...batch(OPEN, "drive-01", "in_annotation", done ? 0 : 8),
+    ...(done ? { allowed_actions: [] } : {}),
+    pre_label_run: run === undefined ? null : runOf(JOB, ANNOTATION_JOB),
+  };
+}
+
+describe("a run, followed to its end", () => {
+  beforeEach(() => {
+    queue = new Map();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("moves its row from queued to labeling to done, and re-reads the project once", async () => {
+    // A second batch, so the dialog's title is the project's and has something to lose.
+    stubRuns(() => [drivenBatch(), batch(OPEN_EMPTY, "drive-02", "in_annotation", 0)]);
+    stubLaunch({ run: JOB, annotationJob: ANNOTATION_JOB });
+    renderBatches();
+    await launchFromLine();
+    expect(textOf(screen.getByRole("status"))).toBe("drive-01: Queued");
+
+    moveRun(JOB, { state: "running", processed: 3 });
+    await nextPoll();
+    await waitFor(() => expect(textOf(screen.getByRole("status"))).toBe("drive-01: Labeling"));
+    expect(textOf(resultRowsShown()[0]!)).toContain("3 of 8");
+    // The count is not announced: it moves on every poll.
+    expect(textOf(screen.getByRole("status"))).not.toContain("3 of 8");
+    const before = statsReads();
+
+    moveRun(JOB, { state: "succeeded", processed: 8 });
+    await nextPoll();
+    await waitFor(() => expect(textOf(screen.getByRole("status"))).toBe("drive-01: Done"));
+    await waitFor(() => expect(statsReads()).toBe(before + 1));
+    expect(within(screen.getByTestId("project-prelabel-dialog")).getByText("Auto-label batches")).toBeTruthy();
+    expect(screen.getByTestId("prelabel-offer").dataset.state).toBe("closed");
+
+    const settledRequests = sent.length;
+    await nextPoll();
+    await nextPoll();
+    expect(sent.length).toBe(settledRequests);
+  });
+
+  it("re-reads the project when the run ends with the dialog closed", async () => {
+    stubRuns(() => [drivenBatch()]);
+    stubLaunch({ run: JOB, annotationJob: ANNOTATION_JOB });
+    renderBatches();
+    await launchFromLine();
+    await userEvent.click(within(screen.getByTestId("project-prelabel-dialog")).getAllByRole("button", { name: "Close" })[0]!);
+    await waitFor(() => expect(screen.queryByTestId("project-prelabel-dialog")).toBeNull());
+    const before = statsReads();
+
+    moveRun(JOB, { state: "succeeded", processed: 8 });
+    await nextPoll();
+    await waitFor(() => expect(statsReads()).toBe(before + 1));
+  });
+
+  it("follows a run launched from one batch's own menu, which stays open once the batch declares nothing", async () => {
+    stubRuns(() => [drivenBatch()]);
+    stubLaunch({ run: JOB, annotationJob: ANNOTATION_JOB });
+    renderBatches();
+    await userEvent.click(await screen.findByTestId("batch-menu-drive-01"));
+    await userEvent.click(await screen.findByTestId("menu-prelabel"));
+    await waitFor(() => expect(screen.getByTestId("project-prelabel-start").hasAttribute("disabled")).toBe(false));
+    await userEvent.click(screen.getByTestId("project-prelabel-start"));
+    await screen.findByTestId("project-prelabel-result");
+    const before = statsReads();
+
+    moveRun(JOB, { state: "succeeded", processed: 8 });
+    await nextPoll();
+    await waitFor(() => expect(textOf(screen.getByRole("status"))).toBe("drive-01: Done"));
+    await waitFor(() => expect(statsReads()).toBe(before + 1));
+  });
+
+  it("says why a run failed in words, never its code", async () => {
+    stubRuns(() => [drivenBatch()]);
+    stubLaunch({ run: JOB, annotationJob: ANNOTATION_JOB });
+    renderBatches();
+    await launchFromLine();
+
+    moveRun(JOB, { state: "failed", processed: 2, error: "handler text", error_code: "INFERENCE_CONNECTION_NOT_SET_UP" });
+    await nextPoll();
+    await waitFor(() => expect(textOf(screen.getByRole("status"))).toBe("drive-01: Failed"));
+    expect(textOf(within(resultRowsShown()[0]!).getByRole("alert"))).toBe(
+      "This connection is not set up yet — download its weights, or test its endpoint, first.",
+    );
+  });
+
+  it("keeps two jobs of one batch apart, and re-reads the project as each ends", async () => {
+    stubRuns(() => [drivenBatch()]);
+    stubLaunch({ run: JOB, annotationJob: ANNOTATION_JOB }, { run: JOB_2, annotationJob: ANNOTATION_JOB_2, joined: true });
+    renderBatches();
+    await launchFromLine();
+    const before = statsReads();
+
+    // The batch's newest run ends first, so its listing stops saying anything is live.
+    moveRun(JOB, { state: "succeeded", processed: 8 });
+    moveRun(JOB_2, { state: "running", processed: 5 });
+    await nextPoll();
+    const states = (): string[] => screen.getAllByRole("status").map(textOf);
+    await waitFor(() => expect(states()).toEqual(["drive-01 · job 1: Done", "drive-01 · job 2: Labeling"]));
+    expect(textOf(resultRowsShown()[1]!)).toContain("joined a run already in flight");
+    expect(textOf(resultRowsShown()[1]!)).toContain("5 of 8");
+    await waitFor(() => expect(statsReads()).toBe(before + 1));
+
+    moveRun(JOB_2, { state: "cancelled" });
+    await nextPoll();
+    await waitFor(() => expect(states()).toEqual(["drive-01 · job 1: Done", "drive-01 · job 2: Cancelled"]));
+    await waitFor(() => expect(statsReads()).toBe(before + 2));
+  });
+
+  it("re-reads the project for a run that ended before any listing showed it live", async () => {
+    stubRuns(() => [drivenBatch()]);
+    handlers.unshift((request) => {
+      if (request.method === "POST") moveRun(JOB, { state: "succeeded", processed: 8 });
+      return undefined;
+    });
+    stubLaunch({ run: JOB, annotationJob: ANNOTATION_JOB });
+    renderBatches();
+    await screen.findByTestId("prelabel-offer-start");
+    const before = statsReads();
+    await launchFromLine();
+
+    await waitFor(() => expect(textOf(screen.getByRole("status"))).toBe("drive-01: Done"));
+    await waitFor(() => expect(statsReads()).toBe(before + 1));
+  });
+
+  it("re-reads the project when a run launched elsewhere ends", async () => {
+    moveRun(JOB, { state: "running", processed: 1 });
+    stubRuns(() => [drivenBatch()]);
+    renderBatches();
+    expect(textOf(await screen.findByTestId("overview-batch-drive-01"))).toContain("Drafting 1/8");
+    const before = statsReads();
+
+    moveRun(JOB, { state: "succeeded", processed: 8 });
+    await nextPoll();
+    await waitFor(() => expect(statsReads()).toBe(before + 1));
+  });
+
+  it("re-reads the project for a job's run its batch does not name, launched elsewhere", async () => {
+    moveRun(JOB, { state: "succeeded", processed: 8 });
+    moveRun(JOB_2, { state: "running", processed: 1 });
+    stubRuns(() => [drivenBatch()]);
+    handlers.push((request) =>
+      /\/batches\/[^/]+\/jobs$/.test(new URL(request.url).pathname)
+        ? {
+            status: 200,
+            body: {
+              items: [
+                {
+                  id: ANNOTATION_JOB_2,
+                  batch_id: OPEN,
+                  state: "in_progress",
+                  asset_count: 8,
+                  assignee: null,
+                  pre_label_run: runOf(JOB_2, ANNOTATION_JOB_2),
+                  allowed_actions: [],
+                },
+              ],
+              total: 1,
+            },
+          }
+        : undefined,
+    );
+    renderBatches();
+    await waitFor(() => expect(sent.some((request) => request.url.endsWith(`/background-jobs/${JOB_2}`))).toBe(true));
+    const before = statsReads();
+
+    moveRun(JOB_2, { state: "succeeded", processed: 8 });
+    await nextPoll();
+    await waitFor(() => expect(statsReads()).toBe(before + 1));
+  });
+
+  it("asks nothing again for a run that had ended before the page loaded", async () => {
+    moveRun(JOB, { state: "succeeded", processed: 8 });
+    stubRuns(() => [drivenBatch()]);
+    renderBatches();
+    await screen.findByTestId("overview-batch-drive-01");
+    await nextPoll();
+    await nextPoll();
+    expect(statsReads()).toBe(1);
+    expect(sent.some((request) => request.url.includes("/background-jobs/"))).toBe(false);
+  });
 });

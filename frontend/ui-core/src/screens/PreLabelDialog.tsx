@@ -146,6 +146,15 @@ const JOB_STATE_VARIANT: Record<string, BadgeTone> = {
   cancelled: "secondary",
 };
 
+/** A run's state, in the one set of words and tones every auto-label surface uses. */
+export function PreLabelStateBadge({ state, "data-testid": testId }: { readonly state: BackgroundJob["state"]; readonly "data-testid"?: string }): JSX.Element {
+  return (
+    <Badge variant={JOB_STATE_VARIANT[state] ?? "secondary"} data-testid={testId}>
+      {JOB_STATE_LABEL[state] ?? state}
+    </Badge>
+  );
+}
+
 /** The five faces of this dialog, over the watched run and nothing else. */
 type Mode = "configure" | "running" | "done" | "stopped" | "failed";
 
@@ -850,12 +859,7 @@ function PreLabelDialog({
 
           {view !== null && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Badge
-                variant={JOB_STATE_VARIANT[view.state] ?? "secondary"}
-                data-testid="prelabel-job-state"
-              >
-                {JOB_STATE_LABEL[view.state] ?? view.state}
-              </Badge>
+              <PreLabelStateBadge state={view.state} data-testid="prelabel-job-state" />
               {/* The count, then its ring — in the model's own colour, as a batch's drafting is in the table. */}
               {view.total !== null && (
                 <ProgressReadout value={view.processed} total={view.total} tone="info">

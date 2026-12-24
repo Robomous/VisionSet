@@ -136,12 +136,14 @@ export function AutoLabelTool({ offer }: { readonly offer: AutoLabel }): JSX.Ele
 export function AutoLabelDialog({
   projectId,
   offer,
+  onLaunched,
   onOpenBatch,
 }: {
   readonly projectId: string;
   readonly offer: AutoLabel;
+  readonly onLaunched: (runIds: readonly string[]) => void;
   readonly onOpenBatch: (batchId: string) => void;
 }): JSX.Element | null {
   if (!offer.dialogOpen) return null;
-  return <ProjectPreLabelDialog projectId={projectId} batches={offer.eligible} onClose={offer.closeDialog} onOpenBatch={onOpenBatch} />;
+  return <ProjectPreLabelDialog projectId={projectId} batches={offer.eligible} onLaunched={onLaunched} onClose={offer.closeDialog} onOpenBatch={onOpenBatch} />;
 }
