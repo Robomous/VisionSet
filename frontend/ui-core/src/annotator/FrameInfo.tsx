@@ -39,10 +39,11 @@
  * open: a frame walked past with the card shut asks for neither.
  */
 import { Button, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
-import { Check, Copy, Info, Sparkles } from "lucide-react";
-import { useEffect, useId, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
+import { Info, Sparkles } from "lucide-react";
+import { useEffect, useId, useRef, type JSX, type ReactNode, type RefObject } from "react";
 
 import { formatCount, formatVideoTime } from "../lib/format";
+import { CopyButton } from "../patterns/CopyButton";
 import { PROGRESS_LABEL, progressDotClass, progressTone } from "../screens/batchState";
 import { useActiveSchema, useSources, type Asset, type AssetProgress } from "../screens/queries";
 
@@ -219,7 +220,7 @@ export function FrameInfo({ projectId, asset, position, count, Noun, labels, fro
                 <span className="truncate font-mono" title={asset.content_hash} data-testid="asset-identity">
                   {asset.content_hash.slice(0, 8)}
                 </span>
-                <CopyHash hash={asset.content_hash} />
+                <CopyButton text={asset.content_hash} label="Copy hash" copiedWords="Hash copied" testId="frame-info-copy" />
               </Row>
               <Row label="Labels">
                 <span className="tabular-nums">{labelWordOf(progress, labels)}</span>
@@ -271,56 +272,6 @@ function Row({ label, children }: { readonly label: string; readonly children: R
     <>
       <dt className="truncate text-muted-foreground">{label}</dt>
       <dd className="flex min-h-6 min-w-0 items-center gap-1.5">{children}</dd>
-    </>
-  );
-}
-
-/** Copy the full hash; the icon becomes a check for a moment, and a screen reader hears it. */
-function CopyHash({ hash }: { readonly hash: string }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  function copy(): void {
-    navigator.clipboard.writeText(hash).then(
-      () => {
-        setCopied(true);
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => setCopied(false), 1600);
-      },
-      () => undefined,
-    );
-  }
-  return (
-    <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Copy hash"
-            data-testid="frame-info-copy"
-            onClick={copy}
-            className="-my-1 shrink-0 text-muted-foreground hover:text-foreground active:scale-[0.97]"
-          >
-            {/* Both icons stay mounted and cross-fade, so the swap has an exit too. */}
-            <span className="relative grid size-3.5 place-items-center" aria-hidden="true">
-              <Copy
-                className={cn("col-start-1 row-start-1 size-3.5 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-opacity", copied ? "opacity-0 motion-safe:scale-75" : "opacity-100")}
-                strokeWidth={1.75}
-              />
-              <Check
-                className={cn("col-start-1 row-start-1 size-3.5 text-success transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-opacity", copied ? "opacity-100" : "opacity-0 motion-safe:scale-75")}
-                strokeWidth={2}
-              />
-            </span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="top">{copied ? "Copied" : "Copy hash"}</TooltipContent>
-      </Tooltip>
-      <span role="status" className="sr-only">
-        {copied ? "Hash copied" : ""}
-      </span>
     </>
   );
 }
