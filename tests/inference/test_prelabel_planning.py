@@ -18,7 +18,12 @@ from tests.inference.test_prelabel import (
     Fixture,
 )
 
-from visionset.inference.prelabel import PreLabelPlan, planned
+from visionset.inference.prelabel import (
+    SCHEMA_PROMPTS,
+    PreLabelPlan,
+    planned,
+    unsupported_prompt_message,
+)
 from visionset.kernel import (
     BatchNotFound,
     BatchNotInAnnotation,
@@ -190,8 +195,11 @@ def test_an_unanswerable_selection_is_refused_on_a_draft(
 
 
 def test_a_point_prompt_connection_is_refused_on_a_draft(fixture: Fixture) -> None:
-    with pytest.raises(UnsupportedPrompt):
+    with pytest.raises(UnsupportedPrompt) as refused:
         _plan(fixture, _draft(fixture), FakeProviderPool(kind="segmenter"))
+
+    assert str(refused.value) == unsupported_prompt_message(fixture.connection.name)
+    assert all(kind.value in str(refused.value) for kind in SCHEMA_PROMPTS)
 
 
 def test_a_draft_whose_active_schema_has_nothing_askable_is_refused(fixture: Fixture) -> None:

@@ -44,6 +44,7 @@ from visionset.kernel.domain import (
     BboxGeometry,
     Geometry,
     GeometryType,
+    ModelCapability,
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
@@ -221,11 +222,15 @@ def detect(
     resolved = resident() if pool is None else pool
     runner = resolved.get(connection, workspace_root=workspace.root)
     if not isinstance(runner, ModelProvider):
-        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+        raise UnsupportedPrompt(
+            unsupported_prompt_message(connection.name, (ModelCapability.TEXT_DETECT,))
+        )
     declared = resolved.served(connection, workspace_root=workspace.root)
     words = compatible_offers(declared, WORDS)
     if not words:
-        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+        raise UnsupportedPrompt(
+            unsupported_prompt_message(connection.name, (ModelCapability.TEXT_DETECT,))
+        )
     finding = tuple(offer for offer in words if offer.task is not Task.CLASSIFY)
     if not finding:
         raise UnsupportedTask(

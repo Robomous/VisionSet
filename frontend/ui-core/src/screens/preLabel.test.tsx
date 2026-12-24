@@ -227,7 +227,8 @@ const REFUSAL_MESSAGE: Record<string, string> = {
     "a batch pinned to one that has",
   UNSUPPORTED_PROMPT:
     "connection 'sam2-local' runs a model that answers places rather than words, so it " +
-    "cannot be asked what is in a picture; use a connection whose model declares text_detect",
+    "cannot be asked what is in a picture; use a connection whose model declares " +
+    "text_detect, class_list or unprompted",
   BATCH_NOT_IN_ANNOTATION: "batch 'drive-01' is not in annotation",
 };
 

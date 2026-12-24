@@ -97,5 +97,7 @@ def text_detect_connection(workspace: WorkspaceDep, connection_id: UUID) -> Infe
     """
     connection = ready_connection(workspace, connection_id)
     if ModelCapability.TEXT_DETECT not in capabilities_of(connection.model_family):
-        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+        raise UnsupportedPrompt(
+            unsupported_prompt_message(connection.name, (ModelCapability.TEXT_DETECT,))
+        )
     return connection
