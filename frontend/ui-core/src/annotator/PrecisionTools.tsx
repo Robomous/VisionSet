@@ -60,7 +60,7 @@ import {
 import { useId, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
 
-import { Input, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
+import { Input, ToggleGroup, ToggleGroupItem, cn } from "@robomous/ui-core";
 
 import { OptionButton } from "./MaskOptions";
 import { VIEWING_ONLY, type Snapping } from "./PolygonTools";
@@ -421,6 +421,8 @@ function NumericFields<K extends string>({
   const [drafts, setDrafts] = useState<Partial<Record<K, string>>>({});
   const [error, setError] = useState<{ readonly key: K; readonly code: PrecisionRefusal } | null>(null);
   const errorId = useId();
+  // In the w-64 panel a long label beside two columns leaves too little room for the value.
+  const longLabels = specs.some((spec) => spec.label.length > 1);
 
   function revert(key: K): void {
     setDrafts((now) => {
@@ -463,12 +465,12 @@ function NumericFields<K extends string>({
   return (
     <fieldset className="flex flex-col gap-1 px-1" data-testid={`${testPrefix}-fields`}>
       <legend className="mb-1 text-xs text-muted-foreground">{legend}</legend>
-      <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+      <div className={cn("grid gap-x-2 gap-y-1", longLabels ? "grid-cols-1" : "grid-cols-2")}>
         {specs.map(({ key, label, unit }) => {
           const invalid = error?.key === key;
           return (
-            <label key={key} className="flex items-center gap-1.5 text-xs">
-              <span className="w-10 shrink-0 text-muted-foreground">{label}</span>
+            <label key={key} className="flex items-center gap-1 text-xs">
+              <span className={cn("shrink-0 text-muted-foreground", longLabels ? "w-14" : "w-3")}>{label}</span>
               <Input
                 type="text"
                 inputMode="decimal"

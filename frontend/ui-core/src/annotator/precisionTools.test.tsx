@@ -186,6 +186,20 @@ describe("typed rotated box values and stepped rotation", () => {
     expect(geometryOf<ObbGeometry>(store, "ship").angle).toBeCloseTo(-Math.PI / 4);
   });
 
+  // jsdom measures nothing: these hold the layout that leaves a value room in the w-64 panel.
+  it("gives its long labels a row each, so a value has the panel's width", () => {
+    render(<Panel store={storeOf([SHIP], ["ship"])} />);
+    const field = screen.getByTestId("precision-obb-cx");
+    expect(field.closest("label")!.parentElement!.className).toContain("grid-cols-1");
+  });
+
+  it("keeps a box's one-letter labels as narrow as a letter, two fields to a row", () => {
+    render(<Panel store={storeOf([BOX], ["box"])} />);
+    const label = screen.getByTestId("precision-bbox-x").closest("label")!;
+    expect(label.parentElement!.className).toContain("grid-cols-2");
+    expect(label.firstElementChild!.className.split(" ")).toContain("w-3");
+  });
+
   it("swaps a typed height above the width into the canonical spelling", async () => {
     const store = storeOf([SHIP], ["ship"]);
     render(<Panel store={store} />);
