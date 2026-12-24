@@ -969,6 +969,7 @@ describe("export, and the third gate word", () => {
                       assets: 3,
                       reason: "YOLOv10 accepts detect only; a polygon has no line to be written as",
                     },
+                    ...["kerb", "sign", "van"].map((label_class) => ({ label_class, geometry: "polygon", status: "excluded", annotations: 0, assets: 0, reason: null })),
                   ],
                 },
               },
@@ -998,6 +999,8 @@ describe("export, and the third gate word", () => {
     expect(lost.textContent).toContain("lane: 1,204 annotations across 3 assets.");
     expect(lost.textContent).toContain("no line to be written as");
     expect(lost.textContent).not.toContain("car");
+    // Nor the classes it holds no labels of, which would also fold a list this short.
+    expect(within(lost).getAllByRole("listitem")).toHaveLength(1);
     // Shut until the box is ticked — the gate is the consent, not the click.
     expect(screen.getByTestId("export-submit")).toHaveProperty("disabled", true);
 

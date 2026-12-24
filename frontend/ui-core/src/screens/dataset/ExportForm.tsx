@@ -369,13 +369,15 @@ function ConsentDetails({
   readonly lost: ReturnType<typeof lostClasses> | null;
   readonly failure: ReturnType<typeof asApiError> | null;
 }): JSX.Element | null {
-  if (lost === null || lost.length === 0) return null;
+  // The report also names classes this release holds no labels of, which lose nothing.
+  const rows = lost?.filter((one) => one.annotations > 0) ?? [];
+  if (lost === null || rows.length === 0) return null;
   const whole = lostAssets(failure?.detail ?? null);
   const full = chosen === undefined ? null : describeTargetDrops(chosen, lost, whole);
   const summed = chosen !== undefined && full !== describeLossSummary(chosen, lost, whole);
   const list = (
     <ul className="list-disc pl-5 text-xs/relaxed text-muted-foreground" data-testid="lossy-classes">
-      {lost.map((one, at) => (
+      {rows.map((one, at) => (
         <li key={at}>
           {describeClassCount(one)}
           {one.reason != null && <span> {one.reason}.</span>}
@@ -383,12 +385,12 @@ function ConsentDetails({
       ))}
     </ul>
   );
-  if (lost.length <= SHORT_LIST && !summed) return <div className="mt-2">{list}</div>;
+  if (rows.length <= SHORT_LIST && !summed) return <div className="mt-2">{list}</div>;
   return (
     <Collapsible className="mt-2 text-xs/relaxed">
       <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="lossy-classes-toggle">
         <ChevronRight aria-hidden="true" className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
-        Every loss ({lost.length})
+        Every loss ({rows.length})
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="mt-2 flex flex-col gap-2">
