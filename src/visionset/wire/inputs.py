@@ -234,7 +234,11 @@ class AnnotationInput(BaseModel):
 
 
 class AnnotationEdit(BaseModel):
-    """One label to replace, addressed by id. ``asset_id`` is absent: the stored one wins."""
+    """One label to replace, addressed by id.
+
+    Do not send ``asset_id``: an annotation cannot move to another asset, and a call
+    that sends it is refused.
+    """
 
     model_config = ConfigDict(extra="forbid")
 

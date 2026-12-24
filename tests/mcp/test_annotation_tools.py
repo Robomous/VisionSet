@@ -20,6 +20,7 @@ from tests.mcp._flow import (
     error,
     open_batch,
     payload,
+    tool_schemas,
 )
 
 
@@ -193,9 +194,25 @@ def test_an_update_replaces_the_whole_value_and_keeps_the_stored_asset(
     assert updated["items"][0]["provenance"] == "model"
     assert updated["items"][0]["model_ref"] == "probe@1"
     assert updated["items"][0]["confidence"] == 0.9
-    # The stored asset always wins — there is no way to move a label to another
-    # image, which is why `AnnotationEdit` has no `asset_id` at all.
     assert updated["items"][0]["asset_id"] == assets[0]
+
+
+def test_an_update_that_sends_asset_id_is_refused_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    job_id, assets = _job_with_assets(monkeypatch, tmp_path)
+    written = payload(call("add_annotations", job_id=job_id, annotations=[_label(assets[0])]))
+    stored = written["items"][0]
+    moved = {"type": "bbox", "x": 5.0, "y": 5.0, "width": 2.0, "height": 2.0}
+    edit = _label(assets[0], id=stored["id"], geometry=moved)
+
+    refused = call("update_annotations", job_id=job_id, annotations=[edit])
+
+    assert refused.is_error
+    listed = payload(call("list_asset_annotations", job_id=job_id, asset_id=assets[0]))
+    assert listed["items"] == [stored]
+    described = " ".join(str(tool_schemas()["update_annotations"].description).split())
+    assert "Do not send `asset_id`" in described
 
 
 def test_a_repeated_id_counts_once_and_an_unknown_one_blames_its_own_position(
