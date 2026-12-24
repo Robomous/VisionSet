@@ -347,6 +347,62 @@ describe("the Images section", () => {
     expect(screen.getByTestId("image-focus-toggle").getAttribute("aria-label")).toBe("Back to grid");
   });
 
+  async function closePanelOn(id: string): Promise<void> {
+    await userEvent.click(await screen.findByTestId(id));
+    await userEvent.click(screen.getByTestId("image-close"));
+    await waitFor(() => expect(screen.queryByTestId("image-detail-title")).toBeNull());
+  }
+
+  const toggleLabel = (): string | null | undefined => screen.queryByTestId("image-focus-toggle")?.getAttribute("aria-label");
+
+  it.each([
+    ["a press on its tile", async () => userEvent.click(screen.getByTestId("image-f1"))],
+    ["Enter", async () => void fireEvent.keyDown(screen.getByTestId("image-f1"), { key: "Enter" })],
+    [
+      "the tile's menu",
+      async () => {
+        fireEvent.contextMenu(screen.getByTestId("image-f1"));
+        await userEvent.click(await screen.findByTestId("image-menu-focus-f1"));
+      },
+    ],
+  ])("shows an image whose panel was closed when it is opened by %s", async (_, open) => {
+    twoSources();
+    renderImages();
+
+    await closePanelOn("image-f1");
+    await open();
+    expect(toggleLabel()).toBe("Back to grid");
+    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01");
+  });
+
+  it("shows the image whose panel was closed when the arrows come back to it in focus", async () => {
+    twoSources();
+    renderImages();
+
+    await closePanelOn("image-f1");
+    fireEvent.keyDown(screen.getByTestId("image-f1"), { key: "Enter" });
+    fireEvent.keyDown(screen.getByTestId("image-f1"), { key: "ArrowRight" });
+    await waitFor(() => expect(selectedTile()?.dataset["id"]).toBe("f2"));
+    fireEvent.keyDown(screen.getByTestId("image-f2"), { key: "ArrowLeft" });
+    await waitFor(() => expect(selectedTile()?.dataset["id"]).toBe("f1"));
+    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01");
+  });
+
+  it("below lg shows the first image when Enter focuses it with nothing picked, and leaves focus as the sheet closes", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    twoSources();
+    renderImages();
+
+    await waitFor(() => expect(screen.queryByTestId("image-f0")).not.toBeNull());
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    expect(toggleLabel()).toBe("Back to grid");
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("image-detail-title")).toBeNull());
+    fireEvent.keyDown(screen.getByTestId("image-f0"), { key: "Enter" });
+    expect(toggleLabel()).toBe("Back to grid");
+  });
+
   it("shows a point-cloud scan as its picture from above, fetching no points until it is opened in 3D", async () => {
     held = [scanAsset()];
     renderImages();
