@@ -2031,7 +2031,7 @@ async function expectArchive(download: Download): Promise<void> {
  * rather than merely present.
  */
 async function expectRecipeArchive(download: Download): Promise<void> {
-  expect(download.suggestedFilename()).toBe(`${TAG}-yolo11.zip`);
+  expect(download.suggestedFilename()).toBe(`${TAG}-yolo11-${RECIPE}.zip`);
   const saved = await download.path();
   expect(saved).not.toBeNull();
   const archive = readFileSync(saved as string);
