@@ -55,6 +55,7 @@ from visionset.kernel.domain import (
     NEAR_DUPLICATE_DEFAULT_THRESHOLD,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    SharedSequenceStatus,
     SplitGrouping,
     SplitLeakageEvidence,
     SplitLeakageQuery,
@@ -589,7 +590,8 @@ def release_split_leakage(
     (`shared_sequence`), or stored image vectors of the curated model at least --threshold
     apart (`near_duplicate`); a pair lists all it holds. Two assets of one fold are never
     listed. Reads no weights and moves, reassigns or deletes nothing. When vectors were not
-    compared, `near_duplicate_status` says why. Findings are ranked by kind of evidence, so
+    compared, `near_duplicate_status` says why. `shared_sequence_status` says whether clip
+    positions came from the manifest or the workspace. Findings are ranked by kind of evidence, so
     with many sequence findings a near duplicate can fall past --limit: `--evidence
     near_duplicate` lists those alone. A release published without a recipe is refused with
     `NO_SPLIT_RECIPE`.
@@ -635,6 +637,7 @@ def _print_split_leakage(report: SplitLeakageReport) -> None:
         f"{report.threshold}: {report.vectors} vector(s) compared, {report.unembedded} "
         f"image(s) without one, {report.saturated} saturated"
     )
+    note(_clip_positions(report))
     table(
         ("FOLDS", "EVIDENCE", "SIMILARITY", "LEFT", "RIGHT", "SHARED"),
         [
@@ -651,6 +654,19 @@ def _print_split_leakage(report: SplitLeakageReport) -> None:
     )
     if report.truncated:
         note(f"cut to {len(report.findings)} of {report.findings_total} findings; raise --limit")
+
+
+def _clip_positions(report: SplitLeakageReport) -> str:
+    match report.shared_sequence_status:
+        case SharedSequenceStatus.MANIFEST:
+            return "Clip positions frozen in the manifest"
+        case SharedSequenceStatus.WORKSPACE:
+            return "Clip positions read from the workspace now"
+        case SharedSequenceStatus.NOT_DETERMINABLE:
+            return (
+                f"Shared sequences not determinable: {report.unplaced} asset(s) without clip "
+                "positions"
+            )
 
 
 def _shared(sequence: SplitLeakageSequence | None, group_label: str | None) -> str:

@@ -74,7 +74,10 @@ from visionset.kernel.domain import (
     ReviewQueueParameters,
     ScopedAsset,
     ScopedMissingReport,
+    SharedSequenceStatus,
+    SourceKind,
     SplitFold,
+    SplitGrouping,
     SplitLeakageEvidence,
     SplitLeakageQuery,
     SplitLeakageReport,
@@ -184,6 +187,7 @@ from visionset.kernel.services.embedding_service import (
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.release_service import (
     ReleaseService,
+    clip_frames_of,
     deleted_labels_refusal,
     frozen_assets,
     schema_blockers,
@@ -1210,7 +1214,9 @@ class QualityService:
 
         Read-only: runs no model and reassigns, deletes or moves nothing. Folds are the
         release's own assignment, so the scope must be a release published with a split recipe.
-        Exact identity and shared sequences are read from the frozen manifest. Near duplicates
+        Exact identity and shared sequences are read from the frozen manifest, except that a
+        release not cut by a sequence recipe froze no clip positions: those are read from the
+        workspace's frame occurrences now, and ``shared_sequence_status`` says so. Near duplicates
         compare the current image vectors of ``model``: each retrieves its
         ``query.candidates`` nearest among the vectors of the other folds from the exact vector
         index, and a pair scoring at least ``query.threshold`` is a finding. Without ``model``,
@@ -1248,6 +1254,15 @@ class QualityService:
             (one for one in manifest.assets if one.asset_id in folds),
             key=lambda one: one.asset_id.int,
         )
+        shared = SharedSequenceStatus.MANIFEST
+        unplaced = 0
+        if manifest.split is None or manifest.split.group_by is not SplitGrouping.SEQUENCE:
+            assets, unplaced = self._with_live_clip_frames(project_id, assets)
+            shared = (
+                SharedSequenceStatus.NOT_DETERMINABLE
+                if unplaced
+                else SharedSequenceStatus.WORKSPACE
+            )
         sequences = sequences_of(assets, manifest.sources)
         pairs = structural_pairs(assets, folds, sequences)
         near = _cross_fold_near(self._workspace, project_id, assets, folds, query, model)
@@ -1266,6 +1281,8 @@ class QualityService:
             candidates=query.candidates,
             evidence=query.evidence,
             near_duplicate_status=near.status,
+            shared_sequence_status=shared,
+            unplaced=unplaced,
             model=model,
             identity=near.identity,
             vectors=near.vectors,
@@ -1278,6 +1295,28 @@ class QualityService:
             near_duplicate_total=total(SplitLeakageEvidence.NEAR_DUPLICATE),
             truncated=len(listed) > cap,
         )
+
+    def _with_live_clip_frames(
+        self, project_id: UUID, assets: Sequence[ManifestAsset]
+    ) -> tuple[list[ManifestAsset], int]:
+        """``assets`` with the clip positions the workspace records now, and how many of
+        them it could not place."""
+        with self._workspace.unit_of_work() as uow:
+            positions = clip_frames_of(uow, {project_id})
+            held = {one.id: one.source_id for one in uow.assets.list(project_id)}
+            videos = {
+                one.id for one in uow.sources.list(project_id) if one.kind is SourceKind.VIDEO
+            }
+        unplaced = sum(
+            one.asset_id not in held
+            or (held[one.asset_id] in videos and one.asset_id not in positions)
+            for one in assets
+        )
+        placed = [
+            one.model_copy(update={"clip_frames": positions.get(one.asset_id, ())})
+            for one in assets
+        ]
+        return placed, unplaced
 
     def _content(
         self,

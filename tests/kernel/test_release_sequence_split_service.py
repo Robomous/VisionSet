@@ -4,21 +4,34 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
 from tests.fixtures.video_decoder import FakeDecoder
 from tests.kernel.test_release_tracks import Releasing
 
-from visionset.kernel import SequenceSplitRefused
+from visionset.kernel import CurationViewSpecInvalid, SequenceSplitRefused
 from visionset.kernel.domain import (
     SEQUENCE_SPLIT_MANIFEST_VERSION,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
     CountedRange,
+    CurationViewSpec,
+    Release,
+    SharedSequenceStatus,
     SplitGrouping,
+    SplitLeakageQuery,
+    SplitLeakageReport,
     SplitRecipe,
     canonical_bytes,
 )
-from visionset.kernel.services import VideoIngestService
+from visionset.kernel.services import (
+    CurationViewService,
+    QualityService,
+    SourceService,
+    VideoIngestService,
+)
 
 BLOCKED = SplitRecipe(
     train=0.6, val=0.2, test=0.2, seed=1, group_by=SplitGrouping.SEQUENCE, block_size=5
@@ -36,6 +49,76 @@ def _settled_clip(world: Releasing, frames: int) -> None:
     clip = world.clip(range(frames))
     (job,) = world.working(clip.batch_id)
     world.settle(job, clip.batch_id)
+
+
+def _leakage(world: Releasing, release: Release) -> SplitLeakageReport:
+    scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
+    return QualityService(world.workspace).assess_split_leakage(
+        world.project.id, SplitLeakageQuery(scope=scope)
+    )
+
+
+def test_an_ungrouped_split_of_a_clip_reports_the_neighbours_it_cut_apart(
+    world: Releasing,
+) -> None:
+    clip = world.clip(range(30))
+    (job,) = world.working(clip.batch_id)
+    world.settle(job, clip.batch_id)
+    plain = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=1)
+    release = world.releases.publish(world.dataset_id, "v1", split=plain)
+    folds = world.releases.assignment(release.id)
+    fold_of = {
+        asset_id: name
+        for name, members in (("train", folds.train), ("val", folds.val), ("test", folds.test))
+        for asset_id in members
+    }
+    held = sorted(
+        SourceService(world.workspace).occurrences(clip.source_id), key=lambda one: one.position
+    )
+    crossings = sum(
+        fold_of[before.asset_id] != fold_of[after.asset_id] for before, after in pairwise(held)
+    )
+
+    report = _leakage(world, release)
+
+    assert crossings > 0
+    assert report.shared_sequence_total == crossings
+    assert (report.shared_sequence_status, report.unplaced) == (SharedSequenceStatus.WORKSPACE, 0)
+    blocked = world.releases.publish(world.dataset_id, "v2", split=BLOCKED)
+    assert _leakage(world, blocked).shared_sequence_status is SharedSequenceStatus.MANIFEST
+
+
+def test_a_frame_with_no_recorded_position_leaves_shared_sequences_not_determinable(
+    world: Releasing,
+) -> None:
+    _settled_clip(world, 6)
+    halves = SplitRecipe(train=0.5, val=0.5, test=0.0)
+    release = world.releases.publish(world.dataset_id, "v1", split=halves)
+    with world.workspace.unit_of_work() as uow:
+        (source,) = uow.sources.list(world.project.id)
+        uow.frame_occurrences.delete(uow.frame_occurrences.list(source.id)[0].id)
+    views = CurationViewService(world.workspace)
+
+    def spec(*evidence: str) -> CurationViewSpec:
+        return CurationViewSpec.model_validate(
+            {
+                "kind": "split_leakage",
+                "scope": {"kind": "release", "id": release.id},
+                "parameters": {"evidence": list(evidence)},
+            }
+        )
+
+    report = _leakage(world, release)
+
+    assert (report.shared_sequence_status, report.unplaced) == (
+        SharedSequenceStatus.NOT_DETERMINABLE,
+        1,
+    )
+    views.create(world.project.id, "leaks", spec("shared_sequence"))
+    with pytest.raises(CurationViewSpecInvalid, match="not_determinable.*`evidence`"):
+        views.run(world.project.id, "leaks")
+    views.create(world.project.id, "bytes", spec("exact_identity"))
+    views.run(world.project.id, "bytes")
 
 
 def test_a_sequence_split_freezes_each_frame_s_clip_position(world: Releasing) -> None:

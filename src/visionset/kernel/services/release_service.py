@@ -1464,7 +1464,7 @@ def frozen_assets(
             scan has no source declaring its frame.
         CalibrationResolutionMismatch: its calibration was measured at another size.
     """
-    positions = _clip_frames(uow, {asset.project_id for asset in assets}) if clip_frames else {}
+    positions = clip_frames_of(uow, {asset.project_id for asset in assets}) if clip_frames else {}
     depths = uow.asset_depths.get_many([asset.id for asset in assets])
     built = []
     for asset in assets:
@@ -1519,7 +1519,7 @@ def _without_estimated_depth(
     return kept, DepthExclusion(asset_ids=dropped)
 
 
-def _clip_frames(
+def clip_frames_of(
     uow: UnitOfWork, project_ids: set[UUID]
 ) -> dict[UUID, tuple[ManifestClipFrame, ...]]:
     """Every video position each asset of these projects was drawn at, keyed by asset id."""

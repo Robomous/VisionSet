@@ -43,7 +43,8 @@ a unit of its own. Identical bytes join every unit they appear in, as they alway
   one frame move every later block;
 - a default block size, or one inferred from the clip;
 - publishing a sequence split that leaves a requested fold empty, or that has no sequence to cut;
-- reading live occurrences, rather than the manifest, to cut a published release.
+- reading live occurrences, rather than the manifest, to cut a published release. The
+  split-leakage report cuts nothing, so it may read them.
 
 ## What would go wrong without it
 
