@@ -1671,6 +1671,45 @@ describe("hiding every object from the rail", () => {
 
 });
 
+describe("closing the shortcuts dialog (#2158)", () => {
+  const openers = {
+    "?": async (view: HTMLElement) => {
+      fireEvent.keyDown(view, { key: "?", shiftKey: true });
+    },
+    "the Shortcuts button": async () => {
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Tools" })).getByRole("button", { name: /^Shortcuts/ }));
+    },
+  };
+  const closers = {
+    Escape: () => userEvent.keyboard("{Escape}"),
+    "?": () => userEvent.keyboard("?"),
+    "the close button": () => userEvent.click(within(screen.getByTestId("shortcut-sheet")).getByRole("button", { name: "Close" })),
+  };
+  const cases = Object.keys(openers).flatMap((by) =>
+    Object.keys(closers).map((closing) => [by as keyof typeof openers, closing as keyof typeof closers] as const),
+  );
+
+  async function closedFocus(view: () => Promise<HTMLElement>, by: keyof typeof openers, closing: keyof typeof closers): Promise<void> {
+    await open();
+    const target = await view();
+    target.focus();
+    await openers[by](target);
+    await screen.findByTestId("shortcut-sheet");
+    await closers[closing]();
+    await waitFor(() => expect(screen.queryByTestId("shortcut-sheet")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(target));
+  }
+
+  it.each(cases)("opened by %s and closed by %s, hands the keyboard back to the canvas", async (by, closing) => {
+    await closedFocus(() => screen.findByRole("application", { name: "Annotation canvas" }), by, closing);
+  });
+
+  it.each(cases)("on a scan, opened by %s and closed by %s, hands the keyboard back to the view", async (by, closing) => {
+    modality = "point_cloud";
+    await closedFocus(() => screen.findByTestId("perspective-gl"), by, closing);
+  });
+});
+
 describe("a scan's page carries no 2D chrome and names scans (#1113)", () => {
   beforeEach(() => {
     modality = "point_cloud";
