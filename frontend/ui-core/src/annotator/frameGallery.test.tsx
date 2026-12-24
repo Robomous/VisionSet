@@ -402,3 +402,48 @@ describe("choosing a frame", () => {
     expect(document.activeElement).toBe(screen.getByRole("application", { name: "Annotation canvas" }));
   });
 });
+
+describe("the G key (#2142)", () => {
+  const canvas = (): HTMLElement => screen.getByRole("application", { name: "Annotation canvas" });
+  const closed = (): Promise<void> => waitFor(() => expect(screen.queryByTestId("frame-gallery")).toBeNull());
+
+  it("shows the gallery and hides it again, handing the keyboard back", async () => {
+    await open();
+    (await screen.findByRole("application", { name: "Annotation canvas" })).focus();
+
+    await userEvent.keyboard("g");
+    await screen.findByTestId("frame-gallery");
+    await userEvent.keyboard("g");
+
+    await closed();
+    expect(document.activeElement).toBe(canvas());
+  });
+
+  it("closes a gallery the grid button opened", async () => {
+    await openGallery();
+
+    await userEvent.keyboard("g");
+
+    await closed();
+    expect(document.activeElement).toBe(canvas());
+  });
+
+  it("is left to a field that has the focus", async () => {
+    const { modal } = await openGallery();
+
+    within(modal).getByTestId("frame-filter-class").focus();
+    await userEvent.keyboard("g");
+    await userEvent.click(screen.getByTestId("asset-position"));
+    await userEvent.keyboard("g");
+
+    expect(screen.getByTestId("frame-gallery")).not.toBeNull();
+  });
+
+  it("is left to the browser with a modifier held", async () => {
+    await openGallery();
+
+    await userEvent.keyboard("{Control>}g{/Control}{Shift>}G{/Shift}");
+
+    expect(screen.getByTestId("frame-gallery")).not.toBeNull();
+  });
+});
