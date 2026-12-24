@@ -141,7 +141,7 @@ as prose or a classifier, the recorded SPDX id is a normalisation of it and the 
 - the wheel VisionSet publishes contains no CUDA library; a user's installer fetches them from PyPI;
 - every image under `docker/` is a development image a person builds on their own machine, and
   CI builds the api image with `load: true` and pushes nothing. `api-gpu.Dockerfile` starts from
-  `pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime`, which the builder pulls under NVIDIA's terms,
+  `pytorch/pytorch:2.16.0-cuda13.2-cudnn9-runtime`, which the builder pulls under NVIDIA's terms,
   and strips the lock's own `nvidia-*`, `cuda-*` and `triton` wheels so the base image's copy is
   the only one; `install-runtime.sh cpu` installs CPU torch and leaves those wheels out.
 

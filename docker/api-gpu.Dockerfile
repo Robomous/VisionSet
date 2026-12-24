@@ -9,7 +9,7 @@
 #
 #   docker compose -f docker/compose.yaml -f docker/compose.gpu.yaml build \
 #     --build-arg TORCH_IMAGE=pytorch/pytorch:<torch version>-cuda<older>-cudnn9-runtime
-ARG TORCH_IMAGE=pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime
+ARG TORCH_IMAGE=pytorch/pytorch:2.16.0-cuda13.2-cudnn9-runtime
 FROM ${TORCH_IMAGE}
 
 # Pinned to the uv the default image currently carries, so both read uv.lock the same way.

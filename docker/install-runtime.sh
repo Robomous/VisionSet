@@ -43,7 +43,7 @@ grep -vE '^(torch|torchvision)==' "$requirements.runtime" >"$requirements.rest"
 
 # `unsafe-best-match` because `first-index` takes every package the CPU index mirrors
 # (numpy, tqdm, ...) at whatever copy it holds, off the lock's versions. The CPU torch
-# still wins: `2.15.0+cpu` sorts above PyPI's `2.15.0`.
+# still wins: `2.16.0+cpu` sorts above PyPI's `2.16.0`.
 uv pip install --python "$python" --no-deps -r "$requirements.rest"
 uv pip install --python "$python" --no-deps \
   --extra-index-url https://download.pytorch.org/whl/cpu \
