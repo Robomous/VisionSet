@@ -1595,7 +1595,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await expect(consent).toContainText("YOLO11 accepts boxes, tags, keypoints and polygons");
     await expect(consent).toContainText("1 polyline would be dropped");
     await expect(consent).toContainText("1 tag would be dropped");
-    await expect(consent.getByTestId("lossy-classes")).toContainText("centerline");
+    await expect(page.getByTestId("lossy-classes")).toContainText("centerline");
     await expect(page.getByTestId("export-submit")).toBeDisabled();
     await consent.getByTestId("lossy-checkbox").check();
 
