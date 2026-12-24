@@ -44,11 +44,19 @@ def annotation_revision(annotation: Annotation) -> str:
 def labels_revision(annotations: Iterable[Annotation]) -> str:
     """The sha256 hex digest of one frame's labels, in any order.
 
-    Covers each label's :func:`annotation_revision` and who made it. Ids are left
-    out, because undoing a delete stores the same label under a new one.
+    Covers each label's content, who made it, and the proposal it was accepted
+    from, which tells an accepted label from an identical one already there. Left
+    out: the id, because undoing a delete stores the same label under a new one,
+    and the schema version, because a repin restamps an edited label.
     """
     labels = sorted(
-        [annotation_revision(one), one.provenance, one.model_ref or "", repr(one.confidence)]
+        [
+            annotation_revision(one.model_copy(update={"schema_version": 0})),
+            one.provenance,
+            one.model_ref or "",
+            repr(one.confidence),
+            "" if one.derivation is None else str(one.derivation.proposal_id),
+        ]
         for one in annotations
     )
     return hashlib.sha256(json.dumps(labels).encode("utf-8")).hexdigest()

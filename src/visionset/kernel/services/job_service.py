@@ -568,7 +568,10 @@ class JobService:
         second call would re-partition the batch. It is also why such a call
         leaves ``touched_at`` alone: it returns above the write, and a client
         re-sending a value the asset already holds is a retry rather than
-        somebody working the frame.
+        somebody working the frame. The exception is ``annotated`` on a frame an
+        acceptance settled: that is a person standing behind all its labels, so it
+        is written, and undoing the acceptance no longer returns the frame to
+        ``pre_labeled``.
 
         One method rather than five intent-named ones, because
         ``MARK_TRANSITIONS`` is the whole of what is legal and a second
@@ -600,9 +603,15 @@ class JobService:
             self.require_open_batch(uow, job)
             self.require_open_job(job)
             if current is progress:
-                return job
-
-            require_move(MARK_TRANSITIONS, current, progress, f"asset {asset_id} in job {job.id}")
+                if (
+                    progress is not AssetProgress.ANNOTATED
+                    or uow.pre_labeled_revision(job.id, asset_id) is None
+                ):
+                    return job
+            else:
+                require_move(
+                    MARK_TRANSITIONS, current, progress, f"asset {asset_id} in job {job.id}"
+                )
             self.hold_open_job(uow, job)
             # One asset's row, guarded on the value this transition was judged
             # against — never ``annotation_jobs.update``, which replaces the whole

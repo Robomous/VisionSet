@@ -619,7 +619,7 @@ nothing here can touch it at all.
 | `unannotated` | yes, judged (`add`) | `annotated` |
 | `unannotated` | yes, unjudged (`enter_unreviewed`) | `pre_labeled` |
 | `annotated` | no | `unannotated` |
-| `annotated`, by an acceptance on a `pre_labeled` frame | exactly the labels it held before it | `pre_labeled` |
+| `annotated` or `unannotated`, after an acceptance on a `pre_labeled` frame | exactly the labels it held before it | `pre_labeled` |
 | `pre_labeled` | yes, edited by a person (`add`/`update`) or confirmed (`confirm`) | `annotated` |
 | `pre_labeled` | no | `unannotated` |
 | anything else | either | *unchanged* |
@@ -642,20 +642,21 @@ Accepting a model's shapes on a `pre_labeled` frame settles it: `annotated`. The
 labels were never judged on their own, so removing what was accepted takes that back. The write that
 adds only `provenance="model"` labels to a `pre_labeled` frame records, on the job's row for that
 asset, a digest of the labels it found. While only `add`, `update` and `delete` touch the frame, the
-write that leaves exactly those labels returns it to `pre_labeled`, and accepting again settles it
-again. This is read from the stored labels, not asked for: no parameter requests it, and it holds
+write that leaves exactly those labels returns it to `pre_labeled`, even when the deletes before it
+left the frame with none, and accepting again settles it again. This is read from the stored labels, not asked for: no parameter requests it, and it holds
 for the editor's Undo, a deletion by hand and every other surface alike.
 
 The frame stays `annotated` when:
 
 - it was already `annotated` before the acceptance, by a confirmation, an edit or a label drawn by hand;
-- any label it held is still changed or missing, or any label was added;
-- its progress was set since, by `mark`, or its tracks were edited, since either is a person's
+- any label it held is still changed or missing, or any label was added. A label accepted from a
+  proposal is never taken for an identical one the frame already held;
+- its progress was set since, by `mark` (marking it `annotated` again counts), or its tracks were edited, since either is a person's
   act on the frame. A frame with an observed label never returns to `pre_labeled`, where a
   replacing pre-label run could delete it.
 
-Undoing a label drawn by hand, or an edit, on a `pre_labeled` frame does not return it: that work
-took the frame over. A frame accepted on before format 45 has no digest and stays `annotated`.
+Undoing a label drawn by hand, or an edit, on a `pre_labeled` frame no acceptance has touched does
+not return it: that work took the frame over. A frame accepted on before format 45 has no digest and stays `annotated`.
 
 ## A frame can be reviewed and hold nothing
 

@@ -591,9 +591,10 @@ class AnnotationJobAssetRow(Base):
     #: row no bulk confirmation moved, including every row older than the column.
     bulk_confirmed: Mapped[bool | None] = mapped_column(Integer, nullable=True)
     #: ``labels_revision`` of the unjudged labels this asset held when an
-    #: acceptance moved it off ``pre_labeled``, kept while only label writes
-    #: follow. Written only inside the guarded ``set_asset_progress`` update, so
-    #: any other move clears it. NULL everywhere else.
+    #: acceptance moved it off ``pre_labeled``, kept while only a person's label
+    #: writes follow, wherever they move it. Written only inside the guarded
+    #: ``set_asset_progress`` update, so any other move clears it. NULL
+    #: everywhere else.
     pre_labeled_revision: Mapped[str | None] = mapped_column(String, nullable=True)
 
 

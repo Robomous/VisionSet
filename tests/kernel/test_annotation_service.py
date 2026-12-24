@@ -1125,13 +1125,40 @@ def test_work_after_an_acceptance_must_be_undone_too(tmp_path: Path) -> None:
     fixture.annotations.update(job.id, [guess])
     assert fixture.progress_of(job, asset_id) is PRE_LABELED
 
-    (accepted,) = fixture.annotations.add(job.id, [_prediction(asset_id)])
-    fixture.annotations.delete(job.id, [accepted.id, guess.id])
-    assert fixture.progress_of(job, asset_id) is UNANNOTATED
     fixture.close()
 
 
-@pytest.mark.parametrize("judgment", ["confirm", "bulk confirm", "edit", "draw", "retake"])
+def test_an_undo_that_empties_the_frame_first_still_returns_it_to_review(tmp_path: Path) -> None:
+    fixture, job, asset_id, guess = _pre_labeled(tmp_path)
+    (accepted,) = fixture.annotations.add(job.id, [_prediction(asset_id, confidence=0.9)])
+    fixture.annotations.delete(job.id, [guess.id])
+
+    fixture.annotations.delete(job.id, [accepted.id])
+    assert fixture.progress_of(job, asset_id) is UNANNOTATED
+    fixture.annotations.add(job.id, [guess.model_copy(update={"id": uuid4()})])
+    assert fixture.progress_of(job, asset_id) is PRE_LABELED
+    fixture.close()
+
+
+def test_a_save_that_undoes_the_acceptance_and_draws_can_itself_be_undone(tmp_path: Path) -> None:
+    fixture, job, asset_id, _ = _pre_labeled(tmp_path)
+    (accepted,) = fixture.annotations.add(job.id, [_prediction(asset_id)])
+    fixture.annotations.delete(job.id, [accepted.id])
+    (drawn,) = fixture.annotations.add(job.id, [_box(asset_id)])
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
+    fixture.annotations.delete(job.id, [drawn.id])
+    assert fixture.progress_of(job, asset_id) is PRE_LABELED
+
+    fixture.jobs.mark(job.id, asset_id, ANNOTATED)
+    (drawn,) = fixture.annotations.add(job.id, [_box(asset_id)])
+    fixture.annotations.delete(job.id, [drawn.id])
+    assert fixture.progress_of(job, asset_id) is ANNOTATED
+    fixture.close()
+
+
+@pytest.mark.parametrize(
+    "judgment", ["confirm", "bulk confirm", "edit", "draw", "retake", "restate"]
+)
 def test_a_frame_a_person_judged_stays_annotated_when_an_acceptance_is_undone(
     tmp_path: Path, judgment: str
 ) -> None:
@@ -1147,11 +1174,13 @@ def test_a_frame_a_person_judged_stays_annotated_when_an_acceptance_is_undone(
     elif judgment == "draw":
         (drawn,) = fixture.annotations.add(job.id, [_box(asset_id)])
         fixture.annotations.delete(job.id, [drawn.id])
-    assert (fixture.progress_of(job, asset_id) is PRE_LABELED) is (judgment == "retake")
+    judged_after = judgment in {"retake", "restate"}
+    assert (fixture.progress_of(job, asset_id) is PRE_LABELED) is judged_after
 
     (accepted,) = fixture.annotations.add(job.id, [_prediction(asset_id)])
     if judgment == "retake":
         fixture.jobs.mark(job.id, asset_id, REVIEW_PENDING)
+    if judged_after:
         fixture.jobs.mark(job.id, asset_id, ANNOTATED)
     fixture.annotations.delete(job.id, [accepted.id])
     assert fixture.progress_of(job, asset_id) is ANNOTATED

@@ -59,7 +59,7 @@ Five things shape this module:
   ever named there.
 - **Undoing an acceptance undoes what it settled.** Accepting a model's shapes on
   a ``pre_labeled`` frame moves it to ``annotated`` and records the labels it
-  held. While only label writes follow, the write that leaves exactly those
+  held. While only a person's label writes follow, the write that leaves exactly those
   labels returns the frame to ``pre_labeled``, because nobody judged them.
   Nothing a caller passes asks for it.
 
@@ -1485,9 +1485,11 @@ def _refresh_progress(
     is to commit whatever answer comes back inside the caller's transaction.
 
     ``accepted_over`` is what :func:`_pre_labels_accepted_over` read before an
-    acceptance. It is stored on the asset for as long as it stays ``annotated`` by
-    label writes alone, and a write that leaves exactly those labels has undone the
-    acceptance. A label a track observes counts as judged, because observing one is
+    acceptance. It stays on the asset through every judged label write, wherever the
+    write moves it: one save sends its deletes, edits and creations as separate calls,
+    so the frame may pass through ``unannotated`` or ``pre_labeled`` on the way to the
+    labels the person meant. A write that leaves exactly the recorded labels has undone
+    the acceptance. A label a track observes counts as judged, because observing one is
     a person's act on the frame and a re-run would delete it from the track.
     """
     entered = accepted_over or {}
@@ -1496,7 +1498,7 @@ def _refresh_progress(
         remaining = uow.annotations.list(asset_id)
         current = job.progress[asset_id]
         accepted = entered.get(asset_id)
-        if accepted is None and current is AssetProgress.ANNOTATED:
+        if accepted is None and judged:
             accepted = uow.pre_labeled_revision(job.id, asset_id)
         moved = progress_after_annotating(
             current,
@@ -1513,7 +1515,7 @@ def _refresh_progress(
             expected=current,
             progress=target,
             touched_at=touched_at,
-            pre_labeled_revision=accepted if target is AssetProgress.ANNOTATED else None,
+            pre_labeled_revision=accepted,
         )
         if stored is not None and stored is not target:
             raise StaleWrite(

@@ -25,6 +25,7 @@ def drop_post_baseline_tables(execute: Callable[[str], object]) -> None:
     for table in POST_BASELINE_TABLES:
         execute(f"DROP TABLE {table}")
     execute("ALTER TABLE inference_provenance DROP COLUMN minimum_confidence")
+    execute("ALTER TABLE annotation_job_asset DROP COLUMN pre_labeled_revision")
 
 
 def legacy_at_l(path: Path) -> Path:

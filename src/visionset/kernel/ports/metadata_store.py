@@ -627,7 +627,7 @@ class UnitOfWork(Protocol):
         """The ``labels_revision`` this asset held when an acceptance took it over, or ``None``.
 
         ``None`` when no acceptance moved it off ``pre_labeled``, or when anything
-        but a label write has touched it since.
+        but a person's label write has touched it since.
         """
         ...
 

@@ -287,12 +287,17 @@ def progress_after_annotating(
     person's write is a path *out* of ``pre_labeled``.
 
     ``acceptance_undone`` says this frame was ``pre_labeled`` until an acceptance
-    took it over, and carries again exactly the labels it had then. It is the one
-    way back to ``pre_labeled``: settling the frame was a consequence of accepting,
+    took it over, and carries again exactly the labels it had then — from
+    ``unannotated`` when the undo emptied the frame before putting a label back.
+    It is the one way back to ``pre_labeled``: settling the frame was a consequence of accepting,
     so it goes with the acceptance. A frame a person confirmed or edited first is
     never one of these.
     """
-    if acceptance_undone and current is AssetProgress.ANNOTATED and has_annotations:
+    if (
+        acceptance_undone
+        and has_annotations
+        and current in {AssetProgress.ANNOTATED, AssetProgress.UNANNOTATED}
+    ):
         return AssetProgress.PRE_LABELED
     if current is AssetProgress.UNANNOTATED and has_annotations:
         return AssetProgress.ANNOTATED if judged else AssetProgress.PRE_LABELED

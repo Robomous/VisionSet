@@ -441,6 +441,27 @@ def test_a_reviewed_acceptance_lands_annotated_and_an_edit_keeps_how_it_was_made
     assert (edited.geometry, edited.inference) == (moved.geometry, CLOSED_SET_BOX)
 
 
+def test_an_accepted_label_is_not_taken_for_its_unjudged_twin(closed_set: Fixture) -> None:
+    asset = closed_set.assets[0]
+    proposed = _proposed(closed_set)
+    service = AnnotationService(closed_set.workspace)
+    ProposalService(closed_set.workspace).accept(
+        closed_set.job_id, proposed.origin, proposed.proposals
+    )
+    (shape,) = closed_set.annotations_on(asset)
+    service.delete(closed_set.job_id, [shape.id])
+    (twin,) = service.enter_unreviewed(
+        closed_set.job_id, [shape.model_copy(update={"id": uuid4(), "derivation": None})]
+    )
+    ProposalService(closed_set.workspace).accept(
+        closed_set.job_id, proposed.origin, proposed.proposals, intent=AcceptIntent.REVIEWED
+    )
+
+    service.delete(closed_set.job_id, [twin.id])
+    assert closed_set.annotations_on(asset) == [shape]
+    assert closed_set.job().progress[asset] is AssetProgress.ANNOTATED
+
+
 def test_a_person_s_label_is_never_replaced(closed_set: Fixture) -> None:
     asset = closed_set.assets[0]
     proposed = _proposed(closed_set)

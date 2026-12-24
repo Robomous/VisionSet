@@ -117,6 +117,11 @@ def _unmanage(connection: Connection) -> None:
     }
     if "minimum_confidence" in columns:
         connection.execute(text("ALTER TABLE inference_provenance DROP COLUMN minimum_confidence"))
+    held = {row[1] for row in connection.execute(text("PRAGMA table_info(annotation_job_asset)"))}
+    if "pre_labeled_revision" in held:
+        connection.execute(
+            text("ALTER TABLE annotation_job_asset DROP COLUMN pre_labeled_revision")
+        )
 
 
 @contextmanager
@@ -1072,7 +1077,12 @@ _DECLARED_TAILS = {
     # docstring below says this exists to catch.
     "batch": ["parent_batch_id"],
     "annotation": ["job_id", "inference_id", "derivation"],
-    "annotation_job_asset": ["touched_at", "began_labeled", "bulk_confirmed"],
+    "annotation_job_asset": [
+        "touched_at",
+        "began_labeled",
+        "bulk_confirmed",
+        "pre_labeled_revision",
+    ],
     "annotation_job": ["assignee"],
     # Migration 7 then migration 11, in that order — the second appended column
     # is what gives this table an order to get wrong, which is why it earns an

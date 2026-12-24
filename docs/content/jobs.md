@@ -129,6 +129,10 @@ jobs.mark(job.id, asset.id, AssetProgress.ANNOTATED)
 jobs.mark(job.id, asset.id, AssetProgress.ANNOTATED)  # fine, changes nothing
 ```
 
+One exception writes: marking `annotated` a frame that an acceptance settled is a person standing
+behind all its labels, so [undoing the acceptance](annotations.md#undoing-an-acceptance-returns-the-frame-to-review)
+no longer returns it to `pre_labeled`.
+
 Progress is a marker driven by what annotators do, and re-stating it is not a move. This is
 deliberately unlike `BatchService.approve`, where a second call would re-partition the batch.
 
