@@ -2069,9 +2069,9 @@ describe("the line of versions", () => {
 
     await openRelease();
     const folds = within(nav).getByTestId("version-folds-v1");
-    await waitFor(() => expect(folds.textContent).toContain("Train67%·8(70% asked)"));
-    expect(folds.textContent).toContain("Validation25%·3(20% asked)");
-    expect(folds.textContent).toContain("Test8%·1(10% asked)");
+    await waitFor(() => expect(folds.textContent).toContain("Train67%·870% asked"));
+    expect(folds.textContent).toContain("Validation25%·320% asked");
+    expect(folds.textContent).toContain("Test8%·110% asked");
     expect(folds.textContent).toContain("Seed 7");
     expect(within(folds).getByRole("img", { name: "About the split" })).toBeTruthy();
     const bar = screen.getByTestId("split-v1");

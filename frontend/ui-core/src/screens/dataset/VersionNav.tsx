@@ -465,7 +465,7 @@ function FoldColumns({ shares, report }: { readonly shares: Readonly<Record<Fold
             {report.data !== undefined ? <span className="text-muted-foreground">{formatCount(report.data[fold].assets)}</span> : report.isError ? <span className="text-muted-foreground">—</span> : <Skeleton className="h-3.5 w-7" />}
           </dd>
           {(measured === null || measured[fold] !== shares[fold]) && (
-            <dd className="text-[11px] whitespace-nowrap text-muted-foreground">{measured === null ? "asked" : `(${shares[fold]}% asked)`}</dd>
+            <dd className="text-[11px] whitespace-nowrap text-muted-foreground">{measured === null ? "asked" : `${shares[fold]}% asked`}</dd>
           )}
         </div>
       ))}
