@@ -137,9 +137,10 @@ def update_annotations(
     """Replace existing annotations wholesale. All succeed together or none are written.
 
     A whole-value replace, not a patch: what you send is what the annotation
-    becomes, so send every field you want to keep. The asset an annotation is on
-    cannot be changed — the stored one always wins — and the schema version is
-    re-stamped from the batch's pin. Who made the label cannot be changed either:
+    becomes, so send every field you want to keep. Do not send `asset_id`: an
+    annotation cannot move to another asset, and a call that sends it is refused.
+    The schema version is re-stamped from the batch's pin. Who made the label cannot
+    be changed either:
     send the `provenance` `list_asset_annotations` returned. `model_ref` and
     `confidence` are kept from the stored annotation, so leave them out or send
     the stored values; a model's box you adjust is still the model's. A different
