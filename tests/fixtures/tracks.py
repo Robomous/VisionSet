@@ -139,7 +139,7 @@ def repeat_clip(root: Path, seeds: Sequence[int]) -> str:
         workspace.close()
 
 
-def track_world(root: Path, scratch: Path) -> TrackWorld:
+def track_world(root: Path, scratch: Path, *, start_jobs: bool = True) -> TrackWorld:
     """Populate the workspace at ``root``; ``scratch`` holds an empty stills folder."""
     workspace = WorkspaceService.open(root)
     try:
@@ -159,7 +159,8 @@ def track_world(root: Path, scratch: Path) -> TrackWorld:
         batches.start(batch.id)
         opened = []
         for job in batches.jobs(batch.id):
-            jobs.start(job.id)
+            if start_jobs:
+                jobs.start(job.id)
             opened.append(jobs.get(job.id))
         first, second = sorted(opened, key=lambda j: occurrences[0].asset_id not in j.progress)
         for o in occurrences:

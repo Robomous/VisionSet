@@ -14,14 +14,20 @@ from tests.server._api import served_app
 
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
 from visionset.kernel.adapters.process_owner import machine_id
-from visionset.kernel.domain import TRACK_PROPOSAL_JOB_TYPE, BackgroundJob, BackgroundJobState
-from visionset.kernel.services import TokenService, WorkspaceService
+from visionset.kernel.domain import (
+    TRACK_PROPOSAL_JOB_TYPE,
+    Annotation,
+    BackgroundJob,
+    BackgroundJobState,
+    BboxGeometry,
+)
+from visionset.kernel.services import AnnotationService, TokenService, WorkspaceService
 from visionset.mcp.main import READS, TOOLS, WRITES
 
 
 @pytest.fixture()
 def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TrackWorld:
-    return track_world(workspace(monkeypatch, tmp_path), tmp_path)
+    return track_world(workspace(monkeypatch, tmp_path), tmp_path, start_jobs=False)
 
 
 def _detector() -> str:
@@ -49,6 +55,10 @@ def _arguments(world: TrackWorld, connection: str, **overrides: Any) -> dict[str
         "end": 5,
         **overrides,
     }
+
+
+def _job_state(world: TrackWorld) -> str:
+    return str(payload(call("get_job", job_id=world.jobs[1]))["state"])
 
 
 def _tracking_rows(root: Path) -> list[BackgroundJob]:
@@ -88,9 +98,13 @@ def test_the_run_is_recorded_and_read_again_unchanged_writing_nothing(
     assert payload(call("get_track_proposals", job_id=world.jobs[1], run_id=run_id)) == answered
 
     accept = {"job_id": world.jobs[1], "origin": by_id["origin"], "tracks": by_id["tracks"]}
+    assert _job_state(world) == "pending"
     first = payload(call("accept_track_proposals", **accept))
     assert [t["id"] for t in first["tracks"]] == [answered["tracks"][0]["id"]]
-    assert payload(call("accept_track_proposals", **accept))["already_accepted"] == 1
+    assert first["job_started"] is True
+    assert _job_state(world) == "in_progress"
+    second = payload(call("accept_track_proposals", **accept))
+    assert (second["already_accepted"], second["job_started"]) == (1, False)
 
 
 def test_rest_and_mcp_read_one_run_the_same(world: TrackWorld, tmp_path: Path) -> None:
@@ -202,6 +216,35 @@ def test_a_retrieved_proposal_keeps_its_staleness_and_reviewed_frame_checks(
     )
     assert error(refused)["code"] == "ASSET_NOT_WRITABLE"
     assert payload(call("list_tracks", source_id=world.source))["total"] == 1
+
+
+def test_a_refused_acceptance_leaves_the_job_pending(world: TrackWorld, tmp_path: Path) -> None:
+    connection = _detector()
+    read = payload(call("propose_tracks", **_arguments(world, connection)))
+    with WorkspaceService.open(_root(tmp_path)) as opened:
+        AnnotationService(opened).add(
+            UUID(world.jobs[1]),
+            [
+                Annotation(
+                    asset_id=UUID(world.assets[5]),
+                    label_class="car",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=1.0, y=1.0, width=4.0, height=4.0),
+                    provenance="human",
+                )
+            ],
+        )
+
+    refused = call(
+        "accept_track_proposals",
+        job_id=world.jobs[1],
+        origin=read["origin"],
+        tracks=read["tracks"],
+    )
+
+    assert error(refused)["code"] == "PROPOSAL_STALE"
+    assert "job_started" not in refused.structured_content
+    assert _job_state(world) == "pending"
 
 
 def test_the_proposal_tools_are_registered_with_what_they_do() -> None:

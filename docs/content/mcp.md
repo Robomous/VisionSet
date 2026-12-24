@@ -210,11 +210,11 @@ wants the steps apart.
 #### There is no `start_job`: the first write starts it
 
 A job moves `pending → in_progress → completed`, and over this surface **nothing asks you to make
-the first move**. Every tool that writes - the three annotation tools, `set_asset_progress`,
-`confirm_pre_labeled`, and
-`complete_job` itself - starts a `pending` job on the way in, and every one of them publishes
-**`job_started`** in its answer, so the move is a fact you are told rather than one that happens
-behind you. `job_started` is `false` on every later call.
+the first move**. Every tool that labels or settles frames for a person - the three annotation
+tools, `set_asset_progress`, `confirm_pre_labeled`, the acceptance tools `accept_proposals`,
+`accept_track_proposals` and `accept_sequence_proposals`, and `complete_job` itself - starts a
+`pending` job on the way in, and every one of them publishes **`job_started`** in its answer, so the
+move is a fact you are told rather than one that happens behind you. `job_started` is `false` on every later call.
 
 The start is **part of the write**: it happens inside the write's own transaction
 (`JobService.starting_on_write`), so a write that is **refused** - an unknown annotation id, an
@@ -222,7 +222,8 @@ asset whose labeling is over, a closed batch, an unsettled `complete_job` - leav
 `pending`, and its error envelope has no start to report. `update_annotations` and
 `delete_annotations` refuse an empty list, and `add_annotations` treats one as a no-op that starts
 nothing (`job_started: false`, `total: 0`), as does a `set_asset_progress` to the state the asset
-already holds: a write that wrote nothing reports no start.
+already holds. A confirmation with no frame to confirm and an acceptance of proposals already
+stored do start a `pending` job, although they write no label.
 
 Only `pending` moves. A job that is already `in_progress` - including one another caller started
 while this write was deciding - reports no start; a `completed` one is
@@ -232,8 +233,9 @@ refusal behind an `InvalidTransition` of its own. A job whose batch is not `in_a
 refuses exactly as it always did: the batch gate is checked first, so a closed batch is not
 quietly marked as being worked on.
 
-**`pre_label_job` is the one write that starts nothing**, and the two fan-outs built on it do not
-either. Auto-start records that somebody is working the job, and a model's unattended pass is
+**`pre_label_job` starts nothing**, and the two fan-outs built on it do not either. The tools that
+edit tracks, such as `start_track`, `observe_track` and `delete_track`, do not start a job either.
+Auto-start records that somebody is working the job, and a model's unattended pass is
 nobody working it: the labels land `pre_labeled` for a person to take over, so a job pre-labeled
 and not yet opened is still `pending`, and the first annotation write starts it as it always did.
 `accept_proposals` does start one: an agent choosing proposals for an asset is working the job.

@@ -16,7 +16,7 @@ from uuid import UUID
 
 import anyio.from_thread
 from mcp.server.mcpserver import Context
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, with_config
 
 from visionset.inference import (
     SequenceLabeling,
@@ -35,6 +35,7 @@ from visionset.kernel.domain import (
     SequenceOutcome,
 )
 from visionset.kernel.services import InferenceConnectionService
+from visionset.mcp._autostart import autostarting
 from visionset.mcp._progress import call_cancelled, reporting
 from visionset.mcp._resolve import identifier
 from visionset.mcp._workspace import opened_workspace
@@ -51,6 +52,14 @@ RunRef = Annotated[
         "answered or reported."
     ),
 ]
+
+
+closed = with_config(ConfigDict(extra="forbid"))
+
+
+@closed
+class SequenceProposalsAccepted(shapes.ProposalAcceptance):
+    job_started: bool
 
 
 class KeyframeRefInput(BaseModel):
@@ -336,7 +345,7 @@ def accept_sequence_proposals(
         list[SequenceProposalInput],
         Field(description="The proposals to store, each exactly as proposed. All or none."),
     ],
-) -> shapes.ProposalAcceptance:
+) -> SequenceProposalsAccepted:
     """Store proposals `propose_sequence` returned, as reviewed labels. All or none.
 
     Only a person may authorize this: call it only when the person explicitly
@@ -344,15 +353,14 @@ def accept_sequence_proposals(
     reviewed model label and its frame lands `annotated`. One already stored counts
     in `already_accepted` and is not written twice. An edited proposal is
     PROPOSAL_MISMATCH; one made against a seed, a pin, a connection or a frame that
-    has since changed is PROPOSAL_STALE - propose again.
+    has since changed is PROPOSAL_STALE - propose again. Starts a pending job, and
+    `job_started` says so.
     """
     parsed_origin, parsed = _selection(origin, proposals)
     with opened_workspace() as workspace:
-        accepted = SequenceLabeling(workspace).accept(
-            {
-                "job_id": identifier(job_id, what="job_id"),
-                "origin": parsed_origin,
-                "proposals": parsed,
-            }
-        )
-    return wire_sequence.acceptance(accepted)
+        resolved = identifier(job_id, what="job_id")
+        with autostarting(workspace, resolved) as start:
+            accepted = SequenceLabeling(workspace).accept(
+                {"job_id": resolved, "origin": parsed_origin, "proposals": parsed}
+            )
+    return {**wire_sequence.acceptance(accepted), "job_started": start.started}
