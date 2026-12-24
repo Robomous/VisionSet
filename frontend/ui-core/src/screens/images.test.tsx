@@ -290,6 +290,17 @@ describe("the Images section", () => {
     expect(screen.getByTestId("images-source-line").textContent).toContain("Folder · 5 images");
   });
 
+  it("gives a frame the same time to the tenth as the annotator does", async () => {
+    twoSources();
+    held[1] = { ...held[1]!, frame_timestamp: 19.98 };
+    renderImages();
+
+    await waitFor(() => expect(screen.queryByTestId("image-f1")).not.toBeNull());
+    await userEvent.click(screen.getByTestId("image-f1"));
+
+    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:20.0");
+  });
+
   it("shows the selected image's facts beside the grid, and a second press focuses it", async () => {
     twoSources();
     renderImages();
@@ -297,7 +308,7 @@ describe("the Images section", () => {
     await waitFor(() => expect(screen.queryByTestId("image-f1")).not.toBeNull());
     await userEvent.click(screen.getByTestId("image-f1"));
     expect(screen.getByTestId("image-f1").getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01");
+    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01.0");
     expect(screen.getByTestId("image-detail-position").textContent).toBe("2 of 8");
     const facts = within(screen.getByTestId("image-facts"));
     expect(facts.getByText("walkthrough.mp4")).toBeTruthy();
@@ -320,7 +331,7 @@ describe("the Images section", () => {
     await waitFor(() => expect(screen.queryByTestId("image-f1")).not.toBeNull());
     expect(screen.queryByTestId("image-detail-title")).toBeNull();
     await userEvent.click(screen.getByTestId("image-f1"));
-    expect((await screen.findByTestId("image-detail-title")).textContent).toBe("Frame 1 · 0:01");
+    expect((await screen.findByTestId("image-detail-title")).textContent).toBe("Frame 1 · 0:01.0");
   });
 
   it("selects an image on a right-click and offers its menu: focus, narrow to its source, copy its hash", async () => {
@@ -372,7 +383,7 @@ describe("the Images section", () => {
     await closePanelOn("image-f1");
     await open();
     expect(toggleLabel()).toBe("Back to grid");
-    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01");
+    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01.0");
   });
 
   it("shows the image whose panel was closed when the arrows come back to it in focus", async () => {
@@ -385,7 +396,7 @@ describe("the Images section", () => {
     await waitFor(() => expect(selectedTile()?.dataset["id"]).toBe("f2"));
     fireEvent.keyDown(screen.getByTestId("image-f2"), { key: "ArrowLeft" });
     await waitFor(() => expect(selectedTile()?.dataset["id"]).toBe("f1"));
-    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01");
+    expect(screen.getByTestId("image-detail-title").textContent).toBe("Frame 1 · 0:01.0");
   });
 
   it("below lg shows the first image when Enter focuses it with nothing picked, and leaves focus as the sheet closes", async () => {

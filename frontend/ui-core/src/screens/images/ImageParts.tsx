@@ -8,10 +8,11 @@ import { Check, Copy, Film, Folder, GalleryHorizontalEnd } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode } from "react";
 
 import { AssetImage } from "../../annotator/AssetImage";
+import { formatVideoTime } from "../../lib/format";
 import { AssetThumbnail } from "../AssetThumbnail";
 import type { Asset, Source } from "../queries";
 import { ScanPreview, type ScanLabels } from "./ScanPreview";
-import { arrived, aspectOf, clock, dimsOf, formatName, type ImageItem } from "./imageFacts";
+import { arrived, aspectOf, dimsOf, formatName, type ImageItem } from "./imageFacts";
 
 /**
  * Two glyphs on one grid cell, one shown: they cross-fade on opacity, scale
@@ -133,7 +134,7 @@ export function Where({ item }: { readonly item: ImageItem }): JSX.Element {
   return (
     <>
       {item.label}
-      {item.asset.frame_timestamp != null && <span className="font-normal text-muted-foreground"> · {clock(item.asset.frame_timestamp)}</span>}
+      {item.asset.frame_timestamp != null && <span className="font-normal text-muted-foreground"> · {formatVideoTime(item.asset.frame_timestamp)}</span>}
     </>
   );
 }
@@ -168,7 +169,7 @@ export function Facts({
       "Frame",
       <>
         {asset.frame_index}
-        {asset.frame_timestamp != null && <span className="text-muted-foreground"> at {clock(asset.frame_timestamp)}</span>}
+        {asset.frame_timestamp != null && <span className="text-muted-foreground"> at {formatVideoTime(asset.frame_timestamp)}</span>}
       </>,
     ]);
   }

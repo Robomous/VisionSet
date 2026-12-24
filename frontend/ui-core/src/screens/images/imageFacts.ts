@@ -5,6 +5,7 @@
  * labels or a file name, so nothing here pretends it does.
  */
 
+import { formatVideoTime } from "../../lib/format";
 import type { Asset, Source } from "../queries";
 
 /** One image as the section shows it: the asset, and the name it goes by. */
@@ -43,12 +44,6 @@ export function dimsOf(asset: Pick<Asset, "width" | "height">): string | null {
 
 export function aspectOf(asset: Pick<Asset, "width" | "height"> | undefined): number {
   return asset?.width != null && asset.height != null && asset.width > 0 && asset.height > 0 ? asset.width / asset.height : 16 / 9;
-}
-
-export function clock(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
 export function arrived(iso: string | null | undefined): string | null {
@@ -118,7 +113,7 @@ export function groupOf(
  * folder image whose size is not its folder's — its size.
  */
 export function tileMeta(asset: Asset, group: ImageGroup | undefined): string | null {
-  if (asset.frame_timestamp != null) return clock(asset.frame_timestamp);
+  if (asset.frame_timestamp != null) return formatVideoTime(asset.frame_timestamp);
   if (group?.dims === null) return dimsOf(asset);
   return null;
 }

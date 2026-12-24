@@ -124,6 +124,7 @@ let taggedNames: string[] = [];
 
 /** What the job's assets are: a 2D frame, or a scan. */
 let modality: "image" | "point_cloud" = "image";
+let frameTimestamp: number | null = null;
 
 /**
  * What every frame's `withheld_actions` names — the kernel's refusal for a move
@@ -242,8 +243,8 @@ function answer(path: string): unknown {
       height: 480,
       format: "png",
       thumbnail_hash: null,
-      frame_index: null,
-      frame_timestamp: null,
+      frame_index: frameTimestamp === null ? null : 599,
+      frame_timestamp: frameTimestamp,
       source_id: null,
       ingested_at: null,
       job_id: JOB,
@@ -304,6 +305,7 @@ beforeEach(() => {
   modelBox = false;
   closedBatch = false;
   modality = "image";
+  frameTimestamp = null;
   tagClasses = [];
   taggedNames = [];
   withheldActions = [];
@@ -1322,6 +1324,13 @@ describe("the frame's information card", () => {
     await openInfo();
     await waitFor(() => expect(screen.getByTestId("frame-info-schema").getAttribute("data-behind")).toBe("true"));
     expect(screen.getByTestId("frame-info-schema").textContent).toContain("v2 is active");
+  });
+
+  it("rounds the time in the video to the tenth, carrying into the second", async () => {
+    frameTimestamp = 19.98;
+    await open();
+
+    expect((await openInfo()).textContent).toContain("0:20.0");
   });
 
   it("names the scan, on a scan", async () => {
