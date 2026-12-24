@@ -623,6 +623,28 @@ function classDrops(
   return refused.length === 0 ? recipe.join(" ") : `${sentence} ${recipe.join(" ")}`;
 }
 
+/**
+ * `describeTargetDrops`, with the augmentations counted rather than each named with its counts:
+ * `"5 augmentations hide or crop some objects."` A recipe can stack many, and the question has to
+ * stay short enough to read beside its checkbox.
+ */
+export function describeLossSummary(
+  target: { readonly label: string; readonly geometries: readonly string[] },
+  lost: readonly ClassCompatibility[],
+  whole: LostAssets = { untagged: 0, modalities: [] },
+): string {
+  const augmented = lost.filter((one) => one.augmented_by != null);
+  if (augmented.length === 0) return describeTargetDrops(target, lost, whole);
+  const others = lost.filter((one) => one.augmented_by == null);
+  const operations = new Set(augmented.map((one) => one.augmented_by));
+  const hazed = operations.delete("fog");
+  const sentences = others.length > 0 ? [describeTargetDrops(target, others, whole)] : describeLostAssets(whole);
+  if (operations.size === 1) sentences.push("1 augmentation hides or crops some objects.");
+  if (operations.size > 1) sentences.push(`${operations.size} augmentations hide or crop some objects.`);
+  if (hazed) sentences.push("Fog may leave some tags unrecognizable.");
+  return sentences.join(" ");
+}
+
 /** `["5 boxes would be dropped"]`: the rows' counts summed per status and geometry. */
 function summed(rows: readonly ClassCompatibility[], verb: (status: string) => string): string[] {
   const totals = new Map<string, number>();

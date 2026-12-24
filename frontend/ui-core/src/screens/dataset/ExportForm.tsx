@@ -8,13 +8,14 @@
  * column that shows it, so a job keeps running whatever the column does.
  */
 
-import { Plug } from "lucide-react";
+import { ChevronRight, Plug } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { asApiError } from "../../data/errors";
-import { Alert, AlertDescription, AlertTitle, FieldError } from "@robomous/ui-core";
-import { consentTitle, describeClassCount, describeLostDetails, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, lostDetails, refusalProse } from "../../data/refusals";
+import { revealInScroller } from "../../annotator/revealInScroller";
+import { Alert, AlertDescription, AlertTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError } from "@robomous/ui-core";
+import { consentTitle, describeClassCount, describeLossSummary, describeLostDetails, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, lostDetails, refusalProse } from "../../data/refusals";
 import { EmptyState, ErrorState } from "../../patterns/AsyncStates";
 import { ExportTargetSelect } from "../../patterns/ExportTargetSelect";
 import { saveBlob } from "../download";
@@ -61,6 +62,8 @@ export interface ExportParts {
   /** What the chosen model's format says about losing shapes, when it says anything: a warning beside the field. */
   readonly warning: ExportWarning | null;
   readonly consent: ReactNode;
+  /** Every row the consent sums up; placed after the button, so a long list never pushes it away. */
+  readonly consentDetails: ReactNode;
   readonly failures: ReactNode;
 }
 
@@ -80,6 +83,8 @@ export function ExportForm({ projectId, releaseId, tag, render }: { readonly pro
   // Whether this attempt's archive has been asked for. Only the effect below
   // reads it, to ask once; nothing is drawn from it, so it is a ref.
   const saved = useRef(false);
+  // The refusal whose question has been brought into view, so a remounted column does not do it again.
+  const presented = useRef<unknown>(null);
   // The last state this form saw, held because a succeeded job clears `jobId`
   // the moment its archive is saved — so the state would announce the outcome
   // and remove it in the same tick. Set when the archive has been saved, and
@@ -168,6 +173,8 @@ export function ExportForm({ projectId, releaseId, tag, render }: { readonly pro
           shownState: job.data?.state ?? outcome,
           job: job.data,
           failure,
+          refusal: exportRelease.error,
+          presented,
           artifact,
         }),
       )}
@@ -196,9 +203,11 @@ function exportParts(input: {
   readonly shownState: string | null;
   readonly job: BackgroundJob | undefined;
   readonly failure: ReturnType<typeof asApiError> | null;
+  readonly refusal: unknown;
+  readonly presented: RefObject<unknown>;
   readonly artifact: ReturnType<typeof useJobArtifact>;
 }): ExportParts {
-  const { targets, formats, chosen, target, setTarget, recipe, setRecipe, running, needsConsent, consented, setConsented, run, shownState, job, failure, artifact } = input;
+  const { targets, formats, chosen, target, setTarget, recipe, setRecipe, running, needsConsent, consented, setConsented, run, shownState, job, failure, refusal, presented, artifact } = input;
   const stopped = job !== undefined && isSettled(job) && job.state !== "succeeded" ? job : null;
   const lost = failure !== null && needsConsent ? lostClasses(failure.detail) : null;
   return {
@@ -214,7 +223,10 @@ function exportParts(input: {
     processed: job?.processed ?? null,
     total: job?.total ?? null,
     warning: lossyWarning(formats, chosen),
-    consent: needsConsent ? <Consent chosen={chosen} lost={lost} failure={failure} consented={consented} onConsented={setConsented} /> : null,
+    consent: needsConsent ? (
+      <Consent chosen={chosen} lost={lost} failure={failure} consented={consented} onConsented={setConsented} refusal={refusal} presented={presented} />
+    ) : null,
+    consentDetails: needsConsent ? <ConsentDetails chosen={chosen} lost={lost} failure={failure} /> : null,
     failures: <Failures refusal={needsConsent ? null : failure} stopped={stopped} download={artifact.isError ? artifact.error : null} />,
   };
 }
@@ -286,40 +298,104 @@ function Consent({
   failure,
   consented,
   onConsented,
+  refusal,
+  presented,
 }: {
   readonly chosen: ExportTarget | undefined;
   readonly lost: ReturnType<typeof lostClasses> | null;
   readonly failure: ReturnType<typeof asApiError> | null;
   readonly consented: boolean;
   readonly onConsented: (next: boolean) => void;
+  readonly refusal: unknown;
+  readonly presented: RefObject<unknown>;
 }): JSX.Element {
   const whole = lostAssets(failure?.detail ?? null);
   const details = lostDetails(failure?.detail ?? null);
   const shapesKept = lost !== null && lost.length === 0 && whole.untagged === 0 && whole.modalities.length === 0;
   const detailsOnly = chosen !== undefined && shapesKept && details.length > 0;
+  const block = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  // The refusal lands below what a short column shows, so the question is brought to the person.
+  useEffect(() => {
+    const node = block.current;
+    if (node === null || presented.current === refusal) return;
+    presented.current = refusal;
+    node.focus({ preventScroll: true });
+    // Its button too where both fit; the question wins where they do not.
+    revealInScroller(node.closest<HTMLElement>("[data-export-action]") ?? node);
+    revealInScroller(node);
+  }, [refusal, presented]);
+
   return (
-    <Alert variant="destructive" data-testid="lossy-consent">
-      <AlertTitle>{consentTitle(lost, whole, details, detailsOnly)}</AlertTitle>
+    // A focused group rather than the Alert's own `alert` role, which would announce it a second time.
+    <Alert
+      ref={block}
+      role="group"
+      tabIndex={-1}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-summary`}
+      variant="destructive"
+      className="outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid="lossy-consent"
+    >
+      <AlertTitle id={`${id}-title`}>{consentTitle(lost, whole, details, detailsOnly)}</AlertTitle>
       <AlertDescription>
-        {/* The sentence names the target and the counts when the 409
-            carried its report; without one, the vocabulary's own line. */}
-        <p>{chosen !== undefined && lost !== null ? describeTargetDrops(chosen, lost, whole) : refusalProse(failure)}</p>
-        {chosen !== undefined && details.length > 0 && <p data-testid="lossy-details">{describeLostDetails(chosen.label, details)}</p>}
-        {lost !== null && lost.length > 0 && (
-          <ul className="mt-2 list-disc pl-5 text-sm" data-testid="lossy-classes">
-            {lost.map((one) => (
-              <li key={`${one.label_class}:${one.geometry}:${one.status}`}>
-                {describeClassCount(one)}
-                {one.reason != null && <span className="text-muted-foreground"> {one.reason}.</span>}
-              </li>
-            ))}
-          </ul>
-        )}
+        <div id={`${id}-summary`}>
+          {/* The sentence names the target and the counts when the 409
+              carried its report; without one, the vocabulary's own line. */}
+          <p>{chosen !== undefined && lost !== null ? describeLossSummary(chosen, lost, whole) : refusalProse(failure)}</p>
+          {chosen !== undefined && details.length > 0 && <p data-testid="lossy-details">{describeLostDetails(chosen.label, details)}</p>}
+        </div>
         <label className="mt-2 flex items-center gap-2 text-sm">
           <input type="checkbox" className="accent-primary" data-testid="lossy-checkbox" checked={consented} onChange={(event) => onConsented(event.target.checked)} />
           Export anyway, accepting that the copy is incomplete.
         </label>
       </AlertDescription>
     </Alert>
+  );
+}
+
+/** Up to this many rows, with no augmentation among them, stay unfolded. */
+const SHORT_LIST = 3;
+
+/** Every class the export would lose, folded when there are too many to read past. */
+function ConsentDetails({
+  chosen,
+  lost,
+  failure,
+}: {
+  readonly chosen: ExportTarget | undefined;
+  readonly lost: ReturnType<typeof lostClasses> | null;
+  readonly failure: ReturnType<typeof asApiError> | null;
+}): JSX.Element | null {
+  if (lost === null || lost.length === 0) return null;
+  const whole = lostAssets(failure?.detail ?? null);
+  const full = chosen === undefined ? null : describeTargetDrops(chosen, lost, whole);
+  const summed = chosen !== undefined && full !== describeLossSummary(chosen, lost, whole);
+  const list = (
+    <ul className="list-disc pl-5 text-xs/relaxed text-muted-foreground" data-testid="lossy-classes">
+      {lost.map((one, at) => (
+        <li key={at}>
+          {describeClassCount(one)}
+          {one.reason != null && <span> {one.reason}.</span>}
+        </li>
+      ))}
+    </ul>
+  );
+  if (lost.length <= SHORT_LIST && !summed) return <div className="mt-2">{list}</div>;
+  return (
+    <Collapsible className="mt-2 text-xs/relaxed">
+      <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="lossy-classes-toggle">
+        <ChevronRight aria-hidden="true" className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
+        Every loss ({lost.length})
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="mt-2 flex flex-col gap-2">
+          {summed && <p className="text-muted-foreground">{full}</p>}
+          {list}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

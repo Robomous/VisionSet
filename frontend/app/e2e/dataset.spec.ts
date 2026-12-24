@@ -514,7 +514,7 @@ for (const viewport of [
     await form.getByTestId("export-submit").click();
 
     const consent = form.getByTestId("lossy-consent");
-    await expect(consent.getByTestId("lossy-classes").getByRole("listitem")).toHaveCount(DROPPED.length);
+    await expect(consent.getByTestId("lossy-checkbox")).toBeInViewport({ ratio: 1 });
 
     // The box keeps the height its content needs: nothing squeezes it until the
     // list and checkbox spill past its background.
@@ -541,6 +541,10 @@ for (const viewport of [
     await expect(submit).toBeInViewport({ ratio: 1 });
     await expect(submit).toBeEnabled();
     await submit.click({ trial: true });
+
+    await expect(form.getByTestId("lossy-classes")).toBeHidden();
+    await form.getByTestId("lossy-classes-toggle").click();
+    await expect(form.getByTestId("lossy-classes").getByRole("listitem")).toHaveCount(DROPPED.length);
   });
 }
 

@@ -994,7 +994,7 @@ describe("export, and the third gate word", () => {
     expect(consent.textContent).not.toContain("LOSSY_EXPORT_NOT_CONSENTED");
     // What is being consented to, from the refusal's own report: the classes the
     // target loses, each with how much, and not the ones it keeps.
-    const lost = within(consent).getByTestId("lossy-classes");
+    const lost = screen.getByTestId("lossy-classes");
     expect(lost.textContent).toContain("lane: 1,204 annotations across 3 assets.");
     expect(lost.textContent).toContain("no line to be written as");
     expect(lost.textContent).not.toContain("car");
@@ -1009,6 +1009,58 @@ describe("export, and the third gate word", () => {
         sent.filter((r) => r.url.includes("allow_lossy=true")).length,
       ).toBeGreaterThan(0),
     );
+  });
+
+  it("brings the consent forward once, and keeps a long list folded after the button", async () => {
+    baseline();
+    const reason = "the copy would hide the object";
+    const classes = ["rotate", "shear", "zoom", "translate", "coarse_dropout"].map((augmented_by) => ({
+      label_class: augmented_by,
+      geometry: "bbox",
+      status: "dropped",
+      annotations: 1,
+      assets: 1,
+      reason,
+      augmented_by,
+    }));
+    handlers.push((request) =>
+      request.method === "POST" && request.url.includes("/export")
+        ? {
+            status: 409,
+            body: {
+              code: "LOSSY_EXPORT_NOT_CONSENTED",
+              message: "server wording",
+              detail: { compatibility: { release_id: RELEASE, format: "dummy", classes, untagged_assets: 0, dropped_modalities: [] } },
+            },
+          }
+        : undefined,
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openReleaseExport();
+    await userEvent.click(screen.getByTestId("export-target"));
+    await userEvent.click(await screen.findByRole("option", { name: /dummy/ }));
+    await userEvent.click(screen.getByTestId("export-submit"));
+
+    const consent = await screen.findByTestId("lossy-consent");
+    await waitFor(() => expect(document.activeElement).toBe(consent));
+    expect(consent.getAttribute("role")).toBe("group");
+    expect(document.getElementById(consent.getAttribute("aria-describedby")!)?.textContent).toBe("5 augmentations hide or crop some objects.");
+    expect(screen.queryByTestId("lossy-classes")).toBeNull();
+    const toggle = screen.getByTestId("lossy-classes-toggle");
+    expect(screen.getByTestId("export-submit").compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Ticking the box re-renders the question and must not take focus back to it.
+    const checkbox = screen.getByTestId("lossy-checkbox");
+    await userEvent.click(checkbox);
+    expect(document.activeElement).toBe(checkbox);
+
+    await userEvent.click(toggle);
+    expect(within(screen.getByTestId("lossy-classes")).getAllByRole("listitem")).toHaveLength(5);
+
+    // A second refusal is a new question.
+    await userEvent.click(screen.getByTestId("export-submit"));
+    await waitFor(() => expect(sent.filter((r) => r.url.includes("allow_lossy=true"))).toHaveLength(1));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("lossy-consent")));
   });
 
   it("counts the assets a lossy export leaves out whole: untagged, and a modality the format cannot write", async () => {
