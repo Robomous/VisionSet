@@ -1500,13 +1500,20 @@ def _refresh_progress(
         accepted = entered.get(asset_id)
         if accepted is None and judged:
             accepted = uow.pre_labeled_revision(job.id, asset_id)
+        undone = (
+            accepted is not None
+            and accepted == labels_revision(remaining)
+            and all(uow.observation_of(one.id) is None for one in remaining)
+        )
+        if undone and current is AssetProgress.PRE_LABELED:
+            # Already back in review, and written again as it stands: a person's own
+            # edit takes the frame over, and repeating it must not hand it back.
+            accepted = None
         moved = progress_after_annotating(
             current,
             has_annotations=bool(remaining),
             judged=judged,
-            acceptance_undone=accepted is not None
-            and accepted == labels_revision(remaining)
-            and all(uow.observation_of(one.id) is None for one in remaining),
+            acceptance_undone=undone,
         )
         target = current if moved is None else moved
         stored = uow.set_asset_progress(

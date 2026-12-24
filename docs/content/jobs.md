@@ -59,14 +59,15 @@ Progress is still deliberately not the annotations - the paragraph at the top of
 holds. Six edges above are still consequences of a write, not of `mark`: writing the first
 annotation on an untouched asset moves it `unannotated → annotated`, and deleting its last one
 moves it back - the ordinary pair, made by `AnnotationService.add`, `update` and `delete`. A
-third, made only by `AnnotationService.enter_unreviewed`, moves an `unannotated` asset straight to
+third, made by `AnnotationService.enter_unreviewed`, moves an `unannotated` asset straight to
 `pre_labeled` when a model's labels land on it unattended. A replacing pre-label run writes onto
 a `pre_labeled` frame and leaves it `pre_labeled` — staying is not an edge — or, finding nothing,
 returns it to `unannotated` by the same deleting edge. Two more are the same shape one
 state over: a person's first edit on a `pre_labeled` frame takes it over, moving it to
 `annotated`, and deleting its last label returns it to `unannotated` - both made by the same
 `add`, `update` and `delete`, not a new door. The sixth,
-`annotated → pre_labeled`, is an acceptance undone; see
+`annotated → pre_labeled`, is an acceptance undone; an undo that empties the frame before putting a
+label back rides `unannotated → pre_labeled` instead. See
 [annotations.md](annotations.md#undoing-an-acceptance-returns-the-frame-to-review). All six commit in the same transaction as the
 write that causes them, so no caller has to remember to `mark` after labeling.
 

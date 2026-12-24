@@ -650,7 +650,10 @@ The frame stays `annotated` when:
 
 - it was already `annotated` before the acceptance, by a confirmation, an edit or a label drawn by hand;
 - any label it held is still changed or missing, or any label was added. A label accepted from a
-  proposal is never taken for an identical one the frame already held;
+  proposal is told from an identical one the frame already held by its `derivation`. A label written
+  by a plain `add`, which a Suggest answer and a redone acceptance are, has none: if it is identical
+  to a label the frame held, deleting that one returns the frame to review. For the same reason, a
+  label that had a `derivation` and was deleted and brought back counts as changed;
 - its progress was set since, by `mark` (marking it `annotated` again counts), or its tracks were edited, since either is a person's
   act on the frame. A frame with an observed label never returns to `pre_labeled`, where a
   replacing pre-label run could delete it.

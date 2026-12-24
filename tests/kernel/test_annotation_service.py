@@ -1108,6 +1108,10 @@ def test_undoing_an_acceptance_returns_the_frame_to_review(tmp_path: Path) -> No
         fixture.annotations.delete(job.id, [accepted[1].id])
         assert fixture.progress_of(job, asset_id) is PRE_LABELED
     assert fixture.annotations.for_asset(job.id, asset_id) == [guess]
+
+    for _ in ("save as it stands", "retry"):
+        fixture.annotations.update(job.id, [guess])
+        assert fixture.progress_of(job, asset_id) is ANNOTATED
     fixture.close()
 
 
