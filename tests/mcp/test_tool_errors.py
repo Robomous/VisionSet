@@ -25,11 +25,13 @@ from tests.mcp._flow import (
     call,
     error,
     ingested,
+    open_batch,
     payload,
     project,
     schema,
     workspace,
 )
+from tests.mcp.test_job_tools import _connection, _predicting
 
 from visionset.kernel import (
     ConfirmationRequired,
@@ -283,3 +285,21 @@ def test_the_refusals_an_agent_meets_mid_workflow_say_what_to_call_next() -> Non
         ModelNotFound,
     ):
         assert _envelope(refusal("x"))["error"]["hint"], refusal.__name__
+
+
+def test_the_job_not_complete_hint_leads_to_frames_blocked_only_by_pre_labels(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=3)
+    connection_id = _connection()
+    _predicting(monkeypatch, label="sign")
+    payload(call("pre_label_job", job_id=job_id, connection=connection_id))
+
+    refusal = error(call("complete_job", job_id=job_id))
+
+    assert refusal["code"] == "JOB_NOT_COMPLETE"
+    assert "`list_batch_assets`" in refusal["hint"]
+    assert '`progress` `["pre_labeled"]`' in refusal["hint"]
+    assert payload(call("next_pending_assets", job_id=job_id))["items"] == []
+    listed = call("list_batch_assets", batch_id=batch_id, job=job_id, progress=["pre_labeled"])
+    assert payload(listed)["total"] == 3

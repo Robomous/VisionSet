@@ -138,7 +138,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_SUSPICION_THRESHOLDS` | 422 | A suspect-annotation threshold is out of range, not finite, or contradicts another. |  |  |
 | `INVALID_TRANSITION` | 409 | A state machine was asked to make a move that is not in its table. |  |  |
 | `JOB_FINISHED` | 409 | Work was attempted on a job that has already been completed. |  |  |
-| `JOB_NOT_COMPLETE` | 409 | A job was told to complete while one of its assets is still unsettled. | Every asset of the job must be annotated or skipped first: list what is left with `next_pending_assets`, settle each with `add_annotations` or `set_asset_progress`, then call `complete_job` again. |  |
+| `JOB_NOT_COMPLETE` | 409 | A job was told to complete while one of its assets is still unsettled. | Every asset of the job must be annotated or skipped first: list the unannotated frames with `next_pending_assets`, settle each with `add_annotations` or `set_asset_progress`, then call `complete_job` again. `next_pending_assets` never lists pre-labeled frames: find them with `list_batch_assets` (this `job`, `progress` `["pre_labeled"]`). Call `confirm_pre_labeled` only for labels the person has reviewed, never on your own judgment. |  |
 | `JOB_NOT_FOUND` | 404 | No annotation job with that id lives in this workspace. |  |  |
 | `KEYFRAMES_NOT_INTERPOLABLE` | 409 | Two keyframes carry geometry that cannot be interpolated into each other. |  |  |
 | `KEYFRAME_CLASS_MISMATCH` | 409 | A keyframe was asked for one class and the annotation at the occurrence is another. |  |  |
