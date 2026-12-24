@@ -8,7 +8,7 @@
 import { formatCount } from "../../lib/format";
 import type { State } from "../../patterns/StateChip";
 import type { DatasetStats, QualityReport, Release, ReleaseVerification } from "../queries";
-import { versionNotes, type DatasetVersion, type VersionNote } from "./versions";
+import { versionNotes, type DatasetVersion, type FoldShares, type VersionNote } from "./versions";
 
 /** One note of a version's history, as a line. */
 function noteText(note: VersionNote): string {
@@ -132,16 +132,12 @@ export const FOLDS = [
   { key: "test", name: "Test", shade: "bg-foreground/20" },
 ] as const;
 
-/** "70/15/15": a release's split as whole percents; `null` for none. */
-export function splitText(release: Release): string | null {
-  const split = release.split;
-  if (split == null) return null;
-  return FOLDS.map((fold) => Math.round(split[fold.key] * 100)).join("/");
+/** "70/15/15". */
+export function splitText(shares: FoldShares): string {
+  return FOLDS.map((fold) => shares[fold.key]).join("/");
 }
 
 /** The split for a screen reader: each share named. */
-export function splitSaid(release: Release): string {
-  const split = release.split;
-  if (split == null) return "No split";
-  return FOLDS.map((fold) => `${fold.name} ${Math.round(split[fold.key] * 100)}%`).join(", ");
+export function splitSaid(shares: FoldShares): string {
+  return FOLDS.map((fold) => `${fold.name} ${shares[fold.key]}%`).join(", ");
 }

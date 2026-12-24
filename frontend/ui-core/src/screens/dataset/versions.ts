@@ -10,7 +10,7 @@
  */
 
 import { formatCount } from "../../lib/format";
-import type { DatasetStats, Release } from "../queries";
+import type { DatasetStats, Release, SplitReport } from "../queries";
 
 export const WORKING = "~working";
 
@@ -128,8 +128,20 @@ export function publishedShort(release: Release, now: Date = new Date()): string
   return day.getFullYear() === now.getFullYear() ? SHORT.format(day) : DAY.format(day);
 }
 
-/** The share of each fold as whole percents, train/val/test; `null` for no split. */
-export function splitShares(split: Release["split"] | undefined): { readonly train: number; readonly val: number; readonly test: number } | null {
+export interface FoldShares {
+  readonly train: number;
+  readonly val: number;
+  readonly test: number;
+}
+
+/** The share of the assets each fold holds, as whole percents; `null` until the report is read, or for no assets. */
+export function actualShares(report: SplitReport | undefined): FoldShares | null {
+  if (report === undefined || report.assets === 0) return null;
+  return { train: Math.round(report.train.actual * 100), val: Math.round(report.val.actual * 100), test: Math.round(report.test.actual * 100) };
+}
+
+/** The share of each fold the recipe asks for, as whole percents; `null` for no split. */
+export function splitShares(split: Release["split"] | undefined): FoldShares | null {
   if (split === null || split === undefined) return null;
   return { train: Math.round(split.train * 100), val: Math.round(split.val * 100), test: Math.round(split.test * 100) };
 }

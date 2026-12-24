@@ -62,7 +62,7 @@ import { StateChip, type State } from "../../patterns/StateChip";
 import { useReleaseSplitReport, useVerifyRelease, type Release, type SplitReport } from "../queries";
 import { Fold } from "./Fold";
 import { changesState } from "./states";
-import { publishedShort, signed, splitShares, splitWord, versionNotes, type DatasetVersion, type VersionNote } from "./versions";
+import { actualShares, publishedShort, signed, splitShares, splitWord, versionNotes, type DatasetVersion, type VersionNote } from "./versions";
 
 export interface VersionNavProps {
   readonly versions: readonly DatasetVersion[];
@@ -256,7 +256,7 @@ function Line({ version, slug, open, integrity, state }: { readonly version: Dat
         ))}
       {release !== null && (
         <span className="ml-auto flex shrink-0 items-center gap-2.5">
-          <SplitMini release={release} slug={slug} />
+          <SplitMini release={release} open={open} slug={slug} />
           <span className="min-w-11 text-right text-xs text-muted-foreground tabular-nums">{publishedShort(release)}</span>
         </span>
       )}
@@ -407,12 +407,15 @@ function Segments({ shares, className }: { readonly shares: Readonly<Record<Fold
 }
 
 /** Beside the day on every release's line: its split at a glance, or a dashed track for none. */
-function SplitMini({ release, slug }: { readonly release: Release; readonly slug: string }): JSX.Element {
-  const shares = splitShares(release.split);
+function SplitMini({ release, open, slug }: { readonly release: Release; readonly open: boolean; readonly slug: string }): JSX.Element {
+  const asked = splitShares(release.split);
+  // Only the open release's report is read; every other line draws what was asked for.
+  const measured = actualShares(useReleaseSplitReport(open && asked !== null ? release.id : undefined).data);
+  const shares = measured ?? asked;
   return (
     <span className="flex w-10 items-center" data-testid={`version-split-${slug}`}>
       {shares === null ? <span aria-hidden="true" className="h-1.5 w-full rounded-full border border-dashed border-foreground/25" /> : <Segments shares={shares} className="h-1.5 w-full" />}
-      <span className="sr-only">{shares === null ? "No split" : `Split ${shares.train}/${shares.val}/${shares.test}`}</span>
+      <span className="sr-only">{shares === null ? "No split" : `${measured === null ? "Requested split" : "Split"} ${shares.train}/${shares.val}/${shares.test}`}</span>
     </span>
   );
 }
@@ -449,17 +452,21 @@ function SplitHeading({ seed, moved, slug }: { readonly seed: number | null; rea
   );
 }
 
-/** Three even columns, so the folds line up rather than wrap unevenly; a fold's count once the report is read. */
+/** Three even columns, so the folds line up rather than wrap unevenly; a fold's share and count once the report is read. */
 function FoldColumns({ shares, report }: { readonly shares: Readonly<Record<FoldName, number>>; readonly report: { readonly data: SplitReport | undefined; readonly isError: boolean } }): JSX.Element {
+  const measured = actualShares(report.data);
   return (
     <dl className="grid grid-cols-3 gap-x-3 tabular-nums">
       {FOLDS.map((fold) => (
         <div key={fold} className="flex min-w-0 flex-col gap-0.5">
           <dt className="text-[11px] text-muted-foreground">{FOLD_LABEL[fold]}</dt>
           <dd className="flex items-center gap-1 text-[13px] whitespace-nowrap">
-            {shares[fold]}%<span className="text-muted-foreground">·</span>
+            {(measured ?? shares)[fold]}%<span className="text-muted-foreground">·</span>
             {report.data !== undefined ? <span className="text-muted-foreground">{formatCount(report.data[fold].assets)}</span> : report.isError ? <span className="text-muted-foreground">—</span> : <Skeleton className="h-3.5 w-7" />}
           </dd>
+          {(measured === null || measured[fold] !== shares[fold]) && (
+            <dd className="text-[11px] whitespace-nowrap text-muted-foreground">{measured === null ? "asked" : `(${shares[fold]}% asked)`}</dd>
+          )}
         </div>
       ))}
     </dl>

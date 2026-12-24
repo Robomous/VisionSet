@@ -719,8 +719,8 @@ into the working copy is dashed: nothing above the newest release is frozen.
 The open version is a soft surface behind its words alone — never over the rail, which keeps its
 own column so the connector runs unbroken — and unfolds in place under its line: the counts it gained or lost, the schema it
 moved, its check when one ran this session (*Intact*, or *Some files no longer match*), and its
-split in three even columns — *Train 70% · 816*, *Validation 15% · 175*, *Test 15% · 175* — with
-what it was when it moved (*Was 80/10/10*) and its seed, the per-fold counts read from the release's split report for the open release alone. Each
+split in three even columns (*Train 60% · 35*) with
+what it was when it moved (*Was 80/10/10*) and its seed. The open release's split report gives shares and counts; a requested share is added where it differs (*70% asked*), and stands alone, marked *asked*, without one. Each
 carries an info glyph whose card says it in a line (*Net change since v1.2*: *Added minus
 removed.*). The details sit outside the line's button, so their glyphs are stops of their own,
 and a folded entry's are inert. The history never starts a verification: it reads the same
