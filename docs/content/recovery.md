@@ -162,8 +162,8 @@ The baseline revision is format 41 and changes no table. The revisions above it,
 - **42** adds the tables that hold [saved curation views](curation.md); nothing is backfilled.
 - **43** adds the confidence floor a model label cleared; existing labels read as not recorded.
 - **44** adds how much of its scope a saved view's vector comparison read; nothing is backfilled.
-- **45** adds what a pre-labeled frame held before it was confirmed, so undoing an acceptance can
-  return it to review; nothing is backfilled.
+- **45** adds a record of the labels a pre-labeled frame held when proposals were accepted on it, so
+  undoing the acceptance can return the frame to review; nothing is backfilled.
 
 0.3.0 names the backup `pre-migration-v37-to-v45-...`.
 To go back, restore it and install 0.2.0 as below.
