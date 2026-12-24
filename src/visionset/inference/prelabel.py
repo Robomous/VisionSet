@@ -294,17 +294,22 @@ class PreLabelOutcome:
     fingerprint: PreLabelFingerprint | None = None
 
 
-def unsupported_prompt_message(connection_name: str) -> str:
+def unsupported_prompt_message(
+    connection_name: str, accepted: tuple[ModelCapability, ...] | None = None
+) -> str:
     """The sentence a connection whose model answers places, not words, gets.
 
     A function rather than a literal, so the route that refuses before
     enqueueing and the orchestration that refuses inside the job raise the
-    identical sentence without either retyping the other's copy.
+    identical sentence without either retyping the other's copy. ``accepted`` is
+    what the refusing gate takes, :data:`SCHEMA_PROMPTS` when it is not given.
     """
+    *others, last = [kind.value for kind in accepted or SCHEMA_PROMPTS]
+    named = f"{', '.join(others)} or {last}" if others else last
     return (
         f"connection {connection_name!r} runs a model that answers places rather than "
         "words, so it cannot be asked what is in a picture; use a connection whose "
-        "model declares text_detect"
+        f"model declares {named}"
     )
 
 
@@ -965,7 +970,9 @@ def served_for(
     )
     words = compatible_offers(declared, WORDS)
     if not words:
-        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+        raise UnsupportedPrompt(
+            unsupported_prompt_message(connection.name, (ModelCapability.TEXT_DETECT,))
+        )
     return ServedFamily(offers=words)
 
 
