@@ -998,23 +998,39 @@ export function AnnotatorCanvas({
    * is a callback whose identity already tracks the right thing.
    */
   const { id: assetId, width: assetWidth, height: assetHeight } = asset;
+  const lastFit = useRef<{ readonly view: Viewport; readonly width: number; readonly height: number } | null>(null);
   const fit = useCallback(() => {
     const pane = paneRef.current;
     if (pane === null) return;
     const rect = pane.getBoundingClientRect();
-    applyViewport(
-      fitToViewport(
-        { id: assetId, width: assetWidth, height: assetHeight },
-        rect.width,
-        rect.height,
-        FIT_PADDING_PX,
-        fitReserveBottom,
-      ),
+    const next = fitToViewport(
+      { id: assetId, width: assetWidth, height: assetHeight },
+      rect.width,
+      rect.height,
+      FIT_PADDING_PX,
+      fitReserveBottom,
     );
+    lastFit.current = { view: next, width: rect.width, height: rect.height };
+    applyViewport(next);
   }, [assetId, assetWidth, assetHeight, fitReserveBottom, applyViewport]);
 
   // Before the first paint, so the asset does not flash at native scale first.
   useLayoutEffect(fit, [fit]);
+
+  // A fitted picture follows its pane; a view the person zoomed or panned is no
+  // longer the fitted object, and is left where they put it.
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (pane === null || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      const last = lastFit.current;
+      if (last === null || viewNow.current !== last.view) return;
+      const rect = pane.getBoundingClientRect();
+      if (rect.width !== last.width || rect.height !== last.height) fit();
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [fit]);
 
   /**
    * Multiply the zoom about the pane's centre, which is what a button — or `=`
