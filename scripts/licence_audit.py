@@ -17,10 +17,12 @@ import argparse
 import concurrent.futures
 import datetime as dt
 import fnmatch
+import http.client
 import json
 import re
 import subprocess
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -31,6 +33,7 @@ from scripts import security_exceptions
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST = ROOT / "security" / "licences.toml"
+RETRY_PAUSES = (1.0, 3.0, 9.0)
 NPM_PACKAGES = ("annotator", "app", "browser-inference", "media", "ui-core")
 NPM_MAY_BE_EMPTY = frozenset({"annotator"})
 
@@ -139,10 +142,23 @@ def declared_python_licence(info: dict[str, object]) -> str | None:
     return None
 
 
+def transient(error: Exception) -> bool:
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == 429 or error.code >= 500
+    return True
+
+
 def fetch_info(name: str, version: str) -> dict[str, object]:
     url = f"https://pypi.org/pypi/{name}/{version}/json"
-    with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310
-        return json.load(response)["info"]
+    for pause in (*RETRY_PAUSES, None):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310
+                return json.load(response)["info"]
+        except (OSError, http.client.HTTPException) as error:
+            if pause is None or not transient(error):
+                raise
+            time.sleep(pause)
+    raise AssertionError("unreachable")
 
 
 def pinned(requirements: str) -> list[tuple[str, str]]:
@@ -237,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
             failures = audit_python(args.requirements.read_text(), allowed, patterns)
         else:
             failures = audit_npm(npm_listings(), allowed, patterns)
-    except (urllib.error.URLError, subprocess.CalledProcessError, OSError) as error:
+    except (http.client.HTTPException, subprocess.CalledProcessError, OSError) as error:
         print(f"licence audit could not complete: {error}", file=sys.stderr)
         return 2
     for line in failures:
