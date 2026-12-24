@@ -200,19 +200,11 @@ function useScanSource(sourceId: string | null): {
 export function PointCloudStage({
   projectId,
   asset,
-  loaded,
-  schema,
   scan,
-  onSave,
-  onToggleHelp,
-  onToggleInfo,
-  onToggleGallery,
-  onReviewNext,
   controlsSlot,
-  viewRef,
   display,
   hiddenIds,
-  onReturnFocus,
+  ...forwarded
 }: PointCloudStageProps): JSX.Element {
   const fetched = usePointSample(projectId, asset.id);
   const own = useScanDisplay();
@@ -235,24 +227,16 @@ export function PointCloudStage({
   }
   return (
     <ScanView
+      {...forwarded}
       projectId={projectId}
       asset={asset}
       sample={fetched.sample}
       frame={frame}
-      loaded={loaded}
-      schema={schema}
       scan={scan ?? null}
       sourceFailure={sourceFailure}
       controlsSlot={controlsSlot ?? null}
       display={display ?? own}
       hiddenIds={hiddenIds ?? NO_HIDDEN}
-      {...(onReturnFocus === undefined ? {} : { onReturnFocus })}
-      {...(onSave === undefined ? {} : { onSave })}
-      {...(onToggleHelp === undefined ? {} : { onToggleHelp })}
-      {...(onToggleInfo === undefined ? {} : { onToggleInfo })}
-      {...(onToggleGallery === undefined ? {} : { onToggleGallery })}
-      {...(onReviewNext === undefined ? {} : { onReviewNext })}
-      {...(viewRef === undefined ? {} : { viewRef })}
     />
   );
 }
