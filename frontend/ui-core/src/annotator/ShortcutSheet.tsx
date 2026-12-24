@@ -125,7 +125,7 @@ import {
   type Registry,
   type ScanKeyIntent,
 } from "@visionset/annotator";
-import type { JSX } from "react";
+import { Fragment, type JSX, type ReactNode } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@robomous/ui-core";
 
@@ -237,22 +237,66 @@ function hostPhrase(name: string): string {
   return name;
 }
 
+const NAMED_KEYS: Readonly<Record<string, { readonly symbol: string; readonly name: string }>> = {
+  arrowleft: { symbol: "←", name: "Left arrow" },
+  arrowright: { symbol: "→", name: "Right arrow" },
+  arrowup: { symbol: "↑", name: "Up arrow" },
+  arrowdown: { symbol: "↓", name: "Down arrow" },
+  pageup: { symbol: "Page Up", name: "Page Up" },
+  pagedown: { symbol: "Page Down", name: "Page Down" },
+  " ": { symbol: "Space", name: "Space" },
+};
+
+function keyLabel(part: string, apple: boolean): ReactNode {
+  if (part === "mod") return apple ? "⌘" : "Ctrl";
+  const named = NAMED_KEYS[part];
+  if (named === undefined) return part.charAt(0).toUpperCase() + part.slice(1);
+  if (named.symbol === named.name) return named.name;
+  return (
+    <>
+      <span aria-hidden="true">{named.symbol}</span>
+      <span className="sr-only">{named.name}</span>
+    </>
+  );
+}
+
+/** `+` joins the keys and is also a key itself, always the last one. */
+function keysOf(chord: string): readonly string[] {
+  return chord.match(/[^+]+|\+$/g) ?? [];
+}
+
 /**
- * A chord in the spelling a person reads.
+ * A chord in the spelling a person reads, one box per key.
  *
  * `mod` is the one part that is not literal: it folds Control and Command, so it
  * renders as whichever the reader's platform actually presses.
  */
-function readable(chord: string, apple: boolean): string {
-  return chord
-    .split("+")
-    .map((part) => (part === "mod" ? (apple ? "⌘" : "Ctrl") : part))
-    .map((part) => (part.length === 1 ? part.toUpperCase() : capitalize(part)))
-    .join(" + ");
+function Chord({ chord, apple }: { readonly chord: string; readonly apple: boolean }): JSX.Element {
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      {keysOf(chord).map((part, at) => (
+        <Fragment key={part}>
+          {at > 0 && <span className="text-xs text-muted-foreground">+</span>}
+          <kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs whitespace-nowrap">
+            {keyLabel(part, apple)}
+          </kbd>
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
-function capitalize(part: string): string {
-  return part.charAt(0).toUpperCase() + part.slice(1);
+/** Scrolls inside the dialog, so the scrollbar does not cut its round corners. */
+function SheetScroll({ children }: { readonly children: ReactNode }): JSX.Element {
+  return (
+    <div
+      data-testid="shortcut-scroll"
+      tabIndex={0}
+      className="-mx-2 grid min-h-0 gap-4 overflow-y-auto rounded-md px-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+    >
+      {children}
+    </div>
+  );
 }
 
 /** One gesture, and what it does. The left half is prose, not a chord. */
@@ -361,7 +405,7 @@ export function ShortcutSheet({ open, onOpenChange, registry, onReturnFocus }: S
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="shortcut-sheet"
-        className="max-h-[80vh] sm:max-w-xl overflow-y-auto"
+        className="flex max-h-[80vh] flex-col sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onReturnFocus?.();
@@ -382,46 +426,48 @@ export function ShortcutSheet({ open, onOpenChange, registry, onReturnFocus }: S
           gestures that move the picture.
         </DialogDescription>
 
-        <Rows testId="shortcut-rows" rows={engine} apple={apple} />
+        <SheetScroll>
+          <Rows testId="shortcut-rows" rows={engine} apple={apple} />
 
-        {classes.length > 0 && (
-          <>
-            <h3 className="mt-2 text-base font-semibold">Classes</h3>
-            <p className="text-xs text-muted-foreground">
-              Digit N is row N of this batch&rsquo;s pinned schema, in the order it was
-              authored. Classes past the ninth have no chord.
-            </p>
-            <Rows testId="shortcut-class-rows" rows={classes} apple={apple} />
-          </>
-        )}
+          {classes.length > 0 && (
+            <>
+              <h3 className="mt-2 text-base font-semibold">Classes</h3>
+              <p className="text-xs text-muted-foreground">
+                Digit N is row N of this batch&rsquo;s pinned schema, in the order it was
+                authored. Classes past the ninth have no chord.
+              </p>
+              <Rows testId="shortcut-class-rows" rows={classes} apple={apple} />
+            </>
+          )}
 
-        <h3 className="mt-2 text-base font-semibold">Draw or select</h3>
-        <Gestures testId="shortcut-press-rows" caption="A press that starts on an annotation" rows={pressing()} />
+          <h3 className="mt-2 text-base font-semibold">Draw or select</h3>
+          <Gestures testId="shortcut-press-rows" caption="A press that starts on an annotation" rows={pressing()} />
 
-        <h3 className="mt-2 text-base font-semibold">Navigate</h3>
-        <p className="text-xs text-muted-foreground">
-          Nothing here is a chord, so none of it can come from the table above — a pointer
-          gesture has no row to be read off. Both modifiers work on every platform; the label
-          shows the one this machine presses.
-        </p>
-        <Gestures testId="shortcut-pan-rows" caption="Move the picture" rows={panning(mod)} />
-        <Gestures testId="shortcut-zoom-rows" caption="Change the zoom" rows={zooming(mod)} />
-        <Gestures testId="shortcut-touch-rows" caption="On a touchscreen" rows={touching()} />
+          <h3 className="mt-2 text-base font-semibold">Navigate</h3>
+          <p className="text-xs text-muted-foreground">
+            Nothing here is a chord, so none of it can come from the table above — a pointer
+            gesture has no row to be read off. Both modifiers work on every platform; the label
+            shows the one this machine presses.
+          </p>
+          <Gestures testId="shortcut-pan-rows" caption="Move the picture" rows={panning(mod)} />
+          <Gestures testId="shortcut-zoom-rows" caption="Change the zoom" rows={zooming(mod)} />
+          <Gestures testId="shortcut-touch-rows" caption="On a touchscreen" rows={touching()} />
 
-        <h3 className="mt-2 text-base font-semibold">In the proposal list</h3>
-        <Gestures testId="shortcut-proposal-rows" caption="With the model proposals list focused" rows={proposalKeys()} />
+          <h3 className="mt-2 text-base font-semibold">In the proposal list</h3>
+          <Gestures testId="shortcut-proposal-rows" caption="With the model proposals list focused" rows={proposalKeys()} />
 
-        <h3 className="mt-2 text-base font-semibold">In the vertex list</h3>
-        <Gestures testId="shortcut-vertex-rows" caption="With a vertex in the panel focused" rows={vertexKeys()} />
+          <h3 className="mt-2 text-base font-semibold">In the vertex list</h3>
+          <Gestures testId="shortcut-vertex-rows" caption="With a vertex in the panel focused" rows={vertexKeys()} />
 
-        <h3 className="mt-2 text-base font-semibold">Inside a text field</h3>
-        <p className="text-xs text-muted-foreground" data-testid="shortcut-text-fields">
-          <kbd className="rounded-sm border border-border bg-muted px-1">{mod} + C</kbd> and{" "}
-          <kbd className="rounded-sm border border-border bg-muted px-1">{mod} + V</kbd> copy and
-          paste annotations on the canvas — and the clipboard survives moving to another frame, so
-          a shape can be carried forward. While you are typing in a field they are the
-          browser&rsquo;s, and copy text as usual.
-        </p>
+          <h3 className="mt-2 text-base font-semibold">Inside a text field</h3>
+          <p className="text-xs text-muted-foreground" data-testid="shortcut-text-fields">
+            <kbd className="rounded-sm border border-border bg-muted px-1 whitespace-nowrap">{mod} + C</kbd> and{" "}
+            <kbd className="rounded-sm border border-border bg-muted px-1 whitespace-nowrap">{mod} + V</kbd> copy and
+            paste annotations on the canvas — and the clipboard survives moving to another frame, so
+            a shape can be carried forward. While you are typing in a field they are the
+            browser&rsquo;s, and copy text as usual.
+          </p>
+        </SheetScroll>
       </DialogContent>
     </Dialog>
   );
@@ -466,7 +512,7 @@ export function ScanShortcutSheet({ open, onOpenChange, onReturnFocus }: ScanSho
       <DialogContent
         data-testid="shortcut-sheet"
         data-sheet="scan"
-        className="max-h-[80vh] sm:max-w-xl overflow-y-auto"
+        className="flex max-h-[80vh] flex-col sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onReturnFocus?.();
@@ -484,27 +530,27 @@ export function ScanShortcutSheet({ open, onOpenChange, onReturnFocus }: ScanSho
           scan view has focus.
         </DialogDescription>
 
-        <table className="w-full border-separate border-spacing-y-1" data-testid="shortcut-rows">
-          <tbody>
-            {SCAN_KEY_BINDINGS.map((binding) => (
-              <tr key={binding.chord} data-chord={binding.chord}>
-                <td className="w-32 align-top">
-                  <kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs">
-                    {readable(binding.chord, apple)}
-                  </kbd>
-                </td>
-                <td className="text-sm text-muted-foreground">{SCAN_PHRASES[binding.intent]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <SheetScroll>
+          <table className="w-full border-separate border-spacing-y-1" data-testid="shortcut-rows">
+            <tbody>
+              {SCAN_KEY_BINDINGS.map((binding) => (
+                <tr key={binding.chord} data-chord={binding.chord}>
+                  <td className="w-32 pr-4 align-top">
+                    <Chord chord={binding.chord} apple={apple} />
+                  </td>
+                  <td className="text-sm text-muted-foreground">{SCAN_PHRASES[binding.intent]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
-        <h3 className="mt-2 text-base font-semibold">Move the view</h3>
-        <p className="text-xs text-muted-foreground" data-testid="shortcut-scan-view-keys">
-          With the view focused, the arrow keys orbit, plus and minus zoom, and 0 resets the view. The
-          digit row arms the scan&rsquo;s classes, as in the Classes list: digit N draws the Nth.
-        </p>
-        <Gestures testId="shortcut-scan-gesture-rows" caption="With the pointer" rows={SCAN_GESTURES} />
+          <h3 className="mt-2 text-base font-semibold">Move the view</h3>
+          <p className="text-xs text-muted-foreground" data-testid="shortcut-scan-view-keys">
+            With the view focused, the arrow keys orbit, plus and minus zoom, and 0 resets the view. The
+            digit row arms the scan&rsquo;s classes, as in the Classes list: digit N draws the Nth.
+          </p>
+          <Gestures testId="shortcut-scan-gesture-rows" caption="With the pointer" rows={SCAN_GESTURES} />
+        </SheetScroll>
       </DialogContent>
     </Dialog>
   );
@@ -559,10 +605,8 @@ function Rows({
       <tbody>
         {rows.map((row) => (
           <tr key={row.chord} data-chord={row.chord}>
-            <td className="w-32 align-top">
-              <kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs">
-                {readable(row.chord, apple)}
-              </kbd>
+            <td className="w-32 pr-4 align-top">
+              <Chord chord={row.chord} apple={apple} />
             </td>
             <td className="text-sm text-muted-foreground">
               {PHRASES[row.action.kind](row.action)}
