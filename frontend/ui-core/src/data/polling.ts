@@ -27,7 +27,7 @@
  * happening, and a caller may pass its own.
  */
 
-import { useQuery, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
+import { queryOptions, useQuery, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 
 /** Slow enough not to compete with the work, fast enough to look alive. */
 export const DEFAULT_POLL_MS = 2_000;
@@ -55,14 +55,19 @@ export interface PollingQueryOptions<T> {
  * run is the normal way this is used, and the default (`refetchIntervalInBackground:
  * false`) would show a stale progress bar to somebody who comes back to the tab.
  */
-export function usePollingQuery<T>({
+export function usePollingQuery<T>(options: PollingQueryOptions<T>): UseQueryResult<T, Error> {
+  return useQuery(pollingQueryOptions(options));
+}
+
+/** The same rule as plain options, for a caller polling several at once with `useQueries`. */
+export function pollingQueryOptions<T>({
   queryKey,
   queryFn,
   isSettled,
   intervalMs = DEFAULT_POLL_MS,
   enabled = true,
-}: PollingQueryOptions<T>): UseQueryResult<T, Error> {
-  return useQuery({
+}: PollingQueryOptions<T>) {
+  return queryOptions<T, Error>({
     queryKey,
     queryFn,
     enabled,

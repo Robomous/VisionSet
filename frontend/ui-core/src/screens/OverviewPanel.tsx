@@ -92,6 +92,7 @@ import { annotatedShare, hasJobs } from "./batchState";
 import { AutoLabelDialog, AutoLabelLine, AutoLabelTool } from "./AutoLabel";
 import { ProjectPreLabelDialog } from "./ProjectPreLabelDialog";
 import { useAutoLabel } from "./useAutoLabel";
+import { usePreLabelRuns } from "./usePreLabelRuns";
 import { firstRunInvitation, type FirstRunInvitation } from "./firstRunInvitation";
 import { FirstRunSteps } from "./firstRun/FirstRunSteps";
 import { useAnnotateTargets } from "./useAnnotateTargets";
@@ -552,6 +553,7 @@ function useBatchesModel(projectId: string, heldId: string | null | undefined, o
     const read = jobsOf.get(batchId);
     return read?.status === "ready" ? read.jobs : undefined;
   };
+  const watchRuns = usePreLabelRuns(projectId, items, jobsOf);
   const rows = useMemo(() => batchRows(items ?? [], jobsOf), [items, jobsOf]);
   const [ownId, setOwnId] = useState<string | null>(null);
   // The host's (the URL's) when it holds one, so a batch named anywhere opens here.
@@ -572,7 +574,7 @@ function useBatchesModel(projectId: string, heldId: string | null | undefined, o
     [order, at, setOpenId],
   );
 
-  return { batches, items, jobsOf, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor, order, at, step };
+  return { batches, items, jobsOf, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor, watchRuns, order, at, step };
 }
 
 type BatchesModel = ReturnType<typeof useBatchesModel>;
@@ -590,7 +592,7 @@ function Batches({
   readonly onOpenSchema: (() => void) | undefined;
   readonly onIngest: (() => void) | undefined;
 }): JSX.Element {
-  const { batches, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor } = model;
+  const { batches, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor, watchRuns } = model;
   // Above the early returns: the offer remembers what it last said across a refetch.
   const autoLabel = useAutoLabel(projectId, batches.data?.items);
   // Annotate's destinations, for the band: read with the batches, so it never arrives after them.
@@ -654,7 +656,7 @@ function Batches({
         }}
       />
 
-      <AutoLabelDialog projectId={projectId} offer={autoLabel} onOpenBatch={setOpenId} />
+      <AutoLabelDialog projectId={projectId} offer={autoLabel} onLaunched={watchRuns} onOpenBatch={setOpenId} />
       {/* Approved, the batch's panel opens on its next step. */}
       <ApproveDialog
         batch={approving}
@@ -663,7 +665,7 @@ function Batches({
         {...(onOpenSchema === undefined ? {} : { onOpenSchema })}
       />
       {preLabeling !== undefined && (
-        <ProjectPreLabelDialog projectId={projectId} batches={[preLabeling]} onClose={() => setPrelabelFor(null)} onOpenBatch={setOpenId} />
+        <ProjectPreLabelDialog projectId={projectId} batches={[preLabeling]} onLaunched={watchRuns} onClose={() => setPrelabelFor(null)} onOpenBatch={setOpenId} />
       )}
     </>
   );

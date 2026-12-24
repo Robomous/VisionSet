@@ -6,7 +6,7 @@
  *
  * The batch stays the unit on the wire — the route fans out one `annotation.pre_label` row per checked batch — so
  * this dialog's whole job is choosing the batches and the settings, then
- * saying which rows were queued and which joined a run already in flight.
+ * following each row's own run, joined or newly queued, until it settles.
  * Gated on `pre_label` in some batch's own `allowed_actions`, never on state
  * read here.
  *
@@ -24,12 +24,14 @@ import { useState, type JSX } from "react";
 import { useConnections, useProviders } from "../data/inferenceQueries";
 import { entriesOf } from "./inferenceCatalog";
 import { CLASSIFY, DEFAULT_LABEL_POLICY, floorValue, preLabelModels, schemaGeometries } from "./preLabelModels";
-import { refusalProse } from "../data/refusals";
+import { jobFailureProse, refusalProse } from "../data/refusals";
 import { formatCount } from "../lib/format";
 import { Alert, AlertDescription, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Label, FieldError } from "@robomous/ui-core";
+import { ProgressReadout } from "../patterns/ProgressRing";
 import {
   DEFAULT_CONFIDENCE,
   NO_MODEL_REASON_ID,
+  PreLabelStateBadge,
   PreLabelSettings,
   PromptClasses,
   type LabelPolicy,
@@ -37,6 +39,7 @@ import {
 import { NO_SHAPES, selectedShapes } from "./preLabelShapes";
 import {
   useActiveSchema,
+  useBackgroundJob,
   usePreLabelPlans,
   usePreLabelProject,
   type Batch,
@@ -64,6 +67,47 @@ function resultRows(
   });
 }
 
+/** One job's run, read from its own background job: a batch only remembers its newest. */
+function ResultRow({
+  item,
+  label,
+  onOpenBatch,
+}: {
+  readonly item: PreLabelFanOutOut["items"][number];
+  readonly label: string;
+  readonly onOpenBatch: (batchId: string) => void;
+}): JSX.Element {
+  const read = useBackgroundJob(item.job.id);
+  const run = read.data ?? item.job;
+  return (
+    <li className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="link" className="h-auto p-0" onClick={() => onOpenBatch(item.batch_id)}>
+          {label}
+          <ArrowUpRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+        <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          {item.joined && <span>joined a run already in flight</span>}
+          {run.total !== null && (
+            <ProgressReadout value={run.processed} total={run.total} tone="info">
+              {run.processed} of {run.total}
+            </ProgressReadout>
+          )}
+          {/* The state alone is live: the count beside it moves on every poll. */}
+          <span role="status">
+            <span className="sr-only">{label}: </span>
+            <PreLabelStateBadge state={run.state} />
+          </span>
+        </span>
+      </div>
+      {run.state === "failed" && <FieldError>{jobFailureProse(run, "The run stopped without saying why.")}</FieldError>}
+      {read.data === undefined && read.errorUpdateCount > 0 && (
+        <p className="text-xs text-muted-foreground">Its progress cannot be read right now.</p>
+      )}
+    </li>
+  );
+}
+
 /**
  * The dialog, for a host that opens it from its own control — the Overview's
  * offer over every batch that declares the run, a batch's row menu and panel
@@ -73,11 +117,14 @@ function resultRows(
 export function ProjectPreLabelDialog({
   projectId,
   batches,
+  onLaunched,
   onClose,
   onOpenBatch,
 }: {
   readonly projectId: string;
   readonly batches: readonly Batch[];
+  /** The runs a launch queued or joined, for a host that outlives the dialog to watch. */
+  readonly onLaunched: (runIds: readonly string[]) => void;
   readonly onClose: () => void;
   readonly onOpenBatch: (batchId: string) => void;
 }): JSX.Element {
@@ -100,8 +147,10 @@ export function ProjectPreLabelDialog({
   const [checked, setChecked] = useState<ReadonlySet<string>>(
     () => new Set(batches.filter((one) => one.progress.unannotated > 0).map((one) => one.id)),
   );
-  const [result, setResult] = useState<PreLabelFanOutOut | null>(null);
-  const launch = usePreLabelProject(projectId);
+  const title = batches.length === 1 && batches[0] !== undefined ? `Auto-label ${batches[0].name}` : "Auto-label batches";
+  // With the title it was launched under: `batches` may shrink while the runs work.
+  const [result, setResult] = useState<{ readonly items: PreLabelFanOutOut["items"]; readonly title: string } | null>(null);
+  const launch = usePreLabelProject(projectId, onLaunched);
   const active = candidates.find((row) => row.id === connectionId) ?? candidates[0];
   const classify = active !== undefined && classifies(active);
   const shapes = active === undefined ? [] : writes(active);
@@ -163,14 +212,14 @@ export function ProjectPreLabelDialog({
         geometries: selection,
         ...(classify ? { classification: { task: CLASSIFY, labelPolicy: policy } } : {}),
       },
-      { onSuccess: setResult },
+      { onSuccess: ({ items }) => setResult({ items, title }) },
     );
   }
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent data-testid="project-prelabel-dialog">
-        <DialogTitle>{batches.length === 1 && batches[0] !== undefined ? `Auto-label ${batches[0].name}` : "Auto-label batches"}</DialogTitle>
+        <DialogTitle>{result?.title ?? title}</DialogTitle>
         <DialogDescription>
           A model {classify ? "tags" : "draws boxes on"} every image nothing has touched yet, one run per batch. What it finds
           lands <strong>pre-labeled and editable</strong> for someone to check, never as somebody&rsquo;s
@@ -253,21 +302,9 @@ export function ProjectPreLabelDialog({
             )}
           </div>
         ) : (
-          <ul className="flex flex-col gap-1 text-sm" data-testid="project-prelabel-result">
+          <ul className="flex flex-col gap-2 text-sm" data-testid="project-prelabel-result">
             {resultRows(result.items).map(({ item, label }) => (
-              <li key={item.annotation_job_id} className="flex items-center justify-between gap-2">
-                <Button
-                  variant="link"
-                  className="h-auto p-0"
-                  onClick={() => onOpenBatch(item.batch_id)}
-                >
-                  {label}
-                  <ArrowUpRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                </Button>
-                <span className="text-xs text-muted-foreground">
-                  {item.joined ? "already running — joined" : "queued"}
-                </span>
-              </li>
+              <ResultRow key={item.annotation_job_id} item={item} label={label} onOpenBatch={onOpenBatch} />
             ))}
           </ul>
         )}
