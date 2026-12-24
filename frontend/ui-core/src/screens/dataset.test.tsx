@@ -1224,6 +1224,35 @@ describe("export, and the third gate word", () => {
     await waitFor(() => expect(recipeReads()).toBeGreaterThan(before));
   });
 
+  it("names the archive for the job that made it, whatever the pickers say by then", async () => {
+    let finish = false;
+    on("GET", /\/artifact$/, { status: 200, body: "zip-bytes" });
+    baseline();
+    handlers.push((request) =>
+      request.method === "POST" && request.url.includes("/export")
+        ? { status: 200, body: backgroundJob({ state: "queued" }) }
+        : undefined,
+    );
+    handlers.push((request) =>
+      request.method === "GET" && /\/background-jobs\/[^/]+$/.test(request.url)
+        ? { status: 200, body: backgroundJob({ state: finish ? "succeeded" : "running" }) }
+        : undefined,
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openReleaseExport();
+    await userEvent.click(screen.getByTestId("export-target"));
+    await userEvent.click(await screen.findByRole("option", { name: /dummy/ }));
+    await pickRecipe("yolo-640");
+    await userEvent.click(screen.getByTestId("export-submit"));
+    await screen.findByTestId("export-job-state");
+
+    await pickRecipe("~none");
+    finish = true;
+
+    await waitFor(() => expect(saved).toHaveLength(1), { timeout: 5_000 });
+    expect(saved[0]?.name).toBe("v1-dummy-yolo-640.zip");
+  });
+
   it("says the export is queued, neutrally, before it has started", async () => {
     const badge = await exportWith("queued");
     expect(badge.textContent).toBe("Queued");

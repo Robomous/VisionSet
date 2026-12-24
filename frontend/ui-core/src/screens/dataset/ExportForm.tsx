@@ -33,6 +33,11 @@ function isSettled(job: BackgroundJob): boolean {
  */
 export const NO_RECIPE = "~none";
 
+function archiveName(tag: string, target: string, recipe: string): string {
+  const suffix = recipe === NO_RECIPE ? "" : `-${recipe.replace(/[/\\:*?"<>|\p{Cc}]/gu, "-")}`;
+  return `${tag}-${target}${suffix}.zip`;
+}
+
 /** A warning about the chosen model: the title, a line under it, and its test hook. */
 export interface ExportWarning {
   readonly title: string;
@@ -76,7 +81,9 @@ export function ExportForm({ projectId, releaseId, tag, render }: { readonly pro
   // The job this form is watching. Null until a launch is accepted, and null
   // again once the archive has been saved — a finished download is not something
   // to keep polling.
-  const [jobId, setJobId] = useState<string | null>(null);
+  // What it was launched with rides along: the pickers stay live while it runs.
+  const [launched, setLaunched] = useState<{ readonly jobId: string; readonly filename: string; readonly throughRecipe: boolean } | null>(null);
+  const jobId = launched?.jobId ?? null;
   // Whether this attempt's archive has been asked for. Only the effect below
   // reads it, to ask once; nothing is drawn from it, so it is a ref.
   const saved = useRef(false);
@@ -108,13 +115,14 @@ export function ExportForm({ projectId, releaseId, tag, render }: { readonly pro
     saved.current = false;
     setOutcome(null);
     setConsented(false);
+    const sent = { filename: archiveName(tag, target, recipe), throughRecipe: recipe !== NO_RECIPE };
     exportRelease.mutate(
       {
         target,
         ...(recipe === NO_RECIPE ? {} : { recipe }),
         ...(allowLossy ? { allowLossy: true } : {}),
       },
-      { onSuccess: (queued) => setJobId(queued.id) },
+      { onSuccess: (queued) => setLaunched({ jobId: queued.id, ...sent }) },
     );
   }
 
@@ -127,19 +135,19 @@ export function ExportForm({ projectId, releaseId, tag, render }: { readonly pro
   // after a launch, so it never runs on mount, where `<StrictMode>`'s second pass
   // would find a ref already set and lose the error of the first.
   useEffect(() => {
-    if (saved.current || jobId === null || job.data?.state !== "succeeded") return;
+    if (saved.current || launched === null || job.data?.state !== "succeeded") return;
     saved.current = true;
     // The recipe's `used_by` is read off succeeded export jobs, so this one
     // changed it.
-    if (recipe !== NO_RECIPE) void queries.invalidateQueries({ queryKey: recipeKeys.recipes(projectId) });
-    artifact.mutate(jobId, {
+    if (launched.throughRecipe) void queries.invalidateQueries({ queryKey: recipeKeys.recipes(projectId) });
+    artifact.mutate(launched.jobId, {
       onSuccess: (blob) => {
-        saveBlob(blob, `${tag}-${target}.zip`);
+        saveBlob(blob, launched.filename);
         setOutcome("succeeded");
-        setJobId(null);
+        setLaunched(null);
       },
     });
-  }, [jobId, job.data?.state, artifact, tag, target, recipe, queries, projectId]);
+  }, [launched, job.data?.state, artifact, queries, projectId]);
 
   return (
     <>
