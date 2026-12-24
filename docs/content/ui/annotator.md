@@ -27,7 +27,7 @@ from frame to frame.
 | Bar | back (heading the rail's column) · the batch's name `›` `Job · n frames` (`Job · n scans` for a job of scans) — then, at the far end, the save state and the job's progress |
 | Rail | four runs: Select and the hand; the shapes, then Suggest, then the shapes not drawable yet; the frame's tags (on a schema with a tag class) and the sequence's Tracks (on a frame of a sequence); at the foot, hide/show all objects, then the shortcut sheet. On a scan the same runs hold the scan's tools: Select and Orbit; Cuboid and 3D polyline; the scan's tags and tracks; the same foot |
 | Stage | the tool's bar over the picture (the active tool and the class it draws; while Suggest is armed, its options and its state; at its far end, *Confirm labels*, *Review job* on the last frame, then undo and redo). On a scan the same bar names the scan's tool, the class it draws and what the next press does, with the same far end. On the picture: the frame's information ⓘ top-left, with the frame's tag chips beside it on a schema with a tag class, notices top-right, and the frame dock bottom centre — `‹ Frame n of m ›`, the job's frames, the zoom, and on an image with a depth map its depth menu, whose legend then sits bottom-left; on a scan, the scan's zoom and its display menu |
-| Panel | 256px, after the stage: Classes and Annotations, from its top |
+| Panel | 256px, or wider if the person drags it, after the stage: Classes and Annotations, from its top |
 
 **There is no Next and no Skip.** Walking a job is navigation: the dock's `‹` / `›` and the
 arrow keys `←` / `→` save first and move — the same save-first path the frames panel, going to
@@ -262,7 +262,7 @@ the region's height rule reads.
 
 ## The side panel
 
-The panel, after the picture at the right edge, full height and 256px, with a hairline on its
+The panel, after the picture at the right edge, full height and 256px unless widened, with a hairline on its
 left. Flush with the column on `card`; its head moves between frames (above), and settling a
 frame is the job review's, not this column's. **Two stacked regions, no tabs and no splitter** — Classes, Annotations. A tab
 is a claim that things are alternatives, and these are two answers about one frame, read top to
@@ -272,6 +272,12 @@ rail's tag button (or `t`) beside it, or from that row, because they are set onc
 than read on every press; the panel still renders them as a region for a host that has no rail. On a frame of a sequence source, Tracks answers a question
 about the sequence rather than the frame, *what follows this object from frame to frame*; it is
 not in the panel either, but in a popover opened from the rail (below).
+
+**The person sets its width.** Its left edge is the splitter the detail panels use: drag it, or
+focus it and press the arrows; Enter or a double press puts 256px back. It goes from 256px to 640px,
+and less in a small window, so the picture is never narrower than at the editor's minimum viewport.
+The width is remembered in this browser and returns when a narrowed window widens again. A fitted
+picture is fitted again as the panel moves; one that was zoomed or panned stays put.
 
 **A region with nothing to show is not rendered**, and its divider goes with it: no class
 anything can be drawn with, or no class declaring a tag. A heading over an empty box is a

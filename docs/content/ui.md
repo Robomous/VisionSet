@@ -1578,13 +1578,6 @@ so a styled panel inside `adapters/react` would be the first thing an embedder h
 to fight. `ui-core` already depends on the annotator, so the dependency runs the
 right way.
 
-The panel's left edge is the same splitter the detail panels use: drag it, or
-focus it and press the arrows. It is 256px by default and at least, 640px at most,
-and less on a small window, so the picture is never narrower than at the editor's
-minimum viewport. The width is remembered in this browser and returns when a
-narrowed window widens again. A fitted picture is fitted again as the panel
-moves; one you zoomed or panned stays put.
-
 The *capability* went the other way and had to. Hiding an object must remove it
 from the **hit test** as well as the drawing - `resolveTarget` reads the document
 the machine is given, so filtering only the render layer leaves an invisible shape
