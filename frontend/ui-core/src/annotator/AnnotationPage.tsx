@@ -254,6 +254,7 @@ import { queueShown } from "./suggestReview";
 import { CanvasShapeMenu, type ShapeMenuRequest } from "./CanvasShapeMenu";
 import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
+import { EditorSidePanel } from "./EditorSidePanel";
 import { ScanShortcutSheet, ShortcutSheet } from "./ShortcutSheet";
 import { runSelectionNudge, selectionNudgeBindings } from "./selectionNudge";
 import { ScanToolPalette, ToolPalette } from "./ToolPalette";
@@ -3284,7 +3285,7 @@ function Workspace({
     // hand; the right column is the panel — what can be drawn and what is drawn.
     <div
       className={cn(
-        "relative grid h-screen grid-cols-[3rem_minmax(0,1fr)_16rem] grid-rows-[3rem_minmax(0,1fr)] bg-background",
+        "relative grid h-screen grid-cols-[3rem_minmax(0,1fr)_auto] grid-rows-[3rem_minmax(0,1fr)] bg-background",
       )}
       data-testid="annotation-page"
       data-asset={asset.id}
@@ -3988,12 +3989,12 @@ function Workspace({
 
       {/*
         The panel, full height, right of the picture: what can be drawn and what
-        is drawn — and nothing else, at 256px, so the picture keeps the width.
+        is drawn — and nothing else, at 256px unless the person widens it.
         Which frame and the way to the others are the frame dock's, on the
         picture; the tools are the rail's, the tags and tracks open from it,
         settling a frame is the review's.
       */}
-      <aside className="row-start-2 flex min-h-0 w-64 flex-col border-l border-border bg-card" aria-label={Noun}>
+      <EditorSidePanel label={Noun} onReturnFocus={returnFocus}>
         {/*
           The panel arms the drawing class; `activeClass` is still the page's, so
           the canvas, the tool rail, a digit and this list all land on the one
@@ -4068,7 +4069,7 @@ function Workspace({
               })}
         />
 
-      </aside>
+      </EditorSidePanel>
 
 
       <AddClassDialog

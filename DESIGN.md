@@ -577,6 +577,11 @@ with the same `ResizeHandle`. Its controls are **icon buttons named by their too
 (`patterns/IconAction.tsx`) — a withheld one stays, disabled, its tooltip saying why — and what
 they say is a line above them, never under a 32px square.
 
+**The annotation editor's side panel uses the same handle** (`annotator/EditorSidePanel.tsx`):
+256px to 640px, remembered, with the ceiling lowered on a small window so the picture is never
+narrower than it is at the editor's minimum viewport. It is not a `DetailPane`: it is always
+open, and a pointer drag gives the keyboard back to the canvas.
+
 ### One image detail
 
 **An image opens in the same detail wherever it is opened.** The Assets section's

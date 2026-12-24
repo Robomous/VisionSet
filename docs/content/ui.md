@@ -2611,7 +2611,7 @@ keys, through `data/prefs.ts`, and says whether there was anything to clear:
 
 | Button | Clears | Written by |
 | --- | --- | --- |
-| **Reset layout** | `detail-width:*`, every resizable panel's and sheet's width | `DetailPane`, `SideSheet` (the model sheet), the Overview's batch sheet |
+| **Reset layout** | `detail-width:*`, every resizable panel's and sheet's width | `DetailPane`, `SideSheet` (the model sheet), the Overview's batch sheet, the annotation side panel |
 | **Show again** | `autolabel.dismissed.*` and `annotator.precise-device` | the auto-label offer's "Not now", the annotator's precise-device hint |
 
 The key families are named once in `data/prefs.ts` (`PANEL_WIDTH_PREF_PREFIX`,
