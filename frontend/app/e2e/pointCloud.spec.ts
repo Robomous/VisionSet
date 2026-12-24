@@ -269,21 +269,21 @@ async function switchOn(page: Page, testId: "scan-close-ups-toggle" | "scan-came
   await closeDisplay(page);
 }
 
-/** A reading, once two reads in a row agree: a close-up's camera settles after a change. */
-async function settled<T>(read: () => Promise<T>): Promise<T> {
-  let last = JSON.stringify(await read());
-  await expect
-    .poll(
-      async () => {
-        const now = JSON.stringify(await read());
-        const same = now === last;
-        last = now;
-        return same;
-      },
-      { intervals: [100] },
-    )
-    .toBe(true);
-  return read();
+/**
+ * A reading, once it holds still: a close-up's camera eases to its place after a change.
+ * Frames pass between the two reads, since two reads within one frame always agree.
+ */
+async function settled<T>(page: Page, read: () => Promise<T>): Promise<T> {
+  let last = await read();
+  await expect(async () => {
+    const before = last;
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 6; frame += 1) await new Promise(requestAnimationFrame);
+    });
+    last = await read();
+    expect(JSON.stringify(last)).toBe(JSON.stringify(before));
+  }).toPass({ intervals: [0], timeout: 5_000 });
+  return last;
 }
 
 /** A point on the selected box's body, halfway between its top and back handles, which the opening view always sees. */
@@ -691,8 +691,8 @@ test("with the close-ups on and a box selected, the top pane pulls a face and tu
   if (box === null) throw new Error("the top pane has no box");
 
   // The pane is turned with the box's heading, so its front face is the one up the pane.
-  const front = await settled(() => handleCentre(page, "front", "scan-top"));
-  const back = await settled(() => handleCentre(page, "back", "scan-top"));
+  const front = await settled(page, () => handleCentre(page, "front", "scan-top"));
+  const back = await settled(page, () => handleCentre(page, "back", "scan-top"));
   expect(front[1]).toBeLessThan(back[1]);
   const perspectiveTop = await handleAt(page, "top", "scan");
   await page.mouse.move(box.x + front[0], box.y + front[1]);
@@ -707,9 +707,9 @@ test("with the close-ups on and a box selected, the top pane pulls a face and tu
   }).toBeGreaterThan(1);
 
   // The pane re-centres on the box after the change; the yaw handle then sweeps a quarter turn counter-clockwise.
-  const knob = await settled(() => yawHandle(page));
-  const left = await settled(() => handleCentre(page, "left", "scan-top"));
-  const right = await settled(() => handleCentre(page, "right", "scan-top"));
+  const knob = await settled(page, () => yawHandle(page));
+  const left = await settled(page, () => handleCentre(page, "left", "scan-top"));
+  const right = await settled(page, () => handleCentre(page, "right", "scan-top"));
   const centre = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2] as const;
   const [dx, dy] = [knob[0] - centre[0], knob[1] - centre[1]];
   await page.mouse.move(box.x + knob[0], box.y + knob[1]);
@@ -827,8 +827,8 @@ test("with the Top view picked, a polyline drawn on the ground saves, and a drag
   await page.getByTestId("tool-select").click();
   await page.getByTestId("object-select-1").click();
   await expect(page.getByTestId("scan-vertex-2")).toBeVisible();
-  const first = await settled(() => vertexAt(page, 0));
-  const before = await settled(() => vertexAt(page, 2));
+  const first = await settled(page, () => vertexAt(page, 0));
+  const before = await settled(page, () => vertexAt(page, 2));
   await dragIn(page, view, before, [before[0] + 60, before[1] - 40]);
   const moved = await vertexAt(page, 2);
   expect(Math.hypot(moved[0] - before[0], moved[1] - before[1])).toBeGreaterThan(40);
@@ -873,7 +873,7 @@ test("with the close-ups on, the wheel zooms the top pane about the point under 
   if (box === null) throw new Error("the top pane has no box");
 
   // The pane is centred on the box, whose front face sits off the centre, so a zoom about the centre would carry it away.
-  const front = await settled(() => handleCentre(page, "front", "scan-top"));
+  const front = await settled(page, () => handleCentre(page, "front", "scan-top"));
   expect(Math.hypot(front[0] - box.width / 2, front[1] - box.height / 2)).toBeGreaterThan(30);
   const cursor = [Math.round(front[0]), Math.round(front[1])] as const;
   const span = async (): Promise<number> => {
