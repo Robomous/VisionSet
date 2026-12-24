@@ -23,7 +23,7 @@ search and curation over stored image embeddings, saved curation views, and text
 Many of these are experimental or not on every surface; an entry marked **Experimental** may change
 in any release, and [support tiers](docs/content/surfaces.md#support-tiers) lists each surface.
 
-Upgrading a 0.2.0 workspace migrates it from format 37 to 44 the first time it is opened, after a
+Upgrading a 0.2.0 workspace migrates it from format 37 to 45 the first time it is opened, after a
 pre-migration backup. Stop the server first: the upgrade is refused while anything else has the
 workspace open. 0.2.0 cannot open the upgraded workspace, so keep the backup until you no longer need
 to go back, as [recovery](docs/content/recovery.md#from-020) describes. The one entry marked
@@ -161,6 +161,10 @@ as the [support matrix](docs/content/support-matrix.md) states.
 - In the dataset's image wall, Enter now presses the focused button beside a selected image, such as *Remove from dataset*, the page buttons keep the keyboard focus, and the focus mark on an image has stronger contrast. ([#2044](https://github.com/Robomous/VisionSet/issues/2044))
 - The Pre-label dialog no longer calls every frame it left alone "pre-labeled": it now says another batch confirmed the frame, which is also true of a frame confirmed as empty. ([#2046](https://github.com/Robomous/VisionSet/issues/2046))
 - At the first and last image, *Previous image* and *Next image* now keep the keyboard focus, so people using a keyboard or a screen reader no longer lose their place. ([#2050](https://github.com/Robomous/VisionSet/issues/2050))
+- The split-leakage report now finds shared video clips for releases not cut by sequence, reading clip positions from the workspace. It reports `shared_sequence_status` and `unplaced` assets; report version 2. ([#2117](https://github.com/Robomous/VisionSet/issues/2117))
+- The Auto-label dialog now follows each run from queued to done, failed or cancelled, with its progress. The project's Overview updates its counts when a run ends, without a reload, even if the dialog is closed. ([#2118](https://github.com/Robomous/VisionSet/issues/2118))
+- Opening an image on the Assets page after closing its detail panel now shows the image instead of a blank page. ([#2120](https://github.com/Robomous/VisionSet/issues/2120))
+- Undoing an acceptance of proposals on a pre-labeled frame now returns the frame to review, so a model's labels that nobody checked no longer count as confirmed. ([#2125](https://github.com/Robomous/VisionSet/issues/2125))
 
 ## [0.2.0] — 2026-12-10
 

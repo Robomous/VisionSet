@@ -115,7 +115,7 @@ manifest says which build wrote it:
 | 0.0.1b6 | 30 |
 | 0.1.0 | 31 |
 | 0.2.0 | 37 |
-| 0.3.0 | 44 |
+| 0.3.0 | 45 |
 
 ### From 0.1.0
 
@@ -157,13 +157,15 @@ above it:
 - **39** adds the table that describes stored embeddings; nothing is backfilled.
 - **40** adds the table that holds a class's example bank; nothing is backfilled.
 
-The baseline revision is format 41 and changes no table. The revisions above it, to 0.3.0's format 44:
+The baseline revision is format 41 and changes no table. The revisions above it, to 0.3.0's format 45:
 
 - **42** adds the tables that hold [saved curation views](curation.md); nothing is backfilled.
 - **43** adds the confidence floor a model label cleared; existing labels read as not recorded.
 - **44** adds how much of its scope a saved view's vector comparison read; nothing is backfilled.
+- **45** adds a record of the labels a pre-labeled frame held when proposals were accepted on it, so
+  undoing the acceptance can return the frame to review; nothing is backfilled.
 
-0.3.0 names the backup `pre-migration-v37-to-v44-...`.
+0.3.0 names the backup `pre-migration-v37-to-v45-...`.
 To go back, restore it and install 0.2.0 as below.
 
 ### Rolling an upgrade back
@@ -197,7 +199,7 @@ There is no downgrade, and an older build does not try one. It reads `format_ver
 newer than it understands, and refuses with `WORKSPACE_FORMAT_TOO_NEW` before writing anything:
 
 ```text
-workspace format_version 44 is newer than this VisionSet understands (max 37); it was written either
+workspace format_version 45 is newer than this VisionSet understands (max 37); it was written either
 by a later VisionSet, which opening it needs, or by one whose generations were numbered differently,
 which no build will open
 ```
