@@ -332,6 +332,14 @@ function Pane({
     return grid == null ? 1 : getComputedStyle(grid).gridTemplateColumns.split(" ").length;
   }
 
+  function showFocus(next: boolean): void {
+    if (next) {
+      setSelectedId(selected?.item.asset.id ?? null);
+      setClosedFor(null);
+    }
+    setFocus(next);
+  }
+
   function walk(key: string): boolean {
     if (key === "ArrowRight") go(index + 1, true);
     else if (key === "ArrowLeft") go(index - 1, true);
@@ -339,7 +347,7 @@ function Pane({
     else if (key === "ArrowUp") go(index - columns(), true);
     else if (key === "Home") go(0, true);
     else if (key === "End") go(flat.length - 1, true);
-    else if (key === "Enter") setFocus((f) => !f);
+    else if (key === "Enter") showFocus(!focus);
     else if (key === "Escape" && focus) setFocus(false);
     else if (key === "Escape" && selected !== undefined && closedFor !== selected.item.asset.id) setClosedFor(selected.item.asset.id);
     else return false;
@@ -427,7 +435,7 @@ function Pane({
                   setSelectedId(id);
                   setClosedFor(null);
                 }}
-                onOpenImage={() => setFocus(true)}
+                onOpenImage={() => showFocus(true)}
                 onOpenSource={() => narrow(g.key)}
                 onNeedMore={() => more(g.key)}
               />
@@ -446,7 +454,10 @@ function Pane({
           expanded={focus}
           defaultWidth={416}
           minWidth={320}
-          onClose={() => setClosedFor(selected?.item.asset.id ?? null)}
+          onClose={() => {
+            setClosedFor(selected?.item.asset.id ?? null);
+            setFocus(false);
+          }}
         >
           {selected !== undefined && (
             <ImageDetail
@@ -458,7 +469,7 @@ function Pane({
               focus={focus}
               manySources={many}
               onPick={(next) => go(index + (next - at))}
-              onToggle={() => setFocus((f) => !f)}
+              onToggle={() => showFocus(!focus)}
               onClose={() => setClosedFor(selected.item.asset.id)}
             >
               {selected.item.asset.modality === "image" && <DepthFacts projectId={projectId} assetId={selected.item.asset.id} hasDepth={selected.item.asset.has_depth} />}
