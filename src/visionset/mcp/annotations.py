@@ -140,8 +140,7 @@ def update_annotations(
     becomes, so send every field you want to keep. Do not send `asset_id`: an
     annotation cannot move to another asset, and a call that sends it is refused.
     The schema version is re-stamped from the batch's pin. Who made the label cannot
-    be changed either:
-    send the `provenance` `list_asset_annotations` returned. `model_ref` and
+    be changed either: send the `provenance` `list_asset_annotations` returned. `model_ref` and
     `confidence` are kept from the stored annotation, so leave them out or send
     the stored values; a model's box you adjust is still the model's. A different
     `provenance`, `model_ref` or `confidence` is refused as `INVALID_ANNOTATION`.

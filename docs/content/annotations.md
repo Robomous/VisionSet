@@ -1659,7 +1659,8 @@ legal in OpenAPI 3.1 and stripped by enough proxies to be a bad thing to require
 
 `schema_version` is on neither request body. The pinned version is stamped onto whatever is
 sent, so a field a client could set and never observe would be a lie; it comes back on the
-response. `asset_id` is likewise absent from `AnnotationUpdate` - the stored one wins.
+response. `asset_id` is likewise absent from `AnnotationUpdate`: an annotation cannot move to another
+asset, and a request that sends it is refused.
 
 **A refusal that is about one item carries `detail.index`**, the position in the array the
 client sent. Nothing was written, and `LABEL_CLASS_NOT_IN_SCHEMA` on its own cannot say which
