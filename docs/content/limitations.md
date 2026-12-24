@@ -28,8 +28,8 @@ server-side video ingest needs FFmpeg 6.1 or newer installed, there is no datase
 the CLI has no point-click suggestion or class detection. The list, with the reason and the route around each, is in
 [surfaces](surfaces.md#intended-limits). The browser's quality report lists findings but no
 evidence ids and no `target` report.
-Image-quality signals (blur, exposure, resolution) are measured on every surface but the
-browser, and a 16-bit greyscale PNG is clamped to 8 bits rather than scaled, so its exposure and
+Image-quality signals (blur, exposure, resolution) are reported per image on every surface but the
+browser, whose Analytics view shows them, like the embedding scores below, only as histograms. A 16-bit greyscale PNG is clamped to 8 bits rather than scaled, so its exposure and
 clipping signals say nothing about it; see [image signals](quality.md#image-signals).
 Embedding outliers are scored on every surface but the browser, over at most 500 stored vectors
 per call, by brute force; above that nothing is judged, and every flag is a signal, never a

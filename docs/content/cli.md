@@ -394,7 +394,7 @@ UI bundle at `/app`; `/` redirects to the app.
 
 ```
 $ visionset server
-VisionSet 0.2.0
+VisionSet 0.3.0
   workspace   /home/you/datasets/robots
   UI and API  http://127.0.0.1:8000/
   browser     signed in automatically
