@@ -341,9 +341,11 @@ export interface ShortcutSheetProps {
   readonly onOpenChange: (open: boolean) => void;
   /** The map the canvas resolves against — `defaultRegistry(schema, overrides)`. */
   readonly registry: Registry;
+  /** Hand the keyboard back to the view. */
+  readonly onReturnFocus?: () => void;
 }
 
-export function ShortcutSheet({ open, onOpenChange, registry }: ShortcutSheetProps): JSX.Element {
+export function ShortcutSheet({ open, onOpenChange, registry, onReturnFocus }: ShortcutSheetProps): JSX.Element {
   // Read once, here, so the rows and the ordering come from the same walk. Class
   // hotkeys sort to the end because they are the schema's rather than the
   // engine's, and a reader looking for `mod+z` should not scroll past nine first.
@@ -360,6 +362,10 @@ export function ShortcutSheet({ open, onOpenChange, registry }: ShortcutSheetPro
       <DialogContent
         data-testid="shortcut-sheet"
         className="max-h-[80vh] sm:max-w-xl overflow-y-auto"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onReturnFocus?.();
+        }}
         // `?` closes it again, which is what "toggle" means. Escape is Radix's
         // own and needs nothing here; `?` does, because while the sheet is open
         // the annotator no longer holds focus and never sees the key.
@@ -449,10 +455,11 @@ const SCAN_GESTURES: readonly GestureRow[] = [
 export interface ScanShortcutSheetProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onReturnFocus?: () => void;
 }
 
 /** A scan's shortcuts, read off the scan editor's own binding table (`SCAN_KEY_BINDINGS`). */
-export function ScanShortcutSheet({ open, onOpenChange }: ScanShortcutSheetProps): JSX.Element {
+export function ScanShortcutSheet({ open, onOpenChange, onReturnFocus }: ScanShortcutSheetProps): JSX.Element {
   const apple = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -460,6 +467,10 @@ export function ScanShortcutSheet({ open, onOpenChange }: ScanShortcutSheetProps
         data-testid="shortcut-sheet"
         data-sheet="scan"
         className="max-h-[80vh] sm:max-w-xl overflow-y-auto"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onReturnFocus?.();
+        }}
         onKeyDown={(event) => {
           if (event.key === "?") {
             event.preventDefault();

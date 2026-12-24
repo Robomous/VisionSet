@@ -4124,9 +4124,9 @@ function Workspace({
       />
 
       {isScan ? (
-        <ScanShortcutSheet open={helpOpen} onOpenChange={setHelpOpen} />
+        <ScanShortcutSheet open={helpOpen} onOpenChange={setHelpOpen} onReturnFocus={returnFocus} />
       ) : (
-        <ShortcutSheet open={helpOpen} onOpenChange={setHelpOpen} registry={registry} />
+        <ShortcutSheet open={helpOpen} onOpenChange={setHelpOpen} registry={registry} onReturnFocus={returnFocus} />
       )}
       <JobReview
         open={reviewOpen}
