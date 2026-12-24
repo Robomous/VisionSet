@@ -1578,12 +1578,12 @@ shift, as on a picture.
 - **Keys.** With the view focused: Delete removes the selection, Escape cancels a gesture or
   lets go of the selection, Enter finishes a height or a polyline, `mod+z` / `mod+shift+z` undo and redo,
   `mod+s` saves, `v` arms Select, `h` Orbit, `f` frames the selection, `i` opens the
-  scan's information, and `?` opens or closes the scan's shortcut list. The keys are one table,
+  scan's information, `g` shows or hides the job's scans, and `?` opens or closes the scan's shortcut list. The keys are one table,
   `SCAN_KEY_BINDINGS`: the handler resolves a press against it and the list (Keyboard shortcuts in the
   rail's help button where there is one, or `?`) renders its rows, so the two cannot drift; the 2D sheet is never shown on a scan.
   Enter does not advance on a scan, and neither do the arrows: Enter is the editor's commit, and a
   key that moved to the next scan mid-edit would be a lost gesture, so stepping between scans is
-  the panel head's alone. Undo and redo are the tool bar's: one pair, which the keys send too.
+  the frame dock's alone, and its `‹` and `›` name no key on a scan. Undo and redo are the tool bar's: one pair, which the keys send too.
   While a label is being drawn, undo steps the draft back — the last vertex of a polyline,
   a box's height back to its width, its width to nothing — and leaves the history alone, and
   redo does nothing; during a drag both drop the drag first and then undo or redo. A box's

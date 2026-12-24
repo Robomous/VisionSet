@@ -110,6 +110,8 @@ export interface PointCloudStageProps {
   readonly onToggleHelp?: () => void;
   /** `i`: the scan's information card, on the stage's corner. */
   readonly onToggleInfo?: () => void;
+  /** `g`: the panel of the job's scans. */
+  readonly onToggleGallery?: () => void;
   /** `u` / `l`: the review queue's next frame, on the host's save-first path. */
   readonly onReviewNext?: (target: "unsettled" | "low-score") => void;
   /**
@@ -198,18 +200,11 @@ function useScanSource(sourceId: string | null): {
 export function PointCloudStage({
   projectId,
   asset,
-  loaded,
-  schema,
   scan,
-  onSave,
-  onToggleHelp,
-  onToggleInfo,
-  onReviewNext,
   controlsSlot,
-  viewRef,
   display,
   hiddenIds,
-  onReturnFocus,
+  ...forwarded
 }: PointCloudStageProps): JSX.Element {
   const fetched = usePointSample(projectId, asset.id);
   const own = useScanDisplay();
@@ -232,23 +227,16 @@ export function PointCloudStage({
   }
   return (
     <ScanView
+      {...forwarded}
       projectId={projectId}
       asset={asset}
       sample={fetched.sample}
       frame={frame}
-      loaded={loaded}
-      schema={schema}
       scan={scan ?? null}
       sourceFailure={sourceFailure}
       controlsSlot={controlsSlot ?? null}
       display={display ?? own}
       hiddenIds={hiddenIds ?? NO_HIDDEN}
-      {...(onReturnFocus === undefined ? {} : { onReturnFocus })}
-      {...(onSave === undefined ? {} : { onSave })}
-      {...(onToggleHelp === undefined ? {} : { onToggleHelp })}
-      {...(onToggleInfo === undefined ? {} : { onToggleInfo })}
-      {...(onReviewNext === undefined ? {} : { onReviewNext })}
-      {...(viewRef === undefined ? {} : { viewRef })}
     />
   );
 }
@@ -264,6 +252,7 @@ function ScanView({
   onSave,
   onToggleHelp,
   onToggleInfo,
+  onToggleGallery,
   onReviewNext,
   controlsSlot,
   sourceFailure,
@@ -486,6 +475,10 @@ function ScanView({
         return true;
       case "info":
         onToggleInfo?.();
+        return true;
+      case "toggle-gallery":
+        if (onToggleGallery === undefined) return false;
+        onToggleGallery();
         return true;
       case "select-tool":
         if (!writable) return false;

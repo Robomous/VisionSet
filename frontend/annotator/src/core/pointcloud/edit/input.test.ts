@@ -62,6 +62,8 @@ describe("scanKeyIntent", () => {
     expect(press("f")).toBe("frame-selection");
     expect(press("u")).toBe("next-unsettled");
     expect(press("l")).toBe("next-low-score");
+    expect(press("g")).toBe("toggle-gallery");
+    expect(press("g", { ctrl: true })).toBeNull();
     expect(press("v", { ctrl: true })).toBeNull();
   });
 

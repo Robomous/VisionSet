@@ -1773,6 +1773,39 @@ describe("a scan's page carries no 2D chrome and names scans (#1113)", () => {
     expect((await screen.findAllByText("All scans")).length).toBeGreaterThan(0);
   });
 
+  it("opens and closes the gallery on G, handing the keyboard back to the view (#2220)", async () => {
+    await open();
+    const view = await screen.findByTestId("perspective-gl");
+    view.focus();
+    await userEvent.keyboard("g");
+    await screen.findByTestId("frame-gallery");
+    await userEvent.keyboard("g");
+    await waitFor(() => expect(screen.queryByTestId("frame-gallery")).toBeNull());
+    expect(document.activeElement).toBe(view);
+  });
+
+  it.each([
+    ["point_cloud", "next-asset", "Following scan"],
+    ["point_cloud", "open-gallery", "All scansG"],
+    ["image", "next-asset", "Following frame→"],
+    ["image", "open-gallery", "All framesG"],
+  ] as const)("on a job of %s, the tooltip of %s reads %s", async (kind, button, words) => {
+    modality = kind;
+    assetCount = 2;
+    await open();
+    await userEvent.hover(screen.getByTestId(button));
+    expect((await screen.findByRole("tooltip")).textContent).toBe(words);
+  });
+
+  it("shows no arrow key on the way back to the previous scan (#2220)", async () => {
+    assetCount = 2;
+    await open();
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
+    await userEvent.hover(screen.getByTestId("prev-asset"));
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Previous scan");
+  });
+
   it("says why Finish job is withheld in scans, from the review where it lives", async () => {
     jobCounts = { unannotated: 1, pre_labeled: 0, annotated: 0, skipped: 0, review_pending: 0, accepted: 0, total: 1 };
     await open();

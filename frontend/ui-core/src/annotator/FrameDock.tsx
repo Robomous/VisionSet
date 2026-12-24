@@ -145,6 +145,8 @@ export interface FrameDockProps {
   readonly nouns: string;
   /** One step, through the page's save-first `go`. */
   readonly onStep: (delta: -1 | 1) => void;
+  /** Whether `←` and `→` step too, so the buttons may name them. */
+  readonly arrowsStep: boolean;
   /** Open a frame by position, through the same save-first path. */
   readonly onGoTo: (index: number) => void;
   readonly framesOpen: boolean;
@@ -173,6 +175,7 @@ export function FrameDock({
   noun,
   nouns,
   onStep,
+  arrowsStep,
   onGoTo,
   framesOpen,
   onFramesOpenChange,
@@ -280,7 +283,7 @@ export function FrameDock({
         <span className="flex items-center gap-0.5" role="group" aria-label={`${Noun} navigation`}>
           <DockButton
             label={first ? `This is the first ${noun}` : `Previous ${noun}`}
-            keys={["←"]}
+            keys={arrowsStep ? ["←"] : []}
             refused={first}
             data-testid="prev-asset"
             onClick={() => onStep(-1)}
@@ -290,7 +293,7 @@ export function FrameDock({
           <Position index={index} count={count} Noun={Noun} noun={noun} onGoTo={onGoTo} onReturnFocus={onReturnFocus} />
           <DockButton
             label={last ? `This is the last ${noun}` : `Following ${noun}`}
-            keys={["→"]}
+            keys={arrowsStep ? ["→"] : []}
             refused={last}
             data-testid="next-asset"
             onClick={() => onStep(1)}
