@@ -40,7 +40,7 @@ Underneath it, each asset moves through `ASSET_PROGRESS_TRANSITIONS`:
 | --- | --- | --- |
 | `unannotated` | `annotated`, `skipped`, `pre_labeled` | It was labeled, marked reviewed with nothing to label (a negative sample - see [annotations.md](annotations.md#a-frame-can-be-reviewed-and-hold-nothing)), decided against, or a model wrote unjudged labels onto it. |
 | `pre_labeled` | `annotated`, `unannotated`, `skipped` | A person's edit took it over; its last label was deleted; it was decided against. |
-| `annotated` | `unannotated`, `skipped`, `review_pending` | Its last annotation was deleted; it was decided against after all; it was submitted. |
+| `annotated` | `unannotated`, `skipped`, `review_pending`, `pre_labeled` | Its last annotation was deleted; it was decided against after all; it was submitted; the acceptance that took it over from `pre_labeled` was undone. |
 | `skipped` | `unannotated` | The decision was reversed while the job is open. |
 | `review_pending` | `annotated`, `accepted` | A reviewer sent it back, or took it. |
 | `accepted` | *nothing* | Acceptance ends the asset’s workflow in this job. |
@@ -49,23 +49,26 @@ Anything outside the table raises `InvalidTransition`, naming what the asset *ca
 
 `mark` rides every edge of that table but one: it cannot move an asset **into** `pre_labeled`.
 That state says a model wrote labels nobody has judged, and only the labels can make it true -
-an unjudged write (a pre-label run), or a batch cut over an asset whose labels are all
+an unjudged write (a pre-label run), an acceptance undone down to the labels it found, or a batch cut over an asset whose labels are all
 model-made ([batches.md](batches.md)) - so `mark` reads `MARK_TRANSITIONS` - the same table without that entry
 edge - and refuses it with `InvalidTransition` on every surface (#953).
 
-### Five of those edges are derived from the annotations
+### Six of those edges are derived from the annotations
 
 Progress is still deliberately not the annotations - the paragraph at the top of this page
-holds. Five edges above are still consequences of a write, not of `mark`: writing the first
+holds. Six edges above are still consequences of a write, not of `mark`: writing the first
 annotation on an untouched asset moves it `unannotated → annotated`, and deleting its last one
 moves it back - the ordinary pair, made by `AnnotationService.add`, `update` and `delete`. A
-third, made only by `AnnotationService.enter_unreviewed`, moves an `unannotated` asset straight to
+third, made by `AnnotationService.enter_unreviewed`, moves an `unannotated` asset straight to
 `pre_labeled` when a model's labels land on it unattended. A replacing pre-label run writes onto
 a `pre_labeled` frame and leaves it `pre_labeled` — staying is not an edge — or, finding nothing,
-returns it to `unannotated` by the same deleting edge. The other two are the same shape one
+returns it to `unannotated` by the same deleting edge. Two more are the same shape one
 state over: a person's first edit on a `pre_labeled` frame takes it over, moving it to
 `annotated`, and deleting its last label returns it to `unannotated` - both made by the same
-`add`, `update` and `delete`, not a new door. All five commit in the same transaction as the
+`add`, `update` and `delete`, not a new door. The sixth,
+`annotated → pre_labeled`, is an acceptance undone; an undo that empties the frame before putting a
+label back rides `unannotated → pre_labeled` instead. See
+[annotations.md](annotations.md#undoing-an-acceptance-returns-the-frame-to-review). All six commit in the same transaction as the
 write that causes them, so no caller has to remember to `mark` after labeling.
 
 The other three states are the ones no annotation write can justify by itself. `skipped` means
@@ -126,6 +129,10 @@ open job is done being labeled.
 jobs.mark(job.id, asset.id, AssetProgress.ANNOTATED)
 jobs.mark(job.id, asset.id, AssetProgress.ANNOTATED)  # fine, changes nothing
 ```
+
+One exception writes: marking `annotated` a frame that an acceptance settled is a person standing
+behind all its labels, so [undoing the acceptance](annotations.md#undoing-an-acceptance-returns-the-frame-to-review)
+no longer returns it to `pre_labeled`.
 
 Progress is a marker driven by what annotators do, and re-stating it is not a move. This is
 deliberately unlike `BatchService.approve`, where a second call would re-partition the batch.
@@ -256,18 +263,18 @@ job empties the column the same way**, inside a batch that is still open: `asset
 
 `annotate` is not a progress move: it is the right to add, change or remove labels, which is
 `WRITABLE_PROGRESS` and the two lifecycle gates together. The six others each name one edge of
-`ASSET_PROGRESS_TRANSITIONS`. Five legal edges are derived rather than listed beside a name. The
+`ASSET_PROGRESS_TRANSITIONS`. Six legal edges are derived rather than listed beside a name. The
 first two are `unannotated ↔ annotated`, the pair an annotation appearing or disappearing makes on
-its own. The other three are the same shape one state over: `unannotated → pre_labeled` is what a
+its own. Three more are the same shape one state over: `unannotated → pre_labeled` is what a
 model's unattended write makes in the same transaction as its labels, `pre_labeled → annotated` is
 a person's edit taking the frame over, and `pre_labeled → unannotated` is that edit deleting the
-model's last label. Four of the five have no name at all, and nobody clicks them: they are the
+model's last label. The sixth, `annotated → pre_labeled`, is an acceptance undone. Five of the six have no name at all, and nobody clicks them: they are the
 consequence of `annotate`, which is declared on both `unannotated` and `pre_labeled`, and the entry
 edge into `pre_labeled` is the consequence of a job-level pre-label action rather than a
-per-asset one. `pre_labeled → annotated` is the fifth, and the one edge with two ways to ride it:
-an edit, which is derived like the other four, and `confirm`, which a person clicks to keep a
+per-asset one. `pre_labeled → annotated` is the one edge with two ways to ride it:
+an edit, which is derived like the other five, and `confirm`, which a person clicks to keep a
 model's labels as the frame's own without editing them - labels exist either way, the marker
-records judgment. Offering any of the other four as a control would mean changing a marker while
+records judgment. Offering any of the other five as a control would mean changing a marker while
 the labels stay put.
 
 `observe` is not a progress move either: it is the right to add one of the asset's labels to a

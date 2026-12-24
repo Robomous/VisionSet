@@ -282,6 +282,7 @@ def test_this_chains_twelve_without_its_newest_column_is_not_blamed_on_the_betas
         db,
         "DROP TABLE alembic_version",
         "ALTER TABLE asset DROP COLUMN ingested_at",
+        "ALTER TABLE annotation_job_asset DROP COLUMN pre_labeled_revision",
         f"UPDATE {META_TABLE} SET format_version = 12",
     )
     assert not _recognized(db)

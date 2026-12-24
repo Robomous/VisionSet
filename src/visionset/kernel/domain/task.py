@@ -96,7 +96,12 @@ ASSET_PROGRESS_TRANSITIONS: Final[Mapping[AssetProgress, frozenset[AssetProgress
         {AssetProgress.ANNOTATED, AssetProgress.UNANNOTATED, AssetProgress.SKIPPED}
     ),
     AssetProgress.ANNOTATED: frozenset(
-        {AssetProgress.UNANNOTATED, AssetProgress.SKIPPED, AssetProgress.REVIEW_PENDING}
+        {
+            AssetProgress.UNANNOTATED,
+            AssetProgress.SKIPPED,
+            AssetProgress.REVIEW_PENDING,
+            AssetProgress.PRE_LABELED,
+        }
     ),
     AssetProgress.SKIPPED: frozenset({AssetProgress.UNANNOTATED}),
     AssetProgress.REVIEW_PENDING: frozenset({AssetProgress.ANNOTATED, AssetProgress.ACCEPTED}),
@@ -115,7 +120,9 @@ ASSET_PROGRESS_TRANSITIONS: Final[Mapping[AssetProgress, frozenset[AssetProgress
   choice available from ``unannotated``.
 - ``annotated -> unannotated`` — the last annotation on it was deleted;
   ``-> review_pending`` — it was submitted; ``-> skipped`` — it was decided
-  against after all.
+  against after all; ``-> pre_labeled`` — accepting a model's shapes was what
+  moved it off ``pre_labeled``, and undoing that left the model's labels as they
+  were, so nobody has judged them.
 - ``skipped -> unannotated`` — the decision was reversed while the job is open.
 - ``review_pending -> accepted`` — a reviewer took it; ``-> annotated`` — a
   reviewer sent it back for rework.
@@ -132,9 +139,9 @@ MARK_TRANSITIONS: Final[Mapping[AssetProgress, frozenset[AssetProgress]]] = {
 
 ``pre_labeled`` says a model wrote labels nobody has judged, so only the labels can
 make it true: an unjudged write (``AnnotationService.enter_unreviewed``, in the same
-transaction), or a batch cut over an asset whose labels are all model-made
-(:func:`initial_progress`). A bare marker move there would claim model output that
-does not exist.
+transaction), an acceptance undone down to the labels it found, or a batch cut over an
+asset whose labels are all model-made (:func:`initial_progress`). A bare marker move
+there would claim model output that does not exist.
 """
 
 
@@ -243,7 +250,11 @@ rather than behind the record's back.
 
 
 def progress_after_annotating(
-    current: AssetProgress, *, has_annotations: bool, judged: bool = True
+    current: AssetProgress,
+    *,
+    has_annotations: bool,
+    judged: bool = True,
+    acceptance_undone: bool = False,
 ) -> AssetProgress | None:
     """Where this asset's progress should land now, or ``None`` to leave it.
 
@@ -274,7 +285,20 @@ def progress_after_annotating(
     onto a ``pre_labeled`` frame — a model superseding its own earlier labels —
     leaves it exactly where it is, because nobody has judged anything yet; only a
     person's write is a path *out* of ``pre_labeled``.
+
+    ``acceptance_undone`` says this frame was ``pre_labeled`` until an acceptance
+    took it over, and carries again exactly the labels it had then — from
+    ``unannotated`` when the undo emptied the frame before putting a label back.
+    It is the one way back to ``pre_labeled``: settling the frame was a consequence of accepting,
+    so it goes with the acceptance. A frame a person confirmed or edited first is
+    never one of these.
     """
+    if (
+        acceptance_undone
+        and has_annotations
+        and current in {AssetProgress.ANNOTATED, AssetProgress.UNANNOTATED}
+    ):
+        return AssetProgress.PRE_LABELED
     if current is AssetProgress.UNANNOTATED and has_annotations:
         return AssetProgress.ANNOTATED if judged else AssetProgress.PRE_LABELED
     if current is AssetProgress.ANNOTATED and not has_annotations:

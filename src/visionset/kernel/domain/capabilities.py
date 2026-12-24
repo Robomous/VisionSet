@@ -301,30 +301,37 @@ UNNAMED_EDGES: Final[frozenset[tuple[AssetProgress, AssetProgress]]] = frozenset
     for current in AssetProgress
     for has_annotations in (True, False)
     for judged in (True, False)
+    for acceptance_undone in (True, False)
     if (
-        landed := progress_after_annotating(current, has_annotations=has_annotations, judged=judged)
+        landed := progress_after_annotating(
+            current,
+            has_annotations=has_annotations,
+            judged=judged,
+            acceptance_undone=acceptance_undone,
+        )
     )
     is not None
 )
 """Legal progress edges that deliberately have no action name of their own — except
 ``pre_labeled -> annotated``, which ``confirm`` also names.
 
-Five edges, all of them *computed from* ``progress_after_annotating`` rather
+Six edges, all of them *computed from* ``progress_after_annotating`` rather
 than listed beside it. The first two are an annotation appearing or
 disappearing on its own — ``unannotated -> annotated`` when the first label
 lands, and back again when the last one goes. Nobody performs these:
 ``AnnotationService`` makes them in the same transaction as the write, and they
 are the consequence of ``annotate``, which is an action and is declared.
 
-The other three are the same shape one state over. ``unannotated ->
+Three more are the same shape one state over. ``unannotated ->
 pre_labeled`` is what an unjudged write makes in the same transaction as its
 labels; ``pre_labeled -> annotated`` is a person's edit taking the frame over,
 and ``pre_labeled -> unannotated`` is that edit deleting the model's last
-label. Each is derived here for the reason the first two are: this set can
-only grow if the domain's own derivation rule does.
+label. The sixth, ``annotated -> pre_labeled``, is an acceptance undone. Each is
+derived here for the reason the first two are: this set can only grow if the
+domain's own derivation rule does.
 
 ``pre_labeled -> annotated`` is the one edge with two ways to ride it — an edit,
-which lands here, and ``confirm``, which is named. The other four stay unnamed:
+which lands here, and ``confirm``, which is named. The other five stay unnamed:
 offering one of them as a control would change a marker while its labels stay
 put, which is the one thing the progress machine exists to prevent.
 

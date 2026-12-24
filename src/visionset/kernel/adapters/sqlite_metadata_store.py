@@ -1029,6 +1029,7 @@ class SqlUnitOfWork:
         progress: AssetProgress,
         touched_at: datetime,
         bulk: bool = False,
+        pre_labeled_revision: str | None = None,
     ) -> AssetProgress | None:
         """One guarded ``UPDATE`` — see the port's docstring for why it exists.
 
@@ -1063,6 +1064,7 @@ class SqlUnitOfWork:
                     progress=progress,
                     touched_at=touched_at.isoformat(),
                     bulk_confirmed=1 if bulk else None,
+                    pre_labeled_revision=pre_labeled_revision,
                 )
             ),
         )
@@ -1077,6 +1079,13 @@ class SqlUnitOfWork:
         if stored is None:
             raise EntityNotFound(f"job {job_id} does not carry asset {asset_id}")
         return AssetProgress(stored)
+
+    def pre_labeled_revision(self, job_id: UUID, asset_id: UUID) -> str | None:
+        return self._session.scalar(
+            select(t.AnnotationJobAssetRow.pre_labeled_revision)
+            .where(t.AnnotationJobAssetRow.job_id == job_id)
+            .where(t.AnnotationJobAssetRow.asset_id == asset_id)
+        )
 
     def read_snapshot(self) -> None:
         """Open SQLite's read transaction and read once, which is what fixes the snapshot.
