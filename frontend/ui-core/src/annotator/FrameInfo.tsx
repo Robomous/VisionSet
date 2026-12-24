@@ -42,7 +42,7 @@ import { Button, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robom
 import { Check, Copy, Info, Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
 
-import { formatCount } from "../lib/format";
+import { formatCount, formatVideoTime } from "../lib/format";
 import { PROGRESS_LABEL, progressDotClass, progressTone } from "../screens/batchState";
 import { useActiveSchema, useSources, type Asset, type AssetProgress } from "../screens/queries";
 
@@ -79,12 +79,6 @@ interface Fact {
 
 const ADDED = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-function clock(seconds: number): string {
-  const whole = Math.floor(seconds);
-  const tenths = Math.round((seconds - whole) * 10) % 10;
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}.${tenths}`;
-}
-
 /** The picture's facts, or the scan's — only the ones the wire has. */
 function factsOf(asset: FrameInfoProps["asset"], source: string | null): Fact[] {
   const facts: Fact[] = [];
@@ -98,7 +92,7 @@ function factsOf(asset: FrameInfoProps["asset"], source: string | null): Fact[] 
   }
   if (source !== null) facts.push({ label: "Source", value: source, mono: true });
   if (asset.frame_timestamp != null && asset.frame_index != null) {
-    facts.push({ label: "In video", value: clock(asset.frame_timestamp), hint: `frame ${formatCount(asset.frame_index)}` });
+    facts.push({ label: "In video", value: formatVideoTime(asset.frame_timestamp), hint: `frame ${formatCount(asset.frame_index)}` });
   }
   if (asset.ingested_at != null) facts.push({ label: "Added", value: ADDED.format(new Date(asset.ingested_at)) });
   return facts;

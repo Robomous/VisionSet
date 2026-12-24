@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { formatBytes, formatMetres, formatShare } from "./format";
+import { formatBytes, formatMetres, formatShare, formatVideoTime } from "./format";
 
 describe("formatBytes", () => {
   it("keeps small counts in bytes", () => {
@@ -30,6 +30,15 @@ describe("formatBytes", () => {
   it("answers nothing for a count that is not one", () => {
     expect(formatBytes(-1)).toBe("");
     expect(formatBytes(Number.NaN)).toBe("");
+  });
+});
+
+describe("formatVideoTime", () => {
+  it("rounds to the tenth once, carrying into the seconds and the minutes", () => {
+    expect(formatVideoTime(19.94)).toBe("0:19.9");
+    expect(formatVideoTime(19.98)).toBe("0:20.0");
+    expect(formatVideoTime(59.96)).toBe("1:00.0");
+    expect(formatVideoTime(0.5005)).toBe("0:00.5");
   });
 });
 

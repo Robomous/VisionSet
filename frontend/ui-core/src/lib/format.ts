@@ -67,6 +67,13 @@ export function formatMetres(metres: number): string {
   return `${metres.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })} m`;
 }
 
+/** A time in a video as `m:ss.t`, rounded once so a carry reaches the seconds. */
+export function formatVideoTime(seconds: number): string {
+  const tenths = Math.round(seconds * 10);
+  const whole = Math.floor(tenths / 10);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}.${tenths % 10}`;
+}
+
 /**
  * A byte count at human scale: `648 B`, `1.5 KB`, `12.4 MB`.
  *
