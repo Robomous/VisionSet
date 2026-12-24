@@ -61,6 +61,7 @@ RELEASED_TAGS = (
     "v0.0.1-beta.6",
     "v0.1.0",
     "v0.2.0",
+    "v0.3.0",
 )
 
 HEAD, HEAD_FORMAT = FORMATS[-1]

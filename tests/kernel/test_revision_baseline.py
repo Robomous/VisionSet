@@ -98,22 +98,27 @@ def _differences(legacy: _Catalog, managed: _Catalog) -> dict[str, tuple[object,
     }
 
 
-def _baseline_chain(root: Path) -> RevisionChain:
-    """The packaged baseline revision alone, so a later revision never reads as baseline drift."""
-    baseline, format_version = FORMATS[0]
-    directory = root / "baseline-chain"
+def _chain_through(root: Path, last_format: int) -> RevisionChain:
+    """The packaged revisions up to ``last_format``, so a later one never reads as drift."""
+    formats = {
+        revision: format_version
+        for revision, format_version in FORMATS
+        if format_version <= last_format
+    }
+    directory = root / "chain"
     directory.mkdir(exist_ok=True)
-    (source,) = Path(str(packaged_chain().directory)).glob(f"{baseline}_*.py")
-    shutil.copy(source, directory / source.name)
-    return RevisionChain(directory, {baseline: format_version})
+    for revision in formats:
+        (source,) = Path(str(packaged_chain().directory)).glob(f"{revision}_*.py")
+        shutil.copy(source, directory / source.name)
+    return RevisionChain(directory, formats)
 
 
-def _managed(path: Path) -> Path:
+def _managed(path: Path, last_format: int = FORMATS[0][1]) -> Path:
     engine = create_engine(f"sqlite:///{path}")
     try:
         with engine.connect() as connection:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
-            upgrade(connection, _baseline_chain(path.parent))
+            upgrade(connection, _chain_through(path.parent, last_format))
             connection.commit()
     finally:
         engine.dispose()
@@ -187,14 +192,30 @@ def test_the_baseline_builds_the_schema_the_legacy_chain_ends_at(tmp_path: Path)
     _assert_same_schema(_legacy(tmp_path / "legacy.db"), _managed(tmp_path / "managed.db"))
 
 
-@pytest.mark.parametrize(
-    "fixture", [pytest.param(fixture, id=fixture.tag) for fixture in released_workspaces()]
-)
-def test_the_baseline_matches_every_released_workspace_upgraded_to_the_end_of_the_chain(
+def _released(*, legacy: bool) -> list[object]:
+    return [
+        pytest.param(fixture, id=fixture.tag)
+        for fixture in released_workspaces()
+        if (fixture.format_version <= MIGRATIONS[-1].version) is legacy
+    ]
+
+
+@pytest.mark.parametrize("fixture", _released(legacy=True))
+def test_the_baseline_matches_every_legacy_release_upgraded_to_the_end_of_the_chain(
     tmp_path: Path, fixture: ReleasedWorkspace
 ) -> None:
     root = fixture.materialize(tmp_path / "released")
     _assert_same_schema(_legacy(root / "visionset.db"), _managed(tmp_path / "managed.db"))
+
+
+@pytest.mark.parametrize("fixture", _released(legacy=False))
+def test_the_revisions_still_build_the_schema_a_managed_release_shipped(
+    tmp_path: Path, fixture: ReleasedWorkspace
+) -> None:
+    released = fixture.materialize(tmp_path / "released") / "visionset.db"
+    managed = _managed(tmp_path / "managed.db", fixture.format_version)
+    assert _markers(released) == _markers(managed)
+    assert _differences(_catalog(released), _catalog(managed)) == {}
 
 
 def test_a_fresh_file_is_stamped_at_the_baseline_and_keeps_its_keys(tmp_path: Path) -> None:
@@ -218,7 +239,7 @@ def test_a_second_upgrade_of_the_baseline_writes_nothing(tmp_path: Path) -> None
             connection.exec_driver_sql("BEGIN IMMEDIATE")
             driver = cast(sqlite3.Connection, connection.connection.dbapi_connection)
             changes = driver.total_changes
-            assert upgrade(connection, _baseline_chain(tmp_path)) == FORMATS[0][0]
+            assert upgrade(connection, _chain_through(tmp_path, FORMATS[0][1])) == FORMATS[0][0]
             assert driver.total_changes == changes
             connection.commit()
     finally:
