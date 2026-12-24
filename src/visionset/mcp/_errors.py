@@ -200,9 +200,12 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "or downloading a connection; a private repository needs HF_TOKEN on the server."
     ),
     JobNotComplete: (
-        "Every asset of the job must be annotated or skipped first: list what is "
-        "left with `next_pending_assets`, settle each with `add_annotations` or "
-        "`set_asset_progress`, then call `complete_job` again."
+        "Every asset of the job must be annotated or skipped first: list the unannotated "
+        "frames with `next_pending_assets`, settle each with `add_annotations` or "
+        "`set_asset_progress`, then call `complete_job` again. `next_pending_assets` never "
+        "lists pre-labeled frames: find them with `list_batch_assets` (this `job`, "
+        '`progress` `["pre_labeled"]`). Call `confirm_pre_labeled` only for labels the '
+        "person has reviewed, never on your own judgment."
     ),
     BatchNotComplete: (
         "Settle every asset with `set_asset_progress`, then call `finish_batch`, which "
