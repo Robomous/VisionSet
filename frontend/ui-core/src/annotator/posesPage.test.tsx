@@ -254,7 +254,9 @@ describe("poses on the annotation page (#1508)", () => {
     const inspector = screen.getByTestId("pose-inspector");
     expect(within(inspector).getByTestId("pose-inspector-provenance").textContent).toBe("A model (proposal)");
     expect(within(inspector).getByTestId("pose-inspector-confidence").textContent).toBe("0.83 for the person");
-    expect(inspector.textContent).toContain("rtmpose-m");
+    await userEvent.click(within(inspector).getByRole("button", { name: /^Model details of person/ }));
+    expect(screen.getByTestId("pose-record").textContent).toContain("rtmpose-m");
+    await userEvent.keyboard("{Escape}");
     expect(["head", "hip", "knee"].map((_, slot) => screen.getByTestId(`pose-joint-${slot}`).dataset["state"])).toEqual([
       "visible",
       "occluded",

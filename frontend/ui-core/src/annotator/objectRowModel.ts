@@ -5,7 +5,7 @@
  */
 
 import type { Annotation, AnnotationSchema } from "@visionset/annotator";
-import { Eye, EyeOff, Route, SlidersHorizontal, Tags, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Route, SlidersHorizontal, Sparkles, Tags, Trash2 } from "lucide-react";
 
 import type { MenuAction, MenuGroups, MenuSub } from "../patterns/itemMenuModel";
 import { promptLabel, taskLabel } from "../screens/modelCopy";
@@ -101,6 +101,7 @@ export function objectMenuGroups({
   lock,
   trackMark,
   onEditAttributes,
+  onModelDetails,
   onToggleVisible,
   onReassign,
   onRemove,
@@ -114,6 +115,8 @@ export function objectMenuGroups({
   readonly lock: ClassLock | undefined;
   readonly trackMark: TrackMark | undefined;
   readonly onEditAttributes: (() => void) | undefined;
+  /** Absent for a label no model made. */
+  readonly onModelDetails: (() => void) | undefined;
   readonly onToggleVisible: () => void;
   readonly onReassign: ((labelClass: string) => void) | undefined;
   readonly onRemove: (() => void) | undefined;
@@ -127,8 +130,10 @@ export function objectMenuGroups({
     onEditAttributes === undefined ? null : { kind: "action", id: "attributes", label: readOnly ? "View attributes" : "Edit attributes", icon: SlidersHorizontal, shortcut: "↵", testId: `object-menu-attributes-${index}`, onSelect: onEditAttributes };
   const track: MenuAction | null =
     trackMark === undefined ? null : { kind: "action", id: "track", label: `Show track ${trackMark.label}`, icon: Route, testId: `object-show-track-${index}`, onSelect: trackMark.onShow };
+  const details: MenuAction | null =
+    onModelDetails === undefined ? null : { kind: "action", id: "model-details", label: "Model details", icon: Sparkles, testId: `object-menu-model-details-${index}`, onSelect: onModelDetails };
   return [
-    [edit, classSub, track],
+    [edit, classSub, track, details],
     [{ kind: "action", id: "visibility", label: hidden ? "Show" : "Hide", icon: hidden ? Eye : EyeOff, testId: `object-menu-visibility-${index}`, onSelect: onToggleVisible }],
     [onRemove !== undefined && { kind: "action", id: "delete", label: "Delete", icon: Trash2, destructive: true, shortcut: "Del", testId: `object-delete-${index}`, onSelect: onRemove }],
   ];

@@ -1,6 +1,6 @@
 /**
  * The panel's masks: one row per mask in draw order, the selected one opened
- * into what it is — class, state, who made it and how — and, where a model or
+ * into what it is — class, state and who made it, with how a model did on request — and, where a model or
  * an import made any, a review that keeps the ones ticked and discards the rest.
  *
  * A discard is an ordinary edit of the mask document: one undo step, saved
@@ -16,7 +16,8 @@ import { classColor } from "../palette";
 
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import type { MaskRow, MaskWorkspace } from "./maskWorkspace";
-import { NOT_RECORDED, recordLines } from "./objectRowModel";
+import { ModelDetailsButton } from "./ModelDetails";
+import { recordLines } from "./objectRowModel";
 import { RowLine } from "./ObjectRows";
 
 function stateWords(row: MaskRow): string {
@@ -27,7 +28,6 @@ function stateWords(row: MaskRow): string {
 
 function madeBy(row: MaskRow): string {
   const { provenance } = row.annotation;
-  // The model's own lines follow from `recordLines`.
   if (provenance === "model") return "A model";
   if (provenance === "import") return "Imported";
   return "Painted by a person";
@@ -140,19 +140,10 @@ export function MaskSection({
                       {row.empty && " — kept until you delete it"}
                     </dd>
                     <dt className="text-muted-foreground">Made by</dt>
-                    <dd className="min-w-0 text-foreground/90" data-testid="mask-inspector-provenance">
+                    <dd className="flex min-w-0 items-center gap-1.5 text-foreground/90" data-testid="mask-inspector-provenance">
                       {madeBy(row)}
+                      {record !== null && <ModelDetailsButton subject={`mask ${row.number}`} lines={record} testId="mask-record" />}
                     </dd>
-                    {record?.map((line) => (
-                      <div key={line.term} className="contents">
-                        <dt className="text-muted-foreground">{line.term}</dt>
-                        <dd
-                          className={cn("min-w-0 truncate", line.value === NOT_RECORDED ? "text-muted-foreground" : "text-foreground/90")}
-                        >
-                          {line.value}
-                        </dd>
-                      </div>
-                    ))}
                   </dl>
                   {row.locked !== null && (
                     <p className="flex items-start gap-1.5 text-muted-foreground" data-testid="mask-inspector-locked">

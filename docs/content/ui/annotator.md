@@ -339,7 +339,7 @@ warning colour on the missing dot alone.
 The `⋯` — and a right-click on the row, which selects it — opens the row's menu: *Edit
 attributes*, **Class ▸** (the same `reassignChoices` rows the canvas's right-click and object bar
 draw, digits included, a refused class disabled with its reason), *Show track* when a track
-follows the object, *Hide*, and *Delete* last. A write the frame does not permit is absent from
+follows the object, *Model details* on a model's label, *Hide*, and *Delete* last. A write the frame does not permit is absent from
 it. A pose is not a row here: the panel lists it in its own Poses region (below), and the eye
 hides it from the canvas like any other object. A scan's cuboid
 or 3D polyline reads `3D box` or `3D polyline` and its true attributes on the values line
@@ -1294,8 +1294,8 @@ a pan, or the window losing focus mid-stroke lands what was painted; switching f
 discards the stroke, as `Escape` or a second finger does.
 
 **The panel lists the frame's masks** (`MaskSection`), below the annotations, in draw order: class,
-area and an eye each. Selecting one opens its class, state and who made it, with the model's lines
-for a model's mask. Masks a model or an import made carry a tick box: untick the ones to throw away
+area and an eye each. Selecting one opens its class, state and who made it, with a button
+for how a model made it. Masks a model or an import made carry a tick box: untick the ones to throw away
 and press *Keep N, discard M*. That deletes the unticked ones as one undo step and keeps the rest
 exactly as they were, provenance included; nothing is written until the frame saves. A model's mask
 the brush corrects stays the model's.
@@ -1818,11 +1818,16 @@ only where that covers no other shape, rather than covering a neighbour's subjec
 **A model's work is marked; a person's is not.** `provenance: "model"` earns the sparkles
 glyph in the side-panel row's status — shown there unless a more urgent mark (a missing value,
 hidden) takes the one slot — and the status's accessible name and tooltip always carry the claim
-in words with the full `model_ref`. That glyph is the *only* provenance mark on the row. The
-selected row's second line then says how the model made it, as the stored record has it - model,
-revision, task, prompt kind and runtime, each field the record left empty reading **Not
-recorded** - or, for a label with no record at all, the `model_ref` and **Not recorded**; nothing
-is inferred from the model's name. A suggestion accepted from a stored connection is saved with
+in words with the full `model_ref`. That glyph is the *only* provenance mark on the row, and it is a
+button: it opens a 300px popover (`ModelDetails`) beside the panel, over the stage, that says how
+the model made the label, as the stored record has it - model, revision, task, prompt kind and
+runtime, each field the record left empty reading **Not recorded** - or, for a label with no
+record at all, the `model_ref` and **Not recorded**; nothing is inferred from the model's name.
+The model's name wraps, a 40-character revision reads as its first seven, and both copy in full.
+The row's `⋯` menu opens the same popover (*Model details*), which is the way in when a more
+urgent mark has the slot; a mask's and a pose's *Made by* line has the same button. Selecting a
+label never opens it. Opening moves the keyboard into the popover; Escape or a press outside
+closes only it, and the keyboard goes back to what had it. A suggestion accepted from a stored connection is saved with
 that connection and the prompt kind (`point_suggest` for a click, `text_detect` for Detect all),
 so the server records it; a browser model has no stored connection and its labels record none. Never colour alone — class colour is already user data and cannot also mean
 provenance. **Absence is the human case**: no "manual" badge, no mark on the common path,

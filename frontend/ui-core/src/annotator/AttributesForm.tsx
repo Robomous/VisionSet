@@ -228,7 +228,7 @@ export function useAttributesForm(
     setForm(null);
     if (!fromInside || id === undefined) return;
     const row = Array.from(column.current?.querySelectorAll<HTMLElement>("[data-annotation-id]") ?? []).find((one) => one.dataset["annotationId"] === id);
-    row?.querySelector<HTMLElement>("[aria-haspopup='dialog']")?.focus({ preventScroll: true });
+    row?.querySelector<HTMLElement>("[data-testid^='object-attributes-']")?.focus({ preventScroll: true });
   }
 
   useImperativeHandle(handle, () => ({

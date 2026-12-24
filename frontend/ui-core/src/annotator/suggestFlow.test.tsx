@@ -954,7 +954,8 @@ describe("acceptance", () => {
     // The connection that answered and the prompt kind; never the model, which the
     // server reads from the connection, and never the points.
     expect(body[0]["suggested_by"]).toEqual({ connection_id: CONNECTION, prompt: "point_suggest", task: null });
-    // The row shows the record the save answered with, before any reload.
+    // The details show the record the save answered with, before any reload.
+    await userEvent.click(screen.getByTestId("object-model-0"));
     await waitFor(() => expect(screen.getByTestId("object-record-0-prompt").textContent).toBe("Point prompt"));
     expect(screen.getByTestId("object-record-0-runtime").textContent).toBe("sam");
   });
