@@ -82,6 +82,7 @@ let progressByIndex: Progress[] = [];
 let activeSchemaVersion = 1;
 /** Whether every frame in the job is settled — what gates the job's `complete`. */
 let jobSettled = false;
+let jobCompleted = false;
 /**
  * How many frames the job carries.
  *
@@ -192,9 +193,9 @@ function answer(path: string): unknown {
     return {
       id: JOB,
       batch_id: BATCH,
-      state: "in_progress",
+      state: jobCompleted ? "completed" : "in_progress",
       asset_count: 1,
-      allowed_actions: jobActions("in_progress", {
+      allowed_actions: jobActions(jobCompleted ? "completed" : "in_progress", {
         batchState: closedBatch ? "completed" : "in_annotation",
         settled: jobSettled,
       }),
@@ -300,6 +301,7 @@ beforeEach(() => {
   progressByIndex = [];
   activeSchemaVersion = 1;
   jobSettled = false;
+  jobCompleted = false;
   assetCount = 1;
   annotated = false;
   modelBox = false;
@@ -953,6 +955,14 @@ describe("stepping through the job", () => {
     expect(filled()).toEqual([]);
   });
 
+  it("does not offer Review job on a job the wire declares nothing for", async () => {
+    jobCompleted = true;
+    progress = "annotated";
+    await open();
+    expect(screen.queryByTestId("open-review")).toBeNull();
+    expect(filled()).toEqual([]);
+  });
+
   it("leaves at most one filled control in every progress, crossed with the last frame", async () => {
     // The occupancy rule stated as a sweep rather than as prose: the one fill is
     // Review job on the last frame and nothing else, so it is exclusive by
@@ -1035,7 +1045,9 @@ describe("the job's review, where Finish job lives", () => {
     closedBatch = true;
     await open();
     expect(screen.getByTestId("readonly-banner").textContent).toContain("Viewing only");
-    await openReview();
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("r");
+    await screen.findByTestId("job-review");
 
     const finish = screen.getByTestId("finish-job") as HTMLButtonElement;
     expect(finish.getAttribute("aria-disabled")).toBe("true");

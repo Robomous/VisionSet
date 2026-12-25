@@ -99,7 +99,8 @@ that carries a depth map adds the depth button (`Layers`) at the pill's end, aft
   kept in one press, with their count. It does not move off the frame: confirming is keeping
   what is on screen, and the way on is the stepper.
 - **`Review job`** on the last frame, where the walk through the job ends — with the count of
-  frames still needing a decision, filled once that count is zero. `r` opens the review from
+  frames still needing a decision, filled once that count is zero. It is gone once the job
+  declares no action (a finished job) and there is no batch to start. `r` opens the review from
   any frame, and so does the frames panel's *Review job*.
 - **Undo and redo**, disabled with the reason (`Nothing to undo`) rather than hidden, because an
   empty history is a state a person is in constantly. They keep the frame verbs' lifetime: on a
