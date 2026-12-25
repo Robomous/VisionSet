@@ -199,8 +199,9 @@ turning it on, the supported setups and what is sent.
 ## Optional extras, for checking exports
 
 Contributors can use the `yolo`, `coco` and `mot` dependency groups to check exports with
-Ultralytics 8.4.220, pycocotools 2.0.11 and motmetrics 1.4.0. This is the `format-smoke` CI job and
-a set of pytest files, not a `visionset` command. See
+Ultralytics, pycocotools and motmetrics, at the versions `uv.lock` pins
+([what each reader checks](examples.md#what-each-reader-checks) lists them). This is the
+`format-smoke` CI job and a set of pytest files, not a `visionset` command. See
 [reproducing the evidence](examples.md#reproduce-the-independent-consumer-evidence) for the
 commands and what each reader checks.
 

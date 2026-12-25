@@ -341,7 +341,7 @@ quietly leaving the impression that a terminal can label images.
 
 | Stage | What happens |
 | --- | --- |
-| Setup | `WorkspaceService.init` - the only SDK line, and it has to be one: creating a workspace is deliberately not a tool |
+| Setup | `WorkspaceService.init` - the only SDK line. It creates the workspace before the server starts. An agent whose server has none can call `init_workspace`, which takes no path, so where the workspace goes stays the operator's choice |
 | Connect | `stdio_client(StdioServerParameters(command="visionset", args=["mcp", "--workspace", root]))` → `ClientSession` → `initialize()` |
 | Discover | `list_tools()` → the tools this server advertises, then `list_projects` on an empty workspace |
 | Project | `create_project`, `create_schema_version`, `get_schema` |
@@ -607,7 +607,7 @@ missing library from a skip into a failure, so a green run means the readers ran
 
 | Reader | Pinned version (`uv.lock`) | What it checks | Test file |
 | --- | --- | --- | --- |
-| `ultralytics` | 8.4.226 | Loads the YOLO exports; reads every `yolo-depth` map back as the stored metres through its `DepthDataset`; trains one CPU epoch on detect, segment, pose, `yolo-obb`, `yolo-depth` and `classification-dir` output and finds the loss finite; converts the `dota` export with its own DOTA reader and finds the release's rectangles | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
+| `ultralytics` | 8.4.245 | Loads the YOLO exports; reads every `yolo-depth` map back as the stored metres through its `DepthDataset`; trains one CPU epoch on detect, segment, pose, `yolo-obb`, `yolo-depth` and `classification-dir` output and finds the loss finite; converts the `dota` export with its own DOTA reader and finds the release's rectangles | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
 | `pycocotools` | 2.0.11 | Loads the COCO export | `test_coco_smoke.py` |
 | `motmetrics` | 1.4.0 | Loads the `mot` export as MOT15 2D and scores it against its source: MOTA and IDF1 1.0, and two switches when two identities are swapped. The IoU distances are computed in the test, because `motmetrics`' own `iou_matrix` calls `np.asfarray`, which NumPy 2 removed. Also loads a `mot` export of boxes drawn untracked and linked into tracks through the CLI, and scores it against those boxes: MOTA and IDF1 1.0, no switch | `test_mot_motmetrics.py`, `test_mot_from_existing_boxes.py` |
 

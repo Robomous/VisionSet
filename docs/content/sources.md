@@ -143,7 +143,7 @@ params are written onto the matched source instead.
 
 A video import has no equivalent merge, on purpose. `VideoImportService.start` always creates a
 new source, because its locator is a fresh `video-import:<uuid4>` every time - there is no
-"already-known clip" to match against, since the server never has the bytes to compare. **Two
+"already-known clip" to match against, since an import is never matched on the clip's bytes. **Two
 imports of what a person considers the same file are two sources**, exactly as two registrations
 of one clip at different rates or ranges already were before this change; asset-level content
 addressing is what actually deduplicates identical frames, and it does that regardless of how
@@ -383,6 +383,6 @@ names - see [import.md](import.md#formats).
   emits, and [the ingest pipeline](ingest.md) owns it.
 - **No editing a capture group.** `group_label` is written once, at an asset's first arrival -
   see [Declaring a capture group](#declaring-a-capture-group).
-- **No remote kinds.** `SourceKind` has four members and grows by a deliberate kernel change with
+- **No remote kinds.** `SourceKind` is a closed set that grows by a deliberate kernel change with
   a service method behind it - see the enum's own docstring for why it is an enum where
   `DatasetChange.operation` is a plain `str`.

@@ -360,12 +360,14 @@ reuses `IngestFailure` because the `UNSUPPORTED`/`CORRUPT` split says exactly th
 about stored bytes; the first does not, because `IngestFailureKind` answers "what is wrong with
 this file" and a blob that is not there is not a file.
 
-There is no progress to poll: a backfill has no `IngestJob` row. If that is ever wanted it is a
-task of its own, not a flag on this one.
+A backfill has no `IngestJob` row. The SDK, CLI and MCP calls run the pass inline and return the
+report when it ends. Over REST, `POST /projects/{id}/thumbnail-backfill-jobs` queues it as an
+`assets.backfill_thumbnails` [background job](background-jobs.md) whose state can be polled and
+whose result is the same report. The job counts nothing while it runs, so it shows no progress
+through the assets.
 
 At a terminal this is `visionset backfill-thumbnails --project P`; its report is the
-`ThumbnailBackfill` above, printed as counts on stderr with the unreadable files in a table. It is
-the only command for a kernel read that no route exposes.
+`ThumbnailBackfill` above, printed as counts on stderr with the unreadable files in a table.
 
 ## The target batch
 
@@ -658,8 +660,8 @@ of the two programs. Or import the clip in the browser, which needs none of this
 
 `IngestService.ingest` is one call because a directory can be listed and read to completion in
 one process, one blocking pass. A video cannot be, for a reason that has nothing to do with
-performance: **the server never receives the clip.** A browser demuxes and decodes it locally,
-one JPEG frame at a time, and posts each frame across however many requests that takes - which
+performance: **in a browser import the server never receives the clip.** The browser demuxes and
+decodes it locally, one JPEG frame at a time, and posts each frame across however many requests that takes - which
 means the work now has a *middle*, an arbitrary stretch of time between "here is what I am about
 to send" and "that was all of it", and a single synchronous call has nowhere to put that. So
 `VideoImportService` is a service of its own rather than a second branch in `IngestService`, with
