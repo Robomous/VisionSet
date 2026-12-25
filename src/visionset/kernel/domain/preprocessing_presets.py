@@ -24,7 +24,12 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict
 
 from visionset.kernel.domain.export_target import Task
-from visionset.kernel.domain.preprocessing import AugmentOp, AugmentStep, RecipeSpec
+from visionset.kernel.domain.preprocessing import (
+    AugmentOp,
+    AugmentStep,
+    RecipeSpec,
+    ResizeStep,
+)
 from visionset.kernel.domain.preprocessing_compatibility import LabelKind
 
 
@@ -48,6 +53,8 @@ def _step(op: AugmentOp, **params: float | int) -> AugmentStep:
 def _spec(variants: int, *steps: AugmentStep) -> RecipeSpec:
     return RecipeSpec(target=None, steps=steps, variants_per_asset=variants)
 
+
+_PAD_GREY: Final[int] = ResizeStep.model_fields["pad_value"].default
 
 _TONE = (
     AugmentStep(op=AugmentOp.BRIGHTNESS_CONTRAST, amount=0.2),
@@ -77,7 +84,7 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
             2,
             AugmentStep(op=AugmentOp.HFLIP),
             _step(AugmentOp.ROTATE, max_degrees=10.0),
-            _step(AugmentOp.ZOOM, max_zoom=0.1),
+            _step(AugmentOp.ZOOM, max_zoom=0.1, fill=_PAD_GREY),
             *_TONE,
         ),
     ),
@@ -93,8 +100,8 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
         spec=_spec(
             3,
             AugmentStep(op=AugmentOp.HFLIP),
-            _step(AugmentOp.TRANSLATE, max_translate=0.1),
-            _step(AugmentOp.ZOOM, max_zoom=0.2),
+            _step(AugmentOp.TRANSLATE, max_translate=0.1, fill=_PAD_GREY),
+            _step(AugmentOp.ZOOM, max_zoom=0.2, fill=_PAD_GREY),
             *_TONE,
             _step(AugmentOp.COARSE_DROPOUT, holes=3, max_size=0.1),
         ),
@@ -111,8 +118,8 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
         spec=_spec(
             2,
             AugmentStep(op=AugmentOp.HFLIP),
-            _step(AugmentOp.TRANSLATE, max_translate=0.1),
-            _step(AugmentOp.ZOOM, max_zoom=0.15),
+            _step(AugmentOp.TRANSLATE, max_translate=0.1, fill=_PAD_GREY),
+            _step(AugmentOp.ZOOM, max_zoom=0.15, fill=_PAD_GREY),
             *_TONE,
         ),
     ),
@@ -130,7 +137,7 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
             AugmentStep(op=AugmentOp.HFLIP),
             AugmentStep(op=AugmentOp.VFLIP),
             AugmentStep(op=AugmentOp.ROT90),
-            _step(AugmentOp.TRANSLATE, max_translate=0.1),
+            _step(AugmentOp.TRANSLATE, max_translate=0.1, fill=_PAD_GREY),
             *_TONE,
         ),
     ),
@@ -167,8 +174,8 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
         kinds=(LabelKind.KEYPOINTS,),
         spec=_spec(
             2,
-            _step(AugmentOp.TRANSLATE, max_translate=0.1),
-            _step(AugmentOp.ZOOM, max_zoom=0.15),
+            _step(AugmentOp.TRANSLATE, max_translate=0.1, fill=_PAD_GREY),
+            _step(AugmentOp.ZOOM, max_zoom=0.15, fill=_PAD_GREY),
             *_TONE,
             _step(AugmentOp.COARSE_DROPOUT, holes=2, max_size=0.1),
         ),
@@ -184,8 +191,8 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
         kinds=(LabelKind.LANE,),
         spec=_spec(
             2,
-            _step(AugmentOp.TRANSLATE, max_translate=0.03),
-            _step(AugmentOp.ZOOM, max_zoom=0.05),
+            _step(AugmentOp.TRANSLATE, max_translate=0.03, fill=_PAD_GREY),
+            _step(AugmentOp.ZOOM, max_zoom=0.05, fill=_PAD_GREY),
             *_TONE,
             _step(AugmentOp.SHADOW, max_strength=0.4),
         ),

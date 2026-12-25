@@ -894,6 +894,10 @@ claims, under every task it claims.
 | `lanes` | - | lane | `translate` (0.03), `zoom` (0.05), `brightness_contrast`, `gamma`, `shadow` | 2 |
 | `camera` | every image task | every 2D kind | `motion_blur`, `noise`, `jpeg` | 2 |
 
+Every preset's `translate` and `zoom` set `fill` to 114, a letterbox's default `pad_value`, so the
+area a move bares matches the padding; a draft with another `pad_value` needs `fill` changed with it.
+`rotate` has no `fill`, and its corners stay black.
+
 What the catalog leaves out is deliberate. No preset holds a `recolors` op, because a class
 defined by its colour - a traffic light's state - would not survive one. No preset crops: a crop
 sets the variant's size and serves no classifier. `coarse_dropout` comes last, after every op
