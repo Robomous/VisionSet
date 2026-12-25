@@ -283,6 +283,51 @@ describe("the answer's states", () => {
     expect(screen.queryByTestId("analytics-chip-class")).toBeNull();
   });
 
+  it("shows nothing of the last metric while the next one is measured", async () => {
+    dataset();
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    on("POST", /\/analytics\/query$/, async (_url, body) => {
+      const { metric } = body as { metric: string };
+      if (metric === "class_counts") return { status: 200, body: result() };
+      await held;
+      return { status: 200, body: result({ metric, group_by: null, buckets: [bucket("labeled", 3, "tok-vehicle")] }) };
+    });
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await waitFor(() => expect(screen.getByTestId("gallery-count").textContent).toBe("3 occurrences"));
+    await chooseMetric("review_status_breakdown");
+    expect(screen.queryByTestId("analytics-chart")).toBeNull();
+    expect(screen.queryByTestId("analytics-status")).toBeNull();
+    expect(screen.queryByTestId("gallery-count")).toBeNull();
+    expect(screen.getByText("Measuring")).toBeTruthy();
+    release();
+    await screen.findByTestId("analytics-chart");
+    expect(screen.getByTestId("analytics-status").textContent).toBe("Measured");
+  });
+
+  it("calls the answer it keeps under a new filter Updating, never Measured", async () => {
+    dataset();
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    on("POST", /\/analytics\/query$/, async (_url, body) => {
+      if ((body as { filters: { classes?: string[] } }).filters.classes?.length) await held;
+      return { status: 200, body: result() };
+    });
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    await screen.findByTestId("analytics-chart");
+    await userEvent.click(screen.getByTestId("analytics-filter"));
+    await userEvent.click(await screen.findByTestId("analytics-filter-class"));
+    await userEvent.click(await screen.findByTestId("analytics-filter-class-lane"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByTestId("analytics-chart")).toBeTruthy();
+    expect(screen.getByTestId("analytics-status").textContent).toBe("Updating");
+    release();
+    await waitFor(() => expect(screen.getByTestId("analytics-status").textContent).toBe("Measured"));
+  });
+
   it("says why a metric is not available here, in words and never as a code", async () => {
     dataset();
     answers(result({ metric: "split_breakdown", status: "unavailable", reason: "a dataset's trunk has no split folds", buckets: [], selection: null, coverage: null, provenance: null }));

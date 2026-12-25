@@ -7,9 +7,8 @@
  * trunk that invalidates `["datasets", id]` reaches them too.
  *
  * A query's body is part of its key, and the body is what the person changes
- * while the view is open; `keepPreviousData` holds the last answer on screen
- * while the next is read, so the view is never unmounted by a key it moved
- * (`ui-capabilities`, *One structural trap*).
+ * while the view is open; the last answer to the same metric stays on screen
+ * while the next is read, and another metric's never does.
  */
 
 import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type InfiniteData, type UseInfiniteQueryResult, type UseQueryResult } from "@tanstack/react-query";
@@ -96,7 +95,8 @@ export function useAnalyticsQuery(scope: AnalyticsScope | undefined, body: Analy
   return useInfiniteQuery({
     queryKey: scope === undefined ? ["analytics", "none"] : analyticsKeys.query(scope, body),
     enabled: scope !== undefined,
-    placeholderData: keepPreviousData,
+    placeholderData: (last: InfiniteData<AnalyticsResult, string | null> | undefined, previous) =>
+      (previous?.queryKey[4] as AnalyticsQueryBody | undefined)?.metric === body.metric ? last : undefined,
     initialPageParam: null as string | null,
     getNextPageParam: (last: AnalyticsResult) => last.next_cursor,
     select: mergedPages,
@@ -118,17 +118,17 @@ export function useAnalyticsQuery(scope: AnalyticsScope | undefined, body: Analy
 }
 
 /**
- * One metric over two sides, whole on each. The last answer stays while a metric
- * or a filter moves, but never past a change of side: its columns would be
- * headed by a side they were not measured on.
+ * One metric over two sides, whole on each. The last answer stays while a filter
+ * or a grouping moves, but never past a change of metric or side: its numbers
+ * would be headed by something they were not measured on.
  */
 export function useAnalyticsComparison(datasetId: string | undefined, body: AnalyticsComparisonBody | undefined): UseQueryResult<AnalyticsComparison, Error> {
   const client = useApiClient();
-  const sides = (one: AnalyticsComparisonBody | undefined): string => JSON.stringify([one?.baseline, one?.proposed]);
+  const asked = (one: AnalyticsComparisonBody | undefined): string => JSON.stringify([one?.metric, one?.baseline, one?.proposed]);
   return useQuery({
     queryKey: datasetId === undefined || body === undefined ? ["analytics", "none"] : analyticsKeys.compare(datasetId, body),
     enabled: datasetId !== undefined && body !== undefined,
-    placeholderData: (last: AnalyticsComparison | undefined, query) => (sides(query?.queryKey[4] as AnalyticsComparisonBody | undefined) === sides(body) ? last : undefined),
+    placeholderData: (last: AnalyticsComparison | undefined, query) => (asked(query?.queryKey[4] as AnalyticsComparisonBody | undefined) === asked(body) ? last : undefined),
     queryFn: async (): Promise<AnalyticsComparison> => {
       if (body === undefined) throw new Error("no sides");
       return unwrap(await client.POST("/analytics/compare", { body }), checkCompareAnalytics);

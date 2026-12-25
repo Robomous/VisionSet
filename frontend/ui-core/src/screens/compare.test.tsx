@@ -344,6 +344,22 @@ describe("the assets behind a value", () => {
 });
 
 describe("what moves while comparing", () => {
+  it("shows no numbers of the last measure while both sides are measured by the next", async () => {
+    await comparing();
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    compare = async () => {
+      await held;
+      return { status: 200, body: comparison({ metric: "diversity" }) };
+    };
+    await press("analytics-metric");
+    await press("analytics-metric-diversity");
+    expect(screen.queryByTestId("compare-result")).toBeNull();
+    expect(screen.getByText("Measuring both sides")).toBeTruthy();
+    release();
+    await screen.findByTestId("compare-result");
+  });
+
   it("measures both sides by another measure, with the settings it needs, and offers no map", async () => {
     await comparing();
     await press("compare-overlap-shared");

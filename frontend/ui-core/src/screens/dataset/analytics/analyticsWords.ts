@@ -333,6 +333,9 @@ export function emptyProse(result: AnalyticsResult): string | null {
   return compared(result) ? "No identical or near-duplicate content is shared across splits." : "No identical content is shared across splits.";
 }
 
+/** The answer on screen is the last question's. */
+export const UPDATING: State = { tone: "active", label: "Updating" };
+
 export function statusState(result: AnalyticsResult): State {
   switch (result.status) {
     case "available":
