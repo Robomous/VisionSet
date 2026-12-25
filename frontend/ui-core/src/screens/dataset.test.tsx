@@ -101,7 +101,7 @@ vi.mock("./download", () => ({
 }));
 
 type Answer = { status: number; body?: unknown };
-let handlers: ((request: Request) => Answer | undefined)[] = [];
+let handlers: ((request: Request) => Answer | Promise<Answer> | undefined)[] = [];
 const sent: Request[] = [];
 const bodies = new Map<Request, string>();
 
@@ -123,7 +123,7 @@ beforeEach(() => {
     sent.push(request);
     if (request.method !== "GET") bodies.set(request, await request.clone().text());
     for (const handler of handlers) {
-      const answer = handler(request);
+      const answer = await handler(request);
       if (answer !== undefined) {
         return new Response(answer.status === 204 ? null : JSON.stringify(answer.body ?? null), {
           status: answer.status,
@@ -150,7 +150,7 @@ function warningSaid(button: HTMLElement): string {
   return `${button.getAttribute("aria-label") ?? ""} ${body}`;
 }
 
-function on(method: string, pattern: RegExp, answer: Answer): void {
+function on(method: string, pattern: RegExp, answer: Answer | Promise<Answer>): void {
   handlers.push((request) =>
     request.method === method && pattern.test(new URL(request.url).pathname) ? answer : undefined,
   );
@@ -2248,6 +2248,50 @@ describe("the line of versions", () => {
     expect(within(nav).getByTestId("version-split-was-v2").textContent).toBe("Was none");
     expect(details.textContent).not.toContain("Split none → 70/20/10");
     expect(within(details).getByRole("img", { name: "About these counts" })).toBeTruthy();
+  });
+
+  it("shows no count until it is known, then 0 for an empty dataset", async () => {
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const later = (body: unknown): Promise<Answer> => held.then(() => ({ status: 200, body }));
+    on("GET", /\/stats$/, later({ dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, classes: [] }));
+    on("GET", /\/releases$/, later({ items: [], total: 0 }));
+    on("GET", /\/assets$/, later({ items: [], total: 0 }));
+    baseline();
+    renderWithData(
+      <PageStatusProvider>
+        <DatasetScreen projectId={PROJECT} />
+        <PageStatusOutlet />
+      </PageStatusProvider>,
+    );
+
+    const status = await screen.findByTestId("dataset-status");
+    expect(status.textContent).toBe("Working copy · —Unknown number of assets · —Unknown number of releases");
+    expect(screen.getByTestId("wall-count").textContent).not.toMatch(/\d/);
+    expect(screen.getByTestId("kpi-releases").textContent).not.toMatch(/\d|None yet/);
+    release();
+    await waitFor(() => expect(status.textContent).toBe("Working copy · 0 assets · 0 releases"));
+    await waitFor(() => expect(screen.getByTestId("wall-count").textContent).toBe("0"));
+  });
+
+  it("reads no 0 when the counts could not be loaded", async () => {
+    const failed: Answer = { status: 500, body: { code: "BOOM", message: "boom" } };
+    on("GET", /\/stats$/, failed);
+    on("GET", /\/releases$/, failed);
+    on("GET", /\/assets$/, failed);
+    baseline();
+    renderWithData(
+      <PageStatusProvider>
+        <DatasetScreen projectId={PROJECT} />
+        <PageStatusOutlet />
+      </PageStatusProvider>,
+    );
+
+    await screen.findByTestId("releases-error");
+    await waitFor(() => expect(within(screen.getByTestId("trunk-assets")).getByRole("alert")).toBeTruthy());
+    expect(screen.queryByTestId("trunk-empty")).toBeNull();
+    expect(screen.getByTestId("wall-count").textContent).not.toMatch(/\d/);
+    expect(screen.getByTestId("dataset-status").textContent).not.toMatch(/\d/);
   });
 
   it("offers Publish in the project bar for the working copy only, and Export as a section of a release's facts", async () => {

@@ -41,7 +41,6 @@ import { useCallback, useState, type JSX } from "react";
 import { Async } from "../data/Async";
 import { refusalProse } from "../data/refusals";
 import { Button, cn } from "@robomous/ui-core";
-import { formatCount } from "../lib/format";
 import { ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { PageStatus } from "../patterns/PageStatus";
 import { Segmented } from "../patterns/Segmented";
@@ -59,6 +58,7 @@ import { reachOf } from "./dataset/analytics/savedViewWords";
 import { OpenedVersionContext, useOpenedVersion } from "./dataset/analytics/useOpenedVersion";
 import type { QualitySection } from "./dataset/Quality";
 import type { DatasetTab } from "./dataset/tabs";
+import { Count } from "./dataset/Count";
 import { datasetVersions, type DatasetVersion } from "./dataset/versions";
 import { useDatasetStats, useProjectDataset, useReleases } from "./queries";
 
@@ -96,9 +96,9 @@ const WORK_ROW = "grid min-h-0 flex-1 gap-px bg-border/70 lg:grid-cols-[20rem_mi
 type WallView = "images" | "analytics";
 
 /** Why a version cannot be measured, or `null` while it can — or while its count is still loading. */
-function analyticsWithheld(version: DatasetVersion, statsLoaded: boolean): string | null {
+function analyticsWithheld(version: DatasetVersion): string | null {
   if (version.release !== null) return version.release.asset_count === 0 ? "This release holds no assets to measure." : null;
-  return statsLoaded && version.images === 0 ? "Nothing to measure yet — add a batch to the dataset first." : null;
+  return version.images === 0 ? "Nothing to measure yet — add a batch to the dataset first." : null;
 }
 
 export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection, onOpenBatch }: DatasetScreenProps): JSX.Element {
@@ -112,8 +112,9 @@ export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection, onOp
 
   const versions = datasetVersions(stats.data, releases.data?.items ?? []);
   const version = versions.find((one) => one.id === opened.version) ?? versions[0];
+  const releaseCount = releases.data === undefined ? undefined : versions.length - 1;
   const release = version.release;
-  const wall = useWallView(tab, onTabChange, analyticsWithheld(version, stats.data !== undefined));
+  const wall = useWallView(tab, onTabChange, analyticsWithheld(version));
   const switcher = <WallSwitcher withheld={wall.withheld} view={wall.view} onChange={wall.show} />;
 
   return (
@@ -132,7 +133,7 @@ export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection, onOp
 
         {/* One sheet of cells, as every project screen is: hairlines between them, no cards. */}
         <div className={cn("flex min-w-0 flex-col gap-px bg-border/70", FIT, FRAMED_BELOW_LG)}>
-          <VersionKpis projectId={projectId} version={version} versions={versions} stats={stats.data} />
+          <VersionKpis projectId={projectId} version={version} versions={versions} releaseCount={releaseCount} stats={stats.data} />
           <div className={WORK_ROW}>
             <VersionNav
               versions={versions}
@@ -163,7 +164,7 @@ export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection, onOp
           onClose={() => setBrowsing(false)}
         />
         <PageStatus>
-          <DatasetStatus version={version} versions={versions} />
+          <DatasetStatus version={version} releaseCount={releaseCount} />
         </PageStatus>
       </div>
     </FoldsProvider>
@@ -294,10 +295,10 @@ function Wall({
   );
 }
 
-function DatasetStatus({ version, versions }: { readonly version: DatasetVersion; readonly versions: readonly DatasetVersion[] }): JSX.Element {
+function DatasetStatus({ version, releaseCount }: { readonly version: DatasetVersion; readonly releaseCount: number | undefined }): JSX.Element {
   return (
     <span className="tabular-nums" data-testid="dataset-status">
-      {version.title} · {formatCount(version.images)} {version.images === 1 ? "asset" : "assets"} · {formatCount(versions.length - 1)} {versions.length === 2 ? "release" : "releases"}
+      {version.title} · <Count value={version.images} /> {version.images === 1 ? "asset" : "assets"} · <Count value={releaseCount} /> {releaseCount === 1 ? "release" : "releases"}
     </span>
   );
 }

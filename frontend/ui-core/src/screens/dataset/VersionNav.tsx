@@ -162,7 +162,7 @@ function EntryShell({ version, first, last, open, onOpen, integrity }: EntryProp
   const release = version.release;
   const working = release === null;
   const slug = working ? "working" : version.title;
-  const state = working ? changesState(version) : null;
+  const state = working && version.images !== undefined ? changesState(version) : null;
   return (
     // Two columns: the rail's, which nothing ever paints, and the entry's words.
     <li className="group/entry relative grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-1.5 pb-1">
@@ -249,7 +249,7 @@ function Line({ version, slug, open, integrity, state }: { readonly version: Dat
       {release !== null &&
         (open ? (
           <span className="min-w-0 truncate text-[13px] text-muted-foreground tabular-nums">
-            {formatCount(version.images)} {version.images === 1 ? "asset" : "assets"}
+            {formatCount(release.asset_count)} {release.asset_count === 1 ? "asset" : "assets"}
           </span>
         ) : (
           <Summary version={version} slug={slug} />
@@ -346,7 +346,7 @@ function Details({ version, slug, integrity }: { readonly version: DatasetVersio
         </li>
       ) : since === undefined ? (
         <li className="text-muted-foreground">
-          First release · <span className="text-foreground tabular-nums">{formatCount(version.images)}</span> {version.images === 1 ? "asset" : "assets"}
+          First release · <span className="text-foreground tabular-nums">{formatCount(version.release.asset_count)}</span> {version.release.asset_count === 1 ? "asset" : "assets"}
         </li>
       ) : (
         moved.length === 0 && <li className="text-muted-foreground">No changes since {since}</li>
