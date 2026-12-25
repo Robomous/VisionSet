@@ -1,5 +1,5 @@
 # usage: from visionset.kernel.services import WorkspaceService; WorkspaceService.backups()
-"""Back up, verify and restore a workspace directory.
+"""Back up, verify, restore, check and recover a workspace directory.
 
 A backup is a directory: a consistent snapshot of ``visionset.db``, every blob,
 the ``exports/`` tree, and ``backup-manifest.json`` naming each file with its
@@ -7,14 +7,18 @@ size and SHA-256. Uploads, model weights, the UI session file, ``backups/`` and
 the temporaries a killed writer leaves are not workspace content and are left
 out. See ``docs/content/architecture/decisions/a-workspace-backup-is-a-verified-directory.md``.
 
+A check rehearses, on a temporary copy, what opening a workspace would do. A recovery writes
+a drifted one into a fresh directory, repaired; see
+``docs/content/architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md``.
+
 Nothing here opens a ``WorkspaceService``: opening migrates, and a backup has to
 be takeable of a workspace this build would migrate — that is when it matters
 most. The database is read through the ``DatabaseArchive`` port instead, and
 ``WorkspaceService.backups()`` is where the default one is composed.
 
-Both writes build into a hidden sibling of the destination and rename it into
-place last, so an interrupted backup or restore never leaves a directory that
-looks finished. Neither ever writes into a directory that holds anything.
+Every write builds into a hidden sibling of the destination and renames it into
+place last, so an interrupted one never leaves a directory that looks finished.
+None ever writes into a directory that holds anything.
 """
 
 from __future__ import annotations
@@ -22,8 +26,13 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import re
+import shlex
 import shutil
-from collections.abc import Callable
+import stat
+import tempfile
+from collections.abc import Callable, Iterator, Set
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,7 +42,12 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from visionset import __version__
-from visionset.kernel.adapters.storage_faults import storage_faults, translate
+from visionset.kernel.adapters.storage_faults import (
+    disk_full,
+    not_writable,
+    storage_faults,
+    translate,
+)
 from visionset.kernel.domain import (
     BACKUP_MANIFEST_FILENAME,
     BACKUP_MANIFEST_VERSION,
@@ -41,11 +55,15 @@ from visionset.kernel.domain import (
     BackupEntry,
     BackupManifest,
     BackupSummary,
+    RecoverySummary,
     RestoreSummary,
     VerificationSubject,
+    WorkspaceCheck,
+    WorkspaceOutcome,
     WorkspaceVerification,
 )
 from visionset.kernel.domain.layout import (
+    BACKUPS_DIRNAME,
     BLOBS_DIRNAME,
     DB_FILENAME,
     EXPORT_TEMP_PREFIX,
@@ -62,9 +80,14 @@ from visionset.kernel.errors import (
     RestoreDestinationRefused,
     VisionSetError,
     WorkspaceCorrupt,
+    WorkspaceDiskFull,
     WorkspaceFormatTooNew,
+    WorkspaceNotWritable,
+    WorkspaceRecoveryNotNeeded,
+    WorkspaceSchemaMismatch,
 )
 from visionset.kernel.ports import DatabaseArchive
+from visionset.kernel.ports.database_archive import DatabaseRecovery
 
 _CHUNK: Final = 1024 * 1024
 #: A hard link that cannot be made for one of these reasons is a copy instead.
@@ -72,8 +95,15 @@ _NO_LINK: Final = frozenset({errno.EXDEV, errno.EPERM, errno.EMLINK, errno.ENOTS
 #: A destination that something else filled between the check and the rename.
 _TAKEN: Final = frozenset({errno.ENOTEMPTY, errno.EEXIST, errno.EISDIR, errno.ENOTDIR})
 
+#: A path at or under one of the directories blobs are sharded into.
+_SHARD: Final = re.compile(r"[0-9a-f]{2}(/|$)")
+#: How many missing blobs a refusal names.
+_LISTED: Final = 3
+
 _BACKUP_ACTION: Final = "writing a backup"
 _RESTORE_ACTION: Final = "restoring a backup"
+_RECOVER_ACTION: Final = "recovering a workspace"
+_CHECK_ACTION: Final = "checking a workspace"
 
 
 @dataclass(frozen=True)
@@ -83,11 +113,17 @@ class _Writes:
     action: str
     where: str
     outside: bool
+    #: What is being written, for a refusal that says none was kept.
+    what: str = "backup"
 
 
 _TO_DESTINATION: Final = _Writes(_BACKUP_ACTION, "backup destination", outside=True)
 _TO_BACKUPS_DIR: Final = _Writes(_BACKUP_ACTION, "backups directory", outside=False)
 _TO_RESTORE: Final = _Writes(_RESTORE_ACTION, "restore destination", outside=True)
+_TO_RECOVERY: Final = _Writes(
+    _RECOVER_ACTION, "recovery destination", outside=True, what="recovered workspace"
+)
+_TO_SCRATCH: Final = _Writes(_CHECK_ACTION, "temporary directory", outside=True)
 
 
 @dataclass
@@ -102,22 +138,65 @@ def _resolved(path: Path | str) -> Path:
 
 
 def _inside(path: Path, root: Path) -> bool:
-    return path == root or path.is_relative_to(root)
+    """Whether ``path`` is ``root`` or under it, also where names ignore case."""
+    for ancestor in (path, *path.parents):
+        if ancestor == root:
+            return True
+        with suppress(OSError):
+            if ancestor.samefile(root):
+                return True
+    return False
 
 
-def _list(base: Path) -> _Listing:
-    """Every file under ``base``, by POSIX path relative to it, without following links."""
+def _unreadable(path: Path | str, exc: OSError) -> WorkspaceCorrupt:
+    return WorkspaceCorrupt(
+        f"{path} cannot be read ({exc.strerror}), so what it holds would be left out. "
+        f"Make it readable, then try again"
+    )
+
+
+def _nothing(_: str) -> bool:
+    return False
+
+
+def _everything(_: str) -> bool:
+    return True
+
+
+def _may_hold_blobs(relative: str) -> bool:
+    """The blob root or a shard: a volume's own ``lost+found`` beside them holds none."""
+    return relative == "." or _SHARD.match(relative) is not None
+
+
+def _list(base: Path, *, required: Callable[[str], bool] = _nothing) -> _Listing:
+    """Every file under ``base``, by POSIX path relative to it, without following links.
+
+    What cannot be read is left out, unless ``required`` says its relative path matters:
+    then it raises, for a caller that copies what this lists. What vanished meanwhile is
+    left out either way.
+    """
     listing = _Listing()
     if not base.is_dir():
         return listing
-    for directory, dirnames, filenames in os.walk(base, followlinks=False):
+
+    def failed(exc: OSError) -> None:
+        relative = Path(exc.filename).relative_to(base).as_posix()
+        if required(relative) and not isinstance(exc, FileNotFoundError):
+            raise _unreadable(exc.filename, exc) from exc
+
+    for directory, dirnames, filenames in os.walk(base, followlinks=False, onerror=failed):
         here = Path(directory)
         for name in [*dirnames, *filenames]:
             path = here / name
             relative = path.relative_to(base).as_posix()
-            if path.is_symlink():
+            try:
+                mode = path.lstat().st_mode
+            except OSError as exc:
+                failed(exc)
+                continue
+            if stat.S_ISLNK(mode):
                 listing.links.append(relative)
-            elif name in filenames and path.is_file():
+            elif stat.S_ISREG(mode):
                 listing.files[relative] = path
     return listing
 
@@ -150,6 +229,13 @@ def _copy(source: Path, target: Path, relative: str, writes: _Writes) -> BackupE
             with storage_faults(writes.action, writes.where, outside=writes.outside):
                 writer.close()
     return BackupEntry(path=relative, size=size, sha256=digest.hexdigest())
+
+
+def _copy_whole(source: Path, target: Path, relative: str, writes: _Writes) -> BackupEntry:
+    try:
+        return _copy(source, target, relative, writes)
+    except PermissionError as exc:
+        raise _unreadable(source, exc) from exc
 
 
 def _link(
@@ -192,20 +278,39 @@ def _require_fresh(destination: Path, refusal: Callable[[str], VisionSetError], 
         )
 
 
+@contextmanager
 def _staging_for(
-    destination: Path, writes: _Writes, refusal: Callable[[str], VisionSetError]
-) -> Path:
+    destination: Path,
+    writes: _Writes,
+    refusal: Callable[[str], VisionSetError],
+    *,
+    keep_parents: bool = True,
+) -> Iterator[Path]:
+    """A hidden sibling to build in, removed on failure, as may be the parents this made."""
     staging = destination.with_name(f".{destination.name}.tmp-{uuid4().hex}")
+    made: list[Path] = []
     try:
-        with storage_faults(writes.action, writes.where, outside=writes.outside):
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            staging.mkdir()
-    except (FileExistsError, NotADirectoryError) as exc:
-        raise refusal(
-            f"cannot write into {destination.parent}: a file is where a directory on that "
-            f"path belongs. Move it aside, or choose another path"
-        ) from exc
-    return staging
+        try:
+            with storage_faults(writes.action, writes.where, outside=writes.outside):
+                for parent in reversed(destination.parents):
+                    if not parent.is_dir():
+                        with suppress(FileExistsError):
+                            parent.mkdir()
+                            made.append(parent)
+                staging.mkdir()
+        except (FileExistsError, NotADirectoryError) as exc:
+            raise refusal(
+                f"cannot write into {destination.parent}: a file is where a directory on that "
+                f"path belongs. Move it aside, or choose another path"
+            ) from exc
+        yield staging
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        if not keep_parents:
+            with suppress(OSError):
+                for parent in reversed(made):
+                    parent.rmdir()
+        raise
 
 
 def _publish(
@@ -225,16 +330,33 @@ def _publish(
         ) from exc
 
 
-def _refuse_links(root: Path) -> None:
+def _refuse_links(root: Path, what: str = "backup") -> None:
     """A symbolic link under ``blobs/`` or ``exports/`` would be left out, silently."""
-    for part in (BLOBS_DIRNAME, EXPORTS_DIRNAME):
-        links = _list(root / part).links
+    for part, required in ((BLOBS_DIRNAME, _may_hold_blobs), (EXPORTS_DIRNAME, _everything)):
+        links = _list(root / part, required=required).links
         if links:
             raise WorkspaceCorrupt(
-                f"{root / part} holds a symbolic link ({part}/{links[0]}), which a backup "
+                f"{root / part} holds a symbolic link ({part}/{links[0]}), which a {what} "
                 f"neither follows nor copies; replace it with the files it points at, "
                 f"then try again"
             )
+
+
+def _require_blobs(root: Path, named: frozenset[str], held: Set[str | None]) -> None:
+    missing = sorted(named - held, key=str)
+    if missing:
+        # A damaged row can name anything, bytes and the empty string included.
+        shown = [
+            name if isinstance(name, str) and name.isalnum() else repr(name)
+            for name in missing[:_LISTED]
+        ]
+        listed = ", ".join(shown) + (", ..." if len(missing) > _LISTED else "")
+        raise WorkspaceCorrupt(
+            f"{len(missing)} blob(s) the database names are missing from {root / BLOBS_DIRNAME} "
+            f"({listed}), and a recovered workspace would lack them too. Put them back, from a "
+            f"backup if there is one, then try again; `visionset workspace verify "
+            f"{shlex.quote(str(root))}` lists every one"
+        )
 
 
 def _export_files(exports: Path) -> list[tuple[str, Path]]:
@@ -246,7 +368,7 @@ def _export_files(exports: Path) -> list[tuple[str, Path]]:
     of that export, which the server's start-up sweep renames back.
     """
     found = []
-    for relative, path in sorted(_list(exports).files.items()):
+    for relative, path in sorted(_list(exports, required=_everything).files.items()):
         parts = relative.split("/")
         temporary = [i for i, part in enumerate(parts) if part.startswith(EXPORT_TEMP_PREFIX)]
         if temporary:
@@ -288,7 +410,7 @@ def _findings(report: WorkspaceVerification) -> str:
 
 
 class BackupService:
-    """Backup, verify and restore, for a workspace that is open, closed or out of date."""
+    """Back up, verify, restore, check and recover a workspace, none of which opens it."""
 
     def __init__(self, database_archive: DatabaseArchive) -> None:
         self._archive = database_archive
@@ -308,7 +430,8 @@ class BackupService:
         Raises:
             NotAWorkspace: there is no workspace at ``workspace_root``, or it is a backup.
             WorkspaceCorrupt: its database carries no VisionSet schema or cannot be
-                read, or ``blobs/`` or ``exports/`` holds a symbolic link.
+                read, or ``blobs/`` or ``exports/`` holds a symbolic link or something
+                that cannot be read.
             BackupDestinationRefused: ``destination`` holds something, is a file,
                 has a file where a parent directory should be, or lies inside the
                 workspace.
@@ -408,8 +531,7 @@ class BackupService:
                 f"{manifest.format_version}; nothing was restored"
             )
 
-        staging = _staging_for(target, _TO_RESTORE, RestoreDestinationRefused)
-        try:
+        with _staging_for(target, _TO_RESTORE, RestoreDestinationRefused) as staging:
             for entry in manifest.files:
                 copied = _copy(source / entry.path, staging / entry.path, entry.path, _TO_RESTORE)
                 if copied != entry:
@@ -418,9 +540,6 @@ class BackupService:
                         f"nothing was restored"
                     )
             _publish(staging, target, _TO_RESTORE, RestoreDestinationRefused)
-        except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
         return RestoreSummary(
             path=str(target),
             format_version=manifest.format_version,
@@ -429,14 +548,198 @@ class BackupService:
             migrates_on_open=manifest.format_version < latest,
         )
 
+    def check(self, workspace_root: Path | str) -> WorkspaceCheck:
+        """What opening the workspace with this build would do, and what recovering it would.
+
+        Rehearsed on a copy of the database in the system's temporary directory; the
+        workspace is never written. Refusals are reported in the result, not raised. It
+        does not hash blobs, which is ``verify``'s work, and does not say whether the
+        workspace can be written or another process holds it, which refuses an upgrade.
+
+        Raises:
+            NotAWorkspace: there is no workspace at ``workspace_root``, or it is a backup.
+            WorkspaceBusy: another connection held the database too long to copy.
+            WorkspaceDiskFull: the temporary directory's disk filled.
+            WorkspaceNotWritable: the temporary directory could not be written.
+        """
+        root = self._workspace_root(workspace_root)
+        with storage_faults(_CHECK_ACTION, _TO_SCRATCH.where, outside=True):
+            scratch = Path(tempfile.mkdtemp(prefix="visionset-check-"))
+        try:
+            found = self._rehearse(root, scratch / DB_FILENAME)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return WorkspaceCheck(
+            path=str(root),
+            outcome=found.outcome,
+            format_version=found.format_version,
+            latest_format_version=self._archive.latest_format_version,
+            differences=found.differences,
+            repairs=found.repairs,
+            blockers=found.blockers,
+            refusal=None if found.refusal is None else str(found.refusal),
+        )
+
+    def recover(self, source: Path | str, destination: Path | str) -> RecoverySummary:
+        """Write a workspace whose legacy schema drifted into the fresh ``destination``.
+
+        The source is only read. On a consistent snapshot of its database, in one
+        transaction, the pending legacy migrations run, undeclared columns that hold
+        nothing are dropped, indexes other than the declared ones are dropped or rebuilt,
+        and the file is upgraded to this build's format. Any other difference refuses it.
+        Blobs and published exports are copied as :meth:`backup` copies them. The result
+        is a workspace, not a backup: it has no manifest.
+
+        Raises:
+            NotAWorkspace: there is no workspace at ``source``, or it is a backup.
+            WorkspaceRecoveryNotNeeded: this build opens ``source`` as it is.
+            RestoreDestinationRefused: ``destination`` holds something, is a file, has a
+                file where a parent directory should be, or lies inside ``source``.
+            WorkspaceSchemaMismatch: its schema differs in a way recovery may not repair,
+                or its markers disagree.
+            WorkspaceFormatTooNew: it was written by a later VisionSet.
+            WorkspaceCorrupt: its database cannot be read or its markers cannot be told, a
+                blob the database names is missing, or ``blobs/`` or ``exports/`` cannot be
+                read whole, is not a directory, or is or holds a symbolic link.
+            BackupVerificationFailed: a blob does not match its name, or the database
+                snapshot fails SQLite's quick check.
+            WorkspaceBusy: another connection held the database too long to snapshot.
+            WorkspaceDiskFull: the destination's disk filled.
+            WorkspaceNotWritable: the destination could not be written.
+        """
+        root = self._workspace_root(source)
+        target = _resolved(destination)
+        if _inside(target, root):
+            raise RestoreDestinationRefused(
+                f"cannot recover into {target}: it is inside the workspace being recovered. "
+                f"Choose a directory outside {root}"
+            )
+        _require_fresh(target, RestoreDestinationRefused, _TO_RECOVERY.what)
+        with _staging_for(
+            target, _TO_RECOVERY, RestoreDestinationRefused, keep_parents=False
+        ) as staging:
+            db = staging / DB_FILENAME
+            checked, found = self._recover_copy(root, db, _TO_RECOVERY)
+            if found.format_version is None or found.outcome is WorkspaceOutcome.REFUSED:
+                raise self._unrecoverable(root, found)
+            if found.outcome is not WorkspaceOutcome.RECOVERABLE:
+                raise WorkspaceRecoveryNotNeeded(
+                    f"{root} needs no recovery: this VisionSet opens it as it is"
+                    f"{self._upgrading(found)}. Nothing was written. Open it"
+                )
+            self._require_recoverable(root, checked, found)
+            entries = self._fill_files(root, staging, link_blobs=False, writes=_TO_RECOVERY)
+            _require_blobs(root, found.blobs, {entry.sha256 for entry in entries})
+            size = db.stat().st_size
+            _publish(staging, target, _TO_RECOVERY, RestoreDestinationRefused)
+        return RecoverySummary(
+            path=str(target),
+            source_format_version=found.format_version,
+            format_version=self._archive.latest_format_version,
+            repairs=found.repairs,
+            files=1 + len(entries),
+            bytes=size + sum(entry.size for entry in entries),
+        )
+
     # --- the work -----------------------------------------------------------
+
+    def _rehearse(self, root: Path, copy: Path) -> DatabaseRecovery:
+        try:
+            checked, found = self._recover_copy(root, copy, _TO_SCRATCH)
+        except WorkspaceCorrupt as exc:
+            return DatabaseRecovery(WorkspaceOutcome.REFUSED, None, exc)
+        try:
+            if found.outcome is WorkspaceOutcome.RECOVERABLE:
+                self._require_recoverable(root, checked, found)
+            elif found.outcome is not WorkspaceOutcome.REFUSED:
+                self._require_openable(root, checked, found)
+        except VisionSetError as exc:
+            return DatabaseRecovery(
+                WorkspaceOutcome.REFUSED,
+                found.format_version,
+                found.refusal or exc,
+                found.differences,
+                blockers=(str(exc),) if found.refusal else (),
+            )
+        return found
+
+    def _recover_copy(
+        self, root: Path, copy: Path, writes: _Writes
+    ) -> tuple[str, DatabaseRecovery]:
+        """What the quick check says of a copy of the database, and what recovering it did."""
+        db = root / DB_FILENAME
+        self._archive.capture(db, copy, where=writes.where, action=writes.action)
+        checked = self._archive.integrity(copy, quick=True)
+        try:
+            return checked, self._archive.recover(copy, named=db)
+        except WorkspaceDiskFull as exc:
+            raise disk_full(writes.action, disk=f"the {writes.where}") from exc
+        except WorkspaceNotWritable as exc:
+            raise not_writable(writes.action, writes.where, outside=writes.outside) from exc
+
+    def _require_recoverable(self, root: Path, checked: str, found: DatabaseRecovery) -> None:
+        if checked != DATABASE_OK:
+            raise self._damaged(root, checked, _TO_RECOVERY)
+        for part in (BLOBS_DIRNAME, EXPORTS_DIRNAME):
+            base = root / part
+            if base.is_symlink() or (base.exists() and not base.is_dir()):
+                raise WorkspaceCorrupt(
+                    f"{base} is a symbolic link or not a directory, so what it stands for "
+                    f"would be left out; put the directory itself there, then try again"
+                )
+        _refuse_links(root, _TO_RECOVERY.what)
+        held = _list(root / BLOBS_DIRNAME, required=_may_hold_blobs).files
+        for path in (*held.values(), *(path for _, path in _export_files(root / EXPORTS_DIRNAME))):
+            if not os.access(path, os.R_OK):
+                raise _unreadable(path, PermissionError(errno.EACCES, os.strerror(errno.EACCES)))
+        _require_blobs(root, found.blobs, {blob_digest_at(relative) for relative in held})
+
+    def _require_openable(self, root: Path, checked: str, found: DatabaseRecovery) -> None:
+        blobs, backups = root / BLOBS_DIRNAME, root / BACKUPS_DIRNAME
+        if os.path.lexists(blobs) and not blobs.is_dir():
+            raise WorkspaceCorrupt(f"{blobs} is not a directory")
+        if found.outcome is WorkspaceOutcome.CURRENT:
+            return
+        if checked != DATABASE_OK:
+            raise self._damaged(root, checked, _TO_BACKUPS_DIR)
+        _refuse_links(root)
+        if os.path.lexists(backups) and not backups.is_dir():
+            raise BackupDestinationRefused(
+                f"{backups} is not a directory, so the backup an upgrade takes first cannot "
+                f"be written there. Move it aside, then try again"
+            )
+
+    def _unrecoverable(self, root: Path, found: DatabaseRecovery) -> VisionSetError:
+        if not found.blockers and found.refusal is not None:
+            return found.refusal
+        return WorkspaceSchemaMismatch(
+            f"{root / DB_FILENAME} is stamped at format_version {found.format_version} and "
+            f"cannot be recovered: {'; '.join(found.blockers)}. Recovery drops only undeclared "
+            f"columns that hold nothing and rebuilds only indexes. Nothing was written, and "
+            f"the workspace was not changed. Use the VisionSet that wrote it"
+        )
+
+    def _upgrading(self, found: DatabaseRecovery) -> str:
+        if found.outcome is WorkspaceOutcome.CURRENT:
+            return ""
+        return (
+            f", upgrading it from format_version {found.format_version} to "
+            f"{self._archive.latest_format_version} after backing it up"
+        )
+
+    @staticmethod
+    def _damaged(root: Path, checked: str, writes: _Writes) -> BackupVerificationFailed:
+        return BackupVerificationFailed(
+            f"the snapshot of {root / DB_FILENAME} fails SQLite's quick check "
+            f"({checked}); no {writes.what} was kept. Run verify on the workspace"
+        )
 
     def _workspace_root(self, path: Path | str) -> Path:
         root = _resolved(path)
         if (root / BACKUP_MANIFEST_FILENAME).is_file():
             raise NotAWorkspace(
-                f"{root} is a VisionSet backup, not a workspace; restore it first, then back "
-                f"up the restored workspace"
+                f"{root} is a VisionSet backup, not a workspace; restore it first, then use "
+                f"the restored workspace"
             )
         if not (root / DB_FILENAME).is_file():
             raise NotAWorkspace(f"{root} is not a VisionSet workspace (no {DB_FILENAME})")
@@ -451,15 +754,11 @@ class BackupService:
                 f"{root / DB_FILENAME} carries no VisionSet schema; there is nothing to back up"
             )
         _refuse_links(root)
-        staging = _staging_for(destination, writes, BackupDestinationRefused)
-        try:
+        with _staging_for(destination, writes, BackupDestinationRefused) as staging:
             entries = self._fill(root, staging, link_blobs=link_blobs, writes=writes)
             checked = self._archive.integrity(staging / DB_FILENAME, quick=True)
             if checked != DATABASE_OK:
-                raise BackupVerificationFailed(
-                    f"the snapshot of {root / DB_FILENAME} fails SQLite's quick check "
-                    f"({checked}); no backup was kept. Run verify on the workspace"
-                )
+                raise self._damaged(root, checked, writes)
             format_version = self._archive.format_version(staging / DB_FILENAME)
             if format_version is None:
                 raise WorkspaceCorrupt(f"the snapshot of {root / DB_FILENAME} carries no schema")
@@ -475,9 +774,6 @@ class BackupService:
                     manifest.model_dump_json(indent=2) + "\n", encoding="utf-8"
                 )
             _publish(staging, destination, writes, BackupDestinationRefused)
-        except BaseException:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise
         return BackupSummary(
             path=str(destination),
             format_version=manifest.format_version,
@@ -494,8 +790,16 @@ class BackupService:
             root / DB_FILENAME, staging / DB_FILENAME, where=writes.where, outside=writes.outside
         )
         size, digest = _hash(staging / DB_FILENAME)
-        entries = [BackupEntry(path=DB_FILENAME, size=size, sha256=digest)]
-        for relative, path in sorted(_list(root / BLOBS_DIRNAME).files.items()):
+        database = BackupEntry(path=DB_FILENAME, size=size, sha256=digest)
+        return [database, *self._fill_files(root, staging, link_blobs=link_blobs, writes=writes)]
+
+    def _fill_files(
+        self, root: Path, staging: Path, *, link_blobs: bool, writes: _Writes
+    ) -> list[BackupEntry]:
+        entries: list[BackupEntry] = []
+        for relative, path in sorted(
+            _list(root / BLOBS_DIRNAME, required=_may_hold_blobs).files.items()
+        ):
             blob = blob_digest_at(relative)
             if blob is None:
                 continue
@@ -503,11 +807,11 @@ class BackupService:
             if link_blobs:
                 entries.append(_link(path, staging / name, name, blob, writes))
                 continue
-            entry = _copy(path, staging / name, name, writes)
+            entry = _copy_whole(path, staging / name, name, writes)
             if entry.sha256 != blob:
                 raise BackupVerificationFailed(
-                    f"the blob {name} no longer matches its name, so it is damaged; no backup "
-                    f"was kept. Run verify on the workspace to see every damaged blob"
+                    f"the blob {name} no longer matches its name, so it is damaged; no "
+                    f"{writes.what} was kept. Run verify on the workspace to see every damaged blob"
                 )
             entries.append(entry)
         for relative, path in _export_files(root / EXPORTS_DIRNAME):
@@ -516,7 +820,7 @@ class BackupService:
                 if link_blobs:
                     entries.append(_link(path, staging / name, name, None, writes))
                 else:
-                    entries.append(_copy(path, staging / name, name, writes))
+                    entries.append(_copy_whole(path, staging / name, name, writes))
             except FileNotFoundError:
                 # An export job swapped this directory out while the backup ran;
                 # what it replaced is no longer part of the workspace.

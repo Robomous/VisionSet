@@ -18,9 +18,11 @@ Nothing here offers replication, failover or high availability.
 3. **Never delete `visionset.db-wal`**, and never delete anything under `blobs/`, which is the
    data.
 
-There is no in-place repair. Recovery is restoring a backup into a fresh directory, never
-writing over a workspace - see
+There is no in-place repair. A damaged workspace is replaced by restoring a backup into a fresh
+directory, never by writing over a workspace - see
 [A workspace backup is a verified directory](architecture/decisions/a-workspace-backup-is-a-verified-directory.md).
+A workspace that is intact but whose schema drifted can be
+[recovered into a new directory](#a-workspace-whose-schema-drifted).
 
 ## Back up
 
@@ -222,13 +224,56 @@ carries ([api.md](api.md#the-5xx-contract)).
 | Code | What it means | What to do |
 | --- | --- | --- |
 | `WORKSPACE_FORMAT_TOO_NEW` | A later VisionSet wrote it, or one that numbered its generations differently. The file is unchanged and no backup is taken. | Install the version that wrote it, or a later one; an older build refuses a migrated workspace this way ([details](#opening-a-migrated-workspace-with-an-older-visionset)). If the message says the numbering differs, no build will open it. |
-| `WORKSPACE_SCHEMA_MISMATCH` | The schema is not the one its stamp names: a migration found a table or column missing, a 0.0.1b1 or 0.0.1b2 workspace holds tables or columns those builds did not write (or lacks ones they did), the conversion could not carry it intact, the stored revision is one this build does not ship, a stamp above the legacy range has no revision recorded, or the revision and the stamp disagree. Refused during the rehearsal, before any backup. | Keep using the build that wrote it, or create a new workspace and import the data again. The message names the difference. |
+| `WORKSPACE_SCHEMA_MISMATCH` | The schema is not the one its stamp names: a migration found a table or column missing, a 0.0.1b1 or 0.0.1b2 workspace holds tables or columns those builds did not write (or lacks ones they did), the conversion could not carry it intact, the stored revision is one this build does not ship, a stamp above the legacy range has no revision recorded, or the revision and the stamp disagree. Refused during the rehearsal, before any backup. | Keep using the build that wrote it, or create a new workspace and import the data again. The message names the first difference, and `visionset workspace check` all of them; if it reports the workspace recoverable, [recover it](#a-workspace-whose-schema-drifted) instead. |
 | `WORKSPACE_CORRUPT` | The database is not readable, carries no VisionSet schema (no tables, or tables but no `_visionset_meta`), `_visionset_meta` is not exactly one row with an integer `format_version`, more than one revision is recorded, it does not hold exactly one workspace row, fails its quick check or a foreign key (a 0.0.1b1 or 0.0.1b2 file), or `blobs/` or `exports/` holds a symbolic link the backup will not follow. | See [A damaged workspace](#a-damaged-workspace). For a symbolic link, replace it with the files it points at. |
 | `WORKSPACE_BUSY` | Another process held the database past the 5 s busy timeout while it was being copied for the rehearsal or the backup; or, for a workspace that needs upgrading, anything else had it open, or it changed while it was being opened. Nothing was written. | Stop the other process - a server, a long CLI command, another program holding the file - and open again. |
 | `WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE` | The rehearsal's temporary directory, or `backups/`, has no room or refuses writes. The message names which. | See [A full disk](#a-full-disk) and [A refused write](#a-refused-write). |
 | `BACKUP_DESTINATION_REFUSED` | `backups/` is a file, or the backup's directory already exists. | Move the file named `backups` aside and open again. |
 | `BACKUP_VERIFICATION_FAILED` | The pre-migration snapshot fails SQLite's quick check, or a blob does not match its name. No backup was kept and nothing was migrated. | Treat the workspace as damaged: [A damaged workspace](#a-damaged-workspace). |
 | `NOT_A_WORKSPACE` | No `visionset.db`, or the directory is a backup. | Point at the workspace, or restore the backup first. |
+
+## A workspace whose schema drifted
+
+A build that was never released can leave a workspace with a column or an index no release
+declares. Opening it is refused with `WORKSPACE_SCHEMA_MISMATCH`, although no data is damaged.
+
+```bash
+visionset workspace check ~/datasets/road-signs
+visionset workspace recover ~/datasets/road-signs ~/datasets/road-signs-recovered
+```
+
+`check` never writes the workspace: it copies the database to the system's temporary directory and
+tries the upgrade there. It exits 0 when this build opens the workspace and 1 when it does not, and
+reports one outcome:
+
+| Outcome | What it means | What to do |
+| --- | --- | --- |
+| `current` | It opens as it is. | Nothing. |
+| `upgradable` | It opens, after a backup and an [upgrade](#upgrading). Another process holding it can still refuse that with `WORKSPACE_BUSY`. | Open it. |
+| `recoverable` | It does not open, and every difference is one `recover` repairs. | Run `recover`. |
+| `refused` | It does not open and cannot be recovered. The report gives the refusal and, for a drifted schema, each difference that blocks recovery. | Follow the refusal's row [above](#when-open-refuses). |
+
+`recover` writes a new workspace and leaves the source as it was. It drops a column this build does
+not declare only when every row holds `NULL` in it, and drops or rebuilds indexes that differ; then
+it upgrades the copy to this build's format. Anything else - an undeclared column that holds a
+value, an extra or missing table, a changed column, a trigger, rows that break a rebuilt unique
+index - refuses the recovery with `WORKSPACE_SCHEMA_MISMATCH`, naming each, and publishes nothing.
+A workspace that opens is refused with `WORKSPACE_RECOVERY_NOT_NEEDED`.
+
+It copies what a [backup](#back-up) copies. Two things about the files refuse it:
+
+- `WORKSPACE_CORRUPT`: a blob the database names is missing, or `blobs/` or `exports/` is a link, is
+  not a directory, or holds something that cannot be read. `check` reports the same. Put the files
+  back, from a backup if there is one, then try again.
+- `BACKUP_VERIFICATION_FAILED`: a blob does not match its name. `check` does not hash blobs, so it
+  does not report this.
+
+`visionset workspace verify` lists every missing or damaged blob. The destination must not exist or must be empty, and must be outside the source. Keep the source until
+the recovered workspace is confirmed to work.
+
+Neither command needs to write the source, so a read-only copy or mount works. If the workspace was
+killed while open, its write-ahead log or rollback journal is read and left as it was; SQLite may
+create `visionset.db-shm` beside the database.
 
 ## A full disk
 
@@ -287,7 +332,7 @@ written file at a path inside the workspace that VisionSet reads or serves. What
 | Publishing a release, promoting a batch | Nothing: each is one transaction, rolled back. A publish may leave its manifest blob with no release naming it, which is harmless. | Repeat it. |
 | A migration on open | Nothing: the migration transaction rolled back and the workspace keeps its old generation. The pre-migration backup may be there. | Open again. Another backup is taken first. |
 | A pre-migration backup | A hidden staging directory under `backups/`; the workspace unmigrated. | Open again, and remove the staging directory. |
-| `workspace backup` or `workspace restore` | A hidden `.<name>.tmp-<32 hex>` directory beside the destination; nothing at the destination. | Remove it and run the command again. |
+| `workspace backup`, `workspace restore` or `workspace recover` | A hidden `.<name>.tmp-<32 hex>` directory beside the destination; nothing at the destination. | Remove it and run the command again. |
 | A video import | A session at `open`, holding what had arrived. | See [ingest.md](ingest.md#a-video-import-that-stops-halfway-leaves-a-session-not-a-partial-batch). |
 
 ## Leftovers nothing removes
@@ -301,9 +346,10 @@ the writer is not running.
 
 | Entry | Where | Safe to delete when |
 | --- | --- | --- |
-| `.<name>.tmp-<32 hex>/` | beside a `workspace backup` or `workspace restore` destination | no backup or restore to that destination is running |
+| `.<name>.tmp-<32 hex>/` | beside a `workspace backup`, `workspace restore` or `workspace recover` destination | no backup, restore or recovery to that destination is running |
 | `.pre-migration-v<old>-to-v<new>-<time>-<suffix>.tmp-<32 hex>/` | `<workspace>/backups/` | nothing is opening the workspace |
 | `visionset-upgrade-check-*/` | the system's temporary directory (`$TMPDIR`, usually `/tmp`) | nothing is opening a workspace |
+| `visionset-check-*/` | the system's temporary directory | no `workspace check` is running |
 
 A hidden backup directory may even hold a manifest, if the kill came after it was written and
 before the rename: it is still not a finished backup. Delete it and back up again rather than
@@ -321,4 +367,5 @@ next open or close checkpoints them.
 - **No automatic retention.** Nothing deletes pre-migration backups, published exports, staged
   uploads or blobs.
 - **No downgrade migration.** Going back is restoring a backup taken before the upgrade.
-- **No repair.** A damaged workspace is replaced from a backup, never fixed in place.
+- **No repair in place.** A damaged workspace is replaced from a backup; one whose schema drifted
+  is [recovered into a new directory](#a-workspace-whose-schema-drifted).

@@ -21,6 +21,7 @@ import sqlite3
 import tempfile
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, Generic, TypeVar, cast
@@ -48,7 +49,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import URL, CursorResult
-from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
+from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, aliased
 
 from visionset.kernel.adapters import _mappers as m
@@ -64,6 +65,7 @@ from visionset.kernel.adapters.workspace_bridge import (
     WorkspaceState,
     decide,
     read_evidence,
+    recover_workspace,
     upgrade_workspace,
 )
 from visionset.kernel.domain import (
@@ -97,6 +99,7 @@ from visionset.kernel.domain import (
     StoredEmbedding,
     TrackObservation,
     VideoImportState,
+    WorkspaceOutcome,
 )
 from visionset.kernel.errors import (
     ConstraintViolated,
@@ -111,6 +114,7 @@ from visionset.kernel.errors import (
     WorkspaceNotWritable,
     WorkspaceSchemaMismatch,
 )
+from visionset.kernel.ports.database_archive import DatabaseRecovery
 from visionset.kernel.ports.metadata_store import UNINITIALIZED, UnitOfWork
 
 #: How long a connection waits for a lock before giving up, in milliseconds.
@@ -327,8 +331,25 @@ def _refuse_a_gap(connection: Connection, db_path: Path, head: int) -> None:
         )
 
 
+#: What content no build of ours wrote raises out of a legacy step or a read. A
+#: ``RuntimeError`` is not here: it is how the bridge reports a misuse by its caller.
+_UNUSABLE = (
+    SQLAlchemyError,
+    sqlite3.Error,
+    ValueError,
+    TypeError,
+    LookupError,
+    AttributeError,
+    StopIteration,
+)
+
+
 def _first_gap(connection: Connection) -> str | None:
-    """What this build declares and the file does not have, or ``None``.
+    return next(_gaps(connection), None)
+
+
+def _gaps(connection: Connection) -> Iterator[str]:
+    """What this build declares and the file does not have.
 
     Only *missing* things are looked for. A file holding more than ``_tables``
     declares was written by a later build, and this store never selects a column
@@ -336,21 +357,19 @@ def _first_gap(connection: Connection) -> str | None:
     what is supposed to catch that direction anyway. Missing is the direction
     that breaks, and it breaks at the first statement to name the gap.
 
-    The answer is the first gap in a stable order rather than every gap, because
-    it is read by a person deciding what to do about one file: the second line
-    of a list nobody can act on separately buys nothing, and a stable order is
-    what keeps two runs over one file saying the same thing.
+    In a stable order, which is what keeps two runs over one file saying the same
+    thing: a refusal names the first, and a workspace check lists them all.
     """
     inspector = inspect(connection)
     present = set(inspector.get_table_names())
     for name, table in sorted(Base.metadata.tables.items()):
         if name not in present:
-            return f"table {name!r} is missing"
+            yield f"table {name!r} is missing"
+            continue
         columns = {column["name"] for column in inspector.get_columns(name)}
         for column_name in (c.name for c in table.columns):
             if column_name not in columns:
-                return f"table {name!r} is missing column {column_name!r}"
-    return None
+                yield f"table {name!r} is missing column {column_name!r}"
 
 
 T = TypeVar("T", bound=m.Entity)
@@ -1860,6 +1879,96 @@ class SqliteMetadataStore:
             shutil.rmtree(scratch, ignore_errors=True)
         self._classified = evidence
         return True
+
+    def recover(self, named: Path) -> DatabaseRecovery:
+        """:meth:`DatabaseArchive.recover`, over this store's file, which is a private copy.
+
+        Raises:
+            WorkspaceBusy, WorkspaceDiskFull, WorkspaceNotWritable: the copy could not be
+                worked on, which says nothing about the workspace.
+        """
+
+        def about_the_source(exc: VisionSetError) -> VisionSetError:
+            return type(exc)(str(exc).replace(str(self._db_path), str(named)))
+
+        try:
+            _, found = self._classify(workspace_row=True)
+        except WorkspaceCorrupt as exc:
+            return DatabaseRecovery(WorkspaceOutcome.REFUSED, None, about_the_source(exc))
+        if found.refusal is not None:
+            refusal = about_the_source(found.refusal)
+        else:
+            try:
+                recovery = self._bring_to_head(found)
+            except (WorkspaceBusy, WorkspaceDiskFull, WorkspaceNotWritable):
+                raise
+            except VisionSetError as exc:
+                refusal = about_the_source(exc)
+            except _UNUSABLE as exc:
+                said = str(getattr(exc, "orig", None) or exc)
+                refusal = WorkspaceCorrupt(
+                    f"{named} holds something this build cannot work with "
+                    f"({type(exc).__name__}: {said or 'a column or table is not there'})"
+                )
+            else:
+                if recovery.refusal is None:
+                    return recovery
+                return replace(recovery, refusal=about_the_source(recovery.refusal))
+        return DatabaseRecovery(WorkspaceOutcome.REFUSED, found.format_version, refusal)
+
+    def _bring_to_head(self, found: Classification) -> DatabaseRecovery:
+        stamp = found.format_version
+        try:
+            self.initialize()
+        except WorkspaceSchemaMismatch as exc:
+            refusal = exc
+        else:
+            self._require_readable_row()
+            outcome = WorkspaceOutcome.CURRENT if found.at_head else WorkspaceOutcome.UPGRADABLE
+            return DatabaseRecovery(outcome, stamp)
+        if found.state is not WorkspaceState.LEGACY:
+            return DatabaseRecovery(
+                WorkspaceOutcome.REFUSED, stamp, refusal, differences=self._gaps_at_head()
+            )
+        self._engine.dispose()
+        with _readable(self._db_path), self._engine.connect() as connection:
+            try:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+                recovery = recover_workspace(connection, self._chain)
+                if not recovery.blockers:
+                    _refuse_a_gap(connection, self._db_path, self._chain.head_format)
+                    connection.commit()
+            except WorkspaceSchemaMismatch:
+                # A legacy step refuses the file, which ``refusal`` already says.
+                return DatabaseRecovery(WorkspaceOutcome.REFUSED, stamp, refusal)
+            finally:
+                connection.rollback()
+                connection.invalidate()
+        if not recovery.blockers:
+            self._require_readable_row()
+        return DatabaseRecovery(
+            WorkspaceOutcome.REFUSED if recovery.blockers else WorkspaceOutcome.RECOVERABLE,
+            stamp,
+            refusal,
+            recovery.differences,
+            () if recovery.blockers else recovery.repairs,
+            recovery.blockers,
+        )
+
+    def _require_readable_row(self) -> None:
+        """Read the workspace's own row, as an open does once the schema is right."""
+        with self.unit_of_work() as uow:
+            uow.workspaces.list()
+
+    def _gaps_at_head(self) -> tuple[str, ...]:
+        with _readable(self._db_path), self._engine.connect() as connection:
+            try:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+                upgrade_workspace(connection, self._chain)
+                return tuple(_gaps(connection))
+            finally:
+                connection.rollback()
+                connection.invalidate()
 
     @contextmanager
     def writer_exclusion(self) -> Iterator[None]:

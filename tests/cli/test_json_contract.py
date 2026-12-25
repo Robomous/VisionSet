@@ -193,6 +193,7 @@ from visionset.kernel.domain import (
     ProjectStats,
     Proposal,
     ProposalOrigin,
+    RecoverySummary,
     RegionExtraction,
     ReleaseDigest,
     ReplayOutcome,
@@ -230,6 +231,8 @@ from visionset.kernel.domain import (
     TrackingStatus,
     TrackStatus,
     VerificationSubject,
+    WorkspaceCheck,
+    WorkspaceOutcome,
     WorkspaceSettings,
     WorkspaceVerification,
     augment_operation,
@@ -1681,6 +1684,23 @@ WORKSPACE_VERIFICATION = WorkspaceVerification(
 RESTORE_SUMMARY = RestoreSummary(
     path="/restored", format_version=24, files=3, bytes=4096, migrates_on_open=True
 )
+WORKSPACE_CHECK = WorkspaceCheck(
+    path="/drifted",
+    outcome=WorkspaceOutcome.RECOVERABLE,
+    format_version=37,
+    latest_format_version=45,
+    differences=("a difference",),
+    repairs=("a repair",),
+    refusal="a refusal",
+)
+RECOVERY_SUMMARY = RecoverySummary(
+    path="/recovered",
+    source_format_version=37,
+    format_version=45,
+    repairs=("a repair",),
+    files=3,
+    bytes=4096,
+)
 
 
 _TAMPERED = EXPORT_PREPROCESSING.plans[0]
@@ -1713,6 +1733,8 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("backup_summary", wire.backup_summary(BACKUP_SUMMARY)),
     ("workspace_verification", wire.workspace_verification(WORKSPACE_VERIFICATION)),
     ("restore_summary", wire.restore_summary(RESTORE_SUMMARY)),
+    ("workspace_check", wire.workspace_check(WORKSPACE_CHECK)),
+    ("recovery_summary", wire.recovery_summary(RECOVERY_SUMMARY)),
     ("export_replay", wire.export_replay(EXPORT_REPLAY)),
     ("missing_annotation_report", wire.missing_annotation_report(MISSING_ANNOTATION_REPORT)),
     ("embedding_projection_report", wire.embedding_projection_report(EMBEDDING_PROJECTION)),
@@ -1869,6 +1891,8 @@ SHAPES: dict[str, Any] = {
     "backup_summary": shapes.BackupSummary,
     "workspace_verification": shapes.WorkspaceVerification,
     "restore_summary": shapes.RestoreSummary,
+    "workspace_check": shapes.WorkspaceCheck,
+    "recovery_summary": shapes.RecoverySummary,
     "export_replay": shapes.ExportReplay,
     "missing_annotation_report": shapes.MissingAnnotationReport,
     "split_leakage": shapes.SplitLeakage,

@@ -182,6 +182,7 @@ from visionset.kernel.domain import (
     RecipePreset,
     RecipeSpec,
     RecipeUsage,
+    RecoverySummary,
     Release,
     ReleaseVerification,
     ReplayResult,
@@ -225,6 +226,7 @@ from visionset.kernel.domain import (
     VideoProvenance,
     WeightDownload,
     WeightsCache,
+    WorkspaceCheck,
     WorkspaceSettings,
     WorkspaceVerification,
     asset_actions,
@@ -1884,6 +1886,33 @@ def restore_summary(value: RestoreSummary) -> shapes.RestoreSummary:
         "files": value.files,
         "bytes": value.bytes,
         "migrates_on_open": value.migrates_on_open,
+    }
+
+
+def workspace_check(value: WorkspaceCheck) -> shapes.WorkspaceCheck:
+    """What this build would do with a workspace. **Surface-defined**; ``opens`` is derived."""
+    return {
+        "path": value.path,
+        "outcome": value.outcome.value,
+        "opens": value.opens,
+        "format_version": value.format_version,
+        "latest_format_version": value.latest_format_version,
+        "differences": list(value.differences),
+        "repairs": list(value.repairs),
+        "blockers": list(value.blockers),
+        "refusal": value.refusal,
+    }
+
+
+def recovery_summary(value: RecoverySummary) -> shapes.RecoverySummary:
+    """What one recovery wrote. **Surface-defined**: no route recovers."""
+    return {
+        "path": value.path,
+        "source_format_version": value.source_format_version,
+        "format_version": value.format_version,
+        "repairs": list(value.repairs),
+        "files": value.files,
+        "bytes": value.bytes,
     }
 
 

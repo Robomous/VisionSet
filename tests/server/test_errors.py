@@ -273,6 +273,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "WorkspaceFormatTooNew": (500, "WORKSPACE_FORMAT_TOO_NEW"),
     "WorkspaceDiskFull": (500, "WORKSPACE_DISK_FULL"),
     "WorkspaceNotWritable": (500, "WORKSPACE_NOT_WRITABLE"),
+    "WorkspaceRecoveryNotNeeded": (409, "WORKSPACE_RECOVERY_NOT_NEEDED"),
     "WorkspaceSchemaMismatch": (500, "WORKSPACE_SCHEMA_MISMATCH"),
     "EntityNotFound": (500, "ENTITY_NOT_FOUND"),
     "EntityAlreadyExists": (500, "ENTITY_ALREADY_EXISTS"),

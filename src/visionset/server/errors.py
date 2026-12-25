@@ -264,6 +264,7 @@ from visionset.kernel import (
     WorkspaceFormatTooNew,
     WorkspaceNotEmpty,
     WorkspaceNotWritable,
+    WorkspaceRecoveryNotNeeded,
     WorkspaceSchemaMismatch,
 )
 from visionset.kernel.error_codes import (
@@ -536,6 +537,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     BackupDestinationRefused: _Http(422),
     BackupVerificationFailed: _Http(409),
     RestoreDestinationRefused: _Http(422),
+    WorkspaceRecoveryNotNeeded: _Http(409),
     ImportFormatNotFound: _Http(404),
     # Retryable with consent for the named loss kinds, like LOSSY_EXPORT_NOT_CONSENTED.
     ImportNotConsented: _Http(409),

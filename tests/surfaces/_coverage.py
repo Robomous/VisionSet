@@ -136,6 +136,12 @@ LIMITS: Final[dict[str, Limit]] = {
         "No workspace backup, verify or restore over REST or in the browser.",
         "a backup reads and writes directories of the machine that holds the workspace",
     ),
+    "workspace-recovery-sdk-and-cli": Limit(
+        "surfaces.md",
+        "No workspace check or recovery over REST or MCP, or in the browser.",
+        "both read and write directories of the machine that holds the workspace, and which"
+        " copy to keep is a person's decision",
+    ),
     "cli-no-suggest": Limit(
         "surfaces.md",
         "The CLI offers no point-click suggestion and no class detection.",
@@ -818,6 +824,18 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("restore_workspace"),
         _v("workspace_restore"),
         rest=_no("workspace-backup-not-rest"),
+    ),
+    "check_workspace": Operation(
+        _o("workspace check"),
+        _no("workspace-recovery-sdk-and-cli"),
+        _v("workspace_check"),
+        rest=_no("workspace-recovery-sdk-and-cli"),
+    ),
+    "recover_workspace": Operation(
+        _o("workspace recover"),
+        _no("workspace-recovery-sdk-and-cli"),
+        _v("workspace_recover"),
+        rest=_no("workspace-recovery-sdk-and-cli"),
     ),
     "init_workspace": Operation(
         _o("init"), _o("init_workspace"), _v("workspace_init"), rest=_no("workspace-cli-only")

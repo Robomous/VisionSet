@@ -515,6 +515,7 @@ in one read-only snapshot, and only then writes:
 | behind the head | WAL; then one transaction under `BEGIN IMMEDIATE` in exclusive locking mode: the markers read again, the pending legacy steps after a 0.0.1b1 or 0.0.1b2 file is converted, the bridge that stamps the baseline revision, the revisions above it, the schema compared with the head's, `COMMIT` |
 | behind, and a legacy step finds a table or declared column missing | `WorkspaceSchemaMismatch` naming the step and what is missing; the transaction rolls back and the file keeps both of its old markers |
 | markers different from the ones `check_upgrade()` classified, or another connection holding the file | `WorkspaceBusy`, nothing written; markers already at the head under the lock commit nothing and open |
+| a legacy schema that differs from the frozen one after its steps | `WorkspaceSchemaMismatch` naming the first difference; the transaction rolls back. `visionset workspace check` lists them all, and [`workspace recover`](recovery.md#a-workspace-whose-schema-drifted) may write a repaired copy |
 | refused by its markers | `WorkspaceFormatTooNew`, `WorkspaceSchemaMismatch` or `WorkspaceCorrupt` before any write - upgrades only run forward |
 | not a readable database | `WorkspaceCorrupt` |
 

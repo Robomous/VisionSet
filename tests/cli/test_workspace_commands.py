@@ -1,4 +1,4 @@
-"""``visionset workspace backup | verify | restore``, against a real workspace."""
+"""``visionset workspace backup | verify | restore | check | recover``, against a real workspace."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import Result
 from tests.cli._flow import RENDERING, ingested_batch, ok, run, runner, workspace
+from tests.fixtures.released_workspaces import drift, released_workspaces
 
 from visionset.cli.main import app
 from visionset.kernel.adapters import SqliteDatabaseArchive
@@ -32,6 +33,11 @@ def root(tmp_path: Path) -> Path:
 
 def _restore(*argv: str) -> Result:
     return runner.invoke(app, ["workspace", "restore", *argv], env=RENDERING)
+
+
+def _released(root: Path) -> Path:
+    (fixture,) = [one for one in released_workspaces() if one.tag == "v0.2.0"]
+    return fixture.materialize(root)
 
 
 def _flip_a_blob(backup: Path) -> Path:
@@ -123,3 +129,41 @@ def test_restore_refuses_a_damaged_backup_and_writes_nothing(root: Path, tmp_pat
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "BACKUP_VERIFICATION_FAILED"
     assert not (tmp_path / "restored").exists()
+
+
+def test_check_answers_with_its_exit_code(root: Path) -> None:
+    opens = run(root, "workspace", "check")
+    assert opens.exit_code == 0, opens.output
+    assert opens.stdout == ""
+    assert "current" in opens.stderr
+
+    drifted = drift(_released(root.parent / "drifted"))
+    result = run(root, "workspace", "check", str(drifted))
+    assert result.exit_code == 1
+    assert "recover would: drop column 'image_scales'" in result.stderr
+    assert f"visionset workspace recover {drifted} " in result.stderr
+
+    result = run(root, "workspace", "check", str(drifted), "--json")
+    assert result.exit_code == 1
+    document = json.loads(result.stdout)
+    assert (document["outcome"], document["opens"]) == ("recoverable", False)
+
+
+def test_recover_prints_the_directory_it_wrote_and_it_opens(tmp_path: Path) -> None:
+    drifted, out = drift(_released(tmp_path / "drifted")), tmp_path / "out"
+    result = runner.invoke(app, ["workspace", "recover", str(drifted), str(out)], env=RENDERING)
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == str(out.resolve())
+    assert "repaired: drop column 'image_scales'" in result.stderr
+    assert "upgrade-matrix" in ok(out, "project", "list")
+
+
+def test_recover_refuses_a_workspace_that_opens_with_its_code(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app,
+        ["workspace", "recover", str(_released(tmp_path / "ws")), str(tmp_path / "out"), "--json"],
+        env=RENDERING,
+    )
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "WORKSPACE_RECOVERY_NOT_NEEDED"
+    assert not (tmp_path / "out").exists()

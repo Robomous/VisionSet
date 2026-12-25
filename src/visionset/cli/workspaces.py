@@ -1,18 +1,19 @@
 # usage: from visionset.cli.workspaces import workspace_app
-"""``visionset workspace`` — back up, verify and restore a whole workspace.
+"""``visionset workspace`` — back up, verify, restore, check and recover a whole workspace.
 
 None of these opens the workspace, because opening migrates: a backup is most
 useful of a workspace this build would migrate, and a verify must not change
 what it checks. ``--workspace`` is resolved by the same rule every command uses,
 and the directory it names is handed to ``BackupService`` as a path.
 
-The path is the data: ``backup`` and ``restore`` print the directory they wrote,
+The path is the data: ``backup``, ``restore`` and ``recover`` print the directory they wrote,
 alone on stdout, so ``B=$(visionset workspace backup /mnt/backups/today)`` is it.
-``verify`` answers with its exit code, the way ``release verify`` does.
+``verify`` and ``check`` answer with their exit code, the way ``release verify`` does.
 """
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import Annotated
 
@@ -22,9 +23,12 @@ from visionset import wire
 from visionset.cli._errors import EXIT_ANSWER_IS_NO, domain_errors
 from visionset.cli._output import JsonOption, document, note
 from visionset.cli._workspace import WorkspaceOption
+from visionset.kernel.domain import WorkspaceCheck, WorkspaceOutcome
 from visionset.kernel.services import WorkspaceService, resolve_workspace_root
 
-workspace_app = typer.Typer(help="Back up, verify and restore a workspace.", no_args_is_help=True)
+workspace_app = typer.Typer(
+    help="Back up, verify, restore, check and recover a workspace.", no_args_is_help=True
+)
 
 
 def _size(count: int) -> str:
@@ -126,5 +130,88 @@ def workspace_restore(
         )
     if json_out:
         document(wire.restore_summary(summary))
+    else:
+        typer.echo(summary.path)
+
+
+def _describe(report: WorkspaceCheck) -> None:
+    held = (
+        "no format_version that can be read"
+        if report.format_version is None
+        else f"format_version {report.format_version}"
+    )
+    note(f"{report.path} holds {held}; this VisionSet writes {report.latest_format_version}.")
+    if report.outcome is WorkspaceOutcome.CURRENT:
+        note("It is current and opens as it is.")
+    elif report.outcome is WorkspaceOutcome.UPGRADABLE:
+        note("It is upgradable: opening it backs it up into backups/, then upgrades it.")
+    elif report.outcome is WorkspaceOutcome.RECOVERABLE:
+        note("It is recoverable: this VisionSet refuses to open it, but can recover it.")
+    else:
+        note("It is refused: this VisionSet neither opens nor recovers it.")
+    for label, lines in (
+        ("difference", report.differences),
+        ("recover would", report.repairs),
+        ("blocks recovery", report.blockers),
+    ):
+        for line in lines:
+            note(f"  {label}: {line}")
+    if report.refusal is not None:
+        note(f"  open refuses: {report.refusal}")
+    if report.outcome is WorkspaceOutcome.RECOVERABLE:
+        note(f"Run: visionset workspace recover {shlex.quote(report.path)} NEW_DIRECTORY")
+
+
+@workspace_app.command("check")
+def workspace_check(
+    path: Annotated[
+        Path | None,
+        typer.Argument(help="A workspace. Defaults to the workspace --workspace resolves."),
+    ] = None,
+    workspace: WorkspaceOption = None,
+    json_out: JsonOption = False,
+) -> None:
+    """Report whether this VisionSet can open a workspace, without opening it.
+
+    Exits 0 when it opens, upgrading it if needed, and **1 when it does not**. Lists every
+    schema difference found and what `workspace recover` would do. Rehearses on a temporary
+    copy of the database and never writes the workspace. Blobs are `verify`'s to check.
+    """
+    with domain_errors():
+        target = path if path is not None else resolve_workspace_root(workspace)
+        report = WorkspaceService.backups().check(target)
+    if json_out:
+        document(wire.workspace_check(report))
+    else:
+        _describe(report)
+    if not report.opens:
+        raise typer.Exit(code=EXIT_ANSWER_IS_NO)
+
+
+@workspace_app.command("recover")
+def workspace_recover(
+    source: Annotated[Path, typer.Argument(help="The workspace to recover. Never modified.")],
+    destination: Annotated[
+        Path,
+        typer.Argument(help="Where to put the recovered workspace. Must not exist, or be empty."),
+    ],
+    json_out: JsonOption = False,
+) -> None:
+    """Recover SOURCE, whose schema drifted, into the fresh directory DESTINATION.
+
+    Only drops undeclared columns that hold nothing and rebuilds indexes, then upgrades the
+    copy. Any other difference refuses it and nothing is written. Run `workspace check`
+    first to see what it would do.
+    """
+    with domain_errors():
+        summary = WorkspaceService.backups().recover(source, destination)
+    note(
+        f"Recovered {summary.files} file(s), {_size(summary.bytes)}, from format_version "
+        f"{summary.source_format_version} to {summary.format_version}."
+    )
+    for repair in summary.repairs:
+        note(f"  repaired: {repair}")
+    if json_out:
+        document(wire.recovery_summary(summary))
     else:
         typer.echo(summary.path)

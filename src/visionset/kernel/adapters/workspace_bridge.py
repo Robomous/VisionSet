@@ -9,7 +9,7 @@ refusal raised here leaves the file as it was once the caller rolls back.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from sqlalchemy import Connection, create_engine
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from visionset.kernel.adapters._legacy_tables import LEGACY
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as LEGACY_FORMAT
@@ -31,6 +32,9 @@ from visionset.kernel.errors import (
 
 _META = "_visionset_meta"
 _VERSIONS = "alembic_version"
+#: The tables migration 26 rebuilds from their declared columns alone.
+_REBUILT = frozenset({"frame_occurrence", "track_observation"})
+_REBUILT_AT = 26
 
 
 class WorkspaceState(StrEnum):
@@ -246,12 +250,7 @@ def upgrade_workspace(
             generation L's after the legacy steps. Nothing is stamped; the caller's
             rollback leaves the file as it was.
     """
-    _require_transaction(connection, "the bridge writes only inside the caller's BEGIN")
-    if connection.exec_driver_sql("PRAGMA foreign_keys").scalar() != 1:
-        raise RuntimeError(
-            "the bridge runs only with PRAGMA foreign_keys = ON, which the legacy steps' "
-            "cascading deletes need: set it on the connection before BEGIN"
-        )
+    _require_upgradable_connection(connection)
     found = classify(connection, chain, workspace_row=workspace_row)
     if found.refusal is not None:
         raise found.refusal
@@ -267,6 +266,202 @@ def upgrade_workspace(
             )
         stamp_baseline(connection, chain)
     return upgrade(connection, chain)
+
+
+@dataclass(frozen=True)
+class Recovery:
+    """What recovering one legacy file found and did. With ``blockers`` it was not recovered."""
+
+    differences: tuple[str, ...]
+    repairs: tuple[str, ...]
+    blockers: tuple[str, ...]
+
+
+def recover_workspace(connection: Connection, chain: RevisionChain) -> Recovery:
+    """Bring a legacy file whose schema drifted to the head, inside the caller's transaction.
+
+    Meant for a private copy, never the workspace itself. After the legacy steps it may drop
+    a column generation L does not declare when no row holds a value in it, and drop or
+    rebuild an index that is not generation L's. Only a file then equal to the frozen schema
+    is stamped and upgraded; otherwise the caller must roll back.
+
+    Raises:
+        RuntimeError: as :func:`upgrade_workspace`, or the file is not a legacy one.
+        WorkspaceCorrupt, WorkspaceFormatTooNew, WorkspaceSchemaMismatch: the file's
+            classification or a legacy step refuses it.
+    """
+    _require_upgradable_connection(connection)
+    found = classify(connection, chain)
+    if found.refusal is not None:
+        raise found.refusal
+    if found.state is not WorkspaceState.LEGACY:
+        raise RuntimeError("only a legacy file is recovered")
+    driver, frozen = _driver(connection), _legacy_catalog()
+    # Read before the steps: one of them rebuilds two tables from the declared columns
+    # alone, which would discard or convert what it finds there without a trace.
+    reasons = _undeclared_values(driver, frozen) | _undeclared_triggers(driver)
+    differences: tuple[_Difference, ...] = ()
+    repairs: list[str] = []
+    if found.format_version is not None and found.format_version < _REBUILT_AT:
+        differences = tuple(_rebuilt_differences(driver, frozen))
+        repairs = _repair(connection, differences, frozen, reasons)
+        reasons = _blocking(_rebuilt_differences(driver, frozen)) | reasons
+    run_legacy_steps(connection, found.format_version, _where(connection))
+    later = [one for one in _differences(_catalog(driver), frozen) if one not in differences]
+    repairs += _repair(connection, later, frozen, reasons)
+    differences += tuple(later)
+    blockers = tuple((_blocking(_differences(_catalog(driver), frozen)) | reasons).values())
+    if not blockers:
+        stamp_baseline(connection, chain)
+        upgrade(connection, chain)
+    return Recovery(tuple(one.message for one in differences), tuple(repairs), blockers)
+
+
+_Reasons = dict[tuple[str | None, str, str], str]
+
+
+def _blocking(left: Iterable[_Difference]) -> _Reasons:
+    return {(one.table, one.part, one.name): one.message for one in left}
+
+
+def _rebuilt_differences(driver: sqlite3.Connection, frozen: _Catalog) -> Iterator[_Difference]:
+    """How the tables migration 26 is about to rebuild differ from what it expects.
+
+    Names match in any case, as they do in the statements that drop the tables.
+    """
+    held = _only(_catalog(driver), _REBUILT)
+    want = _only(frozen, frozenset(name.lower() for name in held.tables))
+    if "frame_occurrence" in held.tables and "frame_occurrence" in want.tables:
+        _expect_required_timestamp(held, want)
+    return _differences(held, want)
+
+
+def _only(catalog: _Catalog, names: frozenset[str]) -> _Catalog:
+    tables = {name: shape for name, shape in catalog.tables.items() if name.lower() in names}
+    parts = set(tables)
+    for shape in tables.values():
+        parts |= cast(dict[str, object], shape["indexes"]).keys()
+    return _Catalog(tables, {key: sql for key, sql in catalog.objects.items() if key[1] in parts})
+
+
+def _expect_required_timestamp(held: _Catalog, want: _Catalog) -> None:
+    """Let ``timestamp`` be ``NOT NULL``, which is what migration 26 relaxes."""
+    table, key = "frame_occurrence", ("table", "frame_occurrence")
+    columns = cast(dict[str, tuple[object, ...]], held.tables[table]["columns"])
+    relaxed = cast(dict[str, tuple[object, ...]], want.tables[table]["columns"])["timestamp"]
+    if columns.get("timestamp") != (*relaxed[:2], 1, *relaxed[3:]):
+        return
+    shape = {**held.tables[table], "columns": {**columns, "timestamp": relaxed}}
+    held.tables[table] = shape
+    held.objects[key] = str(held.objects[key]).replace(
+        "timestamp FLOAT NOT NULL", "timestamp FLOAT"
+    )
+
+
+def _undeclared_values(driver: sqlite3.Connection, frozen: _Catalog) -> _Reasons:
+    reasons: _Reasons = {}
+    for table, shape in _catalog(driver).tables.items():
+        if table not in frozen.tables:
+            continue
+        declared = cast(dict[str, object], frozen.tables[table]["columns"])
+        for name in cast(dict[str, object], shape["columns"]):
+            if name in declared:
+                continue
+            # Qualified, because SQLite reads an unknown bare "name" as a string literal.
+            try:
+                (held,) = driver.execute(
+                    f"SELECT count(*) FROM {_quoted(table)} "
+                    f"WHERE {_quoted(table)}.{_quoted(name)} IS NOT NULL"
+                ).fetchone()
+            except sqlite3.Error as exc:
+                reasons[table, "columns", name] = (
+                    f"column {name!r} of table {table!r} is not declared and cannot be read ({exc})"
+                )
+                continue
+            if held:
+                reasons[table, "columns", name] = (
+                    f"column {name!r} of table {table!r} is not declared and holds a value in "
+                    f"{held} row(s)"
+                )
+    return reasons
+
+
+def _undeclared_triggers(driver: sqlite3.Connection) -> _Reasons:
+    """Every trigger: generation L declares none. ``_catalog`` skips ``sqlite_`` names."""
+    return {
+        (None, "trigger", name): f"trigger {name!r} is not part of it"
+        for (name,) in driver.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+    }
+
+
+def _repair(
+    connection: Connection,
+    differences: Sequence[_Difference],
+    frozen: _Catalog,
+    reasons: _Reasons,
+) -> list[str]:
+    """Make the permitted repairs, adding to ``reasons`` why one could not be made."""
+    declared = {
+        str(index.name): index for table in LEGACY.tables.values() for index in table.indexes
+    }
+    indexes = [
+        one
+        for one in differences
+        if one.part == "indexes" and not one.name.lower().startswith("sqlite_")
+    ]
+    columns = [
+        one
+        for one in differences
+        if one.part == "columns"
+        and one.name not in cast(dict[str, object], frozen.tables[str(one.table)]["columns"])
+        and (one.table, one.part, one.name) not in reasons
+    ]
+    repairs = []
+    for one in indexes:
+        connection.exec_driver_sql(f"DROP INDEX IF EXISTS {_quoted(one.name)}")
+        if not _declares(frozen, one):
+            repairs.append(f"drop index {one.name!r} of table {one.table!r}")
+    for one in columns:
+        try:
+            connection.exec_driver_sql(
+                f"ALTER TABLE {_quoted(str(one.table))} DROP COLUMN {_quoted(one.name)}"
+            )
+        except OperationalError as exc:
+            _require_statement_error(exc)
+            reasons[one.table, one.part, one.name] = (
+                f"column {one.name!r} of table {one.table!r} is not declared and SQLite "
+                f"cannot drop it ({exc.orig})"
+            )
+        else:
+            repairs.append(f"drop column {one.name!r} of table {one.table!r}, NULL in every row")
+    for one in indexes:
+        if not _declares(frozen, one):
+            continue
+        try:
+            declared[one.name].create(connection)
+        except IntegrityError as exc:
+            reasons[one.table, one.part, one.name] = (
+                f"index {one.name!r} of table {one.table!r} cannot be rebuilt over the rows "
+                f"it holds ({exc.orig})"
+            )
+        except OperationalError as exc:
+            _require_statement_error(exc)
+            reasons[one.table, one.part, one.name] = (
+                f"index {one.name!r} of table {one.table!r} cannot be rebuilt ({exc.orig})"
+            )
+        else:
+            repairs.append(f"rebuild index {one.name!r} of table {one.table!r}")
+    return repairs
+
+
+def _declares(frozen: _Catalog, index: _Difference) -> bool:
+    return index.name in cast(dict[str, object], frozen.tables[str(index.table)]["indexes"])
+
+
+def _require_statement_error(exc: OperationalError) -> None:
+    """Let a full disk, a lock or an I/O error out: SQLite may have rolled back already."""
+    if getattr(exc.orig, "sqlite_errorname", "") != "SQLITE_ERROR":
+        raise exc
 
 
 def first_legacy_difference(connection: Connection) -> str | None:
@@ -333,34 +528,67 @@ def _table_shape(driver: sqlite3.Connection, table: str) -> dict[str, object]:
     }
 
 
+@dataclass(frozen=True)
+class _Difference:
+    message: str
+    part: str
+    name: str
+    table: str | None = None
+
+
 def _first_difference(found: _Catalog, frozen: _Catalog) -> str | None:
+    first = next(_differences(found, frozen), None)
+    return None if first is None else first.message
+
+
+def _differences(found: _Catalog, frozen: _Catalog) -> Iterator[_Difference]:
+    """Every difference, in a stable order; one the tables pass named is not named again."""
+    named: set[tuple[str, str]] = set()
     for table in sorted(found.tables.keys() | frozen.tables.keys()):
-        if table not in found.tables:
-            return f"table {table!r} is missing"
-        if table not in frozen.tables:
-            return f"table {table!r} is not part of it"
+        if table not in found.tables or table not in frozen.tables:
+            holder = found if table in found.tables else frozen
+            indexes = cast(dict[str, object], holder.tables[table]["indexes"])
+            named |= {("table", table), *(("index", name) for name in indexes)}
+            what = "is missing" if holder is frozen else "is not part of it"
+            yield _Difference(f"table {table!r} {what}", "table", table)
+            continue
         have, want = found.tables[table], frozen.tables[table]
         for part, singular in (("columns", "column"), ("indexes", "index")):
             held = cast(dict[str, object], have[part])
             declared = cast(dict[str, object], want[part])
             for name in sorted(held.keys() | declared.keys()):
                 if name not in held:
-                    return f"table {table!r} is missing {singular} {name!r}"
-                if name not in declared:
-                    return f"table {table!r} has {singular} {name!r}, which it does not declare"
-                if held[name] != declared[name]:
-                    return f"{singular} {name!r} of table {table!r} differs"
-        for part, described in (("order", "column order"), ("foreign keys", "foreign keys")):
-            if have[part] != want[part]:
-                return f"the {described} of table {table!r} differs"
+                    message = f"table {table!r} is missing {singular} {name!r}"
+                elif name not in declared:
+                    message = f"table {table!r} has {singular} {name!r}, which it does not declare"
+                elif held[name] != declared[name]:
+                    message = f"{singular} {name!r} of table {table!r} differs"
+                else:
+                    continue
+                named.add((singular, name))
+                yield _Difference(message, part, name, table)
+        if _shared_order(have, want) != _shared_order(want, have):
+            yield _Difference(f"the column order of table {table!r} differs", "order", table, table)
+        if have["foreign keys"] != want["foreign keys"]:
+            message = f"the foreign keys of table {table!r} differs"
+            yield _Difference(message, "foreign keys", table, table)
     for kind, name in sorted(found.objects.keys() | frozen.objects.keys()):
+        if (kind, name) in named:
+            continue
         if (kind, name) not in found.objects:
-            return f"{kind} {name!r} is missing"
-        if (kind, name) not in frozen.objects:
-            return f"{kind} {name!r} is not part of it"
-        if found.objects[kind, name] != frozen.objects[kind, name]:
-            return f"the definition of {kind} {name!r} differs"
-    return None
+            message = f"{kind} {name!r} is missing"
+        elif (kind, name) not in frozen.objects:
+            message = f"{kind} {name!r} is not part of it"
+        elif found.objects[kind, name] != frozen.objects[kind, name]:
+            message = f"the definition of {kind} {name!r} differs"
+        else:
+            continue
+        yield _Difference(message, kind, name)
+
+
+def _shared_order(one: dict[str, object], other: dict[str, object]) -> list[str]:
+    shared = cast(dict[str, object], other["columns"])
+    return [name for name in cast(tuple[str, ...], one["order"]) if name in shared]
 
 
 def _one_stamp(meta: tuple[tuple[object, ...], ...]) -> int | None:
@@ -402,3 +630,12 @@ def _driver(connection: Connection) -> sqlite3.Connection:
 def _require_transaction(connection: Connection, why: str) -> None:
     if not (connection.in_transaction() and _driver(connection).in_transaction):
         raise RuntimeError(f"{why}: begin a transaction on the connection first")
+
+
+def _require_upgradable_connection(connection: Connection) -> None:
+    _require_transaction(connection, "the bridge writes only inside the caller's BEGIN")
+    if connection.exec_driver_sql("PRAGMA foreign_keys").scalar() != 1:
+        raise RuntimeError(
+            "the bridge runs only with PRAGMA foreign_keys = ON, which the legacy steps' "
+            "cascading deletes need: set it on the connection before BEGIN"
+        )

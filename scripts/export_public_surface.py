@@ -540,6 +540,8 @@ CLI_JSON: dict[str, Any] = {
     "track status": shapes.TrackStatus,
     "track unobserve": shapes.Track,
     "workspace backup": shapes.BackupSummary,
+    "workspace check": shapes.WorkspaceCheck,
+    "workspace recover": shapes.RecoverySummary,
     "workspace restore": shapes.RestoreSummary,
     "workspace verify": shapes.WorkspaceVerification,
 }

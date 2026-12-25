@@ -932,6 +932,29 @@ class RestoreSummary(TypedDict):
 
 
 @closed
+class WorkspaceCheck(TypedDict):
+    path: str
+    outcome: Literal["current", "upgradable", "recoverable", "refused"]
+    opens: bool
+    format_version: int | None
+    latest_format_version: int
+    differences: list[str]
+    repairs: list[str]
+    blockers: list[str]
+    refusal: str | None
+
+
+@closed
+class RecoverySummary(TypedDict):
+    path: str
+    source_format_version: int
+    format_version: int
+    repairs: list[str]
+    files: int
+    bytes: int
+
+
+@closed
 class DatasetStats(TypedDict):
     dataset_id: str
     asset_count: int

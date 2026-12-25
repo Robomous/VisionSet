@@ -252,6 +252,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.WorkspaceFormatTooNew: "WORKSPACE_FORMAT_TOO_NEW",
     errors.WorkspaceNotEmpty: "WORKSPACE_NOT_EMPTY",
     errors.WorkspaceNotWritable: "WORKSPACE_NOT_WRITABLE",
+    errors.WorkspaceRecoveryNotNeeded: "WORKSPACE_RECOVERY_NOT_NEEDED",
     errors.WorkspaceSchemaMismatch: "WORKSPACE_SCHEMA_MISMATCH",
 }
 """One code per concrete error declared in ``kernel/errors.py``.

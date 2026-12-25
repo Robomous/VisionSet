@@ -140,7 +140,8 @@ names a schema the file does not hold is `WORKSPACE_SCHEMA_MISMATCH`, and a late
 `WORKSPACE_FORMAT_TOO_NEW`. The other refusals an open raises today - `WORKSPACE_BUSY`,
 `WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE`, `BACKUP_DESTINATION_REFUSED` and
 `BACKUP_VERIFICATION_FAILED`, from the rehearsal and the backup - are unchanged. An inconsistent
-workspace is never repaired, restamped or "adopted" automatically.
+workspace is never repaired, restamped or "adopted" where it is: the one repair there is writes a
+new workspace ([recovery into a new directory](#recovery-into-a-new-directory)).
 
 ```mermaid
 stateDiagram-v2
@@ -261,7 +262,8 @@ which is what lets the chain be one transaction. Its limits are the statements l
 
 ## Rollback is a restore
 
-- **No downgrade revisions, and no repair in place.** A file moves forward or is refused. The
+- **No downgrade revisions, and no repair in place.** A file moves forward or is refused, and a
+  repair only ever produces [a new workspace](#recovery-into-a-new-directory). The
   rule in [compatibility](../../compatibility.md#persistence) - no downgrade, and an older build
   refuses a migrated file - stays true without change.
 - **The way back is the pre-migration backup**, verified as
@@ -273,6 +275,41 @@ which is what lets the chain be one transaction. Its limits are the statements l
 - **A failed upgrade leaves nothing.** The transaction rolls back and the file keeps the markers
   and data it had. What remains is by design: the kept pre-migration backup, and the journal mode
   if step 5 switched a rollback-journal file to WAL.
+
+## Recovery into a new directory
+
+An amendment to the original decision, which allowed no repair at all. A legacy file whose markers
+are sound can still be refused because its schema drifted, for example by a build that was never
+released. `visionset workspace check` diagnoses it, and `visionset workspace recover` writes a new
+workspace from it, within these limits:
+
+- **The source is only read.** Recovery works on a consistent snapshot in a hidden sibling of a
+  fresh destination and renames it into place last, as a restore does. A refusal publishes nothing
+  and removes the parent directories it created. The snapshot is SQLite's online backup under a
+  read lock wherever SQLite can read the file without writing to it. Where it cannot - a rollback
+  journal to replay, or a directory it cannot write - the database, its log and its journal are
+  copied as files and SQLite settles the copy. That copy is accepted only if the identity, times
+  and bytes of every file are the same after it as before; it is then what a crash at that moment
+  would have left, which SQLite recovers. Otherwise it is retried, then refused `WORKSPACE_BUSY`.
+- **Only a file classified legacy (rule e) is recovered.** A future file, and one its markers make
+  empty or inconsistent, keeps its refusal; so does a managed one whose schema has a gap. A file
+  that opens needs no recovery and is refused one.
+- **One transaction does all of it:** the pending legacy steps, the repair, the comparison with the
+  frozen generation-L schema, the baseline stamp and the revisions to the head. Nothing is stamped
+  unless that comparison finds no difference.
+- **The repair may lose nothing.** It may drop a column generation L does not declare when every
+  row holds `NULL` in it, and drop or rebuild an index that is not generation L's. Every other
+  difference refuses the recovery and is named: an undeclared column holding any value, a value or
+  trigger a legacy step would discard, an extra or missing table, a missing or altered column, the
+  column order, a foreign key, a trigger, a view, and rows that a rebuilt unique index refuses.
+  Legacy migration 26 rebuilds `frame_occurrence` and `track_observation`, so on a file stamped
+  before it those two are compared, and repaired or refused, before the legacy steps run.
+- **No file is left out.** A recovery is refused `WORKSPACE_CORRUPT` when `blobs/` or `exports/` is
+  a link or not a directory, holds a link or something unreadable, or lacks a blob the database
+  names. The copied blobs are compared with those names again before the result is published.
+
+A check rehearses the same code on a temporary copy and looks for the same missing or unreadable
+files. It does not hash blobs, so a damaged one is found only by the recovery or by a verify.
 
 ## Transitions
 
@@ -343,10 +380,13 @@ refined there without amending this page.
   process holding the older schema in mind must not see it change underneath it.
 - **A revision is immutable once merged to `main`**: builds of `main` write workspaces too, and a
   workspace stamped at a revision never runs it again.
-- **An inconsistent workspace is refused, with no guided repair** (decided default): a repair
-  would have to guess which marker is right, and the verified backup is the way back.
+- **An inconsistent workspace is refused, and never repaired in place** (decided default,
+  amended): where the markers disagree a repair would have to guess which is right, and the verified
+  backup is the way back. Where they are sound and only a legacy schema drifted, nothing is
+  guessed, and [recovery into a new directory](#recovery-into-a-new-directory) is allowed.
 - **Refusal messages keep today's shape** (decided default): what was found, that nothing
-  changed, and which build to use; #1862 and #1863 may refine the wording.
+  changed, and which build to use; #1862 and #1863 may refine the wording. A schema mismatch met
+  while opening a workspace also names `visionset workspace check`.
 - **Markers that changed under the lock refuse the upgrade `WORKSPACE_BUSY`, with no automatic
   restart** (decided default): the rehearsal and backup describe a state that no longer exists,
   and opening again redoes both.
@@ -452,6 +492,8 @@ implementation beyond the contract above; each issue may meet a clause another w
   be upgraded, rehearsed; and an upgrade of markers other than the ones rehearsed and backed up;
 - a refused `init` that removes anything;
 - restamping, adopting or repairing an inconsistent file in place, or "upgrading" a future one;
+- a recovery that writes to its source, publishes into a directory that holds anything, discards a
+  value, or stamps a file that still differs from the frozen legacy schema;
 - a downgrade revision, or any way back other than restoring a verified backup;
 - a new legacy migration after the baseline revision lands, or a change to what a frozen one
   does;

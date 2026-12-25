@@ -114,6 +114,31 @@ class ReleasedWorkspace:
         return root
 
 
+DRIFTED_INDEX = "uq_source_project_kind_path_fps_ranges_scale"
+
+
+def drift(root: Path) -> Path:
+    """Leave a workspace as an unreleased build did: one empty column, and an index over it."""
+    connection = sqlite3.connect(root / "visionset.db")
+    try:
+        connection.executescript(
+            f"""
+            ALTER TABLE source ADD COLUMN image_scales JSON;
+            DROP INDEX {DRIFTED_INDEX};
+            CREATE UNIQUE INDEX {DRIFTED_INDEX} ON source (
+                project_id, kind, path,
+                coalesce(json_extract(video, '$.extraction_fps'), 0),
+                coalesce(json_extract(video, '$.ranges'), ''),
+                coalesce(json_extract(video, '$.scale_percent'), 0),
+                coalesce(image_scales, '')
+            );
+            """
+        )
+    finally:
+        connection.close()
+    return root
+
+
 def released_workspaces() -> list[ReleasedWorkspace]:
     return [
         ReleasedWorkspace(path.name.removesuffix(".json"), json.loads(path.read_text("utf-8")))
