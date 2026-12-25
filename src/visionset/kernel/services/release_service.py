@@ -3995,20 +3995,21 @@ def _augmented_rows(
 
 def _augment_reason(op: str, status: ClassExportStatus, count: int) -> str:
     semantics = augment_operation(AugmentOp(op)).semantics
+    copies = f"{count} variant {'copy' if count == 1 else 'copies'}"
     if semantics is SemanticEffect.OBSCURES:
         return (
-            f"the {op} augmentation hazes {count} variant copies of these, which a class "
+            f"the {op} augmentation hazes {copies} of these, which a class "
             "naming the weather or visibility may not survive"
         )
     if semantics is SemanticEffect.OCCLUDES:
         hidden = "too much of" if status is ClassExportStatus.DROPPED else "part of"
-        return f"the {op} augmentation hides {hidden} {count} variant copies of these"
+        return f"the {op} augmentation hides {hidden} {copies} of these"
     cut = (
         "off the canvas"
         if status is ClassExportStatus.DROPPED
         else "down to the part on the canvas"
     )
-    return f"the {op} augmentation cuts {count} variant copies of these {cut}"
+    return f"the {op} augmentation cuts {copies} of these {cut}"
 
 
 def _augmented_assets(

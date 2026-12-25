@@ -1094,6 +1094,8 @@ describe("export, and the third gate word", () => {
 
     await userEvent.click(toggle);
     expect(within(screen.getByTestId("lossy-classes")).getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getByTestId("lossy-classes").textContent).toContain("Cutout hides too much of their variant copies.");
+    expect(screen.getByTestId("lossy-classes").textContent).not.toContain(reason);
 
     // A second refusal is a new question.
     await userEvent.click(screen.getByTestId("export-submit"));
