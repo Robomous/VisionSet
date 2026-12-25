@@ -183,11 +183,11 @@ back to progress for batches without a recorded touch.
 
 **Overview never duplicates a section's full function.** A number on it that has a section to
 answer it is a *door* into that section: the whole card is a real button, keyboard-reachable and
-announced as an action (Assets, Classes and In dataset); *Labeled* is a plain figure, because
+announced as an action (Assets, Classes and In dataset); *Done* is a plain figure, because
 the batches that answer it are the panel directly below. The four figures are four equal cards,
 each with a meter where the number is a share of something and at most one action - a pointer,
 labelled from what the batches declare (*Review draft*, *Review and add to dataset*, *Publish a
-release*), that opens the place where the action lives. *Labeled* counts the images a person has
+release*), that opens the place where the action lives. *Done* counts the images a person has
 decided, read from the batches' progress - the images of every batch that has been cut into
 jobs, less those still unannotated and those holding only an unjudged model draft - and its
 context line says how many are left, so the two always add up; it does not use the project

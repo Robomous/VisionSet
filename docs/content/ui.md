@@ -468,20 +468,20 @@ between them (40px, against 4 and 12px inside a step), and the block stands on t
 spot, its first line on the line every empty view draws its drawing on. Once images are in and classes are not, the console renders with one invitation above
 it, *Define your classes*.
 
-**Four cells** across the top - Assets, Labeled, In dataset, Classes - each with its icon and
+**Four cells** across the top - Assets, Done, In dataset, Classes - each with its icon and
 name, its figure, and one context line, with a short meter ahead of it where the figure is a
 share of something; the Classes cell, last, opens a donut of its classes on hover (below). Three are a door into the section that owns them: the whole cell is the
 target (Assets to Images, Classes to Classes, In dataset to Dataset), with an arrow on hover.
-*Labeled* is a plain figure, because the batches that answer it are the table right below.
-**Labeled counts the images a person has decided**, read from batch progress: across every batch
+*Done* is a plain figure, because the batches that answer it are the table right below.
+**Done counts the images a person has decided**, read from batch progress: across every batch
 that has been cut into jobs (a draft has none), the images that are neither unannotated nor
-merely pre-labeled by a model (an image awaiting review counts as labeled). Its context line says
+merely pre-labeled by a model (a skipped image and one awaiting review count as done). Its context line says
 how many are left and in how many open batches, so the two always add up; neither uses the
 project statistics' `annotated_pct`, which counts model drafts nobody has reviewed. The In
 dataset cell's context line says how many images have arrived since the latest release (*120 since
 v2*), or *all in v2*. **What needs somebody is a badge in a cell's label row**, never a row of its
 own, so the cells stay compact and level: *N to review* on Images when batches declare `approve`,
-*N to start* on Labeled when they declare `start`, *N to promote* on In dataset when finished
+*N to start* on Done when they declare `start`, *N to promote* on In dataset when finished
 batches declare `promote` (or *Unreleased* when the trunk holds images no release has). The badge
 opens its steps in a popover - on hover after a short delay, on click, and on Enter - one per
 batch, each a pointer labelled from what the batch declares (*Review and approve*, *Review and
@@ -498,7 +498,7 @@ images are waiting for labels. The table has the list pages' icon-and-word colum
 stay on top while it scrolls. Each row is the batch's name
 with its size and schema pin - the size counted in what the batch holds, read off
 `BatchOut.modalities` with the batch itself (*12 images*, *12 scans*, or *12 assets* for a batch
-holding both) - its state, one plain meter of how much is labeled (or *Drafting
+holding both) - its state, one plain meter of how much is done (or *Drafting
 n/m* while a model pre-labels it, or *Not started* for a draft), and the initials of whoever holds
 its jobs (a dashed circle for an unassigned one). Below the last row the column hairlines run on
 to the cell's foot, so a short list leaves table rather than blank page. The table is driven from
@@ -518,8 +518,8 @@ edited, so they do not light on hover, except State's next step and Images, whic
 card says what it means, not a badge beside the name. Pointing at the State row or focusing it brings in, beside the chip,
 the batch's next step: the bar's own forward control by its own name (*Approve*, *Start annotating*, *Annotate*,
 *Complete batch*, *Add to dataset*), which it presses, and nothing while the bar withholds it; *Open the dataset ↗* once
-the batch is in it (`patterns/project/useForwardStep.ts`). Labeled is the batch table's own readout (`LabeledReadout`): *18 of 48 · 38%*, the
-way every surface says labeled progress - the table's Labeled column and the job rows too - with its ring, and,
+the batch is in it (`patterns/project/useForwardStep.ts`). Done is the batch table's own readout (`LabeledReadout`): *18 of 48 · 38%*, the
+way every surface says done progress - the table's Done column and the job rows too - with its ring, and,
 pointed at, the same card that splits the images by annotation state. Images (Scans or Assets, by the row's rule) says *48 images* and is the way to them: *Open in
 Images ↗* arrives beside it on hover or focus and opens the Assets section narrowed to the batch, `?batch=`. What
 arrives on hover waits 4px to the left, comes in in 200ms and leaves in 120ms, and is simply there without a pointer
@@ -1903,7 +1903,7 @@ launched.
 
 A model's labels are reviewed in the annotator, a frame at a time. The batch's panel carries the
 run's progress (the row's **Drafting n/m** meter and the panel's *A model is drafting labels* line,
-while it is live) and the labeled share afterwards, and nothing more of them: confirming or discarding a model's labels is not available in bulk
+while it is live) and the done share afterwards, and nothing more of them: confirming or discarding a model's labels is not available in bulk
 anywhere in the browser.
 In the editor a frame holding only a model's labels is `pre_labeled`, and an unedited one offers
 **Confirm labels** (`pre_labeled → annotated`, the `confirm` action) from its own

@@ -4,7 +4,7 @@
  *
  * ## The card
  *
- * Whose progress and how far — *Labeled 10 of 24 · 42%* — on one line; the
+ * Whose progress and how far — *Done 10 of 24 · 42%* — on one line; the
  * whole split as one segmented bar, each part in its state's colour; the parts
  * named inline under it, the count first in tabular figures; and, where there
  * is one, whose it is (the batch, who holds the job) under a hairline. Where

@@ -226,7 +226,7 @@ export function BatchTable({ rows, view, openId, onOpen, actions, tools, note, e
               <>
                 <ColumnHeader icon={FolderOpen} label="Name" />
                 <ColumnHeader icon={CircleDashed} label="State" />
-                <ColumnHeader icon={CircleCheckBig} label="Labeled" />
+                <ColumnHeader icon={CircleCheckBig} label="Done" />
                 <ColumnHeader icon={Users} label="Jobs" />
                 {actions !== undefined && <ColumnHeader label="Actions" hidden />}
               </>

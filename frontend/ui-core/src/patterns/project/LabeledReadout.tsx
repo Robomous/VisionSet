@@ -1,6 +1,6 @@
 /**
- * How much of a batch is labeled, said one way wherever it is said — the batch
- * table's Labeled column and the batch sheet's Labeled property: *18 of 48 ·
+ * How much of a batch is done, said one way wherever it is said — the batch
+ * table's Done column and the batch sheet's Done property: *18 of 48 ·
  * 38%* (`ProgressText`), its ring, and, pointed at, the card that splits the
  * images by annotation state and says what is left (`labeledDetail`).
  */

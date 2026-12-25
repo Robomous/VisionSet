@@ -314,7 +314,7 @@ has labeled sit in batches that declare `pre_label`.
 ```text
 ┌ ▢ Batches  3 ─────────────────────────────────────────────────────────── [⌕] [≡] ┐
 │ ⧉ 233 images have no labels yet. A model can draft them…   [✦ Auto-label them]  ✕  │  h-11, muted/40
-├ Name ─────────── State ──────── Labeled ──────── Jobs ──────────────────────────────┤
+├ Name ─────────── State ──────── Done ─────────── Jobs ──────────────────────────────┤
           Not now ↓   the wand travels into the band and becomes the icon
 ┌ ▢ Batches  3 ─────────────────────────────────────────────────────── [⌕] [≡] [✦] ┐
 ```
@@ -371,7 +371,7 @@ length is the point (a long operation: an import, an ingest, a model's download)
 `ProgressBar`, in the same colours. Nothing in either animates.
 
 **Pointed at or focused, an indicator that has more to say opens its card** (`ProgressHoverCard`):
-*Labeled 10 of 24 · 42%* on one line, the whole split as one segmented bar in its states'
+*Done 10 of 24 · 42%* on one line, the whole split as one segmented bar in its states'
 colours — the wire's own `ProgressCounts`, so the parts add up — the parts named inline, count
 first, and whose it is under a hairline. The card's percent rounds as the readout's does and never
 says 100 while anything is left.

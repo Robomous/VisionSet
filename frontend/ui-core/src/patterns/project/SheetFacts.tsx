@@ -5,7 +5,7 @@
  *   forward control (`useForwardStep`), or *Open the dataset ↗* once the batch is
  *   in it — which arrives when the row is pointed at or focused, as Images' way
  *   on does.
- * - **Labeled** is the batch table's own readout (`LabeledReadout`): *x of y ·
+ * - **Done** is the batch table's own readout (`LabeledReadout`): *x of y ·
  *   z%*, the ring, and pointed at, the card that splits the images by state.
  * - **Images** is the count, and a button: the way to them, in the Images
  *   section narrowed to the batch. "Open in Images ↗" arrives beside it when
@@ -118,7 +118,7 @@ export function StateFact({ row, next, onOpenDataset }: { readonly row: BatchRow
 export function LabeledFact({ row }: { readonly row: BatchRowView }): JSX.Element {
   const { done } = row;
   return (
-    <Property icon={ListChecks} label="Labeled">
+    <Property icon={ListChecks} label="Done">
       {done === null ? (
         <span className="flex h-7 items-center text-muted-foreground/80">Not started</span>
       ) : (
