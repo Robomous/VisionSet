@@ -1348,6 +1348,13 @@ class SequenceSplitRefused(VisionSetError):
     says which, and what to change.
     """
 
+    #: A ``SequenceSplitRefusal``, counting what the message says.
+    refusal: object | None = None
+
+    def __init__(self, message: str, *, refusal: object | None = None) -> None:
+        super().__init__(message)
+        self.refusal = refusal
+
 
 class ExportFormatNotFound(VisionSetError):
     """No exporter is registered under that format name.

@@ -87,7 +87,7 @@ function served(method: string, path: string): Answer | undefined {
     return { status: 200, body: result(path.startsWith("/releases/") ? { kind: "release", id: RELEASE } : { kind: "dataset", id: DATASET }) };
   }
   if (path.endsWith("/dataset")) return { status: 200, body: { id: DATASET, project_id: PROJECT, name: "highway", description: null } };
-  if (path.endsWith("/stats")) return { status: 200, body: { dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 4, classes: [{ label_class: "vehicle", annotations: 2, assets: 1 }] } };
+  if (path.endsWith("/stats")) return { status: 200, body: { dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 4, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [{ label_class: "vehicle", annotations: 2, assets: 1 }] } };
   if (path.endsWith("/releases")) return { status: 200, body: { items: releases, total: releases.length } };
   if (path.endsWith("/analytics/metrics")) return { status: 200, body: { items: [{ name: "class_counts", unit: "annotations", group_by: ["class"], available: true, reason: null }], total: 1 } };
   if (path.endsWith("/occurrences")) return { status: 200, body: { items: [], total: 0 } };

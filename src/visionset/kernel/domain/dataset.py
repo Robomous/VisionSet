@@ -152,6 +152,11 @@ class DatasetStats(BaseModel):
     #: is legitimate — ``EmptyRelease`` refuses zero assets, never zero labels.
     annotated_asset_count: int = Field(ge=0)
     annotation_count: int = Field(ge=0)
+    #: Members sharing a sequence (a video clip or an imported sequence) with
+    #: another member: the ones a random split can part from a neighbour.
+    sequenced_asset_count: int = Field(ge=0)
+    #: Members carrying a ``group_label``.
+    group_labelled_asset_count: int = Field(ge=0)
     per_class: tuple[ClassCount, ...] = ()
 
     @field_validator("per_class")

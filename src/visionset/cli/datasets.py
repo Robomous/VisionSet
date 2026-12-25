@@ -129,6 +129,8 @@ def dataset_stats(
             ("assets", str(shown["asset_count"])),
             ("annotated assets", str(shown["annotated_asset_count"])),
             ("annotations", str(shown["annotation_count"])),
+            ("assets sharing a sequence", str(shown["sequenced_asset_count"])),
+            ("assets with a group label", str(shown["group_labelled_asset_count"])),
         ],
     )
     if shown["classes"]:

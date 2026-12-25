@@ -52,7 +52,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO, Final, Literal, NamedTuple, cast
+from typing import BinaryIO, Final, NamedTuple, cast
 from uuid import UUID
 
 from PIL import __version__ as PILLOW_VERSION
@@ -108,11 +108,8 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
-    ManifestClipFrame,
     ManifestDepth,
     ManifestObservation,
-    ManifestOccurrence,
-    ManifestSource,
     ManifestTrack,
     ModalityCompatibility,
     OpenBatchWork,
@@ -129,7 +126,6 @@ from visionset.kernel.domain import (
     ResizeStep,
     ResizeStrategy,
     SemanticEffect,
-    SourceKind,
     SplitAssignment,
     SplitGrouping,
     SplitPreview,
@@ -223,6 +219,7 @@ from visionset.kernel.ports import (
     driver_version,
     supported_modalities_of,
 )
+from visionset.kernel.services._sequences import clip_frames_of, manifest_sources_of
 from visionset.kernel.services.assessment_cache import AssessmentCache, DryRun
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.project_service import ProjectService
@@ -438,11 +435,13 @@ class ReleaseService:
             )
 
         manifest_tracks = _manifest_tracks(uow, manifest_assets)
-        manifest_sources = _manifest_sources(uow, dataset.project_id, manifest_assets)
+        manifest_sources = manifest_sources_of(
+            uow, dataset.project_id, {asset.asset_id for asset in manifest_assets}
+        )
         if split is not None:
             refusal = sequence_split_refusal(split, manifest_assets, manifest_sources)
             if refusal is not None:
-                raise SequenceSplitRefused(refusal)
+                raise SequenceSplitRefused(refusal.message, refusal=refusal)
         manifest = Manifest(
             manifest_version=manifest_version_for(
                 manifest_assets,
@@ -1519,24 +1518,6 @@ def _without_estimated_depth(
     return kept, DepthExclusion(asset_ids=dropped)
 
 
-def clip_frames_of(
-    uow: UnitOfWork, project_ids: set[UUID]
-) -> dict[UUID, tuple[ManifestClipFrame, ...]]:
-    """Every video position each asset of these projects was drawn at, keyed by asset id."""
-    found: dict[UUID, list[ManifestClipFrame]] = {}
-    for project_id in project_ids:
-        for source in uow.sources.list(project_id):
-            if source.kind is not SourceKind.VIDEO:
-                continue
-            for one in uow.frame_occurrences.list(source.id):
-                found.setdefault(one.asset_id, []).append(
-                    ManifestClipFrame(
-                        source_id=source.id, position=one.position, timestamp=one.timestamp
-                    )
-                )
-    return {asset_id: tuple(frames) for asset_id, frames in found.items()}
-
-
 def _manifest_tracks(
     uow: UnitOfWork, assets: tuple[ManifestAsset, ...]
 ) -> tuple[ManifestTrack, ...]:
@@ -1590,34 +1571,6 @@ def _manifest_tracks(
         )
         for track in tracks.values()
     )
-
-
-def _manifest_sources(
-    uow: UnitOfWork, project_id: UUID, assets: tuple[ManifestAsset, ...]
-) -> tuple[ManifestSource, ...]:
-    """Each imported sequence of the project, with the occurrences of released assets.
-
-    A source none of whose occurrences the release holds is not listed.
-    """
-    held = {asset.asset_id for asset in assets}
-    listed = []
-    for source in uow.sources.list(project_id):
-        if source.kind is SourceKind.IMAGE_SEQUENCE:
-            kind: Literal["image_sequence", "point_cloud_sequence"] = "image_sequence"
-        elif source.kind is SourceKind.POINT_CLOUD_SEQUENCE:
-            kind = "point_cloud_sequence"
-        else:
-            continue
-        occurrences = tuple(
-            ManifestOccurrence(
-                position=one.position, timestamp=one.timestamp, asset_id=one.asset_id
-            )
-            for one in uow.frame_occurrences.list(source.id)
-            if one.asset_id in held
-        )
-        if occurrences:
-            listed.append(ManifestSource(source_id=source.id, kind=kind, occurrences=occurrences))
-    return tuple(listed)
 
 
 _UNREVIEWED_ASSET_ID_CAP: Final = 20

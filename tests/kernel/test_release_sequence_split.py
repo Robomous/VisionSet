@@ -214,12 +214,15 @@ def test_a_clip_too_short_for_its_blocks_is_refused_naming_the_empty_fold() -> N
     _, frames = _clip(12)
     refusal = sequence_split_refusal(_recipe(block=10), frames)
     assert refusal is not None
-    assert "2 block(s)" in refusal and "empty" in refusal
+    assert "2 block(s)" in refusal.message and "empty" in refusal.message
+    assert (refusal.reason, refusal.empty_folds) == ("empty_folds", ("val", "test"))
+    assert (refusal.block_size, refusal.sequences, refusal.blocks, refusal.units) == (10, 1, 2, 2)
 
 
 def test_a_release_with_no_sequence_is_refused() -> None:
     refusal = sequence_split_refusal(_recipe(block=10), [_still(str(index)) for index in range(9)])
-    assert refusal is not None and "frame by frame" in refusal
+    assert refusal is not None and "frame by frame" in refusal.message
+    assert (refusal.reason, refusal.empty_folds) == ("no_sequence", ())
 
 
 def test_other_recipes_are_never_refused_here() -> None:
@@ -281,4 +284,5 @@ def test_repeated_frames_bridging_every_block_are_refused_for_what_they_are() ->
     for position in range(0, 95, 3):
         frames[position] = _frame(clip, position, content="static")
     refusal = sequence_split_refusal(_recipe(block=10), frames)
-    assert refusal is not None and "identical bytes joined" in refusal
+    assert refusal is not None and "identical bytes joined" in refusal.message
+    assert refusal.joined_blocks == refusal.blocks == 10

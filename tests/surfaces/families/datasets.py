@@ -85,6 +85,8 @@ SCENARIOS: tuple[Scenario, ...] = (
                 "asset_count": 3,
                 "annotated_asset_count": 3,
                 "annotation_count": 3,
+                "sequenced_asset_count": 0,
+                "group_labelled_asset_count": 0,
                 "classes": [{"label_class": "sign", "annotations": 3, "assets": 3}],
             }
         },
@@ -101,6 +103,8 @@ SCENARIOS: tuple[Scenario, ...] = (
                 "asset_count": 0,
                 "annotated_asset_count": 0,
                 "annotation_count": 0,
+                "sequenced_asset_count": 0,
+                "group_labelled_asset_count": 0,
                 "classes": [],
             }
         },
@@ -118,6 +122,8 @@ SCENARIOS: tuple[Scenario, ...] = (
                 "asset_count": 3,
                 "annotated_asset_count": 3,
                 "annotation_count": 4,
+                "sequenced_asset_count": 0,
+                "group_labelled_asset_count": 0,
                 "classes": [
                     {"label_class": "lane", "annotations": 1, "assets": 1},
                     {"label_class": "sign", "annotations": 3, "assets": 3},

@@ -476,7 +476,8 @@ Two cuts are **refused** with `409 SEQUENCE_SPLIT_REFUSED` before anything is wr
 published with a warning: one where no asset sits in a sequence, which would cut frame by frame,
 and one where the blocks leave a fold with a positive fraction empty - a sequence too short for its
 blocks cannot be split honestly. The message counts the sequences, blocks and units, and names the
-empty folds. Lower `block_size`, add frames, or set that fold's fraction to `0`.
+empty folds; `detail` carries the same as `reason` (`no_sequence` or `empty_folds`), `empty_folds`,
+`block_size`, `sequences`, `blocks`, `joined_blocks` and `units`. Lower `block_size`, add frames, or set that fold's fraction to `0`.
 
 The manifest lists each video frame's `clip_frames` (source, position and timestamp) under this
 recipe only, and is written as version 15; a release under any other recipe keeps the bytes it
@@ -485,7 +486,13 @@ blocks joined by identical bytes in `bridged_labels`.
 
 **The supported path for a video.** Ingest the clip in the browser, or on any surface with an
 installed FFmpeg ([server-side video ingest](ingest.md#server-side-video-ingest)); either keeps each frame's position. Then
-publish with `--group-by sequence --block-size N`.
+publish with `--group-by sequence --block-size N`, or in the browser as below.
+
+**In the browser**, the Publish dialog's split offers *Keep together*: *Nothing*, *Sequence* with the
+frames per block, or *Group label*. It warns, without holding the publish back, when *Nothing* is
+chosen and the dataset holds frames of a sequence, or when *Group label* is chosen for such a dataset
+and no member has a label. Both read the dataset's stats: `sequenced_asset_count`, the members sharing
+a sequence with another member, and `group_labelled_asset_count`.
 
 **What this leaves.** The pairs at block boundaries are still neighbours in two folds;
 `sequence_boundaries` counts them. Blocks do not eliminate temporal leakage, and densely sampled

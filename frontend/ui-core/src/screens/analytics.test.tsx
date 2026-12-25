@@ -169,6 +169,8 @@ function dataset(assets = 3): void {
       asset_count: assets,
       annotated_asset_count: assets,
       annotation_count: assets === 0 ? 0 : 9,
+      sequenced_asset_count: 0,
+      group_labelled_asset_count: 0,
       classes: assets === 0 ? [] : [{ label_class: "vehicle", annotations: 5, assets: 2 }, { label_class: "lane", annotations: 3, assets: 2 }],
     },
   });

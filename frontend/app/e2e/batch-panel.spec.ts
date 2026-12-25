@@ -194,7 +194,7 @@ async function serveApi(page: Page, sent: Request[], options: Options = {}): Pro
     }
     if (path === `/datasets/${DATASET}/stats`) {
       return route.fulfill({
-        json: { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, classes: [] } satisfies Wire["DatasetStatsOut"],
+        json: { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [] } satisfies Wire["DatasetStatsOut"],
       });
     }
     if (path === `/projects/${PROJECT}/stats`) {

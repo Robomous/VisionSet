@@ -57,6 +57,7 @@ from visionset.kernel.domain import (
     DatasetMember,
     DatasetOperation,
     DatasetStats,
+    sequence_neighbours,
 )
 from visionset.kernel.errors import (
     AssetNotInDataset,
@@ -65,6 +66,7 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import UnitOfWork
+from visionset.kernel.services._sequences import clip_frames_of, manifest_sources_of
 from visionset.kernel.services.batch_service import BatchService, jobs_of
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.workspace_service import WorkspaceService
@@ -249,6 +251,9 @@ class DatasetService:
         *exist* is a fact about the schema, and reading it off the trunk would be
         reading it off the wrong document.
 
+        ``sequenced_asset_count`` places members by the rule a split by sequence
+        cuts with, reading each of the project's sequences once.
+
         One walk per member asset, the N+1 ``ReleaseService.frozen_assets``
         and ``JobService.project_progress`` already accept at this scale. The fix
         when it bites is a method on the port (``annotations.list_for_dataset``),
@@ -274,11 +279,16 @@ class DatasetService:
                     per_class.setdefault(label_class, [0, 0])[1] += 1
                 for annotation in found:
                     per_class[annotation.label_class][0] += 1
+            clips = clip_frames_of(uow, {dataset.project_id})
+            members = {asset.id: clips.get(asset.id, ()) for asset in assets}
+            sources = manifest_sources_of(uow, dataset.project_id, members.keys())
         return DatasetStats(
             dataset_id=dataset.id,
             asset_count=len(assets),
             annotated_asset_count=annotated_assets,
             annotation_count=annotations,
+            sequenced_asset_count=len(sequence_neighbours(members, sources)),
+            group_labelled_asset_count=sum(asset.group_label is not None for asset in assets),
             per_class=tuple(
                 ClassCount(label_class=name, annotations=counts[0], assets=counts[1])
                 for name, counts in per_class.items()

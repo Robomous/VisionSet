@@ -10,16 +10,21 @@ import { asApiError } from "../../data/errors";
 import { formatCount } from "../../lib/format";
 import { assetNoun } from "../../lib/assetNoun";
 import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldDescription, FieldError, Input, Label } from "@robomous/ui-core";
-import { classBlockers, describeClassCount, refusalProse, unreviewedWork, type UnreviewedWork } from "../../data/refusals";
+import { classBlockers, describeClassCount, describeSequenceSplit, refusalProse, sequenceSplitRefusal, unreviewedWork, type UnreviewedWork } from "../../data/refusals";
 import { focusQuietly } from "../../patterns/iconFocus";
 import { trunkAssetLabel } from "../datasetAsset";
-import { usePublishRelease, useRemoveDatasetAsset, type DatasetAsset } from "../queries";
+import { usePublishRelease, useRemoveDatasetAsset, type DatasetAsset, type DatasetStats } from "../queries";
+import { KEEP_NOTHING, groupingOf, keepingIsComplete, type Keeping } from "./keepTogether";
+import { KeepTogetherField } from "./KeepTogetherField";
 
 /** The 409 that names classes: the active schema no longer describes some of the trunk. */
 const CONTENT_VIOLATES_SCHEMA = "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA";
 
 /** The 409 consent answers: open batches hold saved work nobody has reviewed. */
 const HAS_UNREVIEWED_WORK = "RELEASE_HAS_UNREVIEWED_WORK";
+
+/** The 409 a split by sequence gets when it cannot fill its folds. */
+const SEQUENCE_SPLIT_REFUSED = "SEQUENCE_SPLIT_REFUSED";
 
 /**
  * Curation, and a confirmation that says what it actually costs.
@@ -235,12 +240,14 @@ function publishRequest({
   split,
   fractions,
   seed,
+  keeping,
 }: {
   readonly tag: string;
   readonly consenting: boolean;
   readonly split: boolean;
   readonly fractions: Fractions;
   readonly seed: string;
+  readonly keeping: Keeping;
 }): Parameters<ReturnType<typeof usePublishRelease>["mutate"]>[0] {
   return {
     tag: tag.trim(),
@@ -252,6 +259,7 @@ function publishRequest({
             val: Number(fractions.val),
             test: Number(fractions.test),
             seed: Number(seed),
+            ...groupingOf(keeping),
           },
         }
       : {}),
@@ -269,10 +277,13 @@ function PublishSubmit({ disabled, pending, needsConsent }: { readonly disabled:
 
 export function PublishDialog({
   datasetId,
+  stats,
   open,
   onClose,
 }: {
   readonly datasetId: string;
+  /** The dataset's counts, or undefined while they are unknown. */
+  readonly stats: DatasetStats | undefined;
   readonly open: boolean;
   readonly onClose: () => void;
 }): JSX.Element {
@@ -281,6 +292,7 @@ export function PublishDialog({
   const [split, setSplit] = useState(false);
   const [fractions, setFractions] = useState({ train: "0.7", val: "0.15", test: "0.15" });
   const [seed, setSeed] = useState("0");
+  const [keeping, setKeeping] = useState(KEEP_NOTHING);
   const [consented, setConsented] = useState(false);
 
   const sum = Number(fractions.train) + Number(fractions.val) + Number(fractions.test);
@@ -291,6 +303,7 @@ export function PublishDialog({
   const failure = publish.isError ? asApiError(publish.error) : null;
   const blockers =
     failure?.code === CONTENT_VIOLATES_SCHEMA ? classBlockers(failure.detail) : null;
+  const uncut = failure?.code === SEQUENCE_SPLIT_REFUSED ? sequenceSplitRefusal(failure.detail) : null;
   const needsConsent = failure?.code === HAS_UNREVIEWED_WORK;
   const unreviewed = needsConsent ? unreviewedWork(failure.detail) : null;
 
@@ -305,7 +318,7 @@ export function PublishDialog({
     const consenting = needsConsent && consented;
     setConsented(false);
     publish.mutate(
-      publishRequest({ tag, consenting, split, fractions, seed }),
+      publishRequest({ tag, consenting, split, fractions, seed, keeping }),
       {
         onSuccess: () => {
           setTag("");
@@ -360,11 +373,17 @@ export function PublishDialog({
               onSeed={setSeed}
             />
           )}
+          {split && <KeepTogetherField keeping={keeping} stats={stats} onChange={setKeeping} />}
 
           {publish.isError && !needsConsent && (
             <FieldError data-testid="publish-error">
               {refusalProse(publish.error)}
             </FieldError>
+          )}
+          {uncut !== null && (
+            <p className="text-sm" data-testid="publish-split-refusal">
+              {describeSequenceSplit(uncut)}
+            </p>
           )}
           {needsConsent && (
             <ConsentAlert failure={failure} unreviewed={unreviewed} consented={consented} onConsented={setConsented} />
@@ -376,7 +395,7 @@ export function PublishDialog({
               Cancel
             </Button>
             <PublishSubmit
-              disabled={tag.trim() === "" || publish.isPending || (split && !balanced) || (needsConsent && !consented)}
+              disabled={tag.trim() === "" || publish.isPending || (split && !(balanced && keepingIsComplete(keeping))) || (needsConsent && !consented)}
               pending={publish.isPending}
               needsConsent={needsConsent}
             />

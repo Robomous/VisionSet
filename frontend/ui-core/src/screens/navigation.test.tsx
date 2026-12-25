@@ -71,6 +71,8 @@ function answer(path: string): unknown {
       asset_count: 0,
       annotated_asset_count: 0,
       annotation_count: 0,
+      sequenced_asset_count: 0,
+      group_labelled_asset_count: 0,
       classes: [],
     };
   }

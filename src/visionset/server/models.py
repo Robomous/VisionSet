@@ -3709,6 +3709,8 @@ class DatasetStatsOut(BaseModel):
     asset_count: int
     annotated_asset_count: int
     annotation_count: int
+    sequenced_asset_count: int
+    group_labelled_asset_count: int
     classes: list[ClassCountOut]
 
     @classmethod
@@ -3718,6 +3720,8 @@ class DatasetStatsOut(BaseModel):
             asset_count=stats.asset_count,
             annotated_asset_count=stats.annotated_asset_count,
             annotation_count=stats.annotation_count,
+            sequenced_asset_count=stats.sequenced_asset_count,
+            group_labelled_asset_count=stats.group_labelled_asset_count,
             classes=[ClassCountOut.of(count) for count in stats.per_class],
         )
 

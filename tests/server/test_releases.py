@@ -138,6 +138,15 @@ def test_a_release_request_that_cannot_be_published_is_refused_and_stores_nothin
     stills = client.post(target, json={"tag": "v1", "split": {**sequenced, "block_size": 5}})
     assert stills.status_code == 409
     assert stills.json()["code"] == "SEQUENCE_SPLIT_REFUSED"
+    assert stills.json()["detail"] == {
+        "reason": "no_sequence",
+        "empty_folds": [],
+        "block_size": 5,
+        "sequences": 0,
+        "blocks": 0,
+        "joined_blocks": 0,
+        "units": 0,
+    }
     assert client.get(target).json() == {"items": [], "total": 0}
 
 

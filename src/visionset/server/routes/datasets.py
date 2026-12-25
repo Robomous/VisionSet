@@ -102,6 +102,11 @@ def dataset_stats(workspace: WorkspaceDep, dataset_id: UUID) -> DatasetStatsOut:
     `asset_count` minus `annotated_asset_count` is how many members carry no
     labels at all, which is legitimate — unlabeled images are training data, and
     only a release of *zero* assets is refused.
+
+    `sequenced_asset_count` is how many members share a video clip or an imported
+    sequence with another member: the ones a random split can put in a different
+    fold from a near-identical neighbour. `group_labelled_asset_count` is how many
+    carry a `group_label`, which is what `group_by: "group_label"` keeps together.
     """
     return DatasetStatsOut.of(DatasetService(workspace).stats(dataset_id))
 

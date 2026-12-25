@@ -312,6 +312,8 @@ function baseline(): void {
       asset_count: 12,
       annotated_asset_count: 9,
       annotation_count: 40,
+      sequenced_asset_count: 0,
+      group_labelled_asset_count: 0,
       classes: [
         { label_class: "vehicle", annotations: 31, assets: 8 },
         { label_class: "lane", annotations: 9, assets: 3 },
@@ -722,6 +724,150 @@ describe("publishing", () => {
     // kernel compares with `isclose` and why this mirrors that rather than a
     // stricter rule that would refuse a recipe the API accepts.
     expect(screen.getByTestId("publish-submit")).toHaveProperty("disabled", false);
+  });
+});
+
+describe("what a split keeps together", () => {
+  const RECIPE = { train: 0.7, val: 0.15, test: 0.15, seed: 0 };
+
+  function counts(sequenced: number, labelled: number): void {
+    on("GET", /\/stats$/, {
+      status: 200,
+      body: { dataset_id: DATASET, asset_count: 1500, annotated_asset_count: 9, annotation_count: 40, sequenced_asset_count: sequenced, group_labelled_asset_count: labelled, classes: [] },
+    });
+  }
+
+  async function openSplit(): Promise<void> {
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await screen.findByTestId("dataset-stats");
+    fireEvent.click(screen.getByTestId("publish-release"));
+    fireEvent.change(await screen.findByTestId("release-tag"), { target: { value: "v2" } });
+    fireEvent.click(screen.getByTestId("use-split"));
+  }
+
+  function typeBlockSize(value: string): void {
+    fireEvent.change(screen.getByTestId("split-block-size"), { target: { value } });
+  }
+
+  async function publishedSplit(): Promise<unknown> {
+    fireEvent.click(screen.getByTestId("publish-submit"));
+    const posted = () => sent.find((request) => request.method === "POST");
+    await waitFor(() => expect(posted()).toBeDefined());
+    return JSON.parse(bodies.get(posted()!) ?? "{}").split;
+  }
+
+  it("sends neither field for Nothing, even after a block size was typed", async () => {
+    baseline();
+    on("POST", /\/releases$/, { status: 201, body: RELEASE_ROW });
+    await openSplit();
+    fireEvent.click(screen.getByTestId("keep-sequence"));
+    typeBlockSize("10");
+    fireEvent.click(screen.getByTestId("keep-nothing"));
+    expect(await publishedSplit()).toEqual(RECIPE);
+  });
+
+  it("sends the block size with Sequence", async () => {
+    baseline();
+    on("POST", /\/releases$/, { status: 201, body: RELEASE_ROW });
+    await openSplit();
+    fireEvent.click(screen.getByTestId("keep-sequence"));
+    typeBlockSize("10");
+    expect(await publishedSplit()).toEqual({ ...RECIPE, group_by: "sequence", block_size: 10 });
+  });
+
+  it("sends Group label alone, without a block size typed before it", async () => {
+    baseline();
+    on("POST", /\/releases$/, { status: 201, body: RELEASE_ROW });
+    await openSplit();
+    fireEvent.click(screen.getByTestId("keep-sequence"));
+    typeBlockSize("10");
+    fireEvent.click(screen.getByTestId("keep-group_label"));
+    expect(await publishedSplit()).toEqual({ ...RECIPE, group_by: "group_label" });
+  });
+
+  it("holds publishing, and says why, until the block size is a whole number above zero", async () => {
+    baseline();
+    await openSplit();
+    fireEvent.click(screen.getByTestId("keep-sequence"));
+    const size = screen.getByTestId("split-block-size");
+    expect(size).toHaveProperty("value", "");
+    for (const invalid of ["", "0", "-3", "2.5"]) {
+      typeBlockSize(invalid);
+      expect(screen.getByTestId("publish-submit"), invalid).toHaveProperty("disabled", true);
+      expect(size.getAttribute("aria-describedby")).toBe(screen.getByTestId("block-size-problem").id);
+    }
+    typeBlockSize("12");
+    expect(screen.getByTestId("publish-submit")).toHaveProperty("disabled", false);
+    expect(screen.queryByTestId("block-size-problem")).toBeNull();
+    // An unfinished block size holds nothing back once it is not what is asked for.
+    typeBlockSize("");
+    fireEvent.click(screen.getByTestId("keep-nothing"));
+    expect(screen.getByTestId("publish-submit")).toHaveProperty("disabled", false);
+  });
+
+  it("warns that a random split parts neighbouring frames, without holding the publish", async () => {
+    counts(1240, 0);
+    baseline();
+    await openSplit();
+    const said = warningSaid(screen.getByTestId("split-warning"));
+    expect(said).toContain("1,240 frames");
+    expect(said).toContain("different folds");
+    expect(said).toContain("Choose Sequence");
+    expect(screen.getByTestId("publish-submit")).toHaveProperty("disabled", false);
+
+    fireEvent.click(screen.getByTestId("keep-sequence"));
+    expect(screen.queryByTestId("split-warning")).toBeNull();
+    fireEvent.click(screen.getByTestId("keep-group_label"));
+    expect(warningSaid(screen.getByTestId("split-warning"))).toContain("No image has a group label");
+  });
+
+  it("does not warn about groups the images do have, or about plain images", async () => {
+    counts(1240, 1240);
+    baseline();
+    await openSplit();
+    fireEvent.click(screen.getByTestId("keep-group_label"));
+    expect(screen.queryByTestId("split-warning")).toBeNull();
+    cleanup();
+
+    handlers = [];
+    baseline();
+    await openSplit();
+    expect(screen.queryByTestId("split-warning")).toBeNull();
+    fireEvent.click(screen.getByTestId("keep-group_label"));
+    expect(screen.queryByTestId("split-warning")).toBeNull();
+  });
+
+  it("still says what a random split does when the counts cannot be read", async () => {
+    on("GET", /\/stats$/, { status: 404, body: { code: "DATASET_NOT_FOUND", message: "x" } });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    const publish = await screen.findByTestId("publish-release");
+    await waitFor(() => expect(publish).toHaveProperty("disabled", false));
+    fireEvent.click(publish);
+    fireEvent.click(await screen.findByTestId("use-split"));
+    expect(screen.queryByTestId("split-warning")).toBeNull();
+    expect(warningSaid(screen.getByTestId("info-keep-together"))).toContain("neighbouring frames of a video or sequence can land in different folds");
+  });
+
+  const REFUSED = { reason: "empty_folds", empty_folds: ["val", "test"], block_size: 10, sequences: 1, blocks: 1, joined_blocks: 0, units: 1 };
+
+  it.each([
+    [REFUSED, ["val and test folds would be empty", "1 sequence in blocks of 10 frames leaves 1 piece", "smaller block"]],
+    [{ ...REFUSED, empty_folds: ["test"], blocks: 6, joined_blocks: 5, units: 2 }, ["The test fold would be empty", "join 5 of the 6 blocks", "remove the repeats"]],
+    [{ ...REFUSED, reason: "no_sequence", empty_folds: [], sequences: 0, blocks: 0, units: 0 }, ["No image in the dataset comes from a video"]],
+  ])("says in words why a sequence split was refused", async (detail, expected) => {
+    baseline();
+    on("POST", /\/releases$/, { status: 409, body: { code: "SEQUENCE_SPLIT_REFUSED", message: "lower block_size", detail } });
+    await openSplit();
+    fireEvent.click(screen.getByTestId("keep-sequence"));
+    typeBlockSize("10");
+    fireEvent.click(screen.getByTestId("publish-submit"));
+
+    const why = (await screen.findByTestId("publish-split-refusal")).textContent ?? "";
+    for (const words of expected) expect(why).toContain(words);
+    const said = `${screen.getByTestId("publish-error").textContent ?? ""} ${why}`;
+    expect(said).toContain("nothing was published");
+    expect(said).not.toMatch(/block_size|group_label|SEQUENCE_SPLIT_REFUSED/);
   });
 });
 
@@ -2272,7 +2418,7 @@ describe("the line of versions", () => {
     let release = (): void => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     const later = (body: unknown): Promise<Answer> => held.then(() => ({ status: 200, body }));
-    on("GET", /\/stats$/, later({ dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, classes: [] }));
+    on("GET", /\/stats$/, later({ dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [] }));
     on("GET", /\/releases$/, later({ items: [], total: 0 }));
     on("GET", /\/assets$/, later({ items: [], total: 0 }));
     baseline();
@@ -2394,6 +2540,8 @@ describe("the dataset's counts name assets, whatever they are", () => {
         asset_count: 2,
         annotated_asset_count: 1,
         annotation_count: 3,
+        sequenced_asset_count: 0,
+        group_labelled_asset_count: 0,
         classes: [{ label_class: "vehicle", annotations: 3, assets: 1 }],
       },
     });

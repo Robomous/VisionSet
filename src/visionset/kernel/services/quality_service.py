@@ -176,6 +176,7 @@ from visionset.kernel.services._scope_evidence import (
     project_evidence,
     refuse_reserved,
 )
+from visionset.kernel.services._sequences import clip_frames_of
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.embedding_service import (
     _NO_REGION_GEOMETRIES,
@@ -187,7 +188,6 @@ from visionset.kernel.services.embedding_service import (
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.release_service import (
     ReleaseService,
-    clip_frames_of,
     deleted_labels_refusal,
     frozen_assets,
     schema_blockers,

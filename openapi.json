@@ -5828,6 +5828,14 @@
             "format": "uuid",
             "title": "Dataset Id",
             "type": "string"
+          },
+          "group_labelled_asset_count": {
+            "title": "Group Labelled Asset Count",
+            "type": "integer"
+          },
+          "sequenced_asset_count": {
+            "title": "Sequenced Asset Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -5835,6 +5843,8 @@
           "asset_count",
           "annotated_asset_count",
           "annotation_count",
+          "sequenced_asset_count",
+          "group_labelled_asset_count",
           "classes"
         ],
         "title": "DatasetStatsOut",
@@ -24363,7 +24373,7 @@
     },
     "/datasets/{dataset_id}/stats": {
       "get": {
-        "description": "What the trunk currently holds, counted overall and per label class.\n\nCounted on every call rather than cached, so it always describes the trunk as\nit stands. `classes` lists only classes that appear at least once \u2014 which\nclasses *exist* is a property of the schema, and `GET\n/projects/{project_id}/schema` is where to read that.\n\nPer class you get both numbers because they answer different questions: a\nthousand `sign` boxes over a thousand images and the same thousand over ten\nare the same `annotations` and a very different dataset.\n\n`asset_count` minus `annotated_asset_count` is how many members carry no\nlabels at all, which is legitimate \u2014 unlabeled images are training data, and\nonly a release of *zero* assets is refused.",
+        "description": "What the trunk currently holds, counted overall and per label class.\n\nCounted on every call rather than cached, so it always describes the trunk as\nit stands. `classes` lists only classes that appear at least once \u2014 which\nclasses *exist* is a property of the schema, and `GET\n/projects/{project_id}/schema` is where to read that.\n\nPer class you get both numbers because they answer different questions: a\nthousand `sign` boxes over a thousand images and the same thousand over ten\nare the same `annotations` and a very different dataset.\n\n`asset_count` minus `annotated_asset_count` is how many members carry no\nlabels at all, which is legitimate \u2014 unlabeled images are training data, and\nonly a release of *zero* assets is refused.\n\n`sequenced_asset_count` is how many members share a video clip or an imported\nsequence with another member: the ones a random split can put in a different\nfold from a near-identical neighbour. `group_labelled_asset_count` is how many\ncarry a `group_label`, which is what `group_by: \"group_label\"` keeps together.",
         "operationId": "dataset_stats",
         "parameters": [
           {

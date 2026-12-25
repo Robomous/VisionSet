@@ -1276,6 +1276,11 @@ export interface paths {
          *     `asset_count` minus `annotated_asset_count` is how many members carry no
          *     labels at all, which is legitimate — unlabeled images are training data, and
          *     only a release of *zero* assets is refused.
+         *
+         *     `sequenced_asset_count` is how many members share a video clip or an imported
+         *     sequence with another member: the ones a random split can put in a different
+         *     fold from a near-identical neighbour. `group_labelled_asset_count` is how many
+         *     carry a `group_label`, which is what `group_by: "group_label"` keeps together.
          */
         get: operations["dataset_stats"];
         put?: never;
@@ -7954,6 +7959,10 @@ export interface components {
              * Format: uuid
              */
             dataset_id: string;
+            /** Group Labelled Asset Count */
+            group_labelled_asset_count: number;
+            /** Sequenced Asset Count */
+            sequenced_asset_count: number;
         };
         /**
          * DepthAttachmentOut

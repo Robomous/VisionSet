@@ -400,7 +400,7 @@ export const checkClassCountOut: Check<Schemas["ClassCountOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "label_class": [true, isString] } as const);
 
 export const checkDatasetStatsOut: Check<Schemas["DatasetStatsOut"]> =
-  /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "dataset_id": [true, isString] } as const);
+  /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "dataset_id": [true, isString], "group_labelled_asset_count": [true, isInteger], "sequenced_asset_count": [true, isInteger] } as const);
 
 export const checkDepthLossKind: Check<Schemas["DepthLossKind"]> =
   /*#__PURE__*/ oneOf(["ray_to_z", "integer_counts", "model_resampled"] as const);

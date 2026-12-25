@@ -960,6 +960,8 @@ class DatasetStats(TypedDict):
     asset_count: int
     annotated_asset_count: int
     annotation_count: int
+    sequenced_asset_count: int
+    group_labelled_asset_count: int
     classes: list[ClassCount]
 
 

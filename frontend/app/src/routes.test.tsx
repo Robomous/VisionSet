@@ -233,7 +233,7 @@ describe("the rail and the project bar", () => {
         }
         if (path.endsWith(`/projects/${PROJECT}/dataset`)) return json({ id: DATASET, project_id: PROJECT, name: "trunk", description: null });
         if (path.endsWith(`/datasets/${DATASET}/stats`)) {
-          return json({ dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 5, classes: [] });
+          return json({ dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 5, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [] });
         }
         return new Response(JSON.stringify({ detail: "stub" }), { status: 404 });
       }),

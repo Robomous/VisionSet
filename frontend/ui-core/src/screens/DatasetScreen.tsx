@@ -152,7 +152,7 @@ export function DatasetScreen({ projectId, tab, onTabChange, onOpenSection, onOp
           </div>
         </div>
 
-        <PublishDialog datasetId={dataset.data?.id ?? ""} open={publishing} onClose={() => setPublishing(false)} />
+        <PublishDialog datasetId={dataset.data?.id ?? ""} stats={stats.data} open={publishing} onClose={() => setPublishing(false)} />
         <SavedViewsSheet
           open={browsing}
           projectId={projectId}

@@ -143,7 +143,7 @@ function statsOf(over: Record<string, unknown> = {}): Record<string, unknown> {
 const DATASET = "22222222-2222-4222-8222-222222222222";
 
 function trunkStatsOf(over: Record<string, unknown> = {}): Record<string, unknown> {
-  return { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, classes: [], ...over };
+  return { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [], ...over };
 }
 
 /**

@@ -409,6 +409,8 @@ export async function serveVisualApi(page: Page, options: VisualOptions = {}): P
           asset_count: 1,
           annotated_asset_count: 1,
           annotation_count: options.annotationCount ?? 3,
+          sequenced_asset_count: 0,
+          group_labelled_asset_count: 0,
           classes: [],
         } as unknown as Wire["DatasetStatsOut"],
       });

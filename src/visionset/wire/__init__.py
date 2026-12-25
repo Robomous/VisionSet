@@ -1411,6 +1411,8 @@ def dataset_stats(value: DatasetStats) -> shapes.DatasetStats:
         "asset_count": value.asset_count,
         "annotated_asset_count": value.annotated_asset_count,
         "annotation_count": value.annotation_count,
+        "sequenced_asset_count": value.sequenced_asset_count,
+        "group_labelled_asset_count": value.group_labelled_asset_count,
         "classes": [class_count(c) for c in value.per_class],
     }
 

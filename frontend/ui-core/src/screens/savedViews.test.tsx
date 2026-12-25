@@ -164,7 +164,7 @@ function served(method: string, path: string, body: Json | null): Answer | undef
   if (method === "POST" && path.endsWith("/analytics/query")) return { status: 200, body: answer(body ?? {}) };
   if (path.endsWith("/dataset")) return { status: 200, body: { id: DATASET, project_id: PROJECT, name: "highway", description: null } };
   if (path.endsWith("/stats")) {
-    return { status: 200, body: { dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 4, classes: [{ label_class: "vehicle", annotations: 2, assets: 1 }] } };
+    return { status: 200, body: { dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 4, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [{ label_class: "vehicle", annotations: 2, assets: 1 }] } };
   }
   if (path.endsWith("/releases")) return { status: 200, body: { items: releases, total: releases.length } };
   if (path.endsWith("/analytics/metrics")) {
