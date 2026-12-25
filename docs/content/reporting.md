@@ -75,10 +75,14 @@ When redacting would destroy the evidence, describe it in words instead.
 ## Pull requests
 
 A pull request follows the template it opens with: its scope, the issues it relates to, how it
-was verified, the documentation, generated artifacts and contracts it changes, and its
-[release-note fragment](../../CONTRIBUTING.md#release-notes) when users would notice. Write
-`Closes #N` only when the pull request completes issue `N`; otherwise refer to it as `Refs #N`.
+was verified, who answers for it, the documentation, generated artifacts and contracts it
+changes, and its [release-note fragment](../../CONTRIBUTING.md#release-notes) when users would
+notice. Write `Closes #N` only when the pull request completes issue `N`; otherwise refer to it as `Refs #N`.
 A closing keyword acts wherever it appears, even inside a sentence that denies it.
+
+Someone answers for every pull request, whatever tools helped prepare it. The contributing guide's
+[accountability rules](../../CONTRIBUTING.md#accountable-contributions-and-responsible-automation)
+say what that involves and when a pull request may be closed without a full review.
 
 Every pull request is reviewed and merged by a maintainer, by hand, with every required check
 green; nothing merges automatically. The [contributing guide](../../CONTRIBUTING.md#merging)
@@ -99,6 +103,9 @@ which agent was used is irrelevant to attribution.
   pull request, keeps its own identity. That is an exception, not a counterexample.
 - Naming a client, agent or runtime and its version as a technical fact is fine when a problem
   depends on it, such as a defect in how a particular client loads the plugin.
+- Saying in plain words that a material part of a pull request was generated or automated, and how
+  it was checked, is a disclosure about the change, not a credit line. It is expected where a
+  reviewer would need to know, and it need not name the tool.
 - Nobody impersonates another person, and nobody rewrites published history to change
   attribution.
 
