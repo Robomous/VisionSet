@@ -122,7 +122,13 @@ that carries a depth map adds the depth button (`Layers`) at the pill's end, aft
 
 **The job's review settles what is left and finishes the job** — a dialog over the editor with
 every frame of the job as a tile, the ones still needing a decision first (`Needs a decision`,
-then `In review`, `Pre-labeled`, `Not labeled`, `Excluded`, `All`). Each tile offers the moves the frame's
+then `In review`, `Pre-labeled`, `Not labeled`, `Excluded`, `All`). A tile shows the whole
+picture with its labels drawn over it in the pinned schema's colours, and says in words what
+the picture cannot: the number of labels, the lowest model score (`lowest 34%`), how many model
+labels are unscored, and how many labels are not drawn — whole-image tags, masks, 3D labels, or
+every label of a frame with no recorded size. Labels that could not be loaded say so, and are
+never shown as a frame without labels. A tile asks for its labels only while it is near the
+visible part of the list, and never when it has none. Each tile offers the moves the frame's
 own `allowed_actions` declare: **Confirm labels** (`confirm`), **Exclude** (`skip`),
 **Include again** (`restore`) and the review pass's own three — **Submit for review**
 (`submit_for_review`, to `review_pending`), **Accept** (`accept`) and **Return to annotator**

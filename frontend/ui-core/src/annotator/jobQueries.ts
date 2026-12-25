@@ -275,11 +275,12 @@ export function assetParamFor(showing: string, current: string | null | undefine
 export function useAssetAnnotations(
   jobId: string,
   assetId: string | undefined,
+  enabled = true,
 ): UseQueryResult<readonly WireAnnotation[], Error> {
   const client = useApiClient();
   return useQuery({
     queryKey: jobKeys.annotations(jobId, assetId ?? "none"),
-    enabled: assetId !== undefined,
+    enabled: enabled && assetId !== undefined,
     queryFn: async () =>
       // The envelope, unwrapped to its items: `docs/content/api.md` promises
       // `{items, total}` for every collection, and this one has no paging

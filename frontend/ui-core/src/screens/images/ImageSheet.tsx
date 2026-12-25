@@ -35,9 +35,10 @@
 import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { ChevronRight, Copy, ListFilter, Maximize2 } from "lucide-react";
 import { toast } from "sonner";
-import { useEffect, useEffectEvent, useRef, type JSX, type RefObject } from "react";
+import { useRef, type JSX, type RefObject } from "react";
 
 import { formatCount } from "../../lib/format";
+import { useIntersection } from "../../lib/useIntersection";
 import { ItemContextMenu } from "../../patterns/ItemMenu";
 import type { MenuGroups } from "../../patterns/itemMenuModel";
 import type { Source } from "../queries";
@@ -263,18 +264,9 @@ function Tile({
  */
 function MoreTiles({ count, sheet, onNeedMore }: { readonly count: number; readonly sheet: RefObject<HTMLElement | null>; readonly onNeedMore: () => void }): JSX.Element {
   const first = useRef<HTMLSpanElement>(null);
-  // The latest callback, read when the sentinel is seen — not a reason to re-observe.
-  const ask = useEffectEvent(onNeedMore);
-  useEffect(() => {
-    const el = first.current;
-    if (el === null || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && ask(), {
-      root: sheet.current,
-      rootMargin: "600px 0px",
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [sheet]);
+  useIntersection(first, sheet, "600px 0px", (within) => {
+    if (within) onNeedMore();
+  });
   return (
     <>
       {Array.from({ length: count }, (_, i) => (

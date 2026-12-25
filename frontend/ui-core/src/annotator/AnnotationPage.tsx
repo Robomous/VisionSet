@@ -4140,6 +4140,7 @@ function Workspace({
         jobId={jobId}
         projectId={projectId}
         assets={assets}
+        classes={store.document.schema.classes}
         currentIndex={assetIndex}
         noun={noun}
         nouns={nouns}

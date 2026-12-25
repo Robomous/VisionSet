@@ -16,7 +16,7 @@
  * in a green suite.
  */
 
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useImperativeHandle, useRef, type JSX, type ReactNode, type RefObject } from "react";
@@ -132,6 +132,15 @@ let frameTimestamp: number | null = null;
  * a frame would otherwise offer. Empty by default, which is most frames.
  */
 let withheldActions: { code: string; actions: string[] }[] = [];
+
+/** The label facts each frame's listing carries, by position; a position not named has no labels. */
+let labelFacts: Record<number, { annotation_count?: number; min_confidence?: number | null; unscored_model_count?: number }> = {};
+/** What a progress write answers; `{}` by default, which the client refuses to read. */
+let progressAnswer: unknown = {};
+/** Asset ids whose annotations route refuses. */
+let failingAnnotations: string[] = [];
+/** Every asset id whose annotations were asked for. */
+const annotationReads: string[] = [];
 
 /** The nth asset's id, distinct enough to read in a failure message. */
 function assetId(index: number): string {
@@ -262,6 +271,7 @@ function answer(path: string): unknown {
       bulk_confirmed: false,
       withheld_actions: withheldActions,
       observed: [],
+      ...labelFacts[index],
       };
     });
     return { items, total: items.length };
@@ -311,6 +321,10 @@ beforeEach(() => {
   tagClasses = [];
   taggedNames = [];
   withheldActions = [];
+  labelFacts = {};
+  failingAnnotations = [];
+  progressAnswer = {};
+  annotationReads.length = 0;
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
     matches: true,
@@ -324,10 +338,17 @@ beforeEach(() => {
     const path = new URL(request.url).pathname;
     if (request.method !== "GET") {
       sent.push({ method: request.method, path, body: await request.clone().text() });
-      return new Response(JSON.stringify({}), {
+      return new Response(JSON.stringify(path.endsWith("/progress") ? progressAnswer : {}), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
+    }
+    const readFor = /\/assets\/([^/]+)\/annotations$/.exec(path)?.[1];
+    if (readFor !== undefined) {
+      annotationReads.push(readFor);
+      if (failingAnnotations.includes(readFor)) {
+        return new Response(JSON.stringify({ code: "INTERNAL", message: "down" }), { status: 500, headers: { "content-type": "application/json" } });
+      }
     }
     if (path.endsWith("/points")) return new Response(pointBuffer(3), { status: 200 });
     return new Response(JSON.stringify(answer(path)), {
@@ -1173,6 +1194,103 @@ describe("the job's review, where Finish job lives", () => {
     expect((await screen.findAllByText(/labeling is settled/i)).length).toBeGreaterThan(0);
     await userEvent.click(skip);
     expect(sent.some((request) => request.path.endsWith("/progress"))).toBe(false);
+  });
+});
+
+describe("the labels on a review tile (#2126)", () => {
+  /** Stands in for the browser's observer: `scroll(id, within)` moves a tile in or out of reach. */
+  function stubIntersection(): { readonly roots: Set<unknown>; readonly scroll: (id: string, within: boolean) => void } {
+    const seen = new Map<Element, (within: boolean) => void>();
+    const roots = new Set<unknown>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(
+          private readonly callback: IntersectionObserverCallback,
+          options?: IntersectionObserverInit,
+        ) {
+          roots.add(options?.root);
+        }
+        observe(target: Element): void {
+          seen.set(target, (within) => this.callback([{ isIntersecting: within, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+        }
+        disconnect(): void {}
+      },
+    );
+    return { roots, scroll: (id, within) => act(() => seen.get(screen.getByTestId(`review-${id}`))?.(within)) };
+  }
+
+  const facts = (id: string): string | null => within(screen.getByTestId(`review-${id}`)).getByTestId("review-label-facts").textContent;
+
+  it("draws a frame's labels in the schema's colour, with the count and the lowest score in words", async () => {
+    progress = "pre_labeled";
+    annotated = true;
+    modelBox = true;
+    labelFacts = { 0: { annotation_count: 1, min_confidence: 0.34, unscored_model_count: 2 } };
+    await open();
+    await openReviewByKey();
+
+    const tile = screen.getByTestId(`review-${ASSET}`);
+    const shape = await within(tile).findByTestId("preview-shape-55555555-5555-4555-8555-555555555555");
+    expect(shape.innerHTML).toContain("#3355ff");
+    const overlay = within(tile).getByTestId("preview-overlay");
+    expect(overlay.getAttribute("aria-hidden")).toBe("true");
+    expect(overlay.parentElement?.style.aspectRatio).toBe("640 / 480");
+    expect(tile.textContent).toContain("1 label");
+    expect(facts(ASSET)).toBe("lowest 34% · 2 unscored");
+  });
+
+  it("asks for labels only on a tile in reach that has some, and not again once it has left", async () => {
+    progress = "pre_labeled";
+    assetCount = 4;
+    labelFacts = { 1: { annotation_count: 1 }, 2: { annotation_count: 1 } };
+    const view = stubIntersection();
+    await open();
+    annotationReads.length = 0;
+    await openReviewByKey();
+    expect([...view.roots]).toEqual([screen.getByTestId("review-grid").parentElement]);
+    expect(annotationReads).toEqual([]);
+
+    view.scroll(assetId(1), true);
+    view.scroll(assetId(3), true);
+    await waitFor(() => expect(annotationReads).toEqual([assetId(1)]));
+
+    // A settled frame invalidates every read of the job; a tile out of reach stays quiet.
+    view.scroll(assetId(1), false);
+    progressAnswer = { asset_id: assetId(3), job_id: JOB, progress: "annotated" };
+    annotationReads.length = 0;
+    await userEvent.click(within(screen.getByTestId(`review-${assetId(3)}`)).getByTestId("review-confirm"));
+    await waitFor(() => expect(annotationReads).toContain(ASSET));
+    expect(annotationReads).not.toContain(assetId(1));
+    expect(annotationReads).not.toContain(assetId(2));
+    expect(annotationReads).not.toContain(assetId(3));
+  });
+
+  it("says how many labels it does not draw", async () => {
+    progress = "pre_labeled";
+    annotated = true;
+    tagClasses = ["night"];
+    taggedNames = ["night"];
+    labelFacts = { 0: { annotation_count: 2 } };
+    await open();
+    await openReviewByKey();
+    await waitFor(() => expect(facts(ASSET)).toBe("1 not drawn, open to check"));
+  });
+
+  it("says when labels could not be loaded, and leaves Confirm to the wire", async () => {
+    progressByIndex = ["pre_labeled", "pre_labeled", "review_pending"];
+    assetCount = 3;
+    labelFacts = { 1: { annotation_count: 3, min_confidence: 0.5 }, 2: { annotation_count: 1 } };
+    failingAnnotations = [assetId(1)];
+    await open();
+    await openReviewByKey();
+
+    await waitFor(() => expect(facts(assetId(1))).toContain("Labels could not be loaded, open to check"));
+    const failed = within(screen.getByTestId(`review-${assetId(1)}`));
+    expect(failed.queryByTestId("preview-overlay")).toBeNull();
+    expect(within(screen.getByTestId(`review-${assetId(2)}`)).queryByTestId("review-confirm")).toBeNull();
+    await userEvent.click(failed.getByTestId("review-confirm"));
+    await waitFor(() => expect(sent.some((one) => one.path.endsWith(`/assets/${assetId(1)}/progress`))).toBe(true));
   });
 });
 

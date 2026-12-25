@@ -66,6 +66,8 @@ export interface AnnotationLayerProps {
   readonly height: number;
   readonly annotations: readonly WireAnnotation[];
   readonly classes?: readonly LabelClass[];
+  /** Roughly how wide the picture is drawn, in CSS pixels, so a thumbnail's outlines keep the stage's weight. */
+  readonly drawnWidth?: number;
 }
 
 /**
@@ -73,7 +75,7 @@ export interface AnnotationLayerProps {
  * picture drawn by someone else — the Images section's own frame, whose box is
  * already the picture's aspect — they land where the picture is.
  */
-export function AnnotationLayer({ width, height, annotations, classes = NO_CLASSES }: AnnotationLayerProps): JSX.Element {
+export function AnnotationLayer({ width, height, annotations, classes = NO_CLASSES, drawnWidth = 800 }: AnnotationLayerProps): JSX.Element {
   const declared = new Map(classes.map((one) => [one.name, one]));
   const keypoints = useMemo(() => keypointLabels(keypointsOf(annotations), classes), [annotations, classes]);
   const colorOf = (labelClass: string): string => classColor(declared.get(labelClass), labelClass);
@@ -81,7 +83,7 @@ export function AnnotationLayer({ width, height, annotations, classes = NO_CLASS
   // The stage scales its stroke variables with the zoom; a static viewer has no
   // zoom, so the stroke is a fraction of the picture's width instead, and stays
   // the same apparent weight however large the picture is drawn.
-  const stroke = Math.max(1, (STROKE_PX * width) / 800);
+  const stroke = Math.max(1, (STROKE_PX * width) / drawnWidth);
   const strokeVars = {
     "--vs-stroke": `${stroke}px`,
     "--vs-stroke-selected": `${stroke}px`,
@@ -126,6 +128,12 @@ function Shape({
       )}
     </g>
   );
+}
+
+/** How many of these `AnnotationLayer` leaves out: whole-image tags, masks, 3D shapes, unreadable ones. */
+export function undrawnCount(annotations: readonly WireAnnotation[]): number {
+  const poses = new Set(keypointLabels(keypointsOf(annotations), NO_CLASSES).flatMap((one) => (one.points.length > 0 ? [one.id] : [])));
+  return annotations.filter((one) => !poses.has(one.id) && (geometryOf(one)?.type ?? "classification_tag") === "classification_tag").length;
 }
 
 /** The keypoints annotations, each read strictly; a malformed one is left out rather than failing the page. */

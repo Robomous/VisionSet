@@ -19,6 +19,12 @@
  * a reviewed empty frame has no declared action, and the editor offers none
  * (`docs/content/annotations.md`), so an empty frame is excluded or labelled.
  *
+ * **A tile shows the labels it asks about**: drawn over the whole picture, with
+ * their count and the lowest model score in words. They are fetched only while
+ * the tile is near the visible part of the list, and what is not drawn — a tag, a
+ * mask, a read that failed — is said, so an empty picture never passes for a frame
+ * without labels.
+ *
  * Each move saves the open frame first (`saveThen`, the page's `attempt`), like
  * every other way off it, and its refusal is said here, above the frames, where
  * the press was.
@@ -35,14 +41,19 @@ import {
   cn,
 } from "@robomous/ui-core";
 import { Ban, CheckCheck, CircleCheck, CornerUpLeft, Send, Undo2 } from "lucide-react";
-import { useState, type JSX, type ReactNode } from "react";
+import { useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
+
+import { confidencePercent } from "@visionset/annotator/react";
 
 import { ASSET_ACTION, declares, withheldCode, type AssetAction } from "../data/capabilities";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
+import { useNear } from "../lib/useIntersection";
+import type { LabelClass } from "../palette";
+import { AnnotationLayer, undrawnCount } from "../patterns/StaticAnnotationOverlay";
 import { AssetThumbnail } from "../screens/AssetThumbnail";
 import { progressDotClass, progressLabel } from "../screens/batchState";
 import type { BatchAsset } from "../screens/queries";
-import { useSetAssetProgress } from "./jobQueries";
+import { useAssetAnnotations, useSetAssetProgress } from "./jobQueries";
 import { Withheld } from "./Withheld";
 
 /** Where a tile's moves take a frame: each is the edge its declared action rides. */
@@ -68,6 +79,8 @@ export interface JobReviewProps {
   readonly jobId: string;
   readonly projectId: string;
   readonly assets: readonly BatchAsset[];
+  /** The classes of the schema the batch is pinned to, for the labels' colours. */
+  readonly classes: readonly LabelClass[];
   readonly currentIndex: number;
   readonly noun: string;
   readonly nouns: string;
@@ -92,6 +105,7 @@ export function JobReview({
   jobId,
   projectId,
   assets,
+  classes,
   currentIndex,
   noun,
   nouns,
@@ -103,6 +117,7 @@ export function JobReview({
 }: JobReviewProps): JSX.Element {
   const [filter, setFilter] = useState<Filter>("attention");
   const move = useSetAssetProgress(jobId);
+  const list = useRef<HTMLDivElement>(null);
   const outstanding = assets.filter((asset) => OUTSTANDING.has(asset.progress ?? "unannotated")).length;
   const active = FILTERS.find((one) => one.id === filter)!;
   const shown = assets.map((asset, index) => ({ asset, index })).filter(({ asset }) => active.test(asset.progress ?? "unannotated"));
@@ -141,7 +156,7 @@ export function JobReview({
           </p>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {shown.length === 0 ? (
             <div className="grid place-items-center py-16 text-center" data-testid="review-empty">
               <CircleCheck className="size-6 text-success" aria-hidden="true" />
@@ -153,7 +168,10 @@ export function JobReview({
               {shown.map(({ asset, index }) => (
                 <ReviewTile
                   key={asset.id}
+                  jobId={jobId}
                   projectId={projectId}
+                  classes={classes}
+                  list={list}
                   asset={asset}
                   position={index + 1}
                   Noun={Noun}
@@ -252,9 +270,16 @@ function ReviewFilters({
   );
 }
 
-/** One frame: its picture, its state in words, and the moves the wire offers on it. */
+/** How wide a tile's 4:3 picture box is drawn, near enough for the outlines' weight. */
+const TILE_WIDTH = 280;
+const TILE_ASPECT = 4 / 3;
+
+/** One frame: its picture with its labels, its state in words, and the moves the wire offers on it. */
 function ReviewTile({
+  jobId,
   projectId,
+  classes,
+  list,
   asset,
   position,
   Noun,
@@ -263,7 +288,11 @@ function ReviewTile({
   onOpen,
   onMove,
 }: {
+  readonly jobId: string;
   readonly projectId: string;
+  readonly classes: readonly LabelClass[];
+  /** The scrolling list the tile is in. */
+  readonly list: RefObject<HTMLElement | null>;
   readonly asset: BatchAsset;
   readonly position: number;
   readonly Noun: string;
@@ -274,8 +303,18 @@ function ReviewTile({
 }): JSX.Element {
   const word = progressLabel(asset.progress);
   const labels = asset.annotation_count ?? 0;
+  const tile = useRef<HTMLDivElement>(null);
+  const near = useNear(tile, list, "200px 0px");
+  const size = asset.width && asset.height ? { width: asset.width, height: asset.height } : null;
+  const drawable = labels > 0 && size !== null;
+  // Off while the tile is away: a settled frame invalidates every read of the
+  // job, and only the tiles in view should answer that with a request.
+  const annotations = useAssetAnnotations(jobId, asset.id, drawable && near);
+  const read = drawable && !annotations.isError ? annotations.data : undefined;
+  const aspect = size === null ? null : size.width / size.height;
+  const picture = <AssetThumbnail projectId={projectId} assetId={asset.id} thumbnailHash={asset.thumbnail_hash} alt="" className="size-full object-contain" />;
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-border p-1.5" data-testid={`review-${asset.id}`} data-progress={asset.progress ?? "unannotated"}>
+    <div ref={tile} className="flex flex-col gap-2 rounded-xl border border-border p-1.5" data-testid={`review-${asset.id}`} data-progress={asset.progress ?? "unannotated"}>
       <button
         type="button"
         onClick={onOpen}
@@ -283,7 +322,17 @@ function ReviewTile({
         {...(current ? { "aria-current": "true" } : {})}
         className="relative aspect-[4/3] overflow-hidden rounded-md bg-stage outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:outline after:outline-1 after:-outline-offset-1 after:outline-black/10 dark:after:outline-white/10 focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <AssetThumbnail projectId={projectId} assetId={asset.id} thumbnailHash={asset.thumbnail_hash} alt="" className="size-full object-cover" />
+        {size === null || aspect === null ? (
+          picture
+        ) : (
+          // The box is the picture's own shape, so the labels land on it exactly.
+          <span className={cn("absolute inset-0 m-auto block", aspect >= TILE_ASPECT ? "w-full" : "h-full")} style={{ aspectRatio: `${size.width} / ${size.height}` }}>
+            {picture}
+            {read !== undefined && (
+              <AnnotationLayer {...size} annotations={read} classes={classes} drawnWidth={TILE_WIDTH * Math.min(1, aspect / TILE_ASPECT)} />
+            )}
+          </span>
+        )}
         {current && <span className="absolute top-1.5 left-1.5 rounded-sm bg-background/90 px-1.5 py-0.5 text-[11px] font-medium">On screen</span>}
       </button>
       <div className="flex items-center justify-between gap-2 px-1 text-xs">
@@ -295,6 +344,14 @@ function ReviewTile({
           <span className="shrink-0 tabular-nums">{labels === 1 ? "1 label" : `${labels} labels`}</span>
         </span>
       </div>
+      {labels > 0 && (
+        <LabelFacts
+          asset={asset}
+          failed={drawable && annotations.isError}
+          loading={drawable && (annotations.data === undefined || (annotations.isFetching && annotations.data.length !== labels))}
+          drawn={read === undefined ? 0 : read.length - undrawnCount(read)}
+        />
+      )}
       {/* Wraps rather than clips: a frame in review can offer two moves and a withheld third. */}
       <div className="flex min-w-0 flex-wrap items-center gap-1 px-0.5 pb-0.5">
         <TileMove asset={asset} action={ASSET_ACTION.confirm} pending={pending} onPress={() => onMove("annotated")}>
@@ -320,6 +377,33 @@ function ReviewTile({
         </button>
       </div>
     </div>
+  );
+}
+
+/** What to know before confirming that the picture cannot say. Its line is always there, so nothing moves as labels arrive. */
+function LabelFacts({
+  asset,
+  failed,
+  loading,
+  drawn,
+}: {
+  readonly asset: BatchAsset;
+  readonly failed: boolean;
+  readonly loading: boolean;
+  readonly drawn: number;
+}): JSX.Element {
+  const undrawn = (asset.annotation_count ?? 0) - drawn;
+  const facts = [
+    asset.min_confidence === null ? null : `lowest ${confidencePercent(asset.min_confidence)}`,
+    asset.unscored_model_count > 0 ? `${asset.unscored_model_count} unscored` : null,
+    failed || !loading ? null : "loading labels…",
+    failed || loading || undrawn <= 0 ? null : `${undrawn} not drawn, open to check`,
+  ].filter((fact) => fact !== null);
+  return (
+    <p className="min-h-4 px-1 text-xs text-pretty text-muted-foreground tabular-nums" data-testid="review-label-facts">
+      {facts.join(" · ")}
+      {failed && <span className="block text-warning">Labels could not be loaded, open to check</span>}
+    </p>
   );
 }
 

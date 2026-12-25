@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WireAnnotation } from "../annotator/jobQueries";
 import type { LabelClass } from "../palette";
-import { StaticAnnotationOverlay } from "./StaticAnnotationOverlay";
+import { StaticAnnotationOverlay, undrawnCount } from "./StaticAnnotationOverlay";
 
 const VEHICLE: LabelClass = { name: "vehicle", geometries: ["bbox"], color: "#38bdf8", attributes: [] };
 
@@ -44,6 +44,13 @@ const TAG = annotation("tag", "night", { type: "classification_tag" });
 const BROKEN = annotation("broken", "vehicle", { type: "hexagon" });
 
 describe("StaticAnnotationOverlay", () => {
+  it("counts what it leaves out", () => {
+    const mask = annotation("mask", "vehicle", { type: "mask", size: [2, 2], counts: "04" });
+    const pose = annotation("pose", "person", { type: "keypoints", points: [[5, 5]] });
+    expect(undrawnCount([BOX, LANE, pose])).toBe(0);
+    expect(undrawnCount([BOX, TAG, BROKEN, mask])).toBe(3);
+  });
+
   it("draws one shape per placeable annotation in the picture's own pixel frame", () => {
     render(
       <StaticAnnotationOverlay
