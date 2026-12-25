@@ -10,7 +10,7 @@ import type { JSX } from "react";
 import { Button, cn } from "@robomous/ui-core";
 
 import { refusalProse } from "../../../data/refusals";
-import { formatWhen } from "../../../lib/format";
+import { When } from "../../../lib/clock";
 import { EmptyState, ErrorState, LoadingState } from "../../../patterns/AsyncStates";
 import { DescriptionRow } from "../../../patterns/DataDisplay";
 import { Segmented, type SegmentOption } from "../../../patterns/Segmented";
@@ -126,7 +126,7 @@ function Freshness({ query }: { readonly query: ReturnType<typeof useEmbeddingPr
           ? "Checking for changes. Until that is done, this may be out of date."
           : failed
             ? `This may be out of date: it could not be checked. ${refusalProse(query.error)}`
-            : `Checked ${formatWhen(new Date(query.dataUpdatedAt).toISOString())}.`}
+            : <>Checked <When iso={new Date(query.dataUpdatedAt).toISOString()} />.</>}
       </p>
       <Button
         variant="outline"

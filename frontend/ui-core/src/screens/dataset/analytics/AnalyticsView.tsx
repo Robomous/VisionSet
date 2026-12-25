@@ -27,7 +27,8 @@ import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, 
 
 import { GEOMETRY_LABELS } from "../../../data/geometryCategory";
 import { refusalProse } from "../../../data/refusals";
-import { formatCount, formatWhen } from "../../../lib/format";
+import { When } from "../../../lib/clock";
+import { formatCount } from "../../../lib/format";
 import { EmptyState, ErrorState, LoadingState } from "../../../patterns/AsyncStates";
 import { BandFilter, BandTools, type FilterDimension } from "../../../patterns/BandTools";
 import { StateChip } from "../../../patterns/StateChip";
@@ -764,7 +765,7 @@ function Facts({ result }: { readonly result: AnalyticsResult }): JSX.Element {
       )}
       <dt className="text-muted-foreground">Evidence</dt>
       <dd className="truncate" title={result.scope.evidence_revision}>
-        <span className="font-mono">{result.scope.evidence_revision.slice(0, 12)}</span> · {formatWhen(result.scope.computed_at)}
+        <span className="font-mono">{result.scope.evidence_revision.slice(0, 12)}</span> · <When iso={result.scope.computed_at} />
       </dd>
     </dl>
   );

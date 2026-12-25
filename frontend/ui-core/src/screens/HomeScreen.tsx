@@ -50,7 +50,8 @@ import { useState, type JSX, type ReactNode } from "react";
 
 import { asApiError } from "../data/errors";
 import { refusalProse } from "../data/refusals";
-import { formatCount, formatPercent, formatWhen } from "../lib/format";
+import { When } from "../lib/clock";
+import { formatCount, formatPercent } from "../lib/format";
 import { ErrorState } from "../patterns/AsyncStates";
 import { StatCard } from "../patterns/DataDisplay";
 import { Badge, Button, Skeleton } from "@robomous/ui-core";
@@ -501,7 +502,7 @@ function Activity({ entries }: { readonly entries: readonly ActivityEntry[] }): 
             <ActivityIcon kind={entry.kind} />
             <span className="min-w-0 flex-1 text-xs text-foreground">{activityLine(entry)}</span>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-              {formatWhen(entry.occurred_at)}
+              <When iso={entry.occurred_at} />
             </span>
           </li>
         ))}
