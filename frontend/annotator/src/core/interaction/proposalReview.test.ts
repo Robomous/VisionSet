@@ -63,6 +63,7 @@ function candidate(id: string, labelClass: string, confidence: number, task = "d
     maskConfidence: null,
     task,
     geometry: { type: "bbox", x: at, y: 0, width: 50, height: 50 },
+    alreadyLabeled: false,
   };
 }
 
@@ -175,6 +176,35 @@ describe("filters and selection", () => {
     expect(state.focused).toBe("p1");
     expect(proposalFocusMoved(state, 1)).toBe(state);
     expect(proposalFocusMoved(state, -5).focused).toBe("p3");
+  });
+});
+
+describe("already labeled", () => {
+  const LABELED: ReviewAnswer = {
+    ...ANSWER,
+    candidates: ANSWER.candidates.map((one) => ({ ...one, alreadyLabeled: one.id === "p2" || one.id === "p4" })),
+  };
+
+  it("stays in view, and no bulk action selects or sends it", () => {
+    const state = shown(LABELED);
+    expect(ids(visibleProposals(state))).toEqual(["p2", "p3", "p1", "p4"]);
+    expect(acceptableIds(state, "shown")).toEqual(["p3", "p1"]);
+    expect(acceptableIds(selectVisibleProposals(state), "selected")).toEqual(["p3", "p1"]);
+    expect(acceptableIds(invertProposalSelection(state), "selected")).toEqual(["p3", "p1"]);
+  });
+
+  it("is sent when selected by hand, which All keeps and Invert lets go of", () => {
+    const state = proposalToggled(shown(LABELED), "p2");
+    expect(acceptableIds(state, "selected")).toEqual(["p2"]);
+    expect(acceptableIds(state, "shown")).toEqual(["p3", "p1"]);
+    expect(acceptableIds(selectVisibleProposals(state), "selected")).toEqual(["p2", "p3", "p1"]);
+    expect(acceptableIds(invertProposalSelection(state), "selected")).toEqual(["p3", "p1"]);
+  });
+
+  it("leaves nothing to accept in bulk when every candidate is", () => {
+    const state = shown({ ...ANSWER, candidates: ANSWER.candidates.map((one) => ({ ...one, alreadyLabeled: true })) });
+    expect(state.status).toBe("shown");
+    expect(acceptableIds(state, "shown")).toEqual([]);
   });
 });
 

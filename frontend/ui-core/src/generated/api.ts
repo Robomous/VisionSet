@@ -2318,6 +2318,10 @@ export interface paths {
          *     under `label_policy` `single_label` an asset already carrying any tag gets none.
          *     Both are counted in `regions_already_tagged`.
          *
+         *     A proposal restating a label already on the asset is still returned, and its id
+         *     listed in `already_labeled`. Accepting is the caller's choice: a listed one that is
+         *     sent is stored beside the label it restates.
+         *
          *     With `segmenter_connection_id`, `connection_id` is a detector whose boxes
          *     prompt that segmenter: one outline per detection, its `confidence` the
          *     detector's and `mask_confidence` the segmenter's, and `origin.components`
@@ -11388,6 +11392,8 @@ export interface components {
          *     over the job's batch asks under.
          */
         ProposalSetOut: {
+            /** Already Labeled */
+            already_labeled: string[];
             /**
              * Instances Unsegmented
              * @default 0

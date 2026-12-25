@@ -37,6 +37,7 @@ in all, each class taking an even share. The answer carries:
 | `entries_held_out` | Positives on the asset itself, never shown |
 | `entries_without_region` | Positives with no pixels to show, such as a tag or a 3D shape |
 | `entries_unused` | Positives past their class's share of the 16 exemplars |
+| `already_labeled` | Ids of the proposals that [restate a label already on the asset](batches.md#proposing-before-writing) |
 | `regions_discarded`, `regions_out_of_bounds` | Answers dropped: an unasked label or shape, or off the image |
 
 Accept a selection with `ProposalService.accept`, exactly as any proposal: an accepted region is

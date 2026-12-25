@@ -639,6 +639,8 @@ pixels, a pin or a model revision that has since changed is `PROPOSAL_STALE`, an
 stores once (`already_accepted`) while the label is stored. Like the other writes it starts a
 pending job and reports `job_started`. An agent sets `reviewed` only when the person explicitly
 accepted the proposals. To change a proposal before keeping it, write it with `add_annotations`.
+`already_labeled` lists the ids of proposals that restate a label already on the asset: leave them
+out unless the person wants them, because an accepted one is stored as a second label.
 The other edges are in [proposing before writing](batches.md#proposing-before-writing).
 
 There is therefore no ingest polling, and no `resume_ingest`. If a call is cut off part way, call

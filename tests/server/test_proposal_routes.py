@@ -135,6 +135,10 @@ def test_propose_then_accept_then_accept_again(world: World) -> None:
     assert (selected[0]["task"], written["inference"]) == ("detect", INFERENCE)
     assert _stored(world) == [written]
     assert again.json() == {"written": [], "already_accepted": 1}
+    assert body["already_labeled"] == []
+    repeated = world.client.post(proposals_url, json={"connection_id": world.connection_id}).json()
+    assert repeated["already_labeled"] == [one["id"] for one in repeated["proposals"]]
+    assert len(repeated["already_labeled"]) == 1
 
 
 def test_undoing_an_acceptance_on_a_pre_labeled_frame_puts_it_back_in_review(world: World) -> None:

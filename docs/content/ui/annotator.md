@@ -972,9 +972,12 @@ runtime and the task, and for a pipeline each stage in run order with the last m
 author. A pose answer also names each keypoints class it left out because the class names other
 joints than the pose model's; a schema with none that matches is refused, and the refusal lists
 the model's joints. Below it, chips filter by class and by task, a slider sets a minimum confidence, and
-**All / None / Invert** select; rows are sorted by confidence and each carries a checkbox, the
+**All / None / Invert** select (All and Invert never select a proposal already labeled); rows are sorted by confidence and each carries a checkbox, the
 shape's icon (whole-image tags show as chips), class, task, confidence and a reject (✕). A line
-counts *shown · selected · rejected*.
+counts *shown · selected · rejected*. A proposal that
+[restates a label already on the frame](../batches.md#proposing-before-writing) reads *Already
+labeled*, and the panel says how many do. **Propose on this asset** saves local edits first, so
+the comparison is with what is on screen; a refused save is shown and the model is not asked.
 
 Candidates are drawn on the picture as dashed, non-writing shapes: boxes, rotated boxes,
 polygons, masks (their traced boundary), polylines and keypoints joined by the class skeleton. A
@@ -983,7 +986,7 @@ confidence recedes like a suggestion. Under the select tool, a click on a candid
 selection; every other tool keeps its own presses.
 
 - **Accept selected (n)** and **Accept all shown (n)** (every candidate the filters leave
-  visible) save local edits first, then send the kept proposals unchanged, with their origin, for
+  visible, except those already labeled, which only a selection by hand accepts) save local edits first, then send the kept proposals unchanged, with their origin, for
   acceptance as reviewed, all or none. The stored labels join the frame as **one undo step**
   (masks and poses each in their own history), and keep the model, revision and stages that made
   them.

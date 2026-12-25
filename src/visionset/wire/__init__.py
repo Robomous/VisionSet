@@ -1208,6 +1208,7 @@ def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
         "regions_out_of_bounds": value.regions_out_of_bounds,
         "regions_already_tagged": value.regions_already_tagged,
         "instances_unsegmented": value.instances_unsegmented,
+        "already_labeled": [str(one) for one in value.already_labeled],
     }
 
 

@@ -43,6 +43,7 @@ from visionset.kernel.domain import (
     require_image,
     shapes_of,
 )
+from visionset.kernel.domain.already_labeled import matching_stored_labels
 from visionset.kernel.domain.embedding import THREE_DIMENSIONAL_GEOMETRIES
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.errors import (
@@ -54,6 +55,7 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import ModelProvider
 from visionset.kernel.services import (
+    AnnotationService,
     ExampleBankService,
     InferenceConnectionService,
     IngestService,
@@ -85,6 +87,8 @@ class VisualProposalSet:
     regions_discarded: int = 0
     #: Regions with no overlap with a measured asset.
     regions_out_of_bounds: int = 0
+    #: ``ProposalSet.already_labeled``.
+    already_labeled: tuple[UUID, ...] = ()
 
 
 def propose_from_examples(
@@ -289,6 +293,9 @@ def propose_from_examples(
         entries_unused=unused,
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,
+        already_labeled=matching_stored_labels(
+            proposals.values(), AnnotationService(workspace).for_asset(job.id, asset.id)
+        ),
     )
 
 

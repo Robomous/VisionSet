@@ -85,6 +85,7 @@ function proposalSet(assetId: string): unknown {
     },
     proposals: proposals(),
     instances_unsegmented: 0,
+    already_labeled: [],
     regions_already_tagged: 0,
     regions_discarded: 0,
     regions_out_of_bounds: 0,

@@ -90,7 +90,9 @@ installed VisionSet server; the plugin holds no model logic.
    specification of those stages, `{"stages": [...]}`, used instead of `segmenter` or `pose`;
    a specification the connections cannot run is refused before any model loads.
 6. `accept_proposals(job_id, origin, proposals)` stores the selected proposals, all or none, and
-   only unchanged ones with the `origin` it came with. Left at the default `intent` they enter
+   only unchanged ones with the `origin` it came with. Leave out those whose id is in
+   `already_labeled`, which restate a label already on the asset, unless the person wants
+   them. Left at the default `intent` they enter
    an untouched asset as `pre_labeled`, and `job_started` says whether storing them started the job. `PROPOSAL_MISMATCH` means one was edited, and
    `PROPOSAL_STALE` that pixels, the pin or the model changed: propose again. To keep a changed
    version, write it as an ordinary annotation, as the annotate skill describes.

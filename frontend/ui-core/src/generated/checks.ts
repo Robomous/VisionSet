@@ -784,7 +784,7 @@ export const checkProposalOut: Check<Schemas["ProposalOut"]> =
   /*#__PURE__*/ object({ "confidence": [true, isNumber], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label": [true, either([isString, isNull] as const)], "label_class": [true, isString], "mask_confidence": [false, either([isNumber, isNull] as const)], "task": [true, either([isString, isNull] as const)] } as const);
 
 export const checkProposalSetOut: Check<Schemas["ProposalSetOut"]> =
-  /*#__PURE__*/ object({ "instances_unsegmented": [true, isInteger], "origin": [true, checkProposalOriginBody], "plan": [true, checkPreLabelPlanOut], "proposals": [true, arrayOf(checkProposalOut)], "regions_already_tagged": [true, isInteger], "regions_discarded": [true, isInteger], "regions_out_of_bounds": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "already_labeled": [true, arrayOf(isString)], "instances_unsegmented": [true, isInteger], "origin": [true, checkProposalOriginBody], "plan": [true, checkPreLabelPlanOut], "proposals": [true, arrayOf(checkProposalOut)], "regions_already_tagged": [true, isInteger], "regions_discarded": [true, isInteger], "regions_out_of_bounds": [true, isInteger] } as const);
 
 export const checkAdmissionOut: Check<Schemas["AdmissionOut"]> =
   /*#__PURE__*/ object({ "reason": [true, either([isString, isNull] as const)], "state": [true, isString] } as const);

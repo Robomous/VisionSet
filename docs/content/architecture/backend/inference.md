@@ -666,14 +666,22 @@ stateless, and what that does and does not prove, is in
 The editor's review of a proposal is local until the person accepts it. Rejected and discarded
 proposals never reach the server.
 
+Which proposals restate a stored label is a kernel rule,
+[`already_labeled.py`](../../../../src/visionset/kernel/domain/already_labeled.py), and every
+proposing function fills `already_labeled` through it after the model answers. It is on the set,
+not on a proposal, because a proposal is sent back whole to be accepted and its id must not depend
+on what the asset holds. `accept` does not read it: each surface's default leaves the listed ones
+out, and a deliberate selection is stored.
+
 ```mermaid
 sequenceDiagram
     participant E as Editor
     participant R as Routes
     participant S as ProposalService
 
+    E->>R: save local edits (commit)
     E->>R: POST /jobs/{job}/assets/{asset}/proposals
-    R-->>E: proposals with origin (nothing stored)
+    R-->>E: proposals with origin and already_labeled (nothing stored)
     Note over E: filter, select, reject locally
     E->>R: save local edits (commit)
     E->>R: POST .../proposals/accept (kept only, unchanged, intent reviewed)

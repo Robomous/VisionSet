@@ -717,6 +717,7 @@ PROPOSAL_SET = ProposalSet(
     plan=PRE_LABEL_PLAN,
     regions_discarded=1,
     regions_out_of_bounds=2,
+    already_labeled=(uuid4(),),
 )
 
 SEGMENTER_CONNECTION = INFERENCE_CONNECTION.model_copy(

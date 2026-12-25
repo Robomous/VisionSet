@@ -139,7 +139,7 @@ export function posersFor(
 
 type WireProposal = ProposalSet["proposals"][number];
 
-function candidateOf(proposal: WireProposal): ReviewCandidate {
+function candidateOf(proposal: WireProposal, alreadyLabeled: boolean): ReviewCandidate {
   return {
     id: proposal.id,
     labelClass: proposal.label_class,
@@ -148,6 +148,7 @@ function candidateOf(proposal: WireProposal): ReviewCandidate {
     maskConfidence: proposal.mask_confidence ?? null,
     task: proposal.task ?? null,
     geometry: parseStoredGeometry(proposal.geometry),
+    alreadyLabeled,
   };
 }
 
@@ -172,5 +173,9 @@ export function provenanceOf(set: ProposalSet): ReviewProvenance {
 }
 
 export function reviewAnswerOf(set: ProposalSet): ReviewAnswer {
-  return { provenance: provenanceOf(set), candidates: set.proposals.map(candidateOf) };
+  const labeled = new Set(set.already_labeled);
+  return {
+    provenance: provenanceOf(set),
+    candidates: set.proposals.map((one) => candidateOf(one, labeled.has(one.id))),
+  };
 }

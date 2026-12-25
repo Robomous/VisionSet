@@ -544,19 +544,17 @@ def propose_annotations(
 ) -> shapes.ProposalSet:
     """Ask a model what it would label on one asset of a job. Writes nothing.
 
-    Proposals are ephemeral: nothing is stored and the asset's progress does not
-    move. Each carries the class it maps to, the model's own `label`, a
-    `confidence` and a geometry in the asset's native pixel frame. `plan` is the plan
-    `pre_label_job` with the same `task`, `prompt` and `geometries` would run under;
-    `regions_discarded` counts
-    answers naming no asked class or a shape the class does not take, and
+    Proposals are ephemeral and move no progress. Each carries its class, the model's
+    own `label`, a `confidence` and a geometry in the asset's native pixels. `plan` is
+    the plan `pre_label_job` with the same `task`, `prompt` and `geometries` would run
+    under; `regions_discarded` counts answers of no asked class or shape, and
     `regions_already_tagged` whole-image tags the asset already carries (under
     `single_label`, every tag on an asset that carries any).
 
     The batch's pinned schema is the prompt: `text_detect` sends class names as
-    words, `class_list` names them from the model's closed class list,
-    `unprompted` asks nothing. A task or prompt the model does not offer is
-    refused before any model loads.
+    words, `class_list` picks from the model's closed list, `unprompted` asks
+    nothing. A task or prompt the model does not offer is refused before any model
+    loads.
 
     With `segmenter`, each detection becomes one outline: `confidence` is the
     detector's, `mask_confidence` the segmenter's, `origin.components` names both
@@ -568,7 +566,8 @@ def propose_annotations(
     `instances_unsegmented` counts people given no pose.
 
     To store some, pass `origin` and the chosen proposals unchanged to
-    `accept_proposals`.
+    `accept_proposals`. Leave out ids in `already_labeled`, which restate a stored
+    label, unless the person wants them.
 
     Details: visionset://pre-labeling
     """
@@ -710,7 +709,8 @@ def accept_proposals(
     Each is checked against its origin: an edited proposal is refused with
     PROPOSAL_MISMATCH, and one made against pixels, a schema pin or a model
     revision that has since changed with PROPOSAL_STALE - propose again. A stored
-    label is never replaced. Stored with model provenance, `model_ref` and
+    label is never replaced, and a proposal `already_labeled` names is stored beside the
+    label it restates. Stored with model provenance, `model_ref` and
     `confidence`. Starts a pending job, and `job_started` says so.
 
     A proposal still stored is not written again (`already_accepted`); one a person

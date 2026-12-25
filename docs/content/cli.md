@@ -898,7 +898,10 @@ and job state.
 
 `add` is for a person's or an agent's own deliberate labels. Unattended model output belongs to
 `pre-label`, or to `inference propose` then `inference accept`, which record their own provenance
-and review state.
+and review state. Without `--only`, `inference accept` leaves out the proposals the document lists
+in `already_labeled`, says how many on stderr, and stores nothing (exit 0) when that is all of them;
+`--only` stores one anyway. See
+[proposing before writing](batches.md#proposing-before-writing).
 Geometry is in the asset's own pixels, never normalized (metres, or the source's frame, for the 3D
 shapes). Each command is one transaction, all or none. A malformed payload is a usage error (exit
 2) naming the item, for example `1.geometry.bbox.width: Input should be greater than 0`; a refusal is exit 1, with the code and detail

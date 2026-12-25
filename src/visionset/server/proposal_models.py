@@ -231,6 +231,10 @@ class ProposalSetOut(BaseModel):
     regions_already_tagged: int
     #: A pipeline's detections the segmenter gave no usable outline for. 0 for one model.
     instances_unsegmented: int = 0
+    #: Ids of the proposals that restate a label already on the asset: same class and
+    #: shape type, overlapping by at least 0.95, or equal where overlap is not measured.
+    #: They are in `proposals` too, and accepting one stores a second label.
+    already_labeled: list[UUID]
 
     @classmethod
     def of(cls, proposed: ProposalSet) -> Self:
@@ -253,6 +257,7 @@ class ProposalSetOut(BaseModel):
             regions_out_of_bounds=proposed.regions_out_of_bounds,
             regions_already_tagged=proposed.regions_already_tagged,
             instances_unsegmented=proposed.instances_unsegmented,
+            already_labeled=list(proposed.already_labeled),
         )
 
 

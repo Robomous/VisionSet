@@ -823,6 +823,16 @@ rule to a frame tagged since it began, and to a second tag of one class in one a
 what it drops in `regions_discarded`. A frame a replacing run finds tagged since it began is
 skipped, keeping the model's labels it would have replaced.
 
+A proposal that restates a stored label, as when the same model is asked again, is still returned
+and its id is listed in the set's `already_labeled`. It restates one when the class and the shape
+type are the same and the two overlap by at least 0.95 (IoU: of boxes, or of the pixels two
+polygons or masks light); a rotated box, polyline, pose or other shape with no such measure must
+be equal. The bar is high so that distinct objects crowded together are still offered as new.
+Nothing is refused: acceptance stores what it is sent. What leaves the listed ones out is the
+default at each surface: the browser's *Accept all shown* and `inference accept` without `--only`
+skip them and say how many, and an agent is told to. Selecting one by hand, or naming it with
+`--only`, stores it.
+
 A `text_detect` proposal can ask a class under words of your own: `phrases` (`--phrase
 PHRASE=CLASS`) maps each phrase to a class of the pinned schema, a class with none is asked
 under its own name, and each proposal's `label` is the phrase it was found under. See
