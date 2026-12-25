@@ -15,6 +15,8 @@ from visionset.kernel.domain import (
     LabelKind,
     RecipePreset,
     RecipeSpec,
+    ResizeStep,
+    ResizeStrategy,
     SemanticEffect,
     Task,
     Verdict,
@@ -87,6 +89,18 @@ def test_the_lane_preset_keeps_its_moves_small_and_mirrors_nothing() -> None:
         for step in lanes.spec.steps
         if isinstance(step, AugmentStep)
     )
+
+
+def test_the_presets_fill_moved_areas_with_the_letterbox_grey() -> None:
+    grey = ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=64, height=64).pad_value
+    fills = {
+        (preset.name, step.op): step.params.get("fill")
+        for preset in RECIPE_PRESETS
+        for step in preset.spec.steps
+        if isinstance(step, AugmentStep) and step.op in (AugmentOp.TRANSLATE, AugmentOp.ZOOM)
+    }
+    assert fills
+    assert set(fills.values()) == {grey}, fills
 
 
 def test_an_unknown_preset_names_the_catalog() -> None:
