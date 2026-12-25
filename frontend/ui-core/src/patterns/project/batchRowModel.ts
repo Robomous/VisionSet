@@ -25,7 +25,7 @@ export const PHASE_LABEL: Record<BatchPhase, string> = {
 const PHASE_LOOK: Record<BatchPhase, Pick<State, "tone" | "glyph" | "title" | "lines">> = {
   draft: { tone: "draft", glyph: "backlog", title: "Membership still open", lines: ["Approve it to freeze its images and cut it into jobs."] },
   approved: { tone: "draft", glyph: "todo", title: "Cut into jobs, not started", lines: ["Start it to open its jobs for labeling."] },
-  annotating: { tone: "active", glyph: "partway", title: "Being labeled", lines: ["Its jobs are open; the pie is the share of images labeled."] },
+  annotating: { tone: "active", glyph: "partway", title: "Being labeled", lines: ["Its jobs are open; the pie is the share of images done."] },
   completed: { tone: "done", glyph: "ready", title: "Finished, not in the dataset yet", lines: ["Add it to the dataset to move its finished images there."] },
   in_dataset: { tone: "done", glyph: "done", title: "In the dataset", lines: ["Its finished images are in the dataset."] },
 };
@@ -55,11 +55,11 @@ export function rowNoun(row: Pick<BatchRowView, "modalities">, count: number): s
   return batchNoun(row.modalities ?? ["image"], count, "image");
 }
 
-/** What a batch's Labeled says when pointed at: the batch, and how its images split. */
+/** What a batch's Done says when pointed at: the batch, and how its images split. */
 export function labeledDetail(row: Pick<BatchRowView, "name" | "done" | "total" | "counts" | "modalities">): ProgressDetail {
   const left = row.done === null ? row.total : row.total - row.done;
   return {
-    title: "Labeled",
+    title: "Done",
     caption: row.name,
     ...(row.counts == null ? {} : { segments: labelSegments(row.counts) }),
     note: left === 0 ? `Every ${rowNoun(row, 1)} is decided.` : `${formatCount(left)} ${rowNoun(row, left)} still to annotate or skip.`,

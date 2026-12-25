@@ -321,8 +321,8 @@ function Kpis({
 
   // The releases list is oldest first, so the latest is the last entry.
   const latest = releases.data?.items.at(-1);
-  // Labeled and Left read the same per-batch progress, so they always add up:
-  // an image counts as labeled once a person has decided it — a model's
+  // Done and Left read the same per-batch progress, so they always add up:
+  // an image counts as done once a person has decided it — a model's
   // unreviewed draft is still left to label. A draft batch's images are in
   // neither until it is approved.
   const done =
@@ -386,7 +386,7 @@ function Kpis({
     },
     {
       key: "labeled",
-      label: "Labeled",
+      label: "Done",
       icon: CircleCheckBig,
       value: done === null ? null : percentOf(done),
       unit: "%",

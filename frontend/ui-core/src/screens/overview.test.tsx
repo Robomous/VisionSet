@@ -419,7 +419,7 @@ describe("the Overview panel", () => {
   describe("the cards", () => {
     const kpi = (id: string): HTMLElement => screen.getByTestId(`kpi-${id}`);
 
-    it("reads Labeled from the batches' progress, and leaves a draft's images out of it", async () => {
+    it("reads Done from the batches' progress, and leaves a draft's images out of it", async () => {
       readinessOf({
         stats: statsOf({ asset_count: 100, annotated_asset_count: 90, annotated_pct: 90 }),
         batches: [
@@ -449,7 +449,7 @@ describe("the Overview panel", () => {
       expect(kpi("annotated").textContent).not.toContain("90");
     });
 
-    it("makes Labeled and what is left add up over the batches that have jobs", async () => {
+    it("makes Done and what is left add up over the batches that have jobs", async () => {
       readinessOf({
         stats: statsOf({ asset_count: 60 }),
         batches: [
@@ -491,7 +491,7 @@ describe("the Overview panel", () => {
       expect(within(kpi("annotated")).getByText("50")).not.toBeNull();
     });
 
-    it("caps Labeled at the project's image count", async () => {
+    it("caps Done at the project's image count", async () => {
       readinessOf({
         stats: statsOf({ asset_count: 10 }),
         batches: [batchOf({ id: "a", state: "completed", progress: progressOf({ total: 25, accepted: 25 }) })],
@@ -503,13 +503,13 @@ describe("the Overview panel", () => {
       expect(within(kpi("annotated")).getByText("100")).not.toBeNull();
     });
 
-    it("shows Labeled as a dash until the batches have loaded", async () => {
+    it("shows Done as a dash until the batches have loaded", async () => {
       readinessOf({ stats: statsOf(), batches: [] });
       first("GET", /\/batches$/, { status: 500, body: { code: "BOOM", message: "no batches" } });
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
       await screen.findByTestId("overview-stats");
-      expect(kpi("annotated").textContent).toBe("Labeled—");
+      expect(kpi("annotated").textContent).toBe("Done—");
     });
 
     it("reads the dataset's count and says how much of it a release holds", async () => {
@@ -781,7 +781,7 @@ describe("the cards as doors", () => {
 
     const strip = await screen.findByTestId("overview-stats");
     // By the cell's own name: the Classes heading also carries its count.
-    expect([...strip.children].map((cell) => cell.getAttribute("aria-label"))).toEqual(["Assets", "Labeled", "In dataset", "Classes"]);
+    expect([...strip.children].map((cell) => cell.getAttribute("aria-label"))).toEqual(["Assets", "Done", "In dataset", "Classes"]);
     expect([...strip.children].map((cell) => cell.getAttribute("data-testid"))).toEqual([
       "kpi-images",
       "kpi-annotated",
@@ -805,7 +805,7 @@ describe("the cards as doors", () => {
 
     await screen.findByTestId("overview-stats");
     const labeled = screen.getByTestId("kpi-annotated");
-    expect(labeled.textContent).toContain("Labeled");
+    expect(labeled.textContent).toContain("Done");
     expect(labeled.textContent).toContain("—");
     // Another source has answered, so its neighbour shows a real value.
     expect(screen.getByTestId("kpi-images").textContent).toContain("48");
@@ -898,7 +898,7 @@ describe("the cards' pointers", () => {
       expect(open).toHaveBeenCalledExactlyOnceWith("d2");
     });
 
-    it("badges the batches declaring start in the Labeled card, each with its own step", async () => {
+    it("badges the batches declaring start in the Done card, each with its own step", async () => {
       readinessOf({
         stats: statsOf({ asset_count: 48 }),
         batches: [
@@ -1267,7 +1267,7 @@ describe("the batches panel", () => {
     });
   });
 
-  describe("the Labeled column", () => {
+  describe("the Done column", () => {
     it("draws one count of what is decided, and says a draft has not started", async () => {
       readinessOf({
         stats: statsOf({ asset_count: 48 }),

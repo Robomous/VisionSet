@@ -20,7 +20,7 @@ export interface ProgressSegment {
 }
 
 export interface ProgressDetail {
-  /** Whose progress: "Labeled", "Job 2", "Downloading sam2". */
+  /** Whose progress: "Done", "Job 2", "Downloading sam2". */
   readonly title: string;
   /** A second line: the batch's name, who holds the job. */
   readonly caption?: string;

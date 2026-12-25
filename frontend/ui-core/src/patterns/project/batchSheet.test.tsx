@@ -108,11 +108,11 @@ describe("the batch's panel", () => {
     expect(onOpenDataset).toHaveBeenCalledOnce();
   });
 
-  it("says Labeled as the table does — x of y · z% and its ring — and it does not unfold", () => {
+  it("says Done as the table does — x of y · z% and its ring — and it does not unfold", () => {
     renderSheet();
     const facts = screen.getByTestId("batch-sheet-facts");
     expect(facts.textContent).toContain("18 of 48 · 38%");
-    const labeled = within(facts).getByText("Labeled").closest("div");
+    const labeled = within(facts).getByText("Done").closest("div");
     expect(labeled?.querySelector("button, [aria-expanded]")).toBeNull();
   });
 
@@ -120,7 +120,7 @@ describe("the batch's panel", () => {
     renderSheet({ row: { ...ROW, done: null } });
     const facts = screen.getByTestId("batch-sheet-facts");
     expect(facts.textContent).toContain("Not started");
-    const labeled = within(facts).getByText("Labeled").closest("div");
+    const labeled = within(facts).getByText("Done").closest("div");
     expect(labeled?.querySelector("button, [aria-expanded]")).toBeNull();
   });
 
