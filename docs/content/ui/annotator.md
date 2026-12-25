@@ -279,6 +279,8 @@ and less in a small window, so the picture is never narrower than at the editor'
 The width is remembered in this browser and returns when a narrowed window widens again. A fitted
 picture is fitted again as the panel moves; one that was zoomed or panned stays put.
 
+Toasts stand off the panel at whatever width it has, and above the frame dock.
+
 **A region with nothing to show is not rendered**, and its divider goes with it: no class
 anything can be drawn with, or no class declaring a tag. A heading over an empty box is a
 claim that something is missing. Annotations is the exception and always renders — an empty

@@ -66,4 +66,8 @@ describe("structure", () => {
     expect(importAt).toBeGreaterThan(-1);
     expect(sourceAt).toBeGreaterThan(importAt);
   });
+
+  it("gives toasts the page's font, over sonner's own stack", () => {
+    expect(STYLESHEET).toMatch(/\[data-sonner-toaster\]\.toaster \{\s*font-family: inherit;/);
+  });
 });
