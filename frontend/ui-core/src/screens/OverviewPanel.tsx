@@ -848,6 +848,7 @@ function sheetJobsOf(jobs: readonly Job[], counts: ReadonlyMap<string, ProgressC
       images: job.asset_count,
       done: progress === undefined ? undefined : annotatedShare(progress).done,
       state: JOB_STATE_LABEL[job.state] ?? job.state,
+      ...(job.state === "pending" && progress !== undefined && progress.pre_labeled > 0 ? { toReview: progress.pre_labeled } : {}),
       finished: job.state === "completed",
       ...(progress === undefined ? {} : { counts: progress }),
       ...(onOpenJob === undefined ? {} : { onOpen: () => onOpenJob(job.id) }),

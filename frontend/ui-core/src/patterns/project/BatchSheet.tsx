@@ -59,6 +59,8 @@ export interface SheetJob {
   readonly done: number | undefined;
   /** In the person's words: Not started, In progress, Done. */
   readonly state: string;
+  /** Model drafts waiting for a person in a job not started yet; left out when there are none. */
+  readonly toReview?: number;
   readonly finished: boolean;
   /** Straight into the editor on this job. */
   readonly onOpen?: () => void;
