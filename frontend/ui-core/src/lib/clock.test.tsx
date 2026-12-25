@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,9 +23,7 @@ function pass(minutes: number): void {
 
 function setVisibility(state: "hidden" | "visible"): void {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
-  act(() => {
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  fireEvent(document, new Event("visibilitychange"));
 }
 
 describe("When", () => {
