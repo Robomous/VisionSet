@@ -49,7 +49,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import URL, CursorResult
-from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session, aliased
 
 from visionset.kernel.adapters import _mappers as m
@@ -60,10 +60,13 @@ from visionset.kernel.adapters.directory_reservation import DirectoryInUse, hold
 from visionset.kernel.adapters.revision_runner import packaged_chain, upgrade
 from visionset.kernel.adapters.storage_faults import disk_full, not_writable, storage_faults
 from visionset.kernel.adapters.workspace_bridge import (
+    UNUSABLE,
     Classification,
     Evidence,
+    Recovery,
     WorkspaceState,
     decide,
+    is_content_failure,
     read_evidence,
     recover_workspace,
     upgrade_workspace,
@@ -329,19 +332,6 @@ def _refuse_a_gap(connection: Connection, db_path: Path, head: int) -> None:
             f"VisionSet understands, but {gap}. It was written by a different build. "
             f"Nothing was changed. Recreate the workspace, or use the build that wrote it"
         )
-
-
-#: What content no build of ours wrote raises out of a legacy step or a read. A
-#: ``RuntimeError`` is not here: it is how the bridge reports a misuse by its caller.
-_UNUSABLE = (
-    SQLAlchemyError,
-    sqlite3.Error,
-    ValueError,
-    TypeError,
-    LookupError,
-    AttributeError,
-    StopIteration,
-)
 
 
 def _first_gap(connection: Connection) -> str | None:
@@ -1904,17 +1894,28 @@ class SqliteMetadataStore:
                 raise
             except VisionSetError as exc:
                 refusal = about_the_source(exc)
-            except _UNUSABLE as exc:
-                said = str(getattr(exc, "orig", None) or exc)
-                refusal = WorkspaceCorrupt(
-                    f"{named} holds something this build cannot work with "
-                    f"({type(exc).__name__}: {said or 'a column or table is not there'})"
-                )
+            except UNUSABLE as exc:
+                refusal = about_the_source(self._unusable(exc))
             else:
                 if recovery.refusal is None:
                     return recovery
-                return replace(recovery, refusal=about_the_source(recovery.refusal))
+                return replace(
+                    recovery,
+                    refusal=about_the_source(recovery.refusal),
+                    blockers=tuple(
+                        one.replace(str(self._db_path), str(named)) for one in recovery.blockers
+                    ),
+                )
         return DatabaseRecovery(WorkspaceOutcome.REFUSED, found.format_version, refusal)
+
+    def _unusable(self, exc: Exception) -> VisionSetError:
+        if isinstance(exc, VisionSetError):
+            return exc
+        said = str(getattr(exc, "orig", None) or exc)
+        return WorkspaceCorrupt(
+            f"{self._db_path} holds something this build cannot work with "
+            f"({type(exc).__name__}: {said or 'a column or table is not there'})"
+        )
 
     def _bring_to_head(self, found: Classification) -> DatabaseRecovery:
         stamp = found.format_version
@@ -1930,34 +1931,49 @@ class SqliteMetadataStore:
             return DatabaseRecovery(
                 WorkspaceOutcome.REFUSED, stamp, refusal, differences=self._gaps_at_head()
             )
-        self._engine.dispose()
+        recovery = Recovery()
+        try:
+            recovery = self._recover_schema()
+            failure = recovery.failure
+            if not recovery.blockers and failure is None:
+                self._require_readable_row()
+        except (WorkspaceBusy, WorkspaceDiskFull, WorkspaceNotWritable):
+            raise
+        except (VisionSetError, *UNUSABLE) as exc:
+            if not is_content_failure(exc):
+                raise
+            failure = exc
+        blockers = recovery.blockers
+        if failure is not None:
+            said = str(self._unusable(failure))
+            if blockers or said != str(refusal):
+                blockers += (said,)
+        refused = failure is not None or bool(blockers)
+        return DatabaseRecovery(
+            WorkspaceOutcome.REFUSED if refused else WorkspaceOutcome.RECOVERABLE,
+            stamp,
+            refusal,
+            recovery.differences,
+            () if refused else recovery.repairs,
+            blockers,
+        )
+
+    def _recover_schema(self) -> Recovery:
         with _readable(self._db_path), self._engine.connect() as connection:
             try:
                 connection.exec_driver_sql("BEGIN IMMEDIATE")
                 recovery = recover_workspace(connection, self._chain)
-                if not recovery.blockers:
+                if not recovery.blockers and recovery.failure is None:
                     _refuse_a_gap(connection, self._db_path, self._chain.head_format)
                     connection.commit()
-            except WorkspaceSchemaMismatch:
-                # A legacy step refuses the file, which ``refusal`` already says.
-                return DatabaseRecovery(WorkspaceOutcome.REFUSED, stamp, refusal)
+                return recovery
             finally:
                 connection.rollback()
                 connection.invalidate()
-        if not recovery.blockers:
-            self._require_readable_row()
-        return DatabaseRecovery(
-            WorkspaceOutcome.REFUSED if recovery.blockers else WorkspaceOutcome.RECOVERABLE,
-            stamp,
-            refusal,
-            recovery.differences,
-            () if recovery.blockers else recovery.repairs,
-            recovery.blockers,
-        )
 
     def _require_readable_row(self) -> None:
         """Read the workspace's own row, as an open does once the schema is right."""
-        with self.unit_of_work() as uow:
+        with _readable(self._db_path), self.unit_of_work() as uow:
             uow.workspaces.list()
 
     def _gaps_at_head(self) -> tuple[str, ...]:

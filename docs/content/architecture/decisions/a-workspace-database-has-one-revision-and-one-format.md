@@ -339,7 +339,13 @@ An open at the head takes no exclusion, as today.
   its census, the missing legacy steps, then a comparison against the frozen generation-L schema
   - and then writes `alembic_version` at the baseline revision and `format_version = L + 1` in the
   same transaction as everything before it. It transforms no data and issues no DDL of its own:
-  everything it vouches for was done by the legacy steps or was already there.
+  everything it vouches for was done by the legacy steps or was already there. Migration 26 rebuilds
+  `frame_occurrence` and `track_observation` from their declared columns, so on a file stamped
+  before it those two tables, and any trigger on them, are also compared before the legacy steps
+  run; a difference is refused `WORKSPACE_SCHEMA_MISMATCH`, because the later comparison could no
+  longer see it. A declared index that is only absent is not refused there: an interrupted upgrade
+  leaves that, and the rebuild creates the index. If nothing is rebuilt, the later comparison
+  still refuses it.
 - **The legacy chain freezes at L.** From the commit that adds the baseline revision, `MIGRATIONS`
   takes no new entry, and every schema or data change - including the pending ones in #1770,
   #1758, #1782 and #1783 - arrives as a revision. If one of them merges a legacy migration before

@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 from tests.cli._flow import RENDERING, run, runner
 from tests.fixtures import workspace_state as state
 from tests.fixtures.released_workspaces import (
@@ -54,6 +55,7 @@ from visionset.kernel.adapters import (
     SqliteMetadataStore,
     sqlite_database_archive,
     sqlite_metadata_store,
+    workspace_bridge,
 )
 from visionset.kernel.adapters._tables import META_TABLE
 from visionset.kernel.adapters.revisions import FORMATS
@@ -809,7 +811,6 @@ def _a_file(path: Path) -> None:
 
 
 _TIMED = _rewritten("frame_occurrence", "timestamp FLOAT", "timestamp FLOAT NOT NULL")
-_AT_25 = f"UPDATE {META_TABLE} SET format_version = 25;"
 
 _UNOPENABLE: dict[str, tuple[str, Callable[[Path], object], str]] = {
     "a link under blobs": (
@@ -828,13 +829,6 @@ _UNOPENABLE: dict[str, tuple[str, Callable[[Path], object], str]] = {
         "v0.0.1-beta.3",
         lambda root: _script(root, "UPDATE ingest_job SET failures = 'x';"),
         "JSONDecodeError",
-    ),
-    "a column a legacy step looks for is missing": (
-        "v0.0.1-beta.5",
-        lambda root: _script(
-            root, _AT_25 + "ALTER TABLE frame_occurrence RENAME COLUMN timestamp TO ts;"
-        ),
-        "a column or table is not there",
     ),
     "a virtual table without its module": (
         "v0.2.0",
@@ -968,7 +962,7 @@ def test_a_drifted_workspace_that_would_not_open_once_repaired_is_not_recovered(
 ) -> None:
     root = _script(drift(materialize(FIXTURES["v0.2.0"])), "UPDATE workspace SET id = 'x';")
     assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.REFUSED
-    with pytest.raises(WorkspaceCorrupt, match="badly formed hexadecimal UUID"):
+    with pytest.raises(WorkspaceSchemaMismatch, match="badly formed hexadecimal UUID"):
         WorkspaceService.backups().recover(root, tmp_path / "out")
     assert not (tmp_path / "out").exists()
 
@@ -1348,15 +1342,193 @@ def test_every_blocking_difference_is_named_at_once(materialize: Materialize) ->
         assert named in blockers
 
 
-def _before_the_rebuild(materialize: Materialize, script: str) -> Path:
-    """A drifted workspace whose ``frame_occurrence`` migration 26 is yet to rebuild."""
+_TRACKED = (
+    "INSERT INTO track SELECT id, source_id, 'sign', NULL FROM asset LIMIT 1;"
+    "INSERT INTO track_observation SELECT a.id, t.id, o.id, a.id"
+    " FROM annotation a, track t, frame_occurrence o LIMIT 1;"
+)
+
+
+def _before_the_rebuild(materialize: Materialize, script: str = "", stamp: int = 25) -> Path:
+    """A workspace whose ``frame_occurrence`` migration 26 is yet to rebuild."""
+    tracks = "DROP TABLE track_observation; DROP TABLE track;" if stamp == 24 else _TRACKED
     return _script(
-        drift(materialize(FIXTURES["v0.0.1-beta.5"])),
-        _AT_25
-        + "INSERT INTO frame_occurrence SELECT id, source_id, 0, 1.5, id FROM asset LIMIT 1;"
+        materialize(FIXTURES["v0.0.1-beta.5"]),
+        f"UPDATE {META_TABLE} SET format_version = {stamp};"
+        "INSERT INTO frame_occurrence SELECT id, source_id, 0, 1.5, id FROM asset LIMIT 1;"
+        + tracks
         + script
         + _TIMED,
     )
+
+
+def _rebuilt_rows(root: Path) -> list[list[tuple[object, ...]]]:
+    connection = sqlite3.connect(root / "visionset.db")
+    try:
+        held = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN"
+            " ('frame_occurrence', 'track', 'track_observation') ORDER BY name"
+        ).fetchall()
+        return [
+            rows
+            for (table,) in held
+            if (rows := connection.execute(f"SELECT * FROM {table}").fetchall())
+        ]
+    finally:
+        connection.close()
+
+
+def _assert_open_refuses_before_the_rebuild(root: Path) -> None:
+    before = _files(root)
+    with pytest.raises(WorkspaceSchemaMismatch, match="its schema is not that format's"):
+        WorkspaceService.open(root)
+    assert _files(root) == before
+    assert not (root / BACKUPS_DIRNAME).exists()
+
+
+@pytest.mark.parametrize("stamp", [24, 25])
+def test_an_unmodified_workspace_upgrades_through_the_rebuild_with_every_row(
+    materialize: Materialize, stamp: int
+) -> None:
+    root = _before_the_rebuild(materialize, stamp=stamp)
+    before = _rebuilt_rows(root)
+    assert len(before) == (1 if stamp == 24 else 3)
+    assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.UPGRADABLE
+    WorkspaceService.open(root).close()
+    assert _stamp(root) == HEAD_FORMAT
+    assert _rebuilt_rows(root) == before
+
+
+_NO_OBSERVATION_INDEX = (
+    "DROP INDEX ix_track_observation_track_id; DROP INDEX ix_track_observation_occurrence_id;"
+)
+
+
+@pytest.mark.parametrize(
+    ("stamp", "script"),
+    [
+        pytest.param(
+            20,
+            "DROP TABLE track_observation; DROP TABLE track;"
+            "DROP INDEX ix_frame_occurrence_source_id; DROP INDEX ix_frame_occurrence_asset_id;",
+            id="frame_occurrence without its indexes",
+        ),
+        pytest.param(24, _NO_OBSERVATION_INDEX, id="track_observation without its indexes"),
+        pytest.param(24, "DROP TABLE track_observation;", id="track without track_observation"),
+        pytest.param(
+            20,
+            "DROP TABLE track_observation; DROP TABLE track;"
+            "UPDATE source SET kind = 'video';"
+            "UPDATE asset SET frame_index = rowid - 1, frame_timestamp = rowid;",
+            id="a backfill partly done",
+        ),
+    ],
+)
+def test_an_interrupted_upgrade_to_the_rebuilt_tables_still_completes(
+    materialize: Materialize, stamp: int, script: str
+) -> None:
+    root = _before_the_rebuild(
+        materialize, f"{script}UPDATE {META_TABLE} SET format_version = {stamp};"
+    )
+    before = _rebuilt_rows(root)
+    assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.UPGRADABLE
+    WorkspaceService.open(root).close()
+    after = _rebuilt_rows(root)
+    assert len(after) == len(before)
+    assert all(row in kept for rows, kept in zip(before, after, strict=True) for row in rows)
+    assert ("frame_index" in script) == (after != before)
+
+
+def test_a_missing_index_no_rebuild_restores_is_refused_after_the_legacy_steps(
+    materialize: Materialize,
+) -> None:
+    root = _script(
+        materialize(FIXTURES["v0.0.1-beta.5"]),
+        _NO_OBSERVATION_INDEX + f"UPDATE {META_TABLE} SET format_version = 25;",
+    )
+    with pytest.raises(WorkspaceSchemaMismatch, match="after the legacy migrations"):
+        WorkspaceService.open(root)
+    assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.RECOVERABLE
+
+
+_EXTRA = "ALTER TABLE frame_occurrence ADD COLUMN extra JSON;"
+_FILLED = _EXTRA + "UPDATE frame_occurrence SET extra = 'kept';"
+_NO_TABLE = "DROP TABLE annotation_job_asset;"
+_BAD_JSON = "UPDATE annotation_schema SET classes = 'x';"
+
+
+@pytest.mark.parametrize(
+    ("script", "named"),
+    [
+        pytest.param(_EXTRA + _NO_TABLE, ("annotation_job_asset",), id="a missing table"),
+        pytest.param(
+            _FILLED + _NO_TABLE,
+            ("holds a value", "annotation_job_asset"),
+            id="a value and a missing table",
+        ),
+        pytest.param(
+            _FILLED + _BAD_JSON, ("holds a value", "JSONDecodeError"), id="a value and corrupt JSON"
+        ),
+    ],
+)
+def test_a_later_failure_is_a_blocker_beside_the_refusal_of_an_open(
+    materialize: Materialize, tmp_path: Path, script: str, named: tuple[str, ...]
+) -> None:
+    root = _before_the_rebuild(materialize, script)
+    _assert_open_refuses_before_the_rebuild(root)
+    report = WorkspaceService.backups().check(root)
+    assert report.outcome is WorkspaceOutcome.REFUSED
+    assert "its schema is not that format's" in str(report.refusal)
+    for one in named:
+        assert any(one in blocker for blocker in report.blockers), report.blockers
+    assert str(root) in report.blockers[-1]
+    with pytest.raises(WorkspaceSchemaMismatch, match=named[-1]):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+
+
+def _in_a_legacy_step(monkeypatch: pytest.MonkeyPatch, fail: Callable[..., Any]) -> None:
+    monkeypatch.setattr(workspace_bridge, "run_legacy_steps", fail)
+
+
+def _in_the_repair(monkeypatch: pytest.MonkeyPatch, fail: Callable[..., Any]) -> None:
+    monkeypatch.setattr(workspace_bridge, "_repair", fail)
+
+
+def _in_the_row_read(monkeypatch: pytest.MonkeyPatch, fail: Callable[..., Any]) -> None:
+    monkeypatch.setattr(sqlite_metadata_store, "SqlUnitOfWork", fail)
+
+
+@pytest.mark.parametrize(
+    ("where", "name", "error"),
+    [
+        (_in_a_legacy_step, "SQLITE_IOERR_WRITE", WorkspaceCorrupt),
+        (_in_the_repair, "SQLITE_IOERR_WRITE", WorkspaceCorrupt),
+        (_in_the_row_read, "SQLITE_IOERR_READ", WorkspaceCorrupt),
+        (_in_the_row_read, "SQLITE_FULL", WorkspaceDiskFull),
+        (_in_the_row_read, "SQLITE_BUSY", WorkspaceBusy),
+        (_in_the_row_read, "SQLITE_READONLY", WorkspaceNotWritable),
+    ],
+)
+def test_a_storage_error_during_a_recovery_is_not_a_blocker(
+    materialize: Materialize,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    where: Callable[[pytest.MonkeyPatch, Callable[..., Any]], None],
+    name: str,
+    error: type[VisionSetError],
+) -> None:
+    root = _before_the_rebuild(materialize, _EXTRA)
+
+    def fail(*_: object) -> None:
+        injected = sqlite3.OperationalError("injected")
+        injected.sqlite_errorcode = getattr(sqlite3, name)
+        injected.sqlite_errorname = name
+        raise OperationalError("SELECT 1", None, injected)
+
+    where(monkeypatch, fail)
+    with pytest.raises(error):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
 
 
 _LOST_IN_THE_REBUILD = {
@@ -1384,29 +1556,92 @@ _LOST_IN_THE_REBUILD = {
         _rewritten("frame_occurrence", "timestamp FLOAT", "timestamp TEXT NOT NULL"),
         "column 'timestamp' of table 'frame_occurrence' differs",
     ),
+    "a trigger under a reserved name on a table named in another case": (
+        "CREATE TRIGGER wipe AFTER INSERT ON Track_Observation BEGIN DELETE FROM project; END;"
+        "PRAGMA writable_schema = ON; UPDATE sqlite_master SET name = 'sqlite_wipe', "
+        "tbl_name = 'Track_Observation', sql = replace(sql, 'wipe', 'sqlite_wipe') "
+        "WHERE name = 'wipe';",
+        "trigger 'sqlite_wipe' is not part of it",
+    ),
+    "a value in track_observation": (
+        "ALTER TABLE track_observation ADD COLUMN extra JSON;"
+        "UPDATE track_observation SET extra = 'kept';",
+        "column 'extra' of table 'track_observation' is not declared and holds a value",
+    ),
+    "a missing unique constraint": (
+        _rewritten(
+            "frame_occurrence",
+            "CONSTRAINT uq_frame_occurrence_source_position UNIQUE (source_id, position), ",
+            "",
+        )
+        + "DELETE FROM sqlite_master WHERE name = 'sqlite_autoindex_frame_occurrence_2';",
+        "table 'frame_occurrence' is missing index 'sqlite_autoindex_frame_occurrence_2'",
+    ),
+    "a missing column the legacy steps read": (
+        "ALTER TABLE frame_occurrence RENAME COLUMN timestamp TO ts;",
+        "table 'frame_occurrence' is missing column 'timestamp'",
+    ),
+    "a missing column the legacy steps copy": (
+        "ALTER TABLE frame_occurrence RENAME COLUMN position TO place;",
+        "table 'frame_occurrence' is missing column 'position'",
+    ),
 }
 
 
 @pytest.mark.parametrize(
     ("script", "named"), _LOST_IN_THE_REBUILD.values(), ids=_LOST_IN_THE_REBUILD.keys()
 )
-def test_what_a_legacy_step_would_discard_with_its_table_still_blocks_recovery(
+def test_what_a_legacy_step_would_discard_with_its_table_refuses_open_and_recovery(
     materialize: Materialize, tmp_path: Path, script: str, named: str
 ) -> None:
     root = _before_the_rebuild(materialize, script)
-    blockers = WorkspaceService.backups().check(root).blockers
-    assert any(named in blocker for blocker in blockers), blockers
+    _assert_open_refuses_before_the_rebuild(root)
+    report = WorkspaceService.backups().check(root)
+    assert report.outcome is WorkspaceOutcome.REFUSED
+    assert "its schema is not that format's" in str(report.refusal)
+    assert any(named in blocker for blocker in report.blockers), report.blockers
     with pytest.raises(WorkspaceSchemaMismatch, match=re.escape(named)):
         WorkspaceService.backups().recover(root, tmp_path / "out")
+
+
+@pytest.mark.parametrize("stamp", [24, 25])
+@pytest.mark.parametrize(
+    ("script", "repair"),
+    [
+        pytest.param(
+            "ALTER TABLE frame_occurrence ADD COLUMN extra JSON;",
+            "drop column 'extra' of table 'frame_occurrence', NULL in every row",
+            id="an empty column",
+        ),
+        pytest.param(
+            "CREATE INDEX mine ON frame_occurrence (position);",
+            "drop index 'mine' of table 'frame_occurrence'",
+            id="an undeclared index",
+        ),
+    ],
+)
+def test_what_recovery_may_repair_before_the_rebuild_still_refuses_open(
+    materialize: Materialize, tmp_path: Path, script: str, repair: str, stamp: int
+) -> None:
+    root = _before_the_rebuild(materialize, stamp=stamp)
+    rows = _rebuilt_rows(root)
+    _script(root, script)
+    _assert_open_refuses_before_the_rebuild(root)
+    report = WorkspaceService.backups().check(root)
+    assert (report.outcome, report.repairs) == (WorkspaceOutcome.RECOVERABLE, (repair,))
+    WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert _rebuilt_rows(tmp_path / "out") == rows
 
 
 def test_what_a_legacy_step_drops_with_its_table_is_reported_as_a_repair(
     materialize: Materialize, tmp_path: Path
 ) -> None:
-    root = _before_the_rebuild(
-        materialize,
-        "ALTER TABLE frame_occurrence ADD COLUMN extra JSON;"
-        "CREATE INDEX mine ON frame_occurrence (position);",
+    root = drift(
+        _before_the_rebuild(
+            materialize,
+            "ALTER TABLE frame_occurrence ADD COLUMN extra JSON;"
+            "CREATE INDEX mine ON frame_occurrence (position);",
+        )
     )
     report = WorkspaceService.backups().check(root)
     assert report.repairs[:2] == (
