@@ -8,6 +8,7 @@
  * The job's number in a fixed column, right-aligned so 9 and 10 share their
  * ones; its state as a glyph in the state chips' grammar (a ring not started,
  * a pie that fills by the quarter, the check once done); who holds it; how many
+ * model drafts wait for review, while the job is not started; how many
  * of its images are decided, which opens the job's split when pointed at
  * (`ProgressHoverCard`) — right-aligned in a box as wide as its widest reading
  * (*8 of 8 · 100%*), so the figures arriving after the rows do not move the
@@ -77,6 +78,7 @@ function JobRow({ job }: { readonly job: SheetJob }): JSX.Element {
         <span className="sr-only">{job.state},</span>
         <Holder assignee={job.assignee} />
         <span className={cn("min-w-0 flex-1 truncate", job.assignee === null ? "text-muted-foreground" : "font-medium")}>{job.assignee ?? "Unassigned"}</span>
+        {job.toReview !== undefined && <span className="shrink-0 text-xs text-info tabular-nums">{formatCount(job.toReview)} to review</span>}
         <span className="pointer-events-auto">
           <ProgressHoverCard detail={jobDetail(job)} value={done} total={job.images} tone="progress" complete={job.finished}>
             {/* Sized for its widest reading so the count arriving fills the box it was waiting in. */}

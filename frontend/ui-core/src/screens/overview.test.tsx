@@ -1446,6 +1446,25 @@ describe("the batches panel", () => {
       expect(within(card).queryByRole("button")).toBeNull();
     });
 
+    it.each([
+      [19, "pending", "19 to review"],
+      [0, "pending", null],
+      [19, "in_progress", null],
+    ] as const)("with %i model drafts on a %s job, the row says %s", async (drafts, state, words) => {
+      readinessOf({
+        stats: statsOf({ asset_count: 48 }),
+        batches: [batchOf({ id: "live", name: "drive-01", state: "in_annotation" })],
+        jobs: [jobOf("j1", "live", { state, asset_count: 19 })],
+        progress: progressOf({ total: 19, pre_labeled: drafts, unannotated: 19 - drafts }),
+      });
+      renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+      await userEvent.click(await screen.findByTestId("overview-batch-drive-01"));
+      const row = await screen.findByTestId("batch-sheet-job-Job 1");
+      await waitFor(() => expect(row.textContent).toContain("0 of 19"));
+      expect(within(row).queryByText(/to review/)?.textContent ?? null).toBe(words);
+    });
+
     it("opens a draft's approval from its row, by click or Enter, and leaves every other row opening the panel", async () => {
       trio();
       renderWithData(<OverviewPanel projectId={PROJECT} />);

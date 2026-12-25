@@ -531,7 +531,7 @@ place, cannot be tabbed into while folded, and stays open as J/K walks the batch
 then its **jobs**, one 44px row each with no frame and no rules between them: the job's
 number, its state as a glyph (a ring not started, a pie filling by the quarter, the check once
 done), who holds it, how far it has come (`done/images`, read per job; pointed at, it opens the
-job's split by annotation state), and where the row leads - *Open* into the editor on that job,
+job's split by annotation state), any drafts *to review*, and where the row leads - *Open* into the editor on that job,
 or *View* once it is done, read-only. The whole row is the way in, and ↑/↓ walk the rows; a host
 with no editor to send a job to says its state in words instead. The panel opens with focus on
 the batch's forward step, and Escape closes it. There is no footer.

@@ -72,7 +72,7 @@ export function jobDetail(job: SheetJob): ProgressDetail {
     title: job.label,
     caption: job.assignee ?? "Unassigned",
     ...(job.counts === undefined ? {} : { segments: labelSegments(job.counts) }),
-    note: job.finished ? "Done." : job.state,
+    note: job.finished ? "Done." : job.toReview === undefined ? job.state : `${job.state} · ${formatCount(job.toReview)} to review`,
   };
 }
 
