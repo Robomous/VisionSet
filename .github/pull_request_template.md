@@ -13,7 +13,16 @@ This description is public. Leave out private paths, data, credentials and agent
 
 ## Verification
 
-<!-- The commands and checks run, with their results. For a change to what the UI shows, how it was checked in a browser. -->
+<!-- The commands and checks run, with their results. Say what was not run. For a change to what the UI shows, how it was checked in a browser. -->
+
+## Accountability
+
+<!--
+The person who answers for this change ticks the box. If a material part is generated or automated, say which part and how it was checked; no tool need be named.
+https://github.com/Robomous/VisionSet/blob/main/CONTRIBUTING.md#accountable-contributions-and-responsible-automation
+-->
+
+- [ ] I have reviewed and understand this change, and I will respond to review questions about it.
 
 ## Documentation and contracts
 

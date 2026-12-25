@@ -61,10 +61,14 @@ test("blank issues are off and security reports have a private route", () => {
 
 test("the pull-request template carries the sections the policy lists", () => {
   const template = read(".github/pull_request_template.md");
-  for (const heading of ["Scope", "Related issues", "Verification", "Documentation and contracts", "Release note", "Remaining limitations"]) {
+  for (const heading of ["Scope", "Related issues", "Verification", "Accountability", "Documentation and contracts", "Release note", "Remaining limitations"]) {
     assert.match(template, new RegExp(`^## ${heading}$`, "m"));
   }
   assert.ok(template.includes(POLICY_URL));
+  const anchor = "CONTRIBUTING.md#accountable-contributions-and-responsible-automation";
+  assert.ok(template.includes(anchor), "the template does not link the accountability rules");
+  assert.ok(POLICY.includes(anchor), "the policy does not link the accountability rules");
+  assert.match(read("CONTRIBUTING.md"), /^## Accountable contributions and responsible automation$/m);
   assert.match(template, /`Closes #N` only when this pull request completes issue N/);
   assert.match(POLICY, /`Closes #N` only when the pull request completes issue `N`/);
 });

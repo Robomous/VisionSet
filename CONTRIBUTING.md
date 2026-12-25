@@ -644,7 +644,78 @@ the private route in [`SECURITY.md`](SECURITY.md), never into a public issue.
 
 A pull request opens with [`.github/pull_request_template.md`](.github/pull_request_template.md):
 scope, related issues (`Closes #N` only when it completes the issue), verification,
-documentation and contract changes, the [release note](#release-notes), and what remains.
+[accountability](#accountable-contributions-and-responsible-automation), documentation and contract
+changes, the [release note](#release-notes), and what remains.
+
+## Accountable contributions and responsible automation
+
+Contributions are welcome from anyone, first-time and pseudonymous contributors included, with or
+without AI assistance or other tooling. What every pull request needs is someone who answers for
+it. These rules apply to maintainers and outside contributors alike.
+
+**Who is accountable.** Every contribution has one of:
+
+- a person who submits it and answers for it. A public GitHub identity is enough; nobody is asked
+  for a legal name or other personal information;
+- an automation the maintainers have authorized, such as Dependabot, with an identified person or
+  maintaining team responsible for how it runs and what it submits. Ask in an issue before
+  pointing a new automation at this repository.
+
+**What the accountable person does**, whatever tools helped:
+
+- reviews and understands the whole change before asking anyone else to, and has the right to
+  submit it under the project's [license](LICENSE);
+- describes accurately what it does, why, and how it was verified. A check that was not run is
+  reported as not run, never as passed;
+- says so in the description when a material part of the change is generated or automated and a
+  reviewer would read it differently for knowing: a bulk rewrite, generated test data, code they
+  could not fully verify. Say which part and how it was checked. Routine assistance needs no
+  mention. This is a plain statement about the change, not a credit line, so the
+  [authorship rule](docs/content/reporting.md#authorship) still applies and no tool need be named;
+- answers reasonable review questions and requested changes, and helps with a regression or a
+  security concern the change causes.
+
+None of this replaces [review](#merging), the [required checks](#checks-that-must-stay-green) or
+the [commit rules](#commits).
+
+**When a pull request may be closed.** Maintainers may ask for clarification, or decline or close a
+pull request without a full technical review, when:
+
+- no accountable person or authorized automation can be established, or a reasonable request for
+  clarification goes unanswered;
+- the submitter cannot explain the change, or its claims about behavior or verification are
+  misleading;
+- it is part of an unsolicited bulk submission, or is repetitive or unrelated to the project's
+  needs;
+- it disrupts the work of others, or shows no meaningful human oversight.
+
+The judgment rests on what can be observed and reviewed. Suspected AI authorship, the age of an
+account, anonymity or volume is never a reason on its own, and nobody has to prove that an account
+is a bot or acted in bad faith. High-volume work agreed with maintainers first is fine.
+
+**How it is handled.** The response is proportionate:
+
+1. When an answer could settle it, a maintainer asks a specific question and allows reasonable time
+   to reply. When it could not, as with an empty or unrelated change, closing directly is fine.
+2. A closure carries a short, neutral message naming the requirement that was not met. It is a
+   decision about the pull request, not a finding that anyone broke a GitHub policy.
+3. A closed contribution can be reconsidered. Reply on the pull request with what was missing, and
+   a maintainer will look again.
+4. The issue it refers to is decided separately and stays open unless it is resolved or closed for
+   its own reasons.
+
+For example:
+
+> Thank you for the contribution. We are closing this pull request because our
+> [contribution requirements](https://github.com/Robomous/VisionSet/blob/main/CONTRIBUTING.md#accountable-contributions-and-responsible-automation)
+> ask for a description of how the change was verified, and we could not establish that here. If you
+> would like to continue, reply with the checks you ran and their results and we will take another
+> look. The related issue remains open.
+
+Suspected abuse of the platform itself is a separate matter: a maintainer may
+[report it to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam),
+which alone decides whether its policies were broken. Nothing here is reported or blocked
+automatically.
 
 ## Merging
 
