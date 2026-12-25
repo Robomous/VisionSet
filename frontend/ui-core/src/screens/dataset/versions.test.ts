@@ -76,7 +76,8 @@ describe("datasetVersions", () => {
     const [working] = datasetVersions(undefined, [V1]);
     expect(working.imagesDelta).toBeNull();
     expect(working.annotationsDelta).toBeNull();
-    expect(working.images).toBe(0);
+    expect(working.images).toBeUndefined();
+    expect(working.annotations).toBeUndefined();
   });
 });
 

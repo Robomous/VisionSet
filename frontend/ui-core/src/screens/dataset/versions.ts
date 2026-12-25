@@ -20,8 +20,9 @@ export interface DatasetVersion {
   /** `null` for the working copy. */
   readonly release: Release | null;
   readonly title: string;
-  readonly images: number;
-  readonly annotations: number;
+  /** `undefined` while the working copy's counts are not known. */
+  readonly images: number | undefined;
+  readonly annotations: number | undefined;
   /** The release this version is read against; `null` for the first. */
   readonly previous: Release | null;
   /** How much larger than `previous`, net; `null` where there is nothing before it. */
@@ -46,8 +47,8 @@ export function datasetVersions(stats: DatasetStats | undefined, releases: reado
     };
   });
   const latest = ordered[0] ?? null;
-  const images = stats?.asset_count ?? 0;
-  const annotations = stats?.annotation_count ?? 0;
+  const images = stats?.asset_count;
+  const annotations = stats?.annotation_count;
   return [
     {
       id: WORKING,
@@ -56,8 +57,8 @@ export function datasetVersions(stats: DatasetStats | undefined, releases: reado
       images,
       annotations,
       previous: latest,
-      imagesDelta: latest === null || stats === undefined ? null : images - latest.asset_count,
-      annotationsDelta: latest === null || stats === undefined ? null : annotations - latest.annotation_count,
+      imagesDelta: latest === null || images === undefined ? null : images - latest.asset_count,
+      annotationsDelta: latest === null || annotations === undefined ? null : annotations - latest.annotation_count,
     },
     ...frozen,
   ];
@@ -87,7 +88,8 @@ export function versionNotes(version: DatasetVersion): readonly VersionNote[] {
   if (previous === null) {
     if (release === null) return [{ kind: "unpublished" }];
     const split = splitWord(release.split);
-    return split === null ? [{ kind: "first", images: version.images }] : [{ kind: "first", images: version.images }, { kind: "split", from: null, to: split }];
+    const first: VersionNote = { kind: "first", images: release.asset_count };
+    return split === null ? [first] : [first, { kind: "split", from: null, to: split }];
   }
   const notes: VersionNote[] = [];
   if (version.imagesDelta !== null && version.imagesDelta !== 0) notes.push({ kind: "images", delta: version.imagesDelta });

@@ -38,25 +38,37 @@ function perAsset(annotations: number, assets: number): string {
   return (assets === 0 ? 0 : annotations / assets).toFixed(1);
 }
 
-export function VersionKpis({ projectId, version, versions, stats }: { readonly projectId: string; readonly version: DatasetVersion; readonly versions: readonly DatasetVersion[]; readonly stats: DatasetStats | undefined }): JSX.Element {
+export function VersionKpis({
+  projectId,
+  version,
+  versions,
+  releaseCount,
+  stats,
+}: {
+  readonly projectId: string;
+  readonly version: DatasetVersion;
+  readonly versions: readonly DatasetVersion[];
+  /** `undefined` while the releases are not known. */
+  readonly releaseCount: number | undefined;
+  readonly stats: DatasetStats | undefined;
+}): JSX.Element {
   const schema = useActiveSchema(projectId);
   const release = version.release;
   const measured = actualShares(useReleaseSplitReport(release?.split == null ? undefined : release.id).data);
   const cards: KpiCard[] =
     release === null
-      ? workingCards(version, versions, stats, schema.data?.classes.map((one) => one.name), schema.data?.version)
+      ? workingCards(version, versions, releaseCount, stats, schema.data?.classes.map((one) => one.name), schema.data?.version)
       : releaseCards(version, release, measured);
   return <KpiCards cards={cards} data-testid="dataset-kpis" />;
 }
 
-function workingCards(version: DatasetVersion, versions: readonly DatasetVersion[], stats: DatasetStats | undefined, declared: readonly string[] | undefined, active: number | undefined): KpiCard[] {
+function workingCards(version: DatasetVersion, versions: readonly DatasetVersion[], releases: number | undefined, stats: DatasetStats | undefined, declared: readonly string[] | undefined, active: number | undefined): KpiCard[] {
   const images = stats?.asset_count;
   const labeled = stats?.annotated_asset_count;
   const unlabeled = images === undefined || labeled === undefined ? 0 : images - labeled;
   const classes = stats === undefined ? null : classesState(declared, stats);
   const moved = schemaChange(version, active);
   const latest = versions[1]?.release ?? null;
-  const releases = versions.length - 1;
   return [
     {
       key: "images",
@@ -97,8 +109,8 @@ function workingCards(version: DatasetVersion, versions: readonly DatasetVersion
       key: "releases",
       label: "Releases",
       icon: Tag,
-      value: formatCount(releases),
-      context: latest === null ? "None yet" : `Latest ${latest.tag} · ${publishedOn(latest)}`,
+      value: releases === undefined ? null : formatCount(releases),
+      context: releases === undefined ? undefined : latest === null ? "None yet" : `Latest ${latest.tag} · ${publishedOn(latest)}`,
       "data-testid": "kpi-releases",
       ...(moved === null ? {} : { warning: { title: moved.title ?? moved.label, body: (moved.lines ?? []).join(" "), "data-testid": "warning-schema" } }),
     },

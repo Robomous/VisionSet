@@ -40,7 +40,8 @@ import { ImageIcon } from "lucide-react";
 
 import { Button, cn } from "@robomous/ui-core";
 
-import { EmptyState } from "../../patterns/AsyncStates";
+import { refusalProse } from "../../data/refusals";
+import { EmptyState, ErrorState } from "../../patterns/AsyncStates";
 import { DetailPane } from "../../patterns/DetailPane";
 import { WarnTip } from "../../patterns/WarnTip";
 import { assetNoun } from "../../lib/assetNoun";
@@ -51,6 +52,7 @@ import { TRUNK_PAGE_SIZE, useDatasetAssets, type DatasetAsset } from "../queries
 import { FOCUS_OUTLINE, PAST_THE_RING } from "./analytics/focusOutline";
 import { RemoveAssetDialog } from "./dialogs";
 import { MemberDetail } from "./Member";
+import { Count } from "./Count";
 import { publishedOn, type DatasetVersion } from "./versions";
 
 /** What the wall is, beside its title. Its size against the release before is the KPI row's, so it is not said again here. */
@@ -77,7 +79,11 @@ function forWall(event: KeyboardEvent): boolean {
 
 interface WallPage {
   readonly items: readonly DatasetAsset[];
-  readonly total: number;
+  /** `undefined` until a page has answered. */
+  readonly total: number | undefined;
+  /** Why no page could be read. */
+  readonly refused: Error | null;
+  readonly retry: () => void;
   /** How many of a release's assets have left the dataset since. */
   readonly gone: number;
   readonly pending: boolean;
@@ -88,11 +94,12 @@ function useWallPage(datasetId: string | undefined, version: DatasetVersion, off
   const release = version.release;
   const page = useDatasetAssets(datasetId, offset, release?.id);
   const pending = page.isPending || page.isPlaceholderData;
-  const total = page.data?.total ?? 0;
   return {
     items: pending ? [] : (page.data?.items ?? []),
-    total,
-    gone: release !== null && page.data !== undefined ? release.asset_count - total : 0,
+    total: page.data?.total,
+    refused: page.data === undefined && page.isError ? page.error : null,
+    retry: () => void page.refetch(),
+    gone: release !== null && page.data !== undefined ? release.asset_count - page.data.total : 0,
     pending,
   };
 }
@@ -116,7 +123,8 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   const heading = useRef<HTMLHeadingElement>(null);
   const remover = useRef<HTMLElement | null>(null);
   const release = version.release;
-  const { items, total, gone, pending } = useWallPage(datasetId, version, offset);
+  const { items, total: counted, refused, retry, gone, pending } = useWallPage(datasetId, version, offset);
+  const total = counted ?? 0;
   const asset = selected === null ? undefined : items[selected];
 
   /** Selects the image at `at` among all of the version's, turning the page when it lies on another. */
@@ -167,7 +175,7 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   return (
     <>
       <section className={cn("flex min-w-0 flex-1 flex-col", focus && "hidden")} aria-label={version.title} data-testid="trunk-assets">
-        <WallHead heading={heading} version={version} gone={gone} total={total} offset={offset} onTurn={turn} switcher={switcher} />
+        <WallHead heading={heading} version={version} gone={gone} total={counted} offset={offset} onTurn={turn} switcher={switcher} />
         <div className="vs-scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
           <WallGrid
             projectId={projectId}
@@ -175,6 +183,8 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
             latestTag={latestTag}
             items={items}
             pending={pending}
+            refused={refused}
+            onRetry={retry}
             selected={selected}
             grid={grid}
             onSelect={setSelected}
@@ -245,7 +255,7 @@ export function VersionView({ projectId, datasetId, version, latestTag, switcher
   );
 }
 
-function WallHead({ heading, version, gone, total, offset, onTurn, switcher }: { readonly heading: RefObject<HTMLHeadingElement | null>; readonly version: DatasetVersion; readonly gone: number; readonly total: number; readonly offset: number; readonly onTurn: (offset: number) => void; readonly switcher: ReactNode }): JSX.Element {
+function WallHead({ heading, version, gone, total, offset, onTurn, switcher }: { readonly heading: RefObject<HTMLHeadingElement | null>; readonly version: DatasetVersion; readonly gone: number; readonly total: number | undefined; readonly offset: number; readonly onTurn: (offset: number) => void; readonly switcher: ReactNode }): JSX.Element {
   return (
     // The app's band over a panel: the icon, the title, its count, and what it is, quieter.
     <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/70 px-4 py-2 md:px-6">
@@ -254,7 +264,8 @@ function WallHead({ heading, version, gone, total, offset, onTurn, switcher }: {
         {version.title}
       </h2>
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="wall-count">
-        {formatCount(total)}
+        <Count value={total} />
+        {total === undefined && <span className="sr-only"> assets</span>}
       </span>
       <span className="min-w-0 truncate text-xs text-muted-foreground">{said(version)}</span>
       {gone > 0 && (
@@ -262,7 +273,7 @@ function WallHead({ heading, version, gone, total, offset, onTurn, switcher }: {
           The release still holds {gone === 1 ? "it" : "them"}; this wall shows only what is still in the dataset.
         </WarnTip>
       )}
-      {total > TRUNK_PAGE_SIZE && (
+      {total !== undefined && total > TRUNK_PAGE_SIZE && (
         <div className="ml-auto flex shrink-0 items-center gap-2" data-testid="trunk-paging">
           <span className="text-xs text-muted-foreground tabular-nums">
             {offset + 1}&ndash;{Math.min(offset + TRUNK_PAGE_SIZE, total)} of {formatCount(total)}
@@ -275,7 +286,7 @@ function WallHead({ heading, version, gone, total, offset, onTurn, switcher }: {
           </Button>
         </div>
       )}
-      {switcher !== undefined && <div className={cn("flex shrink-0 items-center", total <= TRUNK_PAGE_SIZE && "ml-auto")}>{switcher}</div>}
+      {switcher !== undefined && <div className={cn("flex shrink-0 items-center", (total ?? 0) <= TRUNK_PAGE_SIZE && "ml-auto")}>{switcher}</div>}
     </header>
   );
 }
@@ -286,6 +297,8 @@ function WallGrid({
   latestTag,
   items,
   pending,
+  refused,
+  onRetry,
   selected,
   grid,
   onSelect,
@@ -296,6 +309,8 @@ function WallGrid({
   readonly latestTag: string | null;
   readonly items: readonly DatasetAsset[];
   readonly pending: boolean;
+  readonly refused: Error | null;
+  readonly onRetry: () => void;
   readonly selected: number | null;
   readonly grid: RefObject<HTMLDivElement | null>;
   readonly onSelect: (index: number) => void;
@@ -303,6 +318,7 @@ function WallGrid({
 }): JSX.Element {
   const release = version.release;
   if (pending) return <p className="text-sm text-muted-foreground">Loading assets…</p>;
+  if (refused !== null) return <ErrorState message={refusalProse(refused)} onRetry={onRetry} />;
   if (items.length === 0) {
     return (
       <EmptyState
