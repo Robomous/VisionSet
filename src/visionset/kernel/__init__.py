@@ -227,6 +227,7 @@ from visionset.kernel.errors import (
     WorkspaceFormatTooNew,
     WorkspaceNotEmpty,
     WorkspaceNotWritable,
+    WorkspaceRecoveryNotNeeded,
     WorkspaceSchemaMismatch,
 )
 
@@ -452,4 +453,5 @@ __all__ = [
     "WorkspaceSchemaMismatch",
     "WorkspaceNotEmpty",
     "WorkspaceNotWritable",
+    "WorkspaceRecoveryNotNeeded",
 ]

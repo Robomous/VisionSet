@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-220 codes, alphabetical.
+221 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -239,4 +239,5 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `WORKSPACE_FORMAT_TOO_NEW` | 500 | The stored ``format_version`` is newer than this VisionSet understands. |  |  |
 | `WORKSPACE_NOT_EMPTY` | 409 | ``init`` refused to create a workspace over existing content. |  |  |
 | `WORKSPACE_NOT_WRITABLE` | 500 | The operating system refused a write into the workspace. |  |  |
+| `WORKSPACE_RECOVERY_NOT_NEEDED` | 409 | A recovery was asked for a workspace this build opens as it is. |  |  |
 | `WORKSPACE_SCHEMA_MISMATCH` | 500 | The workspace's schema is not the one its stamped generation names. |  |  |

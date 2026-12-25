@@ -1021,6 +1021,11 @@ from visionset.kernel.domain.recipe_assessment import (
     RecipeDepth,
     RecipeRefusal,
 )
+from visionset.kernel.domain.recovery import (
+    RecoverySummary,
+    WorkspaceCheck,
+    WorkspaceOutcome,
+)
 from visionset.kernel.domain.reidentification import (
     MAX_REIDENTIFICATION_GAP,
     MAX_REIDENTIFICATION_TRACKS,
@@ -1510,6 +1515,9 @@ __all__ = [
     "RestoreSummary",
     "VerificationSubject",
     "WorkspaceVerification",
+    "RecoverySummary",
+    "WorkspaceCheck",
+    "WorkspaceOutcome",
     "job_actions",
     "batch_actions",
     "asset_actions",

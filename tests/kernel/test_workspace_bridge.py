@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -14,7 +14,7 @@ import pytest
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection, create_engine, event
-from sqlalchemy.exc import SAWarning
+from sqlalchemy.exc import OperationalError, SAWarning
 from tests.fixtures.legacy_workspace import legacy_at_l
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 
@@ -25,7 +25,9 @@ from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_ch
 from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.adapters.workspace_bridge import (
     WorkspaceState,
+    _require_statement_error,
     classify,
+    recover_workspace,
     upgrade_workspace,
 )
 from visionset.kernel.errors import (
@@ -609,6 +611,25 @@ def test_a_schema_other_than_the_frozen_one_is_refused_before_the_stamp(
     assert _markers(path) == (None, [(1, L)])
 
 
+def test_every_difference_is_listed_once_and_the_refusal_names_the_first(tmp_path: Path) -> None:
+    path = _edit(
+        _legacy_at_l(tmp_path / "visionset.db"),
+        "CREATE TABLE scratch (id INTEGER); CREATE INDEX ix_scratch ON scratch (id);"
+        "DROP TABLE token; ALTER TABLE project ADD COLUMN colour VARCHAR;"
+        "CREATE VIEW extra_view AS SELECT 1;",
+    )
+    with _connected(path) as connection:
+        differences = recover_workspace(connection, packaged_chain()).differences
+    assert differences == (
+        "table 'project' has column 'colour', which it does not declare",
+        "table 'scratch' is not part of it",
+        "table 'token' is missing",
+        "the definition of table 'project' differs",
+        "view 'extra_view' is not part of it",
+    )
+    assert f": {differences[0]}." in str(_assert_refused_unchanged(path, WorkspaceSchemaMismatch))
+
+
 def test_a_released_workspace_with_an_extra_table_is_refused_after_its_steps_roll_back(
     tmp_path: Path,
 ) -> None:
@@ -652,3 +673,13 @@ def test_the_legacy_chains_own_rebuild_keeps_every_expression_and_partial_index(
     assert {key for key in bridged if key[0] == "index"} == {
         key for key in fresh if key[0] == "index"
     }
+
+
+@pytest.mark.parametrize(("name", "passes"), [("SQLITE_ERROR", True), ("SQLITE_FULL", False)])
+def test_only_a_refused_statement_counts_as_a_repair_that_cannot_be_made(
+    name: str, passes: bool
+) -> None:
+    cause = sqlite3.OperationalError("said")
+    cause.sqlite_errorname = name
+    with nullcontext() if passes else pytest.raises(OperationalError):
+        _require_statement_error(OperationalError("", {}, cause))

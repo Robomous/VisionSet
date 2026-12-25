@@ -18,6 +18,7 @@ from typing import Any
 
 from tests.cli._flow import RENDERING, _rich_rendering, runner
 from tests.fixtures.coco_source import write_coco_source
+from tests.fixtures.released_workspaces import drift, released_workspaces
 from tests.kernel.test_export_report import _plan, _report
 from tests.mcp._flow import call as mcp_call
 from tests.surfaces._scenario import NO_REST, Scenario
@@ -193,6 +194,29 @@ def _restore_fields(
         **surface._scrub(stable),
         **surface._scrub(readback),
     )
+
+
+def _recoverable(world: World, kind: str) -> Path:
+    return world.root if kind == "own" else world.root.parent / "drifted"
+
+
+def _with_a_drifted_workspace(world: World) -> None:
+    (fixture,) = [one for one in released_workspaces() if one.tag == "v0.2.0"]
+    drift(fixture.materialize(world.root.parent / "drifted"))
+
+
+def _named_by(document: dict[str, Any], path: Path) -> dict[str, Any]:
+    return json.loads(json.dumps(document).replace(json.dumps(str(path.resolve()))[1:-1], "<path>"))
+
+
+def _check_fields(surface: Any, document: dict[str, Any], path: Path) -> Outcome:
+    return ok(**surface._scrub(_named_by(document, path)))
+
+
+def _recovery_fields(surface: Any, document: dict[str, Any], destination: Path) -> Outcome:
+    readback = _restored_readback(destination, None)
+    stable = {k: v for k, v in _named_by(document, destination).items() if k != "bytes"}
+    return ok(**surface._scrub(stable), **surface._scrub(readback))
 
 
 def _tokens_state(world: World) -> list[dict[str, Any]]:
@@ -512,6 +536,40 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="NOT_A_WORKSPACE",
     ),
     _scenario(
+        "machine-check-the-workspace",
+        "promoted",
+        "workspace_check",
+        {"target": "own"},
+        SDK_CLI,
+        expected={"outcome": "current", "opens": True},
+    ),
+    _scenario(
+        "machine-check-a-drifted-workspace",
+        "empty",
+        "workspace_check",
+        {"target": "drifted"},
+        SDK_CLI,
+        expected={"outcome": "recoverable", "opens": False},
+        prepare=_with_a_drifted_workspace,
+    ),
+    _scenario(
+        "machine-recover-a-drifted-workspace",
+        "empty",
+        "workspace_recover",
+        {"target": "drifted", "destination": "fresh"},
+        SDK_CLI,
+        expected={"source_format_version": 37},
+        prepare=_with_a_drifted_workspace,
+    ),
+    _scenario(
+        "machine-recover-a-workspace-that-opens",
+        "promoted",
+        "workspace_recover",
+        {"target": "own", "destination": "fresh"},
+        SDK_CLI,
+        refusal="WORKSPACE_RECOVERY_NOT_NEEDED",
+    ),
+    _scenario(
         "machine-restore-a-backup",
         "promoted",
         "workspace_restore",
@@ -759,6 +817,25 @@ class SdkVerbs:
 
         return _attempt(self, act)
 
+    def workspace_check(self: Any, *, target: str) -> Outcome:
+        path = _recoverable(self.world, target)
+
+        def act() -> Outcome:
+            report = WorkspaceService.backups().check(path)
+            return _check_fields(self, plain(wire.workspace_check(report)), path)
+
+        return _attempt(self, act)
+
+    def workspace_recover(self: Any, *, target: str, destination: str) -> Outcome:
+        source = _recoverable(self.world, target)
+        out = _destination(self.world, self.scratch, destination)
+
+        def act() -> Outcome:
+            summary = WorkspaceService.backups().recover(source, out)
+            return _recovery_fields(self, plain(wire.recovery_summary(summary)), out)
+
+        return _attempt(self, act)
+
     def workspace_init(self: Any, *, target: str, name: str | None) -> Outcome:
         path = _init_target(self.world, self.scratch, target)
 
@@ -894,6 +971,18 @@ class CliVerbs:
         target = _destination(self.world, self.scratch, destination)
         result = _invoke("workspace", "restore", str(source), str(target), "--json")
         return _cli_fold(self, result, lambda doc: _restore_fields(self, doc, target, source))
+
+    def workspace_check(self: Any, *, target: str) -> Outcome:
+        path = _recoverable(self.world, target)
+        result = _invoke("workspace", "check", str(path), "--json")
+        # Exits 1 when the workspace does not open, with the report printed.
+        return _cli_fold(self, result, lambda doc: _check_fields(self, doc, path), exits=(0, 1))
+
+    def workspace_recover(self: Any, *, target: str, destination: str) -> Outcome:
+        source = _recoverable(self.world, target)
+        out = _destination(self.world, self.scratch, destination)
+        result = _invoke("workspace", "recover", str(source), str(out), "--json")
+        return _cli_fold(self, result, lambda doc: _recovery_fields(self, doc, out))
 
     def workspace_init(self: Any, *, target: str, name: str | None) -> Outcome:
         path = _init_target(self.world, self.scratch, target)

@@ -88,14 +88,15 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | List the recipe presets | yes | `GET /recipe-presets` | `recipe presets` | `list_recipe_presets` |
 | Create or revoke API tokens | - | - | `token ...` | - |
 | Back up, verify and restore a workspace | - | - | `workspace backup`, `workspace verify`, `workspace restore` | `backup_workspace`, `verify_workspace`, `restore_workspace` |
+| Check whether a workspace opens, and recover a drifted one into a new directory | - | - | `workspace check`, `workspace recover` | - |
 | Start the server | - | - | `server` | - |
 
 The browser's export screen does not offer a class selection yet; the REST API does.
 
 "yes" in the browser column means there is a screen for it; the REST column lists what REST
-routes exist, and it lacks dataset import, backup and restore, workspace creation, tokens and
-`replay_export_report`, each a deliberate limit below. A dash means the step does not exist on that
-surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
+routes exist, and it lacks dataset import, workspace backup, restore, check and recovery,
+workspace creation, tokens and `replay_export_report`, each a deliberate limit below. A dash means
+the step does not exist on that surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
 [mcp-tools.md](mcp-tools.md) are the complete listings.
 
 ### Sequence auto-labeling over REST
@@ -402,6 +403,7 @@ Use the following routes when an operation is available through a different surf
 | **No split-leakage report over REST or in the browser.** | The report is read only and has no browser consumer, so a route would grow the published API for nothing. | `visionset release split-leakage`, `find_split_leakage` or `QualityService.assess_split_leakage`. See [quality.md](quality.md#split-leakage). |
 | **No split preview over REST or in the browser.** | A preview is read only and has no browser consumer, so a route would grow the published API for nothing; the browser reads a cut only after a publish. | `visionset release split-preview` or `preview_split`. See [releases.md](releases.md#previewing-a-split). |
 | **No workspace backup, verify or restore over REST or in the browser.** | A backup is a host-level operation: it reads the workspace directory and writes another directory on the same machine, and a route that took a destination path would hand every token holder an arbitrary-directory write. | `visionset workspace backup` or the MCP tools on that machine. See [workspaces.md](workspaces.md#backup-verify-and-restore). |
+| **No workspace check or recovery over REST or MCP, or in the browser.** | Both read and write directories of the machine that holds the workspace, and which copy to keep is a person's decision. | `visionset workspace check` and `visionset workspace recover` on that machine. See [recovery.md](recovery.md#a-workspace-whose-schema-drifted). |
 | **The CLI cancels only pre-labeling and sequence propose runs, and MCP only pre-labeling runs.** Other background jobs the REST API queues (an export, a weight download, an integrity check, an upload ingest) are cancelled with `POST /background-jobs/{id}/cancel` alone. | A pre-labeling run writes labels into an open job, and any surface may be the one that started it, so each surface can stop it by the job id it holds ([batches.md](batches.md#pre-labeling)). A sequence propose run is stopped by its run id: CLI `sequence cancel` reaches one running anywhere, and an MCP `propose_sequence` call stops its own when the request is cancelled. The other rows are work a browser or a REST client launched and follows; the CLI and MCP run those operations inline and block on them instead of queuing a row (an inline export and a tracking run still leave their own settled row, so recipe usage and `track proposals` see them). | Cancel over REST; the browser offers no cancel for these. |
 | **An integrity check is a background job over REST and a blocking call on the CLI and MCP.** `POST /inference/connections/{id}/check-integrity` answers `202` with a job; `inference check-integrity --json` and `check_connection_integrity` answer when the read is done. | The CLI and MCP have no worker to hand the job to. The document is the same either way: `{connection_id, files_checked, bytes_read}` is the REST job's `result` and the other two surfaces' answer, and a damaged snapshot is the same `WEIGHTS_DAMAGED` refusal. | Poll `GET /background-jobs/{id}` over REST, or read `integrity_check` on the connection. |
 | **MCP does not offer** a job assignee (`job assign` on the CLI), removing an asset from a dataset, release manifest and assignment reads, point-click suggestions, class detection, background-job tracking and a cancel for anything but a pre-labeling run, or abandoning a pre-labeling run whose owner cannot be shown alive. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there; an abandon is also `visionset job abandon-pre-label`. |

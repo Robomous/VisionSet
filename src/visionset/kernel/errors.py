@@ -191,7 +191,15 @@ class RestoreDestinationRefused(VisionSetError):
 
     The destination already holds something, is a file, or lies inside the
     backup. A restore never overwrites a workspace, including the one the backup
-    was taken from: restore beside it and swap the directories yourself.
+    was taken from: restore beside it and swap the directories yourself. A recovery
+    refuses its destination the same way, or one inside the workspace it recovers.
+    """
+
+
+class WorkspaceRecoveryNotNeeded(VisionSetError):
+    """A recovery was asked for a workspace this build opens as it is.
+
+    It is current, or an ordinary upgrade brings it there. Nothing was written: open it.
     """
 
 

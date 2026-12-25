@@ -53,6 +53,7 @@ never exist without the dataset it is supposed to be created with.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -90,6 +91,7 @@ from visionset.kernel.errors import (
     WorkspaceBusy,
     WorkspaceCorrupt,
     WorkspaceNotEmpty,
+    WorkspaceSchemaMismatch,
 )
 from visionset.kernel.ports import (
     UNINITIALIZED,
@@ -480,6 +482,14 @@ class WorkspaceService:
                 )
             # Recreated by the adapter if a zip or a clone dropped it empty.
             blob_store = blob_store_factory(blobs_dir)
+        except WorkspaceSchemaMismatch as exc:
+            metadata_store.close()
+            if metadata_store_factory is not SqliteMetadataStore:
+                raise
+            raise WorkspaceSchemaMismatch(
+                f"{exc}. `visionset workspace check {shlex.quote(str(root))}` lists what it "
+                f"finds and says whether the workspace can be recovered into a new directory"
+            ) from exc
         except BaseException:
             metadata_store.close()
             raise
@@ -499,7 +509,7 @@ class WorkspaceService:
     def backups(
         *, database_archive_factory: DatabaseArchiveFactory = SqliteDatabaseArchive
     ) -> BackupService:
-        """Back up, verify and restore workspaces, none of which needs one open.
+        """Back up, verify, restore, check and recover workspaces, none of which needs one open.
 
         A static method rather than a property of an open workspace: opening
         migrates, and a backup is most needed of a workspace this build would

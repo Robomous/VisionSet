@@ -1242,8 +1242,8 @@ background job, `POST /projects/{id}/thumbnail-backfill-jobs`, whose `result` is
 
 ## `visionset workspace`
 
-Backing up, checking and restoring a whole workspace. None of the three opens it, so none
-migrates it, and `backup` and `verify` find the workspace the way every command does
+Backing up, verifying, restoring, checking and recovering a whole workspace. None of them opens
+it, so none migrates it, and `backup`, `verify` and `check` find the workspace the way every command does
 (`--workspace`, then `$VISIONSET_WORKSPACE`, then the walk up from the working directory).
 
 | Command | Prints | Exit |
@@ -1251,10 +1251,14 @@ migrates it, and `backup` and `verify` find the workspace the way every command 
 | `workspace backup DEST` | the backup directory on stdout; `--json` the summary (`path`, `format_version`, `visionset_version`, `created_at`, `files`, `bytes`) | 0, or 1 with `BACKUP_DESTINATION_REFUSED` when `DEST` holds anything or is inside the workspace |
 | `workspace verify [PATH]` | findings on stderr; `--json` the report (`subject`, `ok`, `format_version`, `files_checked`, `missing`, `mismatched`, `unexpected`, `database`) | 0 when everything matches, **1 when anything does not** - the answer is the exit code, as for `release verify` |
 | `workspace restore BACKUP DEST` | the restored workspace on stdout; `--json` the summary (`path`, `format_version`, `files`, `bytes`, `migrates_on_open`) | 0, or 1 with `RESTORE_DESTINATION_REFUSED`, `BACKUP_VERIFICATION_FAILED` or `WORKSPACE_FORMAT_TOO_NEW` |
+| `workspace check [PATH]` | whether this build opens it, on stderr; `--json` the report (`path`, `outcome`, `opens`, `format_version`, `latest_format_version`, `differences`, `repairs`, `blockers`, `refusal`) | 0 when the `outcome` is `current` or `upgradable`, **1 when it is `recoverable` or `refused`** |
+| `workspace recover SOURCE DEST` | the recovered workspace on stdout; `--json` the summary (`path`, `source_format_version`, `format_version`, `repairs`, `files`, `bytes`) | 0, or 1 with `WORKSPACE_SCHEMA_MISMATCH` when it may not repair a difference, `WORKSPACE_RECOVERY_NOT_NEEDED` when `SOURCE` opens as it is, `RESTORE_DESTINATION_REFUSED`, or the refusal its markers or a missing or damaged blob give |
 
 `backup` is safe beside a running server. `verify` takes a backup or a workspace, and defaults to
 the workspace. `restore` writes only into a directory that does not exist or is empty, so it can
-never overwrite a workspace: restore beside it, then swap. What is backed up and left out, and
+never overwrite a workspace: restore beside it, then swap. `check` never writes the workspace, and
+`recover` never writes its source: it repairs a drifted schema in a new directory, within the limits
+in [recovery.md](recovery.md#a-workspace-whose-schema-drifted). What is backed up and left out, and
 the backup `open` takes on its own before a migration, are in
 [workspaces.md](workspaces.md#backup-verify-and-restore).
 

@@ -147,6 +147,8 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "BackupService": _service(
         {
             "backup": "backup_workspace",
+            "check": "check_workspace",
+            "recover": "recover_workspace",
             "restore": "restore_workspace",
             "verify": "verify_workspace",
         },

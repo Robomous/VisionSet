@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
 import sqlite3
 import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,7 +26,9 @@ from sqlalchemy import event
 from tests.cli._flow import RENDERING, run, runner
 from tests.fixtures import workspace_state as state
 from tests.fixtures.released_workspaces import (
+    DRIFTED_INDEX,
     ReleasedWorkspace,
+    drift,
     png,
     released_workspaces,
     sha256,
@@ -33,17 +38,30 @@ from tests.kernel.test_workspace_activation import FAULTS
 from visionset.cli.main import app
 from visionset.kernel import (
     BackupDestinationRefused,
+    BackupVerificationFailed,
+    RestoreDestinationRefused,
+    VisionSetError,
+    WorkspaceBusy,
+    WorkspaceCorrupt,
     WorkspaceDiskFull,
     WorkspaceFormatTooNew,
+    WorkspaceNotWritable,
+    WorkspaceRecoveryNotNeeded,
     WorkspaceSchemaMismatch,
 )
-from visionset.kernel.adapters import SqliteDatabaseArchive, SqliteMetadataStore
+from visionset.kernel.adapters import (
+    SqliteDatabaseArchive,
+    SqliteMetadataStore,
+    sqlite_database_archive,
+    sqlite_metadata_store,
+)
 from visionset.kernel.adapters._tables import META_TABLE
 from visionset.kernel.adapters.revisions import FORMATS
-from visionset.kernel.domain import BboxGeometry
+from visionset.kernel.domain import BboxGeometry, WorkspaceOutcome
 from visionset.kernel.services import (
     BACKUPS_DIRNAME,
     WORKSPACE_ENV_VAR,
+    BackupService,
     DatasetService,
     IngestService,
     ProjectService,
@@ -655,3 +673,839 @@ def test_an_interrupted_upgrade_leaves_the_released_workspace_whole_and_a_retry_
     WorkspaceService.open(root).close()
     assert state.dump(root) == settled
     assert len(_backups(root)) == taken
+
+
+# --- checking a workspace, and recovering one whose schema drifted --------------------------
+
+
+def _script(root: Path, script: str) -> Path:
+    connection = sqlite3.connect(root / "visionset.db")
+    try:
+        connection.executescript(script)
+    finally:
+        connection.close()
+    return root
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _rewritten(table: str, old: str, new: str) -> str:
+    return (
+        "PRAGMA writable_schema = ON;"
+        f"UPDATE sqlite_master SET sql = replace(sql, '{old}', '{new}') WHERE name = '{table}';"
+    )
+
+
+_DUPLICATE_SOURCE = (
+    f"DROP INDEX {DRIFTED_INDEX};"
+    "CREATE TEMP TABLE twin AS SELECT * FROM source LIMIT 1;"
+    "UPDATE twin SET id = lower(hex(randomblob(16)));"
+    "INSERT INTO source SELECT * FROM twin;"
+)
+
+
+def test_a_check_says_what_opening_would_do_and_writes_nothing(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    fixture = FIXTURES["v0.2.0"]
+    current = materialize(fixture, "current")
+    WorkspaceService.open(current).close()
+    expected = {
+        current: (WorkspaceOutcome.CURRENT, HEAD_FORMAT),
+        materialize(fixture, "behind"): (WorkspaceOutcome.UPGRADABLE, 37),
+        drift(materialize(fixture, "drifted")): (WorkspaceOutcome.RECOVERABLE, 37),
+    }
+    for root, (outcome, stamp) in expected.items():
+        before = _files(root)
+        report = WorkspaceService.backups().check(root)
+        assert (report.outcome, report.format_version) == (outcome, stamp)
+        assert report.latest_format_version == HEAD_FORMAT
+        assert report.opens is (outcome is not WorkspaceOutcome.RECOVERABLE)
+        assert (report.refusal is None) is report.opens
+        assert _files(root) == before
+
+    assert report.differences[:2] == (
+        "table 'source' has column 'image_scales', which it does not declare",
+        f"index '{DRIFTED_INDEX}' of table 'source' differs",
+    )
+    assert report.repairs == (
+        "drop column 'image_scales' of table 'source', NULL in every row",
+        f"rebuild index '{DRIFTED_INDEX}' of table 'source'",
+    )
+    assert report.blockers == ()
+
+
+_REFUSED_FILES: dict[str, tuple[str, type[VisionSetError], str]] = {
+    "future": (
+        f"UPDATE {META_TABLE} SET format_version = {HEAD_FORMAT + 1};",
+        WorkspaceFormatTooNew,
+        "newer than this VisionSet understands",
+    ),
+    "a managed stamp with no revision": (
+        f"UPDATE {META_TABLE} SET format_version = 41;",
+        WorkspaceSchemaMismatch,
+        "records no revision",
+    ),
+    "a stamp that is not a number": (
+        f"UPDATE {META_TABLE} SET format_version = 'x';",
+        WorkspaceCorrupt,
+        "cannot be told",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("script", "error", "said"), _REFUSED_FILES.values(), ids=_REFUSED_FILES.keys()
+)
+def test_a_file_its_markers_refuse_keeps_that_refusal_in_check_and_recover(
+    materialize: Materialize, tmp_path: Path, script: str, error: type[VisionSetError], said: str
+) -> None:
+    root = _script(drift(materialize(FIXTURES["v0.2.0"])), script)
+    before = _files(root)
+    report = WorkspaceService.backups().check(root)
+    assert (report.outcome, report.repairs) == (WorkspaceOutcome.REFUSED, ())
+    assert said in str(report.refusal)
+    with pytest.raises(error, match=said) as refused:
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert str(refused.value) == report.refusal
+    assert _files(root) == before
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+def test_a_file_that_is_no_database_is_refused_by_check(materialize: Materialize) -> None:
+    root = materialize(FIXTURES["v0.2.0"])
+    (root / "visionset.db").write_bytes(b"not a database" * 1000)
+    report = WorkspaceService.backups().check(root)
+    assert (report.outcome, report.format_version) == (WorkspaceOutcome.REFUSED, None)
+    assert "not a database" in str(report.refusal)
+
+
+def test_a_check_of_a_file_at_the_head_lists_every_gap(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(FIXTURES["v0.2.0"])
+    WorkspaceService.open(root).close()
+    _script(root, "ALTER TABLE project DROP COLUMN description; DROP TABLE token;")
+    report = WorkspaceService.backups().check(root)
+    assert report.outcome is WorkspaceOutcome.REFUSED
+    assert report.differences == (
+        "table 'project' is missing column 'description'",
+        "table 'token' is missing",
+    )
+    with pytest.raises(WorkspaceSchemaMismatch, match="description"):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def _a_file(path: Path) -> None:
+    shutil.rmtree(path, ignore_errors=True)
+    path.write_text("a file")
+
+
+_TIMED = _rewritten("frame_occurrence", "timestamp FLOAT", "timestamp FLOAT NOT NULL")
+_AT_25 = f"UPDATE {META_TABLE} SET format_version = 25;"
+
+_UNOPENABLE: dict[str, tuple[str, Callable[[Path], object], str]] = {
+    "a link under blobs": (
+        "v0.2.0",
+        lambda root: (root / "blobs" / "elsewhere").symlink_to(root),
+        "symbolic link",
+    ),
+    "blobs is a file": ("v0.2.0", lambda root: _a_file(root / "blobs"), "is not a directory"),
+    "backups is a file": ("v0.2.0", lambda root: _a_file(root / "backups"), "is not a directory"),
+    "a malformed workspace id": (
+        "v0.2.0",
+        lambda root: _script(root, "UPDATE workspace SET id = 'x';"),
+        "badly formed hexadecimal UUID",
+    ),
+    "malformed JSON a legacy step reads": (
+        "v0.0.1-beta.3",
+        lambda root: _script(root, "UPDATE ingest_job SET failures = 'x';"),
+        "JSONDecodeError",
+    ),
+    "a column a legacy step looks for is missing": (
+        "v0.0.1-beta.5",
+        lambda root: _script(
+            root, _AT_25 + "ALTER TABLE frame_occurrence RENAME COLUMN timestamp TO ts;"
+        ),
+        "a column or table is not there",
+    ),
+    "a virtual table without its module": (
+        "v0.2.0",
+        lambda root: _script(
+            root,
+            "PRAGMA writable_schema = ON; INSERT INTO sqlite_master VALUES "
+            "('table', 'vt', 'vt', 0, 'CREATE VIRTUAL TABLE vt USING absent()');",
+        ),
+        "no such module",
+    ),
+}
+
+
+@pytest.mark.parametrize(("tag", "harm", "said"), _UNOPENABLE.values(), ids=_UNOPENABLE.keys())
+def test_a_check_refuses_whatever_an_open_would_fail_on(
+    materialize: Materialize, tag: str, harm: Callable[[Path], object], said: str
+) -> None:
+    root = materialize(FIXTURES[tag])
+    harm(root)
+    report = WorkspaceService.backups().check(root)
+    assert report.outcome is WorkspaceOutcome.REFUSED
+    assert said in str(report.refusal)
+    with pytest.raises(Exception):  # noqa: B017 - some of these escape an open untranslated
+        WorkspaceService.open(root)
+
+
+def _swap_for_a_link(path: Path, to: Path) -> None:
+    if path.exists():
+        path.rename(path.with_name(f"{path.name}-moved"))
+    path.symlink_to(to)
+
+
+def _first_blob(root: Path) -> Path:
+    return root / sorted(_blob_hashes(root))[0]
+
+
+def _published_export(root: Path) -> Path:
+    (root / "exports" / "coco").mkdir(parents=True)
+    (root / "exports" / "coco" / "a.json").write_text("{}")
+    return root / "exports" / "coco"
+
+
+_AS_A_USER = pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads whatever the mode says"
+)
+
+_UNWHOLE = [
+    pytest.param(harm, said, id=name, marks=marks)
+    for name, marks, harm, said in (
+        (
+            "an unreadable blob directory",
+            _AS_A_USER,
+            lambda root: _first_blob(root).parent.chmod(0),
+            "cannot be read (Permission denied)",
+        ),
+        (
+            "an unreadable blob",
+            _AS_A_USER,
+            lambda root: _first_blob(root).chmod(0),
+            "cannot be read (Permission denied)",
+        ),
+        (
+            "an unreadable export directory",
+            _AS_A_USER,
+            lambda root: _published_export(root).chmod(0),
+            "cannot be read (Permission denied)",
+        ),
+        (
+            "blobs is a dangling link",
+            (),
+            lambda root: _swap_for_a_link(root / "blobs", root / "unmounted"),
+            "is a symbolic link or not a directory",
+        ),
+        (
+            "exports is a link",
+            (),
+            lambda root: _swap_for_a_link(root / "exports", root / "blobs"),
+            "is a symbolic link or not a directory",
+        ),
+        (
+            "blobs is a file",
+            (),
+            lambda root: _a_file(root / "blobs"),
+            "is a symbolic link or not a directory",
+        ),
+        (
+            "a link under blobs",
+            (),
+            lambda root: (root / "blobs" / "elsewhere").symlink_to(root),
+            "holds a symbolic link",
+        ),
+        (
+            "a missing blob",
+            (),
+            lambda root: _first_blob(root).unlink(),
+            "1 blob(s) the database names are missing",
+        ),
+    )
+]
+
+
+@pytest.fixture
+def readable_again(tmp_path: Path) -> Iterator[None]:
+    yield
+    for directory, dirnames, filenames in os.walk(tmp_path):
+        for name in [*dirnames, *filenames]:
+            path = Path(directory) / name
+            if not path.is_symlink():
+                path.chmod(0o755)
+
+
+@pytest.mark.usefixtures("readable_again")
+@pytest.mark.parametrize(("harm", "said"), _UNWHOLE)
+def test_a_workspace_whose_files_cannot_all_be_copied_is_not_recovered(
+    materialize: Materialize, tmp_path: Path, harm: Callable[[Path], object], said: str
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    harm(root)
+    report = WorkspaceService.backups().check(root)
+    assert (report.outcome, report.repairs) == (WorkspaceOutcome.REFUSED, ())
+    assert "image_scales" in str(report.refusal)
+    assert [said in blocker for blocker in report.blockers] == [True]
+    with pytest.raises(WorkspaceCorrupt) as refused:
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert (str(refused.value),) == report.blockers
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+def test_a_drifted_workspace_that_would_not_open_once_repaired_is_not_recovered(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = _script(drift(materialize(FIXTURES["v0.2.0"])), "UPDATE workspace SET id = 'x';")
+    assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.REFUSED
+    with pytest.raises(WorkspaceCorrupt, match="badly formed hexadecimal UUID"):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_blob_that_vanishes_during_a_recovery_refuses_it(
+    materialize: Materialize, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    fill = BackupService._fill_files
+
+    def without_one(self: BackupService, *args: Any, **kwargs: Any) -> Any:
+        _first_blob(root).unlink()
+        return fill(self, *args, **kwargs)
+
+    monkeypatch.setattr(BackupService, "_fill_files", without_one)
+    with pytest.raises(WorkspaceCorrupt, match="workspace verify"):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+@_AS_A_USER
+@pytest.mark.usefixtures("readable_again")
+def test_a_backup_refuses_an_unreadable_directory_but_keeps_what_a_missing_blob_leaves(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(FIXTURES["v0.2.0"])
+    _first_blob(root).unlink()
+    backups = WorkspaceService.backups()
+    backups.backup(root, tmp_path / "partial")
+    assert len(backups.verify(tmp_path / "partial").missing) == 1
+    _first_blob(root).parent.chmod(0)
+    with pytest.raises(WorkspaceCorrupt, match="cannot be read"):
+        backups.backup(root, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+@_AS_A_USER
+@pytest.mark.usefixtures("readable_again")
+def test_only_an_unreadable_directory_that_could_hold_content_stops_an_open(
+    materialize: Materialize,
+) -> None:
+    root = materialize(FIXTURES["v0.2.0"])
+    (root / "blobs" / "lost+found").mkdir(mode=0)
+    export = _published_export(root)
+    export.chmod(0)
+    assert "exports/coco cannot be read" in str(WorkspaceService.backups().check(root).refusal)
+    with pytest.raises(WorkspaceCorrupt, match="exports/coco cannot be read"):
+        WorkspaceService.open(root)
+    export.chmod(0o755)
+    assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.UPGRADABLE
+    WorkspaceService.open(root).close()
+
+
+@pytest.mark.parametrize(("value", "shown"), [("x'00ff'", r"b'\x00\xff'"), ("''", "''")])
+def test_a_blob_name_that_is_no_digest_is_shown_as_it_is_stored(
+    materialize: Materialize, value: str, shown: str
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    _first_blob(root).unlink()
+    _script(root, f"UPDATE asset SET thumbnail_hash = {value} WHERE rowid = 1;")
+    (blocker,) = WorkspaceService.backups().check(root).blockers
+    assert blocker.startswith("2 blob(s)")
+    assert shown in blocker
+
+
+class _Damaged(SqliteDatabaseArchive):
+    def integrity(self, db_path: Path, *, quick: bool = False) -> str:
+        return "row 1 missing from index"
+
+
+class _Full(SqliteDatabaseArchive):
+    def recover(self, db_path: Path, *, named: Path) -> Any:
+        raise WorkspaceDiskFull("the workspace")
+
+
+class _Refused(SqliteDatabaseArchive):
+    def recover(self, db_path: Path, *, named: Path) -> Any:
+        raise WorkspaceNotWritable("the workspace")
+
+
+def test_a_damaged_snapshot_is_neither_upgraded_nor_recovered(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    backups = BackupService(_Damaged())
+    behind = materialize(FIXTURES["v0.2.0"], "behind")
+    assert "quick check" in str(backups.check(behind).refusal)
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    assert "quick check" in "".join(backups.check(root).blockers)
+    with pytest.raises(BackupVerificationFailed, match="quick check"):
+        backups.recover(root, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
+    ("archive", "error"), [(_Full, WorkspaceDiskFull), (_Refused, WorkspaceNotWritable)]
+)
+def test_a_fault_on_the_copy_names_where_the_copy_is(
+    materialize: Materialize,
+    tmp_path: Path,
+    archive: type[SqliteDatabaseArchive],
+    error: type[VisionSetError],
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    with pytest.raises(error, match="the temporary directory"):
+        BackupService(archive()).check(root)
+    with pytest.raises(error, match="the recovery destination"):
+        BackupService(archive()).recover(root, tmp_path / "out")
+
+
+def test_a_drifted_workspace_is_recovered_with_every_row_and_blob(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    fixture = FIXTURES["v0.2.0"]
+    pristine = materialize(fixture, "pristine")
+    root = drift(materialize(fixture))
+    odd = 'we\'ird ""x'
+    _script(
+        root,
+        f"""
+        ALTER TABLE project ADD COLUMN "{odd}" JSON;
+        CREATE INDEX "an ""extra"" one" ON project ("{odd}");
+        DROP INDEX ix_source_project_id;
+        """,
+    )
+    rows, before = _snapshot(pristine), _files(root)
+
+    summary = WorkspaceService.backups().recover(root, tmp_path / "out")
+
+    assert _files(root) == before
+    assert summary.path == str((tmp_path / "out").resolve())
+    assert (summary.source_format_version, summary.format_version) == (37, HEAD_FORMAT)
+    assert len(summary.repairs) == 5
+    out = _files(tmp_path / "out")
+    assert set(out) == {"visionset.db", *_blob_hashes(root)}
+    assert (summary.files, summary.bytes) == (len(out), sum(map(len, out.values())))
+    _assert_upgraded_intact(tmp_path / "out", fixture, rows, _reference_constraints(tmp_path))
+    assert state.rows(tmp_path / "out", rows["columns"]) == rows["rows"]
+    assert _backups(tmp_path / "out") == []
+
+
+def _hot_journal(root: Path, killed: Path) -> Path:
+    """A workspace whose writer died mid-commit: only its rollback journal undoes the rest."""
+    _script(root, "UPDATE project SET name = 'committed';")
+    connection = sqlite3.connect(root / "visionset.db", isolation_level=None)
+    try:
+        connection.execute("PRAGMA cache_size = 1")
+        connection.execute("BEGIN")
+        connection.execute("UPDATE project SET name = 'uncommitted'")
+        connection.execute("CREATE TABLE filler (x)")
+        connection.execute(
+            "INSERT INTO filler WITH RECURSIVE n (i) AS "
+            "(SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100) "
+            "SELECT randomblob(3000) FROM n"
+        )
+        shutil.copytree(root, killed)
+    finally:
+        connection.close()
+    assert (killed / "visionset.db-journal").read_bytes()[:1] != b"\0"
+    return killed
+
+
+def _logged(root: Path, killed: Path) -> Path:
+    connection = sqlite3.connect(root / "visionset.db")
+    try:
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA wal_autocheckpoint = 0")
+        connection.execute("UPDATE project SET name = 'committed'")
+        connection.commit()
+        shutil.copytree(root, killed)
+    finally:
+        connection.close()
+    (killed / "visionset.db-shm").unlink()
+    return killed
+
+
+def _logged_behind_a_link(root: Path, killed: Path) -> Path:
+    _logged(root, killed)
+    elsewhere = killed / "elsewhere"
+    elsewhere.mkdir()
+    for name in ("visionset.db", "visionset.db-wal"):
+        (killed / name).rename(elsewhere / name)
+    (killed / "visionset.db").symlink_to(elsewhere / "visionset.db")
+    return killed
+
+
+def _logged_and_read_only(root: Path, killed: Path) -> Path:
+    _logged(root, killed)
+    for name in ("visionset.db", "visionset.db-wal", "."):
+        (killed / name).chmod(0o555)
+    return killed
+
+
+def _closed_and_read_only(root: Path, killed: Path) -> Path:
+    _script(root, "PRAGMA journal_mode = WAL; UPDATE project SET name = 'committed';")
+    root.rename(killed)
+    for name in ("visionset.db", "."):
+        (killed / name).chmod(0o555)
+    return killed
+
+
+@pytest.mark.usefixtures("readable_again")
+@pytest.mark.parametrize(
+    "leave",
+    [
+        _hot_journal,
+        _logged,
+        _logged_behind_a_link,
+        pytest.param(_logged_and_read_only, marks=_AS_A_USER),
+        pytest.param(_closed_and_read_only, marks=_AS_A_USER),
+    ],
+)
+def test_check_and_recover_read_what_was_committed_and_leave_the_source_as_it_was(
+    materialize: Materialize, tmp_path: Path, leave: Callable[[Path, Path], Path]
+) -> None:
+    root = leave(drift(materialize(FIXTURES["v0.2.0"], "built")), tmp_path / "killed")
+    before = _files(root)
+    assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.RECOVERABLE
+    WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert {name: held for name, held in _files(root).items() if "-shm" not in name} == before
+    with WorkspaceService.open(tmp_path / "out") as workspace:
+        assert [one.name for one in ProjectService(workspace).list()] == ["committed"]
+
+
+@pytest.mark.parametrize("dies", [False, True])
+def test_a_writer_that_dies_during_the_snapshot_keeps_its_log(
+    materialize: Materialize, monkeypatch: pytest.MonkeyPatch, dies: bool
+) -> None:
+    root = _script(drift(materialize(FIXTURES["v0.2.0"])), "PRAGMA journal_mode = WAL;")
+    copy = sqlite_database_archive._copy_online
+    left: dict[str, bytes] = {}
+
+    def then_a_writer(source: sqlite3.Connection, target: Path) -> None:
+        copy(source, target)
+        if dies:
+            writer = (
+                "import os, sqlite3, sys; c = sqlite3.connect(sys.argv[1]);"
+                "c.execute(\"UPDATE project SET name = 'late'\"); c.commit(); os._exit(0)"
+            )
+            subprocess.run([sys.executable, "-c", writer, root / "visionset.db"], check=True)
+        left.update(_files(root))
+
+    monkeypatch.setattr(sqlite_database_archive, "_copy_online", then_a_writer)
+    before = _files(root)
+    WorkspaceService.backups().check(root)
+    after = _files(root)
+    if dies:
+        assert left["visionset.db-wal"]
+        assert {n: b for n, b in after.items() if "-shm" not in n} == {
+            n: b for n, b in left.items() if "-shm" not in n
+        }
+    else:
+        assert after == before
+
+
+def test_a_database_that_vanishes_before_its_files_are_copied_is_not_an_empty_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite_database_archive, "_PAUSE", 0)
+    with pytest.raises(WorkspaceBusy, match="kept changing"):
+        SqliteDatabaseArchive().capture(
+            tmp_path / "visionset.db", tmp_path / "copy.db", where="here", action="copying"
+        )
+
+
+@pytest.mark.parametrize("changes", [1, 99])
+def test_a_source_that_changes_while_its_files_are_copied_is_copied_again_or_refused(
+    materialize: Materialize, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: int
+) -> None:
+    root = _hot_journal(drift(materialize(FIXTURES["v0.2.0"], "built")), tmp_path / "killed")
+    left = iter(range(changes))
+    copy = sqlite_database_archive._copy_bytes
+
+    def disturbed(path: Path, *args: Any, **kwargs: Any) -> str:
+        digest = copy(path, *args, **kwargs)
+        if path.name.endswith("-journal") and next(left, None) is not None:
+            with (root / "visionset.db").open("ab") as writer:
+                writer.write(b"\0" * 4096)
+        return digest
+
+    monkeypatch.setattr(sqlite_database_archive, "_copy_bytes", disturbed)
+    monkeypatch.setattr(sqlite_database_archive, "_PAUSE", 0)
+    if changes == 1:
+        assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.RECOVERABLE
+    else:
+        with pytest.raises(WorkspaceBusy, match="kept changing"):
+            WorkspaceService.backups().check(root)
+
+
+_BLOCKED = {
+    "an undeclared column with a value": (
+        "UPDATE source SET image_scales = '[1]';",
+        "column 'image_scales' of table 'source' is not declared and holds a value in 1 row",
+    ),
+    "an oddly named column with a value": (
+        """ALTER TABLE project ADD COLUMN "it's ""x" JSON; UPDATE project SET "it's ""x" = 0;""",
+        "holds a value in 1 row",
+    ),
+    "an undeclared column SQLite cannot drop": (
+        "ALTER TABLE project ADD COLUMN owner JSON;"
+        "CREATE VIEW owners AS SELECT owner FROM project;",
+        "SQLite cannot drop it",
+    ),
+    "an extra table": ("CREATE TABLE scratch (id INTEGER);", "table 'scratch' is not part of it"),
+    "a missing table": ("DROP TABLE token;", "table 'token' is missing"),
+    "a missing column": (
+        "ALTER TABLE project DROP COLUMN description;",
+        "table 'project' is missing column 'description'",
+    ),
+    "an altered column": (
+        _rewritten("project", "description VARCHAR", "description INTEGER"),
+        "column 'description' of table 'project' differs",
+    ),
+    "columns in another order": (
+        _rewritten(
+            "project",
+            "description VARCHAR, \n\tcreated_at VARCHAR,",
+            "created_at VARCHAR, \n\tdescription VARCHAR,",
+        ),
+        "the column order of table 'project' differs",
+    ),
+    "an altered foreign key": (
+        _rewritten(
+            "project",
+            "REFERENCES workspace (id) ON DELETE CASCADE",
+            "REFERENCES workspace (id)",
+        ),
+        "the foreign keys of table 'project' differs",
+    ),
+    "a trigger": (
+        "CREATE TRIGGER wipe AFTER INSERT ON project BEGIN DELETE FROM project; END;",
+        "trigger 'wipe' is not part of it",
+    ),
+    "a trigger under a reserved name": (
+        "CREATE TRIGGER wipe AFTER INSERT ON project BEGIN DELETE FROM project; END;"
+        "PRAGMA writable_schema = ON; UPDATE sqlite_master SET name = 'sqlite_wipe', "
+        "sql = replace(sql, 'wipe', 'sqlite_wipe') WHERE name = 'wipe';",
+        "trigger 'sqlite_wipe' is not part of it",
+    ),
+    "an undeclared column that cannot be read": (
+        "ALTER TABLE project ADD COLUMN g GENERATED ALWAYS AS (json_extract(name, '$.a'));",
+        "column 'g' of table 'project' is not declared and cannot be read",
+    ),
+    "a view": ("CREATE VIEW extra_view AS SELECT 1;", "view 'extra_view' is not part of it"),
+    "rows a unique index refuses": (
+        _DUPLICATE_SOURCE,
+        f"index '{DRIFTED_INDEX}' of table 'source' cannot be rebuilt over the rows it holds",
+    ),
+}
+
+
+@pytest.mark.parametrize(("script", "named"), _BLOCKED.values(), ids=_BLOCKED.keys())
+def test_a_difference_recovery_may_not_repair_refuses_it_and_publishes_nothing(
+    materialize: Materialize, tmp_path: Path, script: str, named: str
+) -> None:
+    root = _script(drift(materialize(FIXTURES["v0.2.0"])), script)
+    before = _files(root)
+
+    report = WorkspaceService.backups().check(root)
+    assert (report.outcome, report.repairs) == (WorkspaceOutcome.REFUSED, ())
+    assert any(named in blocker for blocker in report.blockers), report.blockers
+
+    with pytest.raises(WorkspaceSchemaMismatch) as refused:
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert all(blocker in str(refused.value) for blocker in report.blockers)
+    assert _files(root) == before
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+def test_every_blocking_difference_is_named_at_once(materialize: Materialize) -> None:
+    root = _script(
+        drift(materialize(FIXTURES["v0.2.0"])),
+        "CREATE TABLE scratch (id INTEGER); CREATE VIEW extra_view AS SELECT 1;"
+        "UPDATE source SET image_scales = '[1]';",
+    )
+    blockers = "; ".join(WorkspaceService.backups().check(root).blockers)
+    for named in ("'scratch'", "'extra_view'", "'image_scales'"):
+        assert named in blockers
+
+
+def _before_the_rebuild(materialize: Materialize, script: str) -> Path:
+    """A drifted workspace whose ``frame_occurrence`` migration 26 is yet to rebuild."""
+    return _script(
+        drift(materialize(FIXTURES["v0.0.1-beta.5"])),
+        _AT_25
+        + "INSERT INTO frame_occurrence SELECT id, source_id, 0, 1.5, id FROM asset LIMIT 1;"
+        + script
+        + _TIMED,
+    )
+
+
+_LOST_IN_THE_REBUILD = {
+    "a value": (
+        "ALTER TABLE frame_occurrence ADD COLUMN extra JSON;"
+        "UPDATE frame_occurrence SET extra = 'kept';",
+        "column 'extra' of table 'frame_occurrence' is not declared and holds a value",
+    ),
+    "a value in a table named in another case": (
+        "ALTER TABLE frame_occurrence ADD COLUMN extra JSON;"
+        "UPDATE frame_occurrence SET extra = 'kept';"
+        "ALTER TABLE frame_occurrence RENAME TO moved;"
+        "ALTER TABLE moved RENAME TO Frame_Occurrence;",
+        "table 'Frame_Occurrence' is not part of it",
+    ),
+    "a trigger": (
+        "CREATE TRIGGER wipe AFTER INSERT ON frame_occurrence BEGIN DELETE FROM project; END;",
+        "trigger 'wipe' is not part of it",
+    ),
+    "a column of another type": (
+        _rewritten("frame_occurrence", "position INTEGER", "position TEXT"),
+        "column 'position' of table 'frame_occurrence' differs",
+    ),
+    "a timestamp of another type": (
+        _rewritten("frame_occurrence", "timestamp FLOAT", "timestamp TEXT NOT NULL"),
+        "column 'timestamp' of table 'frame_occurrence' differs",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("script", "named"), _LOST_IN_THE_REBUILD.values(), ids=_LOST_IN_THE_REBUILD.keys()
+)
+def test_what_a_legacy_step_would_discard_with_its_table_still_blocks_recovery(
+    materialize: Materialize, tmp_path: Path, script: str, named: str
+) -> None:
+    root = _before_the_rebuild(materialize, script)
+    blockers = WorkspaceService.backups().check(root).blockers
+    assert any(named in blocker for blocker in blockers), blockers
+    with pytest.raises(WorkspaceSchemaMismatch, match=re.escape(named)):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+
+
+def test_what_a_legacy_step_drops_with_its_table_is_reported_as_a_repair(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = _before_the_rebuild(
+        materialize,
+        "ALTER TABLE frame_occurrence ADD COLUMN extra JSON;"
+        "CREATE INDEX mine ON frame_occurrence (position);",
+    )
+    report = WorkspaceService.backups().check(root)
+    assert report.repairs[:2] == (
+        "drop index 'mine' of table 'frame_occurrence'",
+        "drop column 'extra' of table 'frame_occurrence', NULL in every row",
+    )
+    summary = WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert summary.repairs == report.repairs
+    assert not any("timestamp" in one for one in report.differences)
+
+
+def test_a_schema_still_incomplete_after_the_upgrade_is_not_recovered(
+    materialize: Materialize, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    monkeypatch.setattr(sqlite_metadata_store, "_first_gap", lambda _: "table 'x' is missing")
+    with pytest.raises(WorkspaceSchemaMismatch):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+def test_a_legacy_step_that_fails_refuses_recovery_with_its_own_message(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(FIXTURES["v0.0.1-beta.3"])
+    _drop(root, "DROP TABLE ingest_job")
+    assert WorkspaceService.backups().check(root).outcome is WorkspaceOutcome.REFUSED
+    with pytest.raises(WorkspaceSchemaMismatch, match="no such table: ingest_job"):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+def test_a_workspace_that_opens_is_not_recovered(materialize: Materialize, tmp_path: Path) -> None:
+    root = materialize(FIXTURES["v0.2.0"])
+    for upgraded in (False, True):
+        if upgraded:
+            WorkspaceService.open(root).close()
+        with pytest.raises(WorkspaceRecoveryNotNeeded, match="Open it"):
+            WorkspaceService.backups().recover(root, tmp_path / "out")
+        assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+def test_a_recovery_writes_only_into_a_fresh_directory_outside_its_source(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    occupied = tmp_path / "occupied"
+    occupied.mkdir()
+    (occupied / "mine").write_text("mine")
+    before = _files(tmp_path)
+    for destination, said in ((occupied, "not empty"), (root / "out", "inside the workspace")):
+        with pytest.raises(RestoreDestinationRefused, match=said):
+            WorkspaceService.backups().recover(root, destination)
+    assert _files(tmp_path) == before
+
+
+@pytest.mark.parametrize("write", ["backup", "recover", "restore"])
+def test_a_destination_inside_under_a_name_in_another_case_is_refused(
+    materialize: Materialize, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write: str
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    if write == "restore":
+        WorkspaceService.backups().backup(root, tmp_path / "kept")
+        root = tmp_path / "kept"
+    alias = root.with_name(root.name.upper())
+    if not alias.exists():
+        # What a file system that ignores case answers, on one that does not.
+        monkeypatch.setattr(
+            Path, "samefile", lambda one, other: str(one).lower() == str(other).lower()
+        )
+    before = _files(tmp_path)
+    with pytest.raises((BackupDestinationRefused, RestoreDestinationRefused), match="inside the"):
+        getattr(WorkspaceService.backups(), write)(root, alias / "out")
+    assert _files(tmp_path) == before
+
+
+def test_a_refused_recovery_removes_only_the_empty_parents_it_made(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = materialize(FIXTURES["v0.2.0"])
+    (tmp_path / "mine").mkdir()
+    with pytest.raises(WorkspaceRecoveryNotNeeded):
+        WorkspaceService.backups().recover(root, tmp_path / "mine" / "a" / "b" / "out")
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["mine", "ws"]
+    assert list((tmp_path / "mine").iterdir()) == []
+
+
+def test_a_damaged_blob_refuses_a_recovery_and_leaves_no_staging(
+    materialize: Materialize, tmp_path: Path
+) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    (root / sorted(_blob_hashes(root))[0]).write_bytes(b"damaged")
+    with pytest.raises(BackupVerificationFailed, match="no recovered workspace was kept"):
+        WorkspaceService.backups().recover(root, tmp_path / "out")
+    assert [path.name for path in tmp_path.iterdir()] == ["ws"]
+
+
+def test_a_schema_refusal_on_open_points_to_the_check(materialize: Materialize) -> None:
+    root = drift(materialize(FIXTURES["v0.2.0"]))
+    with pytest.raises(WorkspaceSchemaMismatch, match="visionset workspace check"):
+        WorkspaceService.open(root)
+    assert "workspace check" not in str(WorkspaceService.backups().check(root).refusal)

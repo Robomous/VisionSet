@@ -669,6 +669,9 @@
     "WorkspaceNotWritable": [
       "VisionSetError"
     ],
+    "WorkspaceRecoveryNotNeeded": [
+      "VisionSetError"
+    ],
     "WorkspaceSchemaMismatch": [
       "VisionSetError"
     ]
@@ -919,6 +922,7 @@
     "WorkspaceFormatTooNew": "WORKSPACE_FORMAT_TOO_NEW",
     "WorkspaceNotEmpty": "WORKSPACE_NOT_EMPTY",
     "WorkspaceNotWritable": "WORKSPACE_NOT_WRITABLE",
+    "WorkspaceRecoveryNotNeeded": "WORKSPACE_RECOVERY_NOT_NEEDED",
     "WorkspaceSchemaMismatch": "WORKSPACE_SCHEMA_MISMATCH"
   },
   "service_constants": {
@@ -1008,6 +1012,8 @@
       "members": {
         "back_up_before_migrating": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace_root"}, {"annotation": "Path", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "destination"}], "returns": "BackupSummary"},
         "backup": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace_root"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "destination"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "link_blobs"}], "returns": "BackupSummary"},
+        "check": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace_root"}], "returns": "WorkspaceCheck"},
+        "recover": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "destination"}], "returns": "RecoverySummary"},
         "restore": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "backup"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "destination"}], "returns": "RestoreSummary"},
         "verify": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Path | str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "path"}], "returns": "WorkspaceVerification"}
       }

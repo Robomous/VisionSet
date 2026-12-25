@@ -197,6 +197,10 @@ head's `format_version` - and the same schema an upgraded one ends up with.
 | that backup fails | its own error, saying the backup before the migration failed, and nothing is migrated: `WorkspaceDiskFull`, `WorkspaceNotWritable`, `WorkspaceBusy`, `WorkspaceCorrupt` (an unreadable database, or a symbolic link under `blobs/` or `exports/`), `BackupVerificationFailed` (the snapshot fails its quick check) or `BackupDestinationRefused` |
 | `blobs/` missing | recreated; not an error |
 
+A `WorkspaceSchemaMismatch` raised here also names `visionset workspace check`, which reports every
+difference and whether the workspace can be
+[recovered into a new directory](recovery.md#a-workspace-whose-schema-drifted).
+
 Two orderings in that table are load-bearing:
 
 - **The `UNINITIALIZED` check precedes `initialize()`.** SQLite treats a zero-length file as
@@ -535,6 +539,8 @@ A backup is a directory, and nothing but files:
 | Back up the workspace | `visionset workspace backup DEST` | `backup_workspace` |
 | Check a backup, or a workspace | `visionset workspace verify [PATH]` | `verify_workspace` |
 | Restore into a fresh directory | `visionset workspace restore BACKUP DEST` | `restore_workspace` |
+| Say whether this build opens a workspace | `visionset workspace check [PATH]` | - |
+| Recover a drifted workspace into a fresh directory | `visionset workspace recover SOURCE DEST` | - |
 
 SDK callers use `WorkspaceService.backups()`, a `BackupService` composed with the default database adapter. There is no REST route: a backup reads and writes directories
 on the machine that holds the workspace, which is a host-level operation (see
@@ -555,8 +561,10 @@ export job's `exports/<release>/.tmp-*`). The one exception is a retired export 
 `.tmp-<format>-<token>.old`, when no `<format>/` sits beside it: a kill between an export's two
 renames left it as the only copy, so it is backed up, and a server's start-up sweep renames it back
 in the restored workspace. An export file an export job replaces while the backup runs is left out.
-A symbolic link anywhere under `blobs/` or `exports/` refuses the backup with `WORKSPACE_CORRUPT`
-rather than being silently skipped - replace it with the files it points at. A backup directory
+A symbolic link, or something that cannot be read, anywhere under `blobs/` or `exports/` refuses
+the backup with `WORKSPACE_CORRUPT` rather than being silently skipped - replace the link with the
+files it points at, or make the directory readable. An unreadable directory in `blobs/` that is
+not one of its two-digit shards, such as a volume's `lost+found`, holds no blob and is ignored. A backup directory
 is not a workspace and cannot be backed up as one. The destination must
 not exist or must be an empty directory, and must not be inside the workspace. The backup is
 built in a hidden sibling of the destination, `.<name>.tmp-<32 hex>`, and renamed into place
@@ -596,6 +604,12 @@ share that disk's fate. Linking an export is safe because an export job replaces
 export by renaming a new one into place, never by rewriting its files. A command run from inside a
 backup finds the backup, not a workspace, and is refused. A pre-migration backup protects against a migration;
 `visionset workspace backup` to another disk protects against losing the disk.
+
+**Check and recover.** `check` copies the database to the system's temporary directory and rehearses
+the open there; `recover` runs the same code on a snapshot in the destination's hidden sibling, then
+copies blobs and exports as a backup does and renames it into place. The result is a workspace
+with no manifest. Neither writes the workspace it reads. What recovery may repair is in
+[recovery.md](recovery.md#a-workspace-whose-schema-drifted).
 
 ## How later services are composed
 

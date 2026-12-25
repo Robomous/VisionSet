@@ -23,7 +23,8 @@
 # an entry script needs `restart`.
 #
 # Data lives in ./workspace-data (git-ignored) or wherever VISIONSET_DATA points, and
-# survives `down -v`. A workspace older than the current schema is refused: delete it.
+# survives `down -v`. A workspace older than the current schema is upgraded when it is
+# opened, after a backup into its backups/ directory.
 #
 # Model weights are not workspace data. They live in the api's standard Hugging Face cache,
 # the `hf-cache` volume, which survives `down`, rebuilds and switches between the inference
