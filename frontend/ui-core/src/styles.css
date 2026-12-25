@@ -133,6 +133,18 @@
   background: color-mix(in oklab, var(--color-foreground) 70%, transparent);
 }
 
+/* Sonner sets its own font stack and position, unlayered: these out-rank it.
+   The insets are the annotator's, so a toast clears its side panel and dock. */
+[data-sonner-toaster].toaster {
+  font-family: inherit;
+}
+[data-sonner-toaster].toaster[data-x-position="right"] {
+  right: calc(var(--offset-right) + var(--vs-toast-inset-right, 0px));
+}
+[data-sonner-toaster].toaster[data-y-position="bottom"] {
+  bottom: calc(var(--offset-bottom) + var(--vs-toast-inset-bottom, 0px));
+}
+
 /*
  * Something arriving in place of what was there — the scan preview's live
  * view over its picture: opacity only, 200ms, a strong ease-out, and nothing

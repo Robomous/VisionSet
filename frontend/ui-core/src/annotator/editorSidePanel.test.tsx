@@ -94,6 +94,18 @@ describe("the editor's side panel", () => {
     expect(width()).toBe("600px");
   });
 
+  it("tells the toasts how far to stand off it, at whatever width it is", () => {
+    const inset = (side: string): string => document.documentElement.style.getPropertyValue(`--vs-toast-inset-${side}`);
+    const { unmount } = mount();
+    expect(inset("right")).toBe("256px");
+    expect(inset("bottom")).toBe("3.5rem");
+    drag(100);
+    expect(inset("right")).toBe("356px");
+    unmount();
+    expect(inset("right")).toBe("");
+    expect(inset("bottom")).toBe("");
+  });
+
   it("reads an unparseable stored width as the default", () => {
     writePref(KEY, "wide");
     mount();
