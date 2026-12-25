@@ -550,7 +550,15 @@ class AnalyticsService:
         proposed = self._answer(
             AnalyticsQuery(scope=prop_scope, **knobs), prop, prop_within, paged=False
         )
-        refused = incompatibilities(baseline, proposed, self._facts(base), self._facts(prop))
+        info = _INFO[query.metric]
+        group_by = (query.group_by or info.group_by[0]) if info.group_by else None
+        refused = incompatibilities(
+            baseline,
+            proposed,
+            self._facts(base),
+            self._facts(prop),
+            check_folds=needs_folds(group_by, query.filters),
+        )
         mine = ComparisonSideRef(
             kind=base_scope.kind, id=base_scope.id, revision=base.revision, within=base_within
         )

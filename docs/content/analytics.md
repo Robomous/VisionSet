@@ -436,7 +436,8 @@ The answer carries:
   bucket, each a `field` with the `baseline` and `proposed` value rendered as text. They are
   `metric` (for `review_queue`, whose values rank labels for review rather than count anything,
   so no delta between two queues means something), `status` (either side not `available`), `schema_version` and `classes` (the release's frozen
-  schema, or the project's active one for a trunk), `folds` (split folds on one side only),
+  schema, or the project's active one for a trunk), `folds` (split folds on one side only, when
+  the measure, grouping or filters use folds),
   `provenance.params_hash`, `provenance.version`, `provenance.thresholds`,
   `provenance.embedding_model`, `denominators` (their names), `histogram.edges`, and `coverage`
   (`measured/total`, when either side measured less than its whole scope). `compatible` is true

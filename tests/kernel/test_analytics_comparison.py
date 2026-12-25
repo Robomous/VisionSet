@@ -191,18 +191,25 @@ def test_a_schema_and_class_change_is_reported_and_withholds_every_delta(tmp_pat
     assert [one.baseline for one in found.deltas] == [1, 3, 1]
 
 
-def test_folds_on_one_side_only_are_incompatible(tmp_path: Path) -> None:
+def test_folds_on_one_side_only_are_incompatible_only_when_folds_are_used(tmp_path: Path) -> None:
     fixture, _ = _seeded(tmp_path)
     split = fixture.releases.publish(
         fixture.dataset_id, "v1", split=SplitRecipe(train=1.0, val=0.0, test=0.0)
     )
 
-    found = _compare(fixture, _scope(RELEASE, split.id), _scope(DATASET, fixture.dataset_id))
+    plain = _compare(fixture, _scope(RELEASE, split.id), _scope(DATASET, fixture.dataset_id))
+    assert plain.compatible
+    assert plain.incompatibilities == ()
+    assert all(one.delta is not None for one in plain.deltas)
 
-    assert [(one.field, one.baseline, one.proposed) for one in found.incompatibilities] == [
-        ("folds", "true", "false")
-    ]
-    assert all(one.delta is None for one in found.deltas)
+    grouped = _compare(
+        fixture, _scope(RELEASE, split.id), _scope(DATASET, fixture.dataset_id), group_by="split"
+    )
+    assert any(
+        (one.field, one.baseline, one.proposed) == ("folds", "true", "false")
+        for one in grouped.incompatibilities
+    )
+    assert all(one.delta is None for one in grouped.deltas)
 
 
 def test_an_unavailable_side_is_reported_not_raised(tmp_path: Path) -> None:
