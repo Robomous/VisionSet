@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from sqlalchemy import Connection, create_engine
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
 from visionset.kernel.adapters._legacy_tables import LEGACY
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as LEGACY_FORMAT
@@ -35,6 +35,21 @@ _VERSIONS = "alembic_version"
 #: The tables migration 26 rebuilds from their declared columns alone.
 _REBUILT = frozenset({"frame_occurrence", "track_observation"})
 _REBUILT_AT = 26
+#: The primary SQLite result codes a file's schema or rows can cause.
+_CONTENT_CODES = frozenset(
+    {sqlite3.SQLITE_ERROR, sqlite3.SQLITE_CONSTRAINT, sqlite3.SQLITE_MISMATCH}
+)
+#: What content no build of ours wrote raises out of a legacy step or a read. A
+#: ``RuntimeError`` is not here: it is how the bridge reports a misuse by its caller.
+UNUSABLE = (
+    SQLAlchemyError,
+    sqlite3.Error,
+    ValueError,
+    TypeError,
+    LookupError,
+    AttributeError,
+    StopIteration,
+)
 
 
 class WorkspaceState(StrEnum):
@@ -236,25 +251,35 @@ def upgrade_workspace(
 ) -> str | None:
     """Bring the file to the chain's head inside the caller's transaction.
 
-    A legacy file runs only its missing legacy steps, is compared with the frozen
-    generation-L schema, and is stamped at the base revision; then every file runs the
-    revisions it is behind. A file at the head writes nothing. ``workspace_row`` false
-    skips rule c2, as :func:`decide` does.
+    A legacy file has the tables migration 26 is yet to rebuild compared with what it
+    expects, runs only its missing legacy steps, is compared with the frozen generation-L
+    schema, and is stamped at the base revision; then every file runs the revisions it is
+    behind. A file at the head writes nothing. ``workspace_row`` false skips rule c2, as
+    :func:`decide` does.
 
     Raises:
         RuntimeError: ``connection`` holds no SQLite transaction, or reads
             ``PRAGMA foreign_keys`` other than 1, so the legacy steps' deletes would not
             cascade as they do when the store opens a file.
         WorkspaceCorrupt, WorkspaceFormatTooNew, WorkspaceSchemaMismatch: the file's
-            classification refuses it, a legacy step refuses it, or its schema is not
-            generation L's after the legacy steps. Nothing is stamped; the caller's
-            rollback leaves the file as it was.
+            classification refuses it, a legacy step refuses it or would discard what it
+            holds, or its schema is not generation L's after the legacy steps. Nothing is
+            stamped; the caller's rollback leaves the file as it was.
     """
     _require_upgradable_connection(connection)
     found = classify(connection, chain, workspace_row=workspace_row)
     if found.refusal is not None:
         raise found.refusal
     if found.state is WorkspaceState.LEGACY:
+        if found.format_version is not None and found.format_version < _REBUILT_AT:
+            difference = _first_rebuilt_difference(_driver(connection), _legacy_catalog())
+            if difference is not None:
+                raise WorkspaceSchemaMismatch(
+                    f"{_where(connection)} is stamped at format_version "
+                    f"{found.format_version}, but its schema is not that format's: "
+                    f"{difference}. It was written by a different build. Nothing was "
+                    f"changed. Use the VisionSet that wrote it"
+                )
         run_legacy_steps(connection, found.format_version, _where(connection))
         difference = first_legacy_difference(connection)
         if difference is not None:
@@ -270,11 +295,15 @@ def upgrade_workspace(
 
 @dataclass(frozen=True)
 class Recovery:
-    """What recovering one legacy file found and did. With ``blockers`` it was not recovered."""
+    """What recovering one legacy file found and did.
 
-    differences: tuple[str, ...]
-    repairs: tuple[str, ...]
-    blockers: tuple[str, ...]
+    With ``blockers``, or a ``failure`` of a legacy step, it was not recovered.
+    """
+
+    differences: tuple[str, ...] = ()
+    repairs: tuple[str, ...] = ()
+    blockers: tuple[str, ...] = ()
+    failure: Exception | None = None
 
 
 def recover_workspace(connection: Connection, chain: RevisionChain) -> Recovery:
@@ -288,7 +317,7 @@ def recover_workspace(connection: Connection, chain: RevisionChain) -> Recovery:
     Raises:
         RuntimeError: as :func:`upgrade_workspace`, or the file is not a legacy one.
         WorkspaceCorrupt, WorkspaceFormatTooNew, WorkspaceSchemaMismatch: the file's
-            classification or a legacy step refuses it.
+            classification refuses it.
     """
     _require_upgradable_connection(connection)
     found = classify(connection, chain)
@@ -306,7 +335,13 @@ def recover_workspace(connection: Connection, chain: RevisionChain) -> Recovery:
         differences = tuple(_rebuilt_differences(driver, frozen))
         repairs = _repair(connection, differences, frozen, reasons)
         reasons = _blocking(_rebuilt_differences(driver, frozen)) | reasons
-    run_legacy_steps(connection, found.format_version, _where(connection))
+    try:
+        run_legacy_steps(connection, found.format_version, _where(connection))
+    except (VisionSetError, *UNUSABLE) as exc:
+        if not is_content_failure(exc):
+            raise
+        found_first = tuple(one.message for one in differences)
+        return Recovery(found_first, (), tuple(reasons.values()), exc)
     later = [one for one in _differences(_catalog(driver), frozen) if one not in differences]
     repairs += _repair(connection, later, frozen, reasons)
     differences += tuple(later)
@@ -334,6 +369,20 @@ def _rebuilt_differences(driver: sqlite3.Connection, frozen: _Catalog) -> Iterat
     if "frame_occurrence" in held.tables and "frame_occurrence" in want.tables:
         _expect_required_timestamp(held, want)
     return _differences(held, want)
+
+
+def _first_rebuilt_difference(driver: sqlite3.Connection, frozen: _Catalog) -> str | None:
+    """The first thing migration 26 would discard or convert, triggers included.
+
+    A declared index that is absent is neither: an upgrade killed between two statements
+    leaves a table without it, and the rebuild creates it.
+    """
+    present = _catalog(driver).objects
+    for one in _rebuilt_differences(driver, frozen):
+        index = ("index", one.name)
+        if one.part != "indexes" or index in present or index not in frozen.objects:
+            return one.message
+    return next(iter(_undeclared_triggers(driver, _REBUILT).values()), None)
 
 
 def _only(catalog: _Catalog, names: frozenset[str]) -> _Catalog:
@@ -386,11 +435,19 @@ def _undeclared_values(driver: sqlite3.Connection, frozen: _Catalog) -> _Reasons
     return reasons
 
 
-def _undeclared_triggers(driver: sqlite3.Connection) -> _Reasons:
-    """Every trigger: generation L declares none. ``_catalog`` skips ``sqlite_`` names."""
+def _undeclared_triggers(
+    driver: sqlite3.Connection, tables: frozenset[str] | None = None
+) -> _Reasons:
+    """Every trigger, or those on ``tables``: generation L declares none.
+
+    ``_catalog`` skips ``sqlite_`` names.
+    """
     return {
         (None, "trigger", name): f"trigger {name!r} is not part of it"
-        for (name,) in driver.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+        for name, table in driver.execute(
+            "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger'"
+        )
+        if tables is None or table.lower() in tables
     }
 
 
@@ -456,6 +513,20 @@ def _repair(
 
 def _declares(frozen: _Catalog, index: _Difference) -> bool:
     return index.name in cast(dict[str, object], frozen.tables[str(index.table)]["indexes"])
+
+
+def is_content_failure(exc: BaseException) -> bool:
+    """Whether what the file holds caused ``exc``, rather than its disk, a lock or damage."""
+    cause: BaseException | None = exc
+    while cause is not None:
+        error = getattr(cause, "orig", None) or cause
+        if isinstance(error, sqlite3.Error):
+            code = getattr(error, "sqlite_errorcode", None)
+            if code is None:
+                return not isinstance(error, sqlite3.OperationalError)
+            return code & 0xFF in _CONTENT_CODES
+        cause = cause.__cause__
+    return True
 
 
 def _require_statement_error(exc: OperationalError) -> None:

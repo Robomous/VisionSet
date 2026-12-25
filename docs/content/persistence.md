@@ -321,7 +321,12 @@ without counting those rows first - see [annotations.md](annotations.md#a-track-
 Migration 26 lets `frame_occurrence.timestamp` be NULL, timing a source never recorded. SQLite
 cannot relax `NOT NULL` in place, so it copies every `frame_occurrence` and `track_observation` row
 into temporary tables, drops and recreates both tables from `_tables.py`, and copies the rows back,
-so the rebuild cascades nothing. Pending migrations run inside an explicit `BEGIN`, because pysqlite
+so the rebuild cascades nothing. Only declared columns are copied, so before any legacy step runs on
+a file stamped below 26 the bridge compares whichever of the two tables it
+holds, and any trigger on them, with the schema this migration expects, and refuses a difference with
+`WorkspaceSchemaMismatch`. A declared index that is only absent, which an interrupted upgrade leaves,
+is not refused there: the rebuild creates it. When `timestamp` is already nullable nothing is rebuilt,
+and the comparison after the legacy steps refuses the absent index. Pending migrations run inside an explicit `BEGIN`, because pysqlite
 opens a transaction only before DML: without it a failure after the drops would have left the file
 without its tables, and now it rolls the whole generation back. It rewrites no value: a `0` an earlier CVAT import gave a frame cannot be told
 from a recorded one, so it stays `0`.
@@ -515,7 +520,7 @@ in one read-only snapshot, and only then writes:
 | behind the head | WAL; then one transaction under `BEGIN IMMEDIATE` in exclusive locking mode: the markers read again, the pending legacy steps after a 0.0.1b1 or 0.0.1b2 file is converted, the bridge that stamps the baseline revision, the revisions above it, the schema compared with the head's, `COMMIT` |
 | behind, and a legacy step finds a table or declared column missing | `WorkspaceSchemaMismatch` naming the step and what is missing; the transaction rolls back and the file keeps both of its old markers |
 | markers different from the ones `check_upgrade()` classified, or another connection holding the file | `WorkspaceBusy`, nothing written; markers already at the head under the lock commit nothing and open |
-| a legacy schema that differs from the frozen one after its steps | `WorkspaceSchemaMismatch` naming the first difference; the transaction rolls back. `visionset workspace check` lists them all, and [`workspace recover`](recovery.md#a-workspace-whose-schema-drifted) may write a repaired copy |
+| a legacy schema that differs from the frozen one after its steps, or, in a file stamped below 26, before them in a table migration 26 rebuilds | `WorkspaceSchemaMismatch` naming the first difference; the transaction rolls back. `visionset workspace check` lists them all, and [`workspace recover`](recovery.md#a-workspace-whose-schema-drifted) may write a repaired copy |
 | refused by its markers | `WorkspaceFormatTooNew`, `WorkspaceSchemaMismatch` or `WorkspaceCorrupt` before any write - upgrades only run forward |
 | not a readable database | `WorkspaceCorrupt` |
 
