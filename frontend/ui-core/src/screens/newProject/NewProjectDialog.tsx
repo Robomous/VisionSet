@@ -251,7 +251,11 @@ function StepList({ project }: { readonly project: NewProject }): JSX.Element {
                 {/* Below `sm` only the current step is named on screen: the row holds five markers, not five names. */}
                 <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5", !current && "max-sm:sr-only")}>
                                     <span className={cn("text-sm font-medium", state === "ahead" ? "text-muted-foreground" : "text-foreground")}>{STEP_TITLE[step]}</span>
-                  <span className="hidden truncate text-xs text-muted-foreground sm:block">{done && answer !== null ? answer : STEP_ASK[step]}</span>
+                  {done && answer !== null ? (
+                    <span className="hidden truncate text-xs text-muted-foreground sm:block" title={answer}>{answer}</span>
+                  ) : (
+                    <span className="hidden text-xs text-muted-foreground sm:block">{STEP_ASK[step]}</span>
+                  )}
                 </span>
               </button>
             </li>

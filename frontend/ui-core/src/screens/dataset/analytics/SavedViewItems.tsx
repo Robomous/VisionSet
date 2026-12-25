@@ -135,9 +135,9 @@ function ItemRow({
       <span className="vs-image-outline relative block aspect-[4/3] w-16 shrink-0 overflow-hidden rounded-md bg-stage">
         {asset.data !== undefined && <AssetThumbnail projectId={projectId} assetId={item.asset_id} thumbnailHash={asset.data.thumbnail_hash} alt="" className="size-full object-cover" />}
       </span>
-      <span className="flex min-w-24 flex-1 flex-col">
-        <span className="truncate font-mono text-xs">{label}</span>
-        {about.length > 0 && <span className="truncate text-xs text-muted-foreground">{about.join(" · ")}</span>}
+      <span className="flex min-w-32 flex-1 flex-col break-words">
+        <span className="font-mono text-xs">{label}</span>
+        {about.length > 0 && <span className="text-xs text-muted-foreground">{about.join(" · ")}</span>}
       </span>
       <Segmented<CurationItemStatus> label={`Review status of ${label}`} value={mark.isPending ? mark.variables.status : item.status} onChange={set} options={statusOptions} />
       {failed !== null && (

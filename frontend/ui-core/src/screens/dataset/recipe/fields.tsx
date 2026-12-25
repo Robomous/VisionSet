@@ -247,7 +247,7 @@ export function SizeFields({ flow, peekOn }: { readonly flow: RecipeFlow; readon
               value={preset === undefined ? "" : String(preset)}
               onValueChange={(next) => next !== "" && flow.setSize(next, next)}
               aria-label="Common sizes"
-              className="grid w-full grid-cols-3 @min-[25rem]:grid-cols-5"
+              className="grid w-full grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]"
               data-testid="resize-presets"
             >
               {SIZES.map((size) => (
