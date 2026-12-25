@@ -97,8 +97,8 @@ export function VersionNav({ versions, open, onOpen, children, head, loading = f
           {loading ? (
             <EntriesSkeleton />
           ) : (
-            // The rail's 44px column puts a pill's left edge on the band icon's (16px in, 24px from md), and the line's end on the chevron's.
-            <div className="vs-scroll-fade-y h-[min(38dvh,18rem)] overflow-y-auto overscroll-contain pt-2 pr-2.5 pb-3 pl-3.5 md:pr-3.5 md:pl-[1.375rem]">
+            // The rail's 56px column puts a pill's left edge on the band icon's (16px in, 24px from md), and the line's end on the chevron's.
+            <div className="vs-scroll-fade-y h-[min(38dvh,18rem)] overflow-y-auto overscroll-contain pt-2 pr-2.5 pb-3 pl-2 md:pr-3.5 md:pl-4">
               <ol>
                 {versions.map((version, index) => (
                   <Entry key={version.id} version={version} first={index === 0} last={index === versions.length - 1} open={version.id === open} onOpen={onOpen} />
@@ -116,11 +116,11 @@ export function VersionNav({ versions, open, onOpen, children, head, loading = f
 /** Entries not yet known: a line each, filling the list's cap. */
 function EntriesSkeleton(): JSX.Element {
   return (
-    <div aria-busy="true" className="h-[min(38dvh,18rem)] overflow-hidden pt-2 pr-2.5 pl-3.5 md:pr-3.5 md:pl-[1.375rem]" data-testid="releases-loading">
+    <div aria-busy="true" className="h-[min(38dvh,18rem)] overflow-hidden pt-2 pr-2.5 pl-2 md:pr-3.5 md:pl-4" data-testid="releases-loading">
       <span className="sr-only">Reading the releases</span>
       <div aria-hidden="true">
         {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="mb-1 grid h-10 grid-cols-[2.75rem_minmax(0,1fr)] items-center gap-x-1.5">
+          <div key={index} className="mb-1 grid h-10 grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-1.5">
             <Skeleton className="h-6 w-9 justify-self-center rounded-full" />
             <span className="flex items-center gap-2 px-2.5">
               <Skeleton className="h-4 w-1/4" />
@@ -165,7 +165,7 @@ function EntryShell({ version, first, last, open, onOpen, integrity }: EntryProp
   const state = working && version.images !== undefined ? changesState(version) : null;
   return (
     // Two columns: the rail's, which nothing ever paints, and the entry's words.
-    <li className="group/entry relative grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-1.5 pb-1">
+    <li className="group/entry relative grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-1.5 pb-1">
       <Rail first={first} last={last} dashed={working} />
       <Pill version={version} open={open} changed={state?.tone === "review"} />
       {/* The open entry's surface sits behind its words alone, the same 10px in from every side. */}
@@ -205,7 +205,7 @@ function Rail({ first, last, dashed }: { readonly first: boolean; readonly last:
   return (
     <span
       aria-hidden="true"
-      className={cn("pointer-events-none absolute left-[calc(1.375rem-0.5px)] border-l", first ? "top-5" : "top-0", last ? "h-5" : "bottom-0", dashed ? "border-dashed border-foreground/25" : "border-foreground/15")}
+      className={cn("pointer-events-none absolute left-[calc(1.75rem-0.5px)] border-l", first ? "top-5" : "top-0", last ? "h-5" : "bottom-0", dashed ? "border-dashed border-foreground/25" : "border-foreground/15")}
     />
   );
 }
@@ -221,8 +221,9 @@ function Pill({ version, open, changed }: { readonly version: DatasetVersion; re
   return (
     <span aria-hidden="true" className="flex h-10 items-center justify-center">
       <span
+        title={working ? undefined : version.title}
         className={cn(
-          "relative inline-flex h-6 min-w-9 items-center justify-center rounded-full px-2 text-[11px] font-medium tabular-nums transition-[background-color,color,border-color] duration-150 ease-out motion-reduce:transition-none",
+          "relative inline-flex h-6 max-w-full min-w-9 items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums transition-[background-color,color,border-color] duration-150 ease-out motion-reduce:transition-none",
           working
             ? cn("border border-dashed bg-background", changed ? "border-info text-info" : "border-muted-foreground/60 text-muted-foreground")
             : open
@@ -230,7 +231,7 @@ function Pill({ version, open, changed }: { readonly version: DatasetVersion; re
               : "bg-muted text-muted-foreground group-hover/entry:text-foreground",
         )}
       >
-        {working ? "Now" : version.title}
+        <span className="truncate">{working ? "Now" : version.title}</span>
       </span>
     </span>
   );

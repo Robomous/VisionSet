@@ -2094,6 +2094,22 @@ describe("export, and the recipe beside the target", () => {
 describe("the line of versions", () => {
   const SECOND = "55555555-5555-4555-8555-555555555556";
 
+  it("keeps a long tag readable in full from either of its pills", async () => {
+    const tag = "v2-sequences-night-run-2026-08";
+    on("GET", /\/releases$/, { status: 200, body: { items: [{ ...RELEASE_ROW, tag }], total: 1 } });
+    on("GET", /\/changes$/, { status: 200, body: { items: [{ id: "c1", dataset_id: DATASET, operation: "remove_asset", subject_ids: [ASSET], actor: "ana", occurred_at: "2020-01-01T00:00:00Z" }], total: 1 } });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+
+    const nav = await screen.findByTestId("version-nav");
+    const entry = (await within(nav).findByTestId(`version-${tag}`)).closest("li")!;
+    expect(within(entry).getByTitle(tag).textContent).toBe(tag);
+
+    await userEvent.click(screen.getByRole("button", { name: /Changes/ }));
+    const log = await screen.findByTestId("dataset-changes");
+    expect((await within(log).findByTitle(tag)).textContent).toBe(tag);
+  });
+
   it("lists the working copy and each release, newest first", async () => {
     const newer = { ...RELEASE_ROW, id: "99999999-9999-4999-8999-999999999999", tag: "v2", asset_count: 20, created_at: "2026-08-15T10:00:00.000000Z" };
     on("GET", /\/releases$/, { status: 200, body: { items: [RELEASE_ROW, newer], total: 2 } });
