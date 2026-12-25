@@ -67,7 +67,7 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import ContentReader
 from visionset.kernel.services import EXPORT_REPORT_FILENAME, export_environment
-from visionset.kernel.services.release_service import _RecordingReader
+from visionset.kernel.services.release_service import _augment_reason, _RecordingReader
 
 SPLIT = SplitRecipe(train=0.6, val=0.2, test=0.2, seed=7)
 RESIZE = ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=640, height=640)
@@ -1362,3 +1362,13 @@ def test_the_affine_ops_count_the_same_cuts_before_writing_after_it_and_on_repla
     assert replayed.outcome is ReplayOutcome.MATCH
     assert replayed.plans_checked == len(report.preprocessing.plans) > 0
     fixture.close()
+
+
+@pytest.mark.parametrize("op", ["fog", "coarse_dropout", "rotate"])
+@pytest.mark.parametrize(
+    ("count", "copies"), [(1, "1 variant copy of"), (2, "2 variant copies of")]
+)
+def test_an_augmentation_loss_reason_agrees_with_its_count(
+    op: str, count: int, copies: str
+) -> None:
+    assert copies in _augment_reason(op, ClassExportStatus.DEGRADED, count)

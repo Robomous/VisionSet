@@ -15,7 +15,7 @@ import { useEffect, useId, useRef, useState, type JSX, type ReactNode, type RefO
 import { asApiError } from "../../data/errors";
 import { revealInScroller } from "../../annotator/revealInScroller";
 import { Alert, AlertDescription, AlertTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError } from "@robomous/ui-core";
-import { consentTitle, describeClassCount, describeLossSummary, describeLostDetails, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, lostDetails, refusalProse } from "../../data/refusals";
+import { consentTitle, describeClassCount, describeLossSummary, describeLostDetails, describeTargetDrops, jobFailureProse, lossReason, lostAssets, lostClasses, lostDetails, refusalProse } from "../../data/refusals";
 import { EmptyState, ErrorState } from "../../patterns/AsyncStates";
 import { ExportTargetSelect } from "../../patterns/ExportTargetSelect";
 import { saveBlob } from "../download";
@@ -388,7 +388,7 @@ function ConsentDetails({
       {rows.map((one, at) => (
         <li key={at}>
           {describeClassCount(one)}
-          {one.reason != null && <span> {one.reason}.</span>}
+          {lossReason(one) !== null && <span> {lossReason(one)}.</span>}
         </li>
       ))}
     </ul>

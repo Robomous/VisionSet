@@ -91,6 +91,7 @@
 import { asApiError } from "./errors.js";
 import { GEOMETRY_LABELS, GEOMETRY_PLURALS } from "./geometryCategory.js";
 import type { components } from "../generated/api.js";
+import { opWords } from "../screens/dataset/recipe/words";
 import { formatCount } from "../lib/format.js";
 
 /**
@@ -547,6 +548,19 @@ function geometryNoun(geometry: string, count: number): string {
   return table[geometry] ?? geometry;
 }
 
+/**
+ * Why one row is lost, for the screen: an augmentation's row in the recipe editor's name for the op,
+ * any other in the report's own words.
+ */
+export function lossReason(row: ClassCompatibility): string | null {
+  const op = row.augmented_by;
+  if (op == null) return row.reason ?? null;
+  const name = opWords(op, undefined).label;
+  if (op === "fog") return `${name} hazes their variant copies, which a weather or visibility class may not survive`;
+  if (op === "coarse_dropout") return `${name} hides ${row.status === "dropped" ? "too much of" : "part of"} their variant copies`;
+  return `${name} cuts their variant copies ${row.status === "dropped" ? "off the picture" : "down to the part on the picture"}`;
+}
+
 function listed(words: readonly string[]): string {
   if (words.length <= 1) return words.join("");
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
@@ -566,7 +580,7 @@ function listed(words: readonly string[]): string {
  * the target's, and get a sentence of their own: `"The recipe's fill resize
  * would leave 5 boxes cut away."` — alone when the target refuses nothing.
  * Rows a lossy augmentation split off (`augmented_by`) count variant copies
- * and get one too: `"The recipe's rotate would leave 3 boxes cut down in its
+ * and get one too: `"The recipe's Tilt would leave 3 boxes cut down in its
  * variants."`
  *
  * Assets left out whole (`lostAssets`) follow, one sentence per modality and
@@ -607,13 +621,13 @@ function classDrops(
   const hazed = augmented.filter((one) => one.augmented_by === "fog");
   const trimmed = augmented.filter((one) => one.augmented_by !== "coarse_dropout" && one.augmented_by !== "fog");
   if (trimmed.length > 0) {
-    const ops = listed([...new Set(trimmed.map((one) => one.augmented_by))].map((one) => `${one}`));
+    const ops = listed([...new Set(trimmed.map((one) => one.augmented_by))].map((one) => opWords(`${one}`, undefined).label));
     const cut = listed(summed(trimmed, (status) => (status === "degraded" ? "cut down" : "cut away")));
     recipe.push(`The recipe's ${ops} would leave ${cut} in its variants.`);
   }
   if (hidden.length > 0) {
     const covered = listed(summed(hidden, (status) => (status === "degraded" ? "partly hidden" : "hidden past keeping")));
-    recipe.push(`The recipe's coarse_dropout would leave ${covered} in its variants.`);
+    recipe.push(`The recipe's ${opWords("coarse_dropout", undefined).label} would leave ${covered} in its variants.`);
   }
   if (hazed.length > 0) {
     const veiled = listed(summed(hazed, () => "under a haze a weather or visibility class may not survive"));

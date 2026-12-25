@@ -573,9 +573,8 @@ export function PreLabelSettings({
           onChange={(event) => onConfidenceChange(event.target.value)}
         />
         <FieldDescription>
-          How well a region matches the words it was asked for — a different scale from a
-          point-prompt model&rsquo;s mask confidence, which is why the number needs a name of
-          its own rather than a bare percentage.
+          Higher values keep fewer, more certain labels. Lower values keep more, including wrong
+          ones. Scores are not comparable between models.
         </FieldDescription>
       </div>
       )}

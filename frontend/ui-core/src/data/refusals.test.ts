@@ -90,12 +90,12 @@ describe("describeTargetDrops — a lossy augmentation", () => {
 
   it("blames the recipe's augmentation for the variant copies it cut, never the target", () => {
     const sentence = describeTargetDrops(yolo, [row("dropped", 4, "rotate"), row("degraded", 2, "rotate", "polygon")]);
-    expect(sentence).toBe("The recipe's rotate would leave 4 boxes cut away and 2 polygons cut down in its variants.");
+    expect(sentence).toBe("The recipe's Tilt would leave 4 boxes cut away and 2 polygons cut down in its variants.");
   });
 
   it("says hidden, not cut, for the labels a dropout's rectangles cover", () => {
     const sentence = describeTargetDrops(yolo, [row("dropped", 4, "coarse_dropout"), row("degraded", 2, "coarse_dropout")]);
-    expect(sentence).toBe("The recipe's coarse_dropout would leave 4 boxes hidden past keeping and 2 boxes partly hidden in its variants.");
+    expect(sentence).toBe("The recipe's Cutout would leave 4 boxes hidden past keeping and 2 boxes partly hidden in its variants.");
   });
 
   it("says hazed, not cut, for the tags fog keeps whole", () => {
@@ -119,7 +119,7 @@ describe("describeTargetDrops — a lossy augmentation", () => {
     const sentence = describeTargetDrops(yolo, [row("dropped", 3, null, "polyline"), cropped, row("dropped", 1, "rotate")]);
     expect(sentence).toBe(
       "YOLO11 accepts boxes and polygons — 3 polylines would be dropped. " +
-        "The recipe's fill resize would leave 5 boxes cut away. The recipe's rotate would leave 1 box cut away in its variants.",
+        "The recipe's fill resize would leave 5 boxes cut away. The recipe's Tilt would leave 1 box cut away in its variants.",
     );
   });
 });

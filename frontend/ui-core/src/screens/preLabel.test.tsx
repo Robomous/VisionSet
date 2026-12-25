@@ -372,6 +372,7 @@ it("names the job, what the confidence measures, and every class asked and not a
   expect(screen.getByTestId("prelabel-asked-classes").textContent).toBe("Asks for person, car.");
   expect(await screen.findByText(/minimum prompt affinity/i)).not.toBeNull();
   expect((screen.getByTestId("prelabel-confidence") as HTMLInputElement).value).toBe("0.35");
+  expect(screen.getByTestId("pre-label-dialog").textContent).toContain("Higher values keep fewer, more certain labels.");
   expect(screen.getByTestId("prelabel-submit")).not.toBeNull();
   expect(screen.queryByTestId("prelabel-replace")).toBeNull();
 });
