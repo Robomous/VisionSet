@@ -40,7 +40,7 @@ import {
   TooltipTrigger,
   cn,
 } from "@robomous/ui-core";
-import { formatWhen } from "../lib/format";
+import { When } from "../lib/clock";
 import { PAGE_INSET } from "../patterns/ListPage";
 import { Keycap } from "./SchemaHistorySheet";
 import type { SchemaVersion } from "./queries";
@@ -123,7 +123,7 @@ export function VersionHead({
           {entry.created_at != null && (
             <>
               <span aria-hidden="true">·</span>
-              <span>{formatWhen(entry.created_at)}</span>
+              <span><When iso={entry.created_at} /></span>
             </>
           )}
           {older !== undefined && (
@@ -405,7 +405,7 @@ function Jump({ timeline, at, onView }: { readonly timeline: readonly LaneNode[]
                     v{node.version.version}
                   </span>
                   <span className={cn("min-w-0 flex-1 truncate", note === null && "text-muted-foreground italic")}>{note ?? "No message"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{node.version.created_at == null ? "—" : formatWhen(node.version.created_at)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{node.version.created_at == null ? "—" : <When iso={node.version.created_at} />}</span>
                   <Check className={cn("size-3.5 shrink-0", node.version.version === current ? "opacity-100" : "opacity-0")} strokeWidth={2} aria-hidden="true" />
                 </CommandItem>
               );

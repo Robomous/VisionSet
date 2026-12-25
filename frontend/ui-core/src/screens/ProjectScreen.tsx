@@ -65,14 +65,15 @@
  * and the editor already spells that.
  */
 
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { useApiClient } from "../data/VisionSetDataProvider";
 import { asApiError } from "../data/errors";
 import { refusalProse } from "../data/refusals";
 import { ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { DEFAULT_PROJECT_SECTION, PROJECT_SECTIONS, isProjectSection, withheldSections, type ProjectSection } from "../patterns/projectSections";
-import { formatCount, formatPercent, formatWhen } from "../lib/format";
+import { When } from "../lib/clock";
+import { formatCount, formatPercent } from "../lib/format";
 import { DatasetScreen, type DatasetTab } from "./DatasetScreen";
 import { ImagesScreen } from "./ImagesScreen";
 import { OverviewPanel } from "./OverviewPanel";
@@ -573,12 +574,12 @@ function useOverviewDrawsIngest(projectId: string, onOverview: boolean): boolean
  * force; Dataset, its latest release. Images says nothing here: its own band
  * describes its sources, and saying it twice would be noise.
  */
-function useSectionMeta(projectId: string, section: ProjectTab, description: string | null): string | null {
+function useSectionMeta(projectId: string, section: ProjectTab, description: string | null): ReactNode {
   const stats = useProjectStats(projectId);
   const schema = useActiveSchema(projectId, section === "schema");
   const dataset = useProjectDataset(projectId);
   const releases = useReleases(section === "dataset" ? dataset.data?.id : undefined);
-  let line: string | null = null;
+  let line: ReactNode = null;
   if (section === "overview") {
     if (description !== null && description !== "") line = description;
     else if (stats.data !== undefined && stats.data.asset_count > 0)
@@ -591,7 +592,14 @@ function useSectionMeta(projectId: string, section: ProjectTab, description: str
   if (section === "dataset" && releases.data !== undefined) {
     // Oldest first, so the latest is the last entry.
     const latest = releases.data.items.at(-1);
-    line = latest === undefined ? "No releases yet" : `Latest release ${latest.tag} · ${formatWhen(latest.created_at)}`;
+    line =
+      latest === undefined ? (
+        "No releases yet"
+      ) : (
+        <>
+          Latest release {latest.tag} · <When iso={latest.created_at} />
+        </>
+      );
   }
   return line;
 }

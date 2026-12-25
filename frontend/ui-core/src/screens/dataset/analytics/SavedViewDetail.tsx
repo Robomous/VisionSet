@@ -10,7 +10,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogT
 
 import { asApiError } from "../../../data/errors";
 import { refusalProse } from "../../../data/refusals";
-import { formatWhen } from "../../../lib/format";
+import { When } from "../../../lib/clock";
 import { ErrorState, LoadingState } from "../../../patterns/AsyncStates";
 import { focusQuietly } from "../../../patterns/iconFocus";
 import { StateChip } from "../../../patterns/StateChip";
@@ -88,7 +88,7 @@ function Facts({ detail, reach }: { readonly detail: CurationViewDetail; readonl
         {at.title}
       </Fact>
       <Fact label="Result" testId="saved-view-result">
-        {revision.mode === "frozen" ? "Frozen" : "Runs on request"} · revision {revision.number}, {formatWhen(revision.created_at)}
+        {revision.mode === "frozen" ? "Frozen" : "Runs on request"} · revision {revision.number}, <When iso={revision.created_at} />
       </Fact>
       <Fact label="Evidence" testId="saved-view-evidence">
         <StateChip state={freshnessState(detail)} testId="saved-view-freshness" />

@@ -22,7 +22,7 @@ import { closeOnEscape } from "./closeOnEscape";
 
 import { Async, type AsyncQuery } from "../data/Async";
 import { Button, cn } from "@robomous/ui-core";
-import { formatWhen } from "../lib/format";
+import { When } from "../lib/clock";
 import type { SchemaVersion, SchemaVersionPage } from "./queries";
 import { LANE_HUES, LANE_MAIN, LANE_ROW, hueOf, laneInset, laneLayout, laneRowY, laneX, type LaneNode, type Run } from "./schemaLanes";
 
@@ -336,7 +336,7 @@ function RowEnd({
     <>
       <span className="pointer-events-none absolute top-0 right-2 flex h-10 items-center text-xs text-muted-foreground tabular-nums group-hover/row:opacity-0 group-has-[:focus-visible]/row:opacity-0">
         {/* Null for a version published before the field existed; nothing backfills it. */}
-        {entry.created_at == null ? "—" : formatWhen(entry.created_at)}
+        {entry.created_at == null ? "—" : <When iso={entry.created_at} />}
       </span>
       <span className="absolute top-0 right-1 flex h-10 items-center opacity-0 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100">
         <Button

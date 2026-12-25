@@ -51,7 +51,8 @@ import {
   FieldError,
   cn,
 } from "@robomous/ui-core";
-import { formatCount, formatWhen } from "../lib/format";
+import { useWhen, When } from "../lib/clock";
+import { formatCount } from "../lib/format";
 import { EmptyState } from "../patterns/AsyncStates";
 import { ItemContextMenu, ItemMenuButton } from "../patterns/ItemMenu";
 import type { MenuGroups } from "../patterns/itemMenuModel";
@@ -359,6 +360,18 @@ function ProjectsStatus({ shown }: { readonly shown: readonly ProjectListItem[] 
   );
 }
 
+function ReleaseTag({ release }: { readonly release: NonNullable<ProjectListItem["digest"]["latest_release"]> }): JSX.Element {
+  const published = useWhen(release.published_at);
+  return (
+    <span
+      className="block truncate font-mono font-medium"
+      title={`${formatCount(release.asset_count)} ${release.asset_count === 1 ? "asset" : "assets"} · published ${published}`}
+    >
+      {release.tag}
+    </span>
+  );
+}
+
 /**
  * How much of a project is left to annotate — the work, not the work done,
  * because the question this list answers is usually "where is there work?".
@@ -517,18 +530,13 @@ function Row({
             word again — the status already says Not released or Ready to add. */}
         <td className="text-xs tabular-nums">
           {d.latest_release !== null ? (
-            <span
-              className="block truncate font-mono font-medium"
-              title={`${formatCount(d.latest_release.asset_count)} ${d.latest_release.asset_count === 1 ? "asset" : "assets"} · published ${formatWhen(d.latest_release.published_at)}`}
-            >
-              {d.latest_release.tag}
-            </span>
+            <ReleaseTag release={d.latest_release} />
           ) : (
             <span className="text-muted-foreground">—</span>
           )}
         </td>
         <td className="text-right text-xs text-muted-foreground tabular-nums">
-          {moved === null ? "—" : <time dateTime={moved}>{formatWhen(moved)}</time>}
+          {moved === null ? "—" : <time dateTime={moved}><When iso={moved} /></time>}
         </td>
         <td className="text-right" data-row-action="">
           <ItemMenuButton groups={menu} label={`Actions for ${project.name}`} data-testid={`menu-${project.name}`} />

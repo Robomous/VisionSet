@@ -22,7 +22,8 @@ import { useState, type JSX } from "react";
 
 import { Button, cn } from "@robomous/ui-core";
 import { Async } from "../../data/Async";
-import { formatCount, formatWhen } from "../../lib/format";
+import { useWhen, When } from "../../lib/clock";
+import { formatCount } from "../../lib/format";
 import { useBatches, useDatasetChanges, useReleases, type DatasetChange, type Release } from "../queries";
 import { describeChange, type ChangeWords } from "./describeChange";
 
@@ -88,8 +89,7 @@ export function Changes({
                     row={row}
                     first={index === 0}
                     last={index === shown.length - 1}
-                    // Said once per run: a change dated as the row above it leaves the date to that row.
-                    dated={index === 0 || formatWhen(shown[index - 1]!.at) !== formatWhen(row.at)}
+                    above={shown[index - 1]?.at}
                     onOpenVersion={onOpenVersion}
                   />
                 ))}
@@ -112,13 +112,13 @@ function RailRow({
   row,
   first,
   last,
-  dated,
+  above,
   onOpenVersion,
 }: {
   readonly row: Row;
   readonly first: boolean;
   readonly last: boolean;
-  readonly dated: boolean;
+  readonly above: string | undefined;
   readonly onOpenVersion: ((id: string) => void) | undefined;
 }): JSX.Element {
   // Where the rail meets the row's marker: a pill's centre, or a dot's beside the first line.
@@ -133,7 +133,7 @@ function RailRow({
           style={{ top: first ? center : 0, bottom: last ? `calc(100% - ${center})` : 0 }}
         />
       )}
-      {row.kind === "release" ? <ReleaseMark release={row.release} onOpenVersion={onOpenVersion} /> : <ChangeEntry row={row} dated={dated} />}
+      {row.kind === "release" ? <ReleaseMark release={row.release} onOpenVersion={onOpenVersion} /> : <ChangeEntry row={row} above={above} />}
     </li>
   );
 }
@@ -150,7 +150,7 @@ function ReleaseMark({ release, onOpenVersion }: { readonly release: Release; re
       <span className="text-xs text-muted-foreground">
         Published ·{" "}
         <time dateTime={release.created_at} title={new Date(release.created_at).toLocaleString()}>
-          {formatWhen(release.created_at)}
+          <When iso={release.created_at} />
         </time>
       </span>
     </>
@@ -169,8 +169,12 @@ function ReleaseMark({ release, onOpenVersion }: { readonly release: Release; re
 }
 
 /** One change: a dot on the rail, what it was, and quieter under it how much, by what and — when it differs from the row above — when. */
-function ChangeEntry({ row, dated }: { readonly row: Extract<Row, { kind: "change" }>; readonly dated: boolean }): JSX.Element {
+function ChangeEntry({ row, above }: { readonly row: Extract<Row, { kind: "change" }>; readonly above: string | undefined }): JSX.Element {
   const { title, detail, actor } = row.words;
+  const when = useWhen(row.at);
+  const aboveWhen = useWhen(above ?? row.at);
+  // Said once per run: a change dated as the row above it leaves the date to that row.
+  const dated = above === undefined || aboveWhen !== when;
   return (
     <>
       <span aria-hidden="true" className="flex h-5 items-center justify-center">
@@ -187,7 +191,7 @@ function ChangeEntry({ row, dated }: { readonly row: Extract<Row, { kind: "chang
           {dated && (
             <>
               {" · "}
-              <time dateTime={row.at}>{formatWhen(row.at)}</time>
+              <time dateTime={row.at}>{when}</time>
             </>
           )}
         </span>

@@ -13,7 +13,8 @@ import { Button } from "@robomous/ui-core";
 
 import { PANEL_WIDTH_PREF_PREFIX } from "../../../data/prefs";
 import { refusalProse } from "../../../data/refusals";
-import { formatCount, formatWhen } from "../../../lib/format";
+import { When } from "../../../lib/clock";
+import { formatCount } from "../../../lib/format";
 import { EmptyState, ErrorState, LoadingState } from "../../../patterns/AsyncStates";
 import { SideSheet } from "../../../patterns/SideSheet";
 import { useCurationViews, type CurationView } from "../../curationViewQueries";
@@ -118,7 +119,7 @@ function ViewRow({ view, onChoose }: { readonly view: CurationView; readonly onC
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-medium">{view.name}</span>
         <span className="text-xs font-normal text-muted-foreground tabular-nums">
-          {formatCount(view.revisions)} {view.revisions === 1 ? "revision" : "revisions"} · changed {formatWhen(view.updated_at)}
+          {formatCount(view.revisions)} {view.revisions === 1 ? "revision" : "revisions"} · changed <When iso={view.updated_at} />
         </span>
       </span>
       <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" strokeWidth={1.75} />
