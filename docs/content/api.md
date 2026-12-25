@@ -306,20 +306,27 @@ An array cannot grow a field without breaking every client that parsed it. `tota
 route without moving the shape everything else already spoke. An empty collection is
 `{"items": [], "total": 0}` and a 200, never a 404.
 
-**Paging is on the asset listings and nowhere else** - `GET /projects/{id}/assets`,
+**Offset paging is mainly for the asset listings** - `GET /projects/{id}/assets`,
 `GET /batches/{id}/assets`, `GET /datasets/{id}/assets` and
 `POST /projects/{id}/schema/blocking-assets`. What they have in common is that their size is a
 property of how many frames somebody ingested rather than of how many things somebody made: an
 ingest can fill a batch with fifty thousand, the trunk accumulates every batch a project ever
 completed, and the last of them is a *subset* of the first - the frames in the way of one
 narrowing, which is bounded by nothing but the project. It bounds the *response*, not
-the read. The kernel has no windowed read, so `limit` and `offset` slice a list that was fetched
-whole - worth doing, because a batch of fifty thousand frames must not be sent to a gallery in
-one body, but not a cheap query and not advertised as one. Every other collection is small by
-construction and gets these parameters when a caller shows up rather than in advance. Because
+the read. For these listings `limit` and `offset` slice a result the kernel has already worked
+out - worth doing, because a batch of fifty thousand frames must not be sent to a gallery in one
+body, but not a cheap query and not advertised as one. Because
 `total` is the size of the whole collection, a client pages until it has seen `total` items; an
 offset past the end is an empty page and a 200. When the read itself starts to cost, the fix is
 a windowed method on the persistence port and none of this contract moves.
+
+Two other listings take `limit` and `offset`, with a default of 50 and a maximum: the items of a
+curation view (`GET /projects/{id}/curation-views/{name}`, at most 500) and the occurrences behind
+an analytics selection (`GET /analytics/selections/{token}/occurrences`, at most 200). Analytics
+queries and similarity search page by cursor instead ([analytics](analytics.md#a-query),
+[similarity search](quality.md#pages-and-cursors)). Elsewhere a `limit` is not a page size: on near
+duplicates it caps the findings listed, and on the embedding projection the vectors sampled. Other
+collections are answered whole and get paging when a caller needs it.
 
 **Gates are query parameters; bodies carry content.** Destroying data, or abandoning a running
 pre-labeling run, needs `?confirm=true`, and narrowing a schema needs `?allow_destructive=true`. Neither is a body field, so recovering from

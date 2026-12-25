@@ -3,9 +3,11 @@
 Run `visionset` in a terminal to manage a local workspace. The CLI calls the SDK in the same
 process, so it works without a running API server.
 
-`ingest` reads a directory of still images or, with `--point-clouds`, point-cloud scans. To
-extract frames from a clip, use the browser import. To create labels, use the browser, REST,
-MCP, or a model through `pre-label`. The `job mark` command records an asset’s progress.
+`ingest` reads a directory of still images or, with `--point-clouds`, point-cloud scans. Given one
+video file, it extracts frames with the system FFmpeg 6.1 or newer (see
+[Server-side video ingest](ingest.md#server-side-video-ingest)). To create labels, use the browser,
+REST, MCP, `visionset annotation`, or a model through `pre-label`. The `job mark` command records
+an asset’s progress.
 See [Surfaces](surfaces.md) for the full comparison.
 
 Every command below takes `[--json]` and `[--workspace]` unless the table says otherwise, and both
@@ -191,7 +193,7 @@ visionset schema apply schema.json --project road-signs   # or: --class car --cl
 BATCH=$(visionset ingest ./incoming --project road-signs)
 
 visionset batch approve "$BATCH" --jobs-of 100 --start
-# …label in the app (the CLI records progress with `job mark`, but draws no labels)…
+# …label in the app, or with `visionset annotation add` (`job mark` records progress only)…
 visionset batch finish "$BATCH" --promote   # closes the jobs and the batch together
 
 visionset release publish --tag v1.0 --project road-signs --split 0.7,0.15,0.15

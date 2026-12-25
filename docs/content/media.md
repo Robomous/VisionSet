@@ -17,13 +17,13 @@ with WorkspaceService.open("./road-signs") as workspace:
 
 `ImageProcessor` is the image port `WorkspaceService` composes, and it is named for stills
 rather than for media because that is all it ever reads. Point-cloud scans have a port of their
-own beside it - see [Point-cloud scans](#point-cloud-scans). This process never decodes video: a
-client materializes a clip into JPEG frames on its own machine and posts them here, and from that
+own beside it - see [Point-cloud scans](#point-cloud-scans). Video never reaches this port as a
+clip. It arrives as JPEG frames, cut either by a client on its own machine or by the optional system
+decoder on the server ([below](#video-the-browser-and-an-optional-system-decoder)), and from that
 point on each one is an ordinary image - decoded, hashed and thumbnailed by exactly the same
 `ImageProcessor` a directory of photos goes through. See [ingest.md](ingest.md) for the session
 that stages those frames, and [sources.md](sources.md) for what a video source records once they
-land. There used to be a second, parallel port here for a server-side video decoder; it is gone,
-and nothing replaced it in this process - see "Video moved to the browser" below.
+land.
 
 `ImageProcessor` takes an open binary **stream**, never a path: every caller already has one, a
 source is read through a file handle and a blob in the blob store is opened the same way, so
@@ -41,7 +41,7 @@ into them at ingest, so a dataset consumer never needs a third decoder.
 | JPG / JPEG, PNG | your exact bytes, untouched |
 | WebP, HEIC / HEIF, BMP, TIFF, anything else Pillow decodes | a JPEG, re-encoded at ingest |
 | animated GIF, animated WebP | one PNG per frame, `anim.gif#frame=3` |
-| MP4, MOV, AVI, WebM, MKV, or anything a browser can demux | one JPEG per extracted frame, materialized client-side |
+| MP4, MOV, AVI, WebM, MKV, or anything a browser can demux | one JPEG per extracted frame, cut in the browser or by the system FFmpeg on the server |
 
 A converted or decomposed still keeps the original path in its `uri`, so provenance stays
 legible: an asset at `photo.heic` whose `format` reads `jpeg` was transcoded on the way in, and
@@ -183,7 +183,7 @@ fails exactly when the decode fails. And splitting `UnsupportedMedia` into "not 
 "unaccepted format" asks the decoder a question it cannot answer: an unidentifiable container
 and an exotic one both come back as *I do not know what this is*.
 
-The family is named for **media**, not images, for a reason that outlived the server-side video
+The family is named for **media**, not images, for a reason that outlived the in-process video
 decoder that first justified it: `VideoImportService` runs every posted video frame through this
 same `ImageProcessor` before it is staged, so a malformed frame from a browser's materializer
 raises exactly one of these two, on the same terms a bad file on disk would. See
@@ -420,9 +420,8 @@ source records about the client that produced its frames.
 The reasons a dedicated video port existed are still true of the code that replaced it - a
 decoder that seeks needs an addressable clip rather than a stream, and the sampling grid, the
 rotation handling and the scale rounding all had to be pinned somewhere for two independent
-readings of one clip to agree on a frame count. They are just true of a browser package now
-instead of a server-side adapter, one that ports this kernel's own grid arithmetic across the
-language boundary rather than re-deriving it.
+readings of one clip to agree on a frame count. The browser package meets them by porting this
+kernel's own grid arithmetic across the language boundary rather than re-deriving it.
 
 ## Everything on this page now has a caller
 
