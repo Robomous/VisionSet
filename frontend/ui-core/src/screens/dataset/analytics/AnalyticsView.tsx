@@ -53,6 +53,7 @@ import {
   type SplitFold,
 } from "./analyticsState";
 import {
+  UPDATING,
   bucketId,
   bucketLabel,
   coverageNoun,
@@ -195,7 +196,14 @@ export function AnalyticsView({ projectId, datasetId, version, versions, classes
       <div className="grid min-h-0 flex-1 gap-px overflow-y-auto bg-border/70 xl:grid-cols-2 xl:overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto bg-background p-4 md:p-6" data-testid="analytics-chart-pane">
           {compare !== null && <CompareSides state={state} dispatch={dispatch} versions={versions} sides={compare} />}
-          <MetricControls state={state} dispatch={dispatch} catalogue={catalogue.data?.items} result={result} mapped={release === null} />
+          <MetricControls
+            state={state}
+            dispatch={dispatch}
+            catalogue={catalogue.data?.items}
+            result={result}
+            updating={compare === null ? alone && query.isPlaceholderData : comparison.query.isPlaceholderData}
+            mapped={release === null}
+          />
           {compare !== null ? (
             <CompareResult state={state} dispatch={dispatch} versions={versions} version={version} read={comparison} />
           ) : map === null ? (
@@ -228,6 +236,8 @@ function AnswerGallery({ measured, query, comparison, ...host }: GalleryHost & {
   const comparing = host.state.compare !== null;
   return (
     <Gallery
+      // Drops the occurrence page held for the last metric.
+      key={host.state.metric}
       {...host}
       result={comparing ? comparison.data?.proposed : measured}
       query={query}
@@ -422,12 +432,14 @@ function MetricControls({
   dispatch,
   catalogue,
   result,
+  updating,
   mapped,
 }: {
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
   readonly catalogue: readonly AnalyticsMetricInfo[] | undefined;
   readonly result: AnalyticsResult | undefined;
+  readonly updating: boolean;
   /** Whether this version can be drawn as an embedding map. */
   readonly mapped: boolean;
 }): JSX.Element {
@@ -480,7 +492,7 @@ function MetricControls({
           </Select>
         </div>
       )}
-      {result !== undefined && <StateChip state={statusState(result)} testId="analytics-status" className="mb-0.5" />}
+      {(updating || result !== undefined) && <StateChip state={updating || result === undefined ? UPDATING : statusState(result)} testId="analytics-status" className="mb-0.5" />}
     </div>
   );
 }
