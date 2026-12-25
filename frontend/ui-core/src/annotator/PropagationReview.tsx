@@ -657,7 +657,7 @@ function ProposalRow({
         id={`${id}-select`}
         checked={selected && pending}
         disabled={accepting || !pending}
-        className="focus-visible:border-foreground focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+        className="focus-visible:*:data-[slot=checkbox-box]:border-foreground focus-visible:*:data-[slot=checkbox-box]:ring-2 focus-visible:*:data-[slot=checkbox-box]:ring-foreground focus-visible:*:data-[slot=checkbox-box]:ring-offset-1 focus-visible:*:data-[slot=checkbox-box]:ring-offset-background"
         onCheckedChange={onToggle}
         aria-label={`Keep ${words}`}
         aria-describedby={described}

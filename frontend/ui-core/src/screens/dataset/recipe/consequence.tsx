@@ -18,12 +18,13 @@
 
 import { useState, type JSX } from "react";
 
-import { cn, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
+import { cn, Skeleton, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
 import { REFUSAL_PROSE, refusalProse } from "../../../data/refusals";
 import { formatCount } from "../../../lib/format";
 import { usePreprocessingPreview, useReleaseAssignment, type BalanceReport, type PreprocessingPreview, type RecipeAssessment, type Release } from "../../queries";
 import type { ResizeChoice } from "../../recipeDraft";
 import { DescriptionList, DescriptionRow } from "../../../patterns/DataDisplay";
+import { NativeTable, TABLE_BAND, TABLE_CELL, TABLE_HEAD, TABLE_ROW } from "../../../patterns/NativeTable";
 import { ArtStage, FitArt } from "./art";
 import { SETTLE_MS, useSettled, type Assessments } from "./assessment";
 import type { RecipeFlow } from "./flow";
@@ -390,36 +391,36 @@ function Distribution({ report }: { readonly report: BalanceReport }): JSX.Eleme
       <p className="text-pretty" data-testid="recipe-balance-summary">
         {formatCount(report.variants)} {report.variants === 1 ? "variant" : "variants"} for {formatCount(report.images)} train {report.images === 1 ? "image" : "images"}
       </p>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="px-1.5 first:pl-2">Class</TableHead>
-            <TableHead className="px-1.5 text-end">Before</TableHead>
-            <TableHead className="px-1.5 text-end">After</TableHead>
-            <TableHead className="px-1.5 text-end last:pr-2">Target</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      <NativeTable aria-label="Train labels per class">
+        <thead className={TABLE_BAND}>
+          <tr>
+            <th scope="col" className={cn(TABLE_HEAD, "px-1.5 first:ps-2")}>Class</th>
+            <th scope="col" className={cn(TABLE_HEAD, "px-1.5 text-end")}>Before</th>
+            <th scope="col" className={cn(TABLE_HEAD, "px-1.5 text-end")}>After</th>
+            <th scope="col" className={cn(TABLE_HEAD, "px-1.5 text-end last:pe-2")}>Target</th>
+          </tr>
+        </thead>
+        <tbody>
           {report.classes.map((one) => {
             const note = classNote(one);
             return (
-              <TableRow key={one.label_class} data-testid={`recipe-balance-class-${one.label_class}`}>
-                <TableCell className="w-full max-w-0 truncate px-1.5 first:pl-2" title={one.label_class}>
+              <tr key={one.label_class} className={TABLE_ROW} data-testid={`recipe-balance-class-${one.label_class}`}>
+                <td className={cn(TABLE_CELL, "w-full max-w-0 truncate px-1.5 first:ps-2")} title={one.label_class}>
                   {one.label_class}
                   {note !== undefined && (
                     <span className="block text-pretty whitespace-normal text-muted-foreground" data-testid={`recipe-balance-note-${one.label_class}`}>
                       {note}
                     </span>
                   )}
-                </TableCell>
-                <TableCell className="px-1.5 text-end tabular-nums">{formatCount(one.before)}</TableCell>
-                <TableCell className="px-1.5 text-end tabular-nums">{formatCount(one.after)}</TableCell>
-                <TableCell className="px-1.5 text-end tabular-nums last:pr-2">{one.target === null ? "–" : formatCount(one.target)}</TableCell>
-              </TableRow>
+                </td>
+                <td className={cn(TABLE_CELL, "px-1.5 text-end tabular-nums")}>{formatCount(one.before)}</td>
+                <td className={cn(TABLE_CELL, "px-1.5 text-end tabular-nums")}>{formatCount(one.after)}</td>
+                <td className={cn(TABLE_CELL, "px-1.5 text-end tabular-nums last:pe-2")}>{one.target === null ? "–" : formatCount(one.target)}</td>
+              </tr>
             );
           })}
-        </TableBody>
-      </Table>
+        </tbody>
+      </NativeTable>
     </div>
   );
 }

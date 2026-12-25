@@ -370,7 +370,7 @@ export const DockButton = forwardRef<HTMLButtonElement, DockButtonProps>(functio
           }}
           className={cn(
             "size-8 shrink-0 rounded-[8px] text-muted-foreground transition-[transform,background-color,color] duration-100 ease-out [&_svg:not([class*='size-'])]:size-4",
-            "active:not-aria-disabled:scale-[0.96] active:translate-y-0 motion-reduce:active:scale-100",
+            "active:scale-[0.96] aria-disabled:scale-100! motion-reduce:active:scale-100",
             "data-[state=on]:bg-muted data-[state=on]:text-foreground",
             refused ? "cursor-not-allowed opacity-40 hover:bg-transparent" : "hover:text-foreground",
             className,

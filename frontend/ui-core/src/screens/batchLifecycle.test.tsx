@@ -370,9 +370,9 @@ describe("BatchProgressBar", () => {
     expect(bar.getAttribute("aria-valuenow")).toBe("64");
     expect(bar.className).toContain("h-2");
     expect(bar.className).toContain("border");
-    // The bar shows an amount, not a polarity, so it stays the primitive's
-    // plain indicator, untouched by any call-site override.
-    expect(bar.firstElementChild?.className).toBe("size-full flex-1 bg-primary transition-transform");
+    // The bar shows an amount, not a polarity: the partway colour, on a tint of it.
+    expect(bar.className).toContain("bg-partway/15");
+    expect(bar.querySelector("[data-slot=progress-indicator]")).not.toBeNull();
     expect(screen.getByText(/7 annotated · 0 skipped · 0 accepted · 4 to do/)).toBeTruthy();
   });
 

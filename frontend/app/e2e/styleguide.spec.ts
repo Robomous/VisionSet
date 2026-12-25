@@ -84,7 +84,7 @@ async function shadowLayersOf(locator: Locator): Promise<readonly string[]> {
 }
 
 /** The geometry Nova's ring paints: no offset, no blur, 3px of spread. */
-const RING_GEOMETRY = "0px 0px 0px 3px";
+const RING_GEOMETRY = "0px 0px 0px 2px";
 
 /**
  * The colour of the 3px ring layer in `locator`'s `box-shadow`, as painted bytes.
@@ -103,8 +103,8 @@ async function ringColourOf(page: Page, locator: Locator): Promise<readonly numb
   return channelsOf(page, ring.slice(0, ring.length - RING_GEOMETRY.length).trim());
 }
 
-/** `--color-primary` — the near-black neutral, `oklch(0.205 0 0)` (neutral-900). */
-const PRIMARY = [23, 23, 23];
+/** `--color-primary` — the charcoal, `oklch(0.25 0.009 286)`. */
+const PRIMARY = [33, 33, 38];
 /** `--color-brand` — Robomous orange, `oklch(0.663 0.205 39.9)`, `#F5580B`.
  * Identity only; it belongs to exactly two elements (the wordmark, its
  * styleguide swatch) and must never be what a functional control is wearing. */
@@ -112,11 +112,8 @@ const BRAND = [245, 88, 11];
 /**
  * `--color-foreground`, `oklch(0.205 0 0)`.
  *
- * The same value as `PRIMARY` now: the foundation's palette puts body ink and
- * the primary fill on one step, where they used to sit two apart. So the
- * assertions below no longer tell those two roles apart by colour, and a
- * regression that swapped one for the other would pass. They are kept separate
- * anyway, because the roles are separate and the values may part again.
+ * Body ink, a neutral a step darker than the primary fill's charcoal, so the
+ * assertions below tell the two roles apart by colour.
  */
 const INK = [23, 23, 23];
 /** `--color-muted`, `oklch(0.97 0 0)` — the hover/focus fill. */
@@ -125,8 +122,8 @@ const MUTED = [245, 245, 245];
  * previous foundation, `background` and `card` are no longer distinguishable
  * from each other by value). */
 const BACKGROUND = [255, 255, 255];
-/** `--color-ring`, `oklch(0.708 0 0)`, before the base layer's `/50` opacity. */
-const RING = [161, 161, 161];
+/** `--color-ring`, neutral-500: the opaque focus, at 3:1 or more on the page. */
+const RING = [115, 115, 115];
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/styleguide");
@@ -161,7 +158,7 @@ test("the token utilities reach the browser as the contract's values", async ({ 
  */
 /**
  * Since progress got a colour of its own, the claim is that the bar wears it:
- * the fill is the `progress` token, the track the same token at 15% — a tint
+ * the fill is the `partway` token, the track the same token at 15% — a tint
  * of the fill, not `muted` — and neither is the brand or the primary button's
  * fill. `ProgressBar` (`ui-core/src/patterns/ProgressBar.tsx`) is the bar every
  * long operation uses, so a revert to the bare primitive fails here.
@@ -171,12 +168,12 @@ test("the progress fill wears its own colour, on a tint of it — not the primar
   const filledRgb = await rgbaOf(page, filled, "background-color");
   expect(filledRgb.slice(0, 3)).toEqual(PRIMARY);
 
-  // The token, resolved by the browser itself, so the test holds whatever value `progress` has.
+  // The token, resolved by the browser itself, so the test holds whatever value `partway` has.
   const progressRgb = await channelsOf(
     page,
     await page.evaluate(() => {
       const probe = document.createElement("span");
-      probe.style.backgroundColor = "var(--progress)";
+      probe.style.backgroundColor = "var(--partway)";
       document.body.append(probe);
       const value = getComputedStyle(probe).backgroundColor;
       probe.remove();
@@ -343,7 +340,7 @@ test("the active tab is lifted out of the trough and an inactive one wears no ch
  * from `TabsTrigger` and nothing global catches it any more — which is the whole
  * point of measuring it here.
  */
-test("focus on a tab is Nova's own ring, not a stylesheet-wide floor", async ({ page }) => {
+test("focus on a tab is the foundation's own ring, not a stylesheet-wide floor", async ({ page }) => {
   // Arrive by keyboard, because `:focus-visible` is the point — and from the last
   // focusable before the bar, so this is one press rather than a hunt.
   await page.getByLabel("Description").focus();
@@ -352,24 +349,20 @@ test("focus on a tab is Nova's own ring, not a stylesheet-wide floor", async ({ 
   const focused = page.getByTestId("tabs-segmented").getByRole("tab", { name: "Batches" });
   await expect(focused).toBeFocused();
 
-  // `focus-visible:ring-[3px] focus-visible:ring-ring/50` — a box-shadow, painted
+  // `focus-visible:focus-ring` (`ring-2 ring-ring!`) — a box-shadow, painted
   // *outside* the box, so it survives whichever fill is underneath it.
   //
   // Polled, and the poll is the spread assertion: `transition-all` animates the
   // ring in from nothing, so a single read can land on a 1.4px ring on its way to
-  // 3px, and `RING_GEOMETRY` would not match a ring caught halfway there. Waiting
+  // 2px, and `RING_GEOMETRY` would not match a ring caught halfway there. Waiting
   // for the layer to exist is waiting for the transition to finish.
   await expect
     .poll(async () => (await shadowLayersOf(focused)).some((one) => one.endsWith(RING_GEOMETRY)))
     .toBe(true);
   const ring = await ringColourOf(page, focused);
-  // The ring token's own grey — a canvas's RGB read-back is unpremultiplied,
-  // so the colour channels come back exact regardless of the alpha below.
-  expect(ring.slice(0, 3)).toEqual(RING);
-  // …at partial opacity, which is what the `/50` modifier promises: fully opaque
-  // would be a different rule, and fully transparent would be no ring at all.
-  expect(ring[3]).toBeGreaterThan(64);
-  expect(ring[3]).toBeLessThan(220);
+  // The ring token's own grey, opaque: a part with no border to darken carries its
+  // focus in the ring alone, so a dimmed one would fall under 3:1.
+  expect(ring).toEqual([...RING, 255]);
 
   // The 1px hairline `TabsTrigger` adds on top of the ring, in the same token at
   // full strength (`focus-visible:outline-1 focus-visible:outline-ring`). The
@@ -431,11 +424,14 @@ test("a tab bar sits one rhythm step above its content, and a line bar a layout 
     ["sg-project-nav-strip", 16],
   ] as const) {
     const scope = page.getByTestId(sample);
-    const list = await scope.locator('[role="tablist"]').boundingBox();
-    const panel = await scope.locator('[role="tabpanel"][data-state="active"]').boundingBox();
-    expect(list).not.toBeNull();
-    expect(panel).not.toBeNull();
-    expect(panel!.y - (list!.y + list!.height), sample).toBeCloseTo(gap, 0);
+    // Both boxes in one read: the field error above opens its row as the page
+    // arrives, and two reads would measure across that move.
+    const measured = await scope.evaluate((node) => {
+      const list = node.querySelector('[role="tablist"]')!.getBoundingClientRect();
+      const panel = node.querySelector('[role="tabpanel"][data-state="active"]')!.getBoundingClientRect();
+      return panel.top - list.bottom;
+    });
+    expect(measured, sample).toBeCloseTo(gap, 0);
   }
 });
 

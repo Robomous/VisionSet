@@ -4,11 +4,11 @@
  *
  * ## Why not the foundation's Select
  *
- * The foundation's `SelectContent` always opens dark (it carries the `dark`
- * class), which put two dark menus on a bar whose model list follows the page's
- * theme. So the bar's choices are built on the same primitive as the model list
- * — a `Popover` on the page's own surface, light in light and dark in dark, with
- * the same entrance — and one component draws both, so they cannot drift.
+ * A bar choice says what each option means on a second line, and a withheld one
+ * says why in place while keeping its focus; a `Select` option holds one line
+ * and a disabled one cannot be reached. So the bar's choices are built on the
+ * same primitive as the model list beside them, a `Popover`, with the same
+ * entrance.
  *
  * ## A listbox, operated like one
  *

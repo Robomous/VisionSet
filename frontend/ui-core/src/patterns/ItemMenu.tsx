@@ -4,7 +4,7 @@
  * `MenuGroups` with the same body, the way the canvas class picker already
  * serves its tag button and its right-click from one component.
  *
- * The foundation's menus as they are — their dark surface, their enter-only
+ * The foundation's menus as they are — the page's own popover surface, their enter-only
  * motion (no exit, so the next right-click is never swallowed by a closing
  * layer). Groups are split by a separator; the destructive group goes last.
  * A withheld action stays in its place, disabled, its reason on a second line

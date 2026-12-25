@@ -83,8 +83,7 @@ import { lastInputWasKey, quietUnlessVisible } from "./iconFocus";
 
 /** A press scales to 0.96 in 100ms; the colours change at once. */
 export const BAND_PRESS =
-  // The primitive's 1px press shift is put back: one answer to a press, the same on every tool.
-  "transition-[scale] duration-100 ease-out active:scale-[0.96] active:not-aria-[haspopup]:translate-y-0 motion-reduce:transition-none";
+  "transition-[scale] duration-100 ease-out active:scale-[0.96] motion-reduce:transition-none";
 
 /** What arrives on a tool — a count, a dot — grows in from three quarters of its size. */
 const ARRIVES =

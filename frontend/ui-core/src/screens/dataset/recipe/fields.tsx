@@ -434,7 +434,7 @@ function OpParams({ op, operation, step, flow }: { readonly op: AugmentOp; reado
   if (shown.length === 0) return null;
   return (
     <Collapsible open={step !== undefined} className="col-span-2 col-start-2">
-      <CollapsibleContent className="vs-recipe-reveal overflow-hidden" data-testid={`recipe-${op}-params`}>
+      <CollapsibleContent data-testid={`recipe-${op}-params`}>
         {step !== undefined && shown.map((parameter) => <ParamField key={parameter.name} op={op} step={step} parameter={parameter} flow={flow} />)}
       </CollapsibleContent>
     </Collapsible>
@@ -492,7 +492,7 @@ function ParamField({ op, step, parameter, flow }: { readonly op: AugmentOp; rea
     const lowest = parameter.exclusive_minimum ? parameter.minimum + unit : parameter.minimum;
     const decimals = Math.max(0, -Math.floor(Math.log10(unit)));
     return (
-      <div className="flex h-8 items-center gap-3 pt-1">
+      <div className="flex items-center gap-3 pt-1">
         <span id={`${id}-label`} className="shrink-0 text-muted-foreground" title={parameter.description}>
           {label}
         </span>
@@ -505,6 +505,7 @@ function ParamField({ op, step, parameter, flow }: { readonly op: AugmentOp; rea
           max={parameter.maximum}
           step={unit}
           onValueChange={(next) => flow.setParam(op, parameter.name, (next[0] ?? number).toFixed(decimals))}
+          showValue={false}
           className="flex-1"
         />
         <span className="min-w-12 shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-center tabular-nums" data-testid={`${id}-value`}>

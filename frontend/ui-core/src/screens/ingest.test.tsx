@@ -748,14 +748,14 @@ describe("watching a run", () => {
     );
     // Corrupt first: an unsupported file is operator noise and a corrupt one is
     // data loss, which is the whole reason the kind exists.
-    expect(within(failures).getByTestId("failure-0").textContent).toContain("truncated.jpg");
+    expect(within(failures).getAllByRole("row")[1]!.textContent).toContain("truncated.jpg");
 
     // And the name is rendered defensively. For a *directory* ingest,
     // `IngestFailure.name` is the full server path — a known kernel inconsistency,
     // deliberately left alone — so an absolute path from somebody else's machine
     // must not land in the table. The full string stays in `title`.
-    expect(within(failures).getByTestId("failure-0").textContent).not.toContain("/srv/data");
-    expect(within(failures).getByTestId("failure-0").querySelector("[title]")?.getAttribute("title")).toBe(
+    expect(within(failures).getAllByRole("row")[1]!.textContent).not.toContain("/srv/data");
+    expect(within(failures).getAllByRole("row")[1]!.querySelector("[title]")?.getAttribute("title")).toBe(
       "/srv/data/photos/truncated.jpg",
     );
   });
@@ -776,8 +776,8 @@ describe("watching a run", () => {
 
     const failures = await screen.findByTestId("failures");
     expect(failures.textContent).toContain("2 files could not be read");
-    expect(within(failures).getByTestId("failure-0").textContent).toContain("Could not open");
-    expect(within(failures).getByTestId("failure-1").textContent).toContain("Not a file");
+    expect(within(failures).getAllByRole("row")[1]!.textContent).toContain("Could not open");
+    expect(within(failures).getAllByRole("row")[2]!.textContent).toContain("Not a file");
   });
 
   it("calls a finished run done in the colour a finished batch uses (#391), with no failures and no resume", async () => {

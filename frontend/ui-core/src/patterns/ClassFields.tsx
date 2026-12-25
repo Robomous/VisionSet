@@ -1003,87 +1003,90 @@ function AttributeGroup({
           <RemoveAttribute name={name} testId={`remove-attribute-${slot}-${index}`} disabled={disabled} onRemove={onRemove} />
         </div>
         <CollapsibleContent className="pb-1.5">
-          <ul className="vs-tree" style={FIELD_TREE}>
-            <li>
-              <PropertyRow label="Name" htmlFor={`attr-name-${slot}-${index}`} nested>
-                <Input
-                  id={`attr-name-${slot}-${index}`}
-                  data-testid={`attr-name-${slot}-${index}`}
-                  placeholder="e.g. occluded"
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoFocus={fresh}
-                  disabled={disabled}
-                  value={attribute.name}
-                  onChange={(event) => onChange({ ...attribute, name: event.target.value })}
-                  className="font-mono"
-                />
-              </PropertyRow>
-            </li>
-            <li>
-              <PropertyRow label="Kind" htmlFor={`${id}-kind`} nested>
-                <Select
-                  disabled={disabled}
-                  value={attribute.kind}
-                  onValueChange={(kind) =>
-                    // The default is dropped on a kind change rather than coerced, for
-                    // the reason the stacked form gives.
-                    onChange({ ...attribute, kind: kind as Kind, default: null, ...(kind === "select" ? { options: attribute.options ?? [] } : { options: null }) })
-                  }
-                >
-                  <SelectTrigger id={`${id}-kind`} size="sm" data-testid={`attr-kind-${slot}-${index}`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {KINDS.map((kind) => (
-                      <SelectItem key={kind} value={kind}>
-                        {KIND_LABEL[kind]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </PropertyRow>
-            </li>
-            <li>
-              {attribute.kind === "select" ? (
-                <PropertyRow
-                  label="Choices"
-                  // The label names the field the next choice is typed into, and meets the chips' first line.
-                  htmlFor={`${id}-choice`}
-                  align="start"
-                  nested
-                  labelAction={
-                    <InfoTip label={`About the choices of ${name}`} title="Choices">
-                      Type a choice and press Enter, or paste several separated by commas; Backspace in the empty field takes the last one back. Press a choice to raise it as the default an annotation starts with, and press it again to clear it.
-                    </InfoTip>
-                  }
-                >
-                  <ChoiceChips attribute={attribute} name={name} inputId={`${id}-choice`} testId={`attr-options-${slot}-${index}`} disabled={disabled} newChoice={newChoice} onChange={onChange} />
-                </PropertyRow>
-              ) : (
-                <PropertyRow label="Default" htmlFor={`${id}-default`} nested>
-                  <DefaultValue
-                    id={`${id}-default`}
-                    attribute={attribute}
-                    testId={`attr-default-${slot}-${index}`}
+          {/* The region stays mounted while closed; its fields do not, so a closed group holds no control and a new one takes the focus as it opens. */}
+          {open && (
+            <ul className="vs-tree" style={FIELD_TREE}>
+              <li>
+                <PropertyRow label="Name" htmlFor={`attr-name-${slot}-${index}`} nested>
+                  <Input
+                    id={`attr-name-${slot}-${index}`}
+                    data-testid={`attr-name-${slot}-${index}`}
+                    placeholder="e.g. occluded"
+                    autoComplete="off"
+                    spellCheck={false}
+                    autoFocus={fresh}
                     disabled={disabled}
-                    onChange={(value) => onChange({ ...attribute, default: value })}
+                    value={attribute.name}
+                    onChange={(event) => onChange({ ...attribute, name: event.target.value })}
+                    className="font-mono"
                   />
                 </PropertyRow>
-              )}
-            </li>
-            <li>
-              <PropertyRow label="Required" htmlFor={`${id}-required`} nested>
-                <Switch
-                  id={`${id}-required`}
-                  data-testid={`attr-required-${slot}-${index}`}
-                  disabled={disabled}
-                  checked={attribute.required ?? false}
-                  onCheckedChange={(required) => onChange({ ...attribute, required })}
-                />
-              </PropertyRow>
-            </li>
-          </ul>
+              </li>
+              <li>
+                <PropertyRow label="Kind" htmlFor={`${id}-kind`} nested>
+                  <Select
+                    disabled={disabled}
+                    value={attribute.kind}
+                    onValueChange={(kind) =>
+                      // The default is dropped on a kind change rather than coerced, for
+                      // the reason the stacked form gives.
+                      onChange({ ...attribute, kind: kind as Kind, default: null, ...(kind === "select" ? { options: attribute.options ?? [] } : { options: null }) })
+                    }
+                  >
+                    <SelectTrigger id={`${id}-kind`} size="sm" data-testid={`attr-kind-${slot}-${index}`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {KINDS.map((kind) => (
+                        <SelectItem key={kind} value={kind}>
+                          {KIND_LABEL[kind]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </PropertyRow>
+              </li>
+              <li>
+                {attribute.kind === "select" ? (
+                  <PropertyRow
+                    label="Choices"
+                    // The label names the field the next choice is typed into, and meets the chips' first line.
+                    htmlFor={`${id}-choice`}
+                    align="start"
+                    nested
+                    labelAction={
+                      <InfoTip label={`About the choices of ${name}`} title="Choices">
+                        Type a choice and press Enter, or paste several separated by commas; Backspace in the empty field takes the last one back. Press a choice to raise it as the default an annotation starts with, and press it again to clear it.
+                      </InfoTip>
+                    }
+                  >
+                    <ChoiceChips attribute={attribute} name={name} inputId={`${id}-choice`} testId={`attr-options-${slot}-${index}`} disabled={disabled} newChoice={newChoice} onChange={onChange} />
+                  </PropertyRow>
+                ) : (
+                  <PropertyRow label="Default" htmlFor={`${id}-default`} nested>
+                    <DefaultValue
+                      id={`${id}-default`}
+                      attribute={attribute}
+                      testId={`attr-default-${slot}-${index}`}
+                      disabled={disabled}
+                      onChange={(value) => onChange({ ...attribute, default: value })}
+                    />
+                  </PropertyRow>
+                )}
+              </li>
+              <li>
+                <PropertyRow label="Required" htmlFor={`${id}-required`} nested>
+                  <Switch
+                    id={`${id}-required`}
+                    data-testid={`attr-required-${slot}-${index}`}
+                    disabled={disabled}
+                    checked={attribute.required ?? false}
+                    onCheckedChange={(required) => onChange({ ...attribute, required })}
+                  />
+                </PropertyRow>
+              </li>
+            </ul>
+          )}
         </CollapsibleContent>
       </Collapsible>
     </li>

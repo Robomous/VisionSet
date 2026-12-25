@@ -17,7 +17,7 @@ a value in `:root`, a dark counterpart in `.dark`, exposure through `@theme inli
 | --- | --- |
 | `stage` | The annotator's surround — the neutral a photograph is judged against. Its own role: not `muted`'s subtle fill, not `card`'s surface, distinguishable from `background` so a white asset edge still shows where it ends. Usage: [`docs/content/ui/annotator.md`](docs/content/ui/annotator.md#the-stage) |
 | `origin-custom` | A model's provenance, as the logo at the start of its weights on the Models page (`screens/OriginLogo.tsx`): the Customized glyph's stroke. Hugging Face draws its own published colours and Robomous its mark in `brand` (*Where the brand is*), so neither has a token. A mark: never a surface, never text, and an origin is a kind rather than a state, so it never stands in for a status. Theme-stable, like the chart palette |
-| `progress` | Work partway done: a progress ring's arc, a meter's or an operation bar's fill, the `progress` state chip's ink. A warm, low-chroma bronze, apart from `warning` because partway is not a problem; its track is the same colour at 15%, a tint of the hue rather than a grey. Done is still `success`. Drawn by `ProgressReadout` / `ProgressRing` (`patterns/ProgressRing.tsx`) and `ProgressBar` (`patterns/ProgressBar.tsx`) |
+| `partway` | Work partway done: a progress ring's arc, a meter's or an operation bar's fill, the `progress` state chip's ink. A warm, low-chroma bronze, apart from `warning` because partway is not a problem; its track is the same colour at 15%, a tint of the hue rather than a grey. Not the foundation's `progress`, a blue that would read here as `info`. Done is still `success`. Drawn by `ProgressReadout` / `ProgressRing` (`patterns/ProgressRing.tsx`) and `ProgressBar` (`patterns/ProgressBar.tsx`) |
 | `--container-page` | The 96rem page cap — read by `PaddedContent`, a reusable VisionSet surface |
 | `--page-inset-bottom` | Not a declared token: a variable a host sets to the height of chrome it pins to the viewport's bottom, read by the sections that fit the window (Overview, Assets, Classes, Dataset and Models) and by the Classes commit bar, which floats above it. Unset means 0 |
 | `--page-inset-top` | Not a declared token: the same for chrome a host pins to the viewport's top (the standalone app's tab strip), read by the Assets section so its pane takes exactly the height between the two. Unset means 0 |
@@ -363,8 +363,8 @@ All 48 images in the dataset   Open the dataset ↗        hover: underline in f
 **Progress is said one way: the number, then a small ring.** `ProgressReadout` — the number
 quiet (`muted-foreground`, regular weight, tabular figures, a `%` the digits' own size), then a
 ring a ring's width after it: 14px unless sized to a larger figure, a stroke about a sixth of
-its diameter with round ends, from twelve o'clock clockwise, the arc `progress` on a track of
-`progress/15`, closing in `success` once done. The glance never lies: the ring stays open while
+its diameter with round ends, from twelve o'clock clockwise, the arc `partway` on a track of
+`partway/15`, closing in `success` once done. The glance never lies: the ring stays open while
 anything is left and shows once anything is done, and a caller who knows better than the count
 says so (`complete`). A model's own work — drafting labels — takes `info` instead. Where a bar's
 length is the point (a long operation: an import, an ingest, a model's download) the bar is
@@ -416,7 +416,7 @@ reads the step rather than a percentage the number beside it already says.
 | Tone | Default glyph | Ground and ink | Reads as |
 | --- | --- | --- | --- |
 | `draft` | `backlog` | `muted` / `muted-foreground` | not started, nothing to do, not asked — *Not verified*, *Same as v0.4* |
-| `progress` | `partway` | `progress/10` / `progress` | partway — *40 of 48 labeled*, *Exporting 12/48* |
+| `progress` | `partway` | `partway/10` / `partway` | partway — *40 of 48 labeled*, *Exporting 12/48* |
 | `review` | `review` | `info/10` / `info` | something to look at — *Changed since v0.4*, *1 of 2 classes used* |
 | `done` | `done` | `success/10` / `success` | done — *Intact*, *All labeled*, *Downloaded* |
 | `failed` | `failed` | `destructive/10` / `destructive` | failed — *Problems found*, *Failed* |
@@ -535,7 +535,7 @@ because a touch screen long-presses for it and a keyboard needs Shift+F10 or the
 
 | Rule | Why |
 | --- | --- |
-| **The foundation's menu as it is**: its dark surface, `min-w-52 max-w-72`, an icon at the start of each entry, the shortcut at the end where the surface binds one. It opens at the pointer, enters (fade and 95% scale, 100 ms) and leaves without motion. | One menu look across the product. An exit animation keeps the closing layer mounted, and the right-click meant for the next item would be swallowed by it. |
+| **The foundation's menu as it is**: the page's own `popover` surface, light on a light page and dark on a dark one, `min-w-52 max-w-72`, an icon at the start of each entry, the shortcut at the end where the surface binds one. It opens at the pointer, enters (fade and 95% scale, 100 ms) and leaves without motion. | One menu look across the product. An exit animation keeps the closing layer mounted, and the right-click meant for the next item would be swallowed by it. |
 | **Groups, split by a separator; the destructive group last.** Navigation first (*Open*), then what changes the item, then what removes it. An empty group leaves no separator behind. | Position is a promise: the dangerous entry is always at the bottom, a long travel from where the menu opened. |
 | **Withheld stays, saying why under its name.** An action meaningful here that the item does not declare stays in its place, disabled, its reason on a second line at full contrast — not a tooltip, which a disabled entry cannot open. A withheld destructive entry is drawn plain, not red. | `ui-capabilities`: disabled with its reason over hidden. Red on a thing that cannot happen is an alarm about nothing. |
 | **Absent when the whole mode forbids it.** A read-only frame leaves its writes out rather than greying them; the page states the mode once, where it is seen. | A menu full of greyed verbs only repeats the mode, entry by entry. |

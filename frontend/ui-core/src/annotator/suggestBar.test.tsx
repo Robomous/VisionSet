@@ -1029,8 +1029,8 @@ describe("Detail, a chip that opens a card", () => {
     expect(thumb.getAttribute("aria-valuemax")).toBe("6");
     expect(thumb.getAttribute("aria-valuenow")).toBe("4");
     expect(thumb.getAttribute("aria-label")).toBe("Detail: 1.0 px, 4 points");
-    // One tick per stop, the bracket keys' own stops.
-    expect(screen.getByTestId("suggest-detail-card").querySelectorAll("span.w-px")).toHaveLength(7);
+    // One dot per stop, drawn by the slider: the bracket keys' own stops.
+    expect(screen.getByTestId("suggest-detail-card").querySelectorAll("[data-slot=slider-step]")).toHaveLength(7);
   });
 
   it("reports a tolerance through the door that needs no request, a doubling a step", async () => {

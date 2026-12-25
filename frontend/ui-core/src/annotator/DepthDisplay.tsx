@@ -158,7 +158,8 @@ export function DepthMenu({ display, onReturnFocus }: { readonly display: DepthD
               <Slider
                 aria-label={`Depth map opacity: ${percent}%`}
                 data-testid="depth-opacity"
-                className="w-28 py-2"
+                className="w-28"
+                showValue={false}
                 min={10}
                 max={100}
                 step={5}

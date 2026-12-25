@@ -1051,7 +1051,7 @@ describe("a proposal's score and where it came from", () => {
     expect(lowCell.querySelector("svg[data-low]")).not.toBeNull();
     expect(lowCell.querySelector("svg[data-low]")?.parentElement?.querySelector("svg[data-mark]")).toBeNull();
     expect(lowCell.querySelector('svg[data-mark="pending"]')?.getAttribute("class")).not.toContain("size-3 ");
-    expect(screen.getByRole("checkbox", { name: "Keep Frame 4 · source 3, from the keyframe on frame 2 · source 1" }).className).toContain("focus-visible:ring-foreground");
+    expect(screen.getByRole("checkbox", { name: "Keep Frame 4 · source 3, from the keyframe on frame 2 · source 1" }).className).toContain("focus-visible:*:data-[slot=checkbox-box]:ring-foreground");
     expect(lowCell.className).toContain("focus-visible:ring-foreground");
     const staleCell = screen.getByTestId("track-cell-occ-4");
     expect(staleCell.dataset["mark"]).toBe("stale");
@@ -1064,17 +1064,18 @@ describe("a proposal's score and where it came from", () => {
     await reviewing();
     const toggle = screen.getByTestId("propagation-origin-toggle");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByTestId("propagation-origin-details")).toBeNull();
+    expect(screen.getByTestId("propagation-origin-details").closest("[inert]")).not.toBeNull();
     toggle.focus();
     await userEvent.keyboard("{Enter}");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const details = screen.getByTestId("propagation-origin-details");
+    expect(details.closest("[inert]")).toBeNull();
     for (const fact of ["facebook/sam2.1-hiera-tiny", "rev", "facebook/sam2.1-hiera-tiny@rev", "transformers", "nearest_seed_v1", "Forward", "Source frames1–5", "KeyframeFrame 2 · source 1"]) {
       expect(details.textContent).toContain(fact);
     }
     await userEvent.keyboard(" ");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByTestId("propagation-origin-details")).toBeNull();
+    expect(screen.getByTestId("propagation-origin-details").closest("[inert]")).not.toBeNull();
   });
 
   it("draws a withheld Accept as disabled while it keeps its focus and its reason", async () => {

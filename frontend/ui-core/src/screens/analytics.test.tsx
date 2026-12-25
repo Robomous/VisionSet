@@ -744,9 +744,10 @@ describe("score distributions as histograms", () => {
     await openAnalytics();
     await screen.findByTestId("analytics-histogram");
     expect(screen.getByTestId("analytics-mark-min_sharpness").style.left).toBe("12.5%");
-    expect(screen.queryByTestId("analytics-about-details")).toBeNull();
+    const about = screen.getByTestId("analytics-about-details");
+    expect(about.closest("[inert]")).not.toBeNull();
     await userEvent.click(screen.getByTestId("analytics-about-toggle"));
-    const about = await screen.findByTestId("analytics-about-details");
+    expect(about.closest("[inert]")).toBeNull();
     expect(screen.getByTestId("analytics-about-toggle").textContent).toMatch(/About this score.*Sharpness/);
     expect(screen.getByTestId("analytics-definition").textContent).toMatch(/Variance of a Laplacian filter over a grey copy reduced to fit 512 pixels/);
     expect(screen.getByTestId("analytics-threshold-min_sharpness").textContent).toMatch(/^25/);

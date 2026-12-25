@@ -33,20 +33,20 @@ export interface ProgressDetail {
 /** The fill each tone draws with, for a dot, a bar segment or an arc. */
 export const SEGMENT_FILL: Readonly<Record<SegmentTone, string>> = {
   success: "bg-success",
-  progress: "bg-progress",
+  progress: "bg-partway",
   info: "bg-info",
   muted: "bg-muted-foreground/45",
   model: "bg-info/40",
-  empty: "bg-progress/15",
+  empty: "bg-partway/15",
 };
 
 export const SEGMENT_STROKE: Readonly<Record<SegmentTone, string>> = {
   success: "stroke-success",
-  progress: "stroke-progress",
+  progress: "stroke-partway",
   info: "stroke-info",
   muted: "stroke-muted-foreground/45",
   model: "stroke-info/40",
-  empty: "stroke-progress/15",
+  empty: "stroke-partway/15",
 };
 
 interface LabelCounts {

@@ -34,7 +34,7 @@ export interface IconActionProps extends Omit<ComponentProps<typeof Button>, "ch
 }
 
 /** What a withheld button looks like: the Button's disabled look, but still hoverable and focusable. */
-const WITHHELD = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:translate-y-0 aria-disabled:active:scale-100";
+const WITHHELD = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:scale-100!";
 
 /**
  * The button alone, ref-forwarding, so it can be a Radix trigger (`asChild`).

@@ -41,24 +41,26 @@
   /*
    * Work partway done: the arc of a progress ring, the fill of a meter, the
    * progress chip's ink. A warm, low-chroma bronze — present without shouting,
-   * and apart from warning's amber, because partway is not a problem. Its track
+   * and apart from warning's amber, because partway is not a problem — and from
+   * the foundation's own `progress`, a blue, which here would read as `info`,
+   * "in review". Its track
    * is the same colour at 15%, a tint of the hue rather than a grey. Done is
    * still `success`.
    */
-  --progress: oklch(0.45 0.045 92);
+  --partway: oklch(0.45 0.045 92);
 }
 
 .dark {
   --stage: oklch(0.24 0 0);
   --origin-custom: oklch(0.65 0.15 250);
-  --progress: oklch(0.8 0.05 92);
+  --partway: oklch(0.8 0.05 92);
 }
 
 @theme inline {
   /* VisionSet's extensions, exposed the same way as every preset colour. */
   --color-stage: var(--stage);
   --color-origin-custom: var(--origin-custom);
-  --color-progress: var(--progress);
+  --color-partway: var(--partway);
 
   /* The page-content cap stays here, unlike the rail's width, because
      `PaddedContent` reads it — a reusable VisionSet surface, so the value is
@@ -525,32 +527,12 @@
 /*
  * The recipe's modal (`screens/dataset/recipe/`).
  *
- * Brightness's amount opens inside its row by its height and shuts back into
- * it — Radix measures it (`--radix-collapsible-content-height`) and keeps it
- * mounted until it has shut. A value that changes swaps with a short
+ * Brightness's amount opens inside its row and shuts back into it on the
+ * design system's own `Collapsible`. A value that changes swaps with a short
  * blur-fade, so the change reads as one thing changing. The saved view
  * settles in and its check arrives after it. Under reduced motion all of it
  * is a plain fade.
  */
-@keyframes vs-recipe-reveal-open {
-  from {
-    height: 0;
-    opacity: 0;
-    filter: blur(2px);
-  }
-  to {
-    height: var(--radix-collapsible-content-height);
-  }
-}
-@keyframes vs-recipe-reveal-shut {
-  from {
-    height: var(--radix-collapsible-content-height);
-  }
-  to {
-    height: 0;
-    opacity: 0;
-  }
-}
 @keyframes vs-recipe-fade {
   from {
     opacity: 0;
@@ -577,12 +559,6 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .vs-recipe-reveal[data-state="open"] {
-    animation: vs-recipe-reveal-open 220ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  .vs-recipe-reveal[data-state="closed"] {
-    animation: vs-recipe-reveal-shut 160ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
   .vs-recipe-label {
     animation: vs-recipe-label 180ms cubic-bezier(0.2, 0, 0, 1);
   }
@@ -892,6 +868,19 @@ span.vs-recipe-art-move {
   .vs-roll {
     animation: vs-roll-fade 160ms ease-out both;
   }
+}
+
+/*
+ * A withheld button keeps its pointer. The package's Button takes no pointer
+ * events while `aria-disabled`, and here that attribute, never the native one,
+ * marks a control that says on hover why it is withheld (`Withheld`,
+ * `IconButton`). `inherit` is the property as if the Button had not set it, so
+ * a button inside a layer that ignores the pointer still does. Outside any
+ * layer, so it outranks the package's utility; refusing the press is each
+ * control's own.
+ */
+[data-variant][aria-disabled="true"] {
+  pointer-events: inherit;
 }
 
 /*

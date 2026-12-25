@@ -22,9 +22,11 @@ const FOUNDATION_NAMES = [
   "primary", "primary-foreground", "secondary", "secondary-foreground", "muted",
   "muted-foreground", "accent", "accent-foreground", "success", "success-surface", "warning",
   "warning-surface", "info", "info-surface", "destructive", "destructive-foreground", "border",
-  "input", "ring", "overlay", "sidebar", "sidebar-foreground", "sidebar-primary",
+  "input", "ring", "ring-soft", "focus-edge", "focus-halo", "focus-halo-width", "field-hover",
+  "selection", "selection-foreground", "selection-ink", "progress", "overlay", "sidebar", "sidebar-foreground", "sidebar-primary",
   "sidebar-primary-foreground", "sidebar-accent", "sidebar-accent-foreground", "sidebar-border",
-  "sidebar-ring", "brand", "radius",
+  "sidebar-ring", "brand", "radius", "radius-mark", "radius-control", "radius-surface",
+  "radius-overlay",
 ];
 
 const STYLESHEET = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf8");

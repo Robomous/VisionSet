@@ -105,8 +105,8 @@ export const BarButton = forwardRef<HTMLButtonElement, BarButtonProps>(function 
             onClick?.(event);
           }}
           className={cn(
-            // Press scale in place of the primitive's 1px shift, on transform alone.
-            "size-7 shrink-0 rounded-[6px] transition-[transform,background-color,color] duration-100 ease-out active:scale-[0.96] active:not-aria-[haspopup]:translate-y-0 motion-reduce:active:scale-100 [&_svg:not([class*='size-'])]:size-4",
+            // A press a touch deeper than the primitive's: the buttons are small.
+            "size-7 shrink-0 rounded-[6px] transition-[transform,background-color,color] duration-100 ease-out active:scale-[0.96] motion-reduce:active:scale-100 [&_svg:not([class*='size-'])]:size-4",
             tone === "primary" && "bg-primary text-primary-foreground hover:bg-primary/85 hover:text-primary-foreground",
             tone === "danger" && "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
             refused && "opacity-50 hover:bg-transparent",

@@ -480,6 +480,7 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
         <Slider
           aria-label={`Minimum confidence: ${confidencePercent(state.filters.minimumConfidence)}`}
           data-testid="proposal-confidence"
+          showValue={false}
           min={0}
           max={100}
           step={5}
