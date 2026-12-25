@@ -25,6 +25,15 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = SETTINGS_NAV_GROUPS
 
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = "appearance";
 
+export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsSection, string>> = {
+  appearance: "Appearance",
+  browser: "Layout and tips",
+  access: "Access",
+  integrations: "Integrations",
+  server: "Server",
+  about: "About",
+};
+
 export function isSettingsSection(value: string | undefined): value is SettingsSection {
   return SETTINGS_SECTIONS.includes(value as SettingsSection);
 }

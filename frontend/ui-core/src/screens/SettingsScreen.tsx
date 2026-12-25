@@ -77,7 +77,7 @@ import { Access, type SettingsAccess } from "./settings/AccessSection";
 import { Code, CopyName, FieldRow, ROW_PRESS, SectionBand, SectionBody, StateChip } from "./settings/SettingsSheet";
 import { useReadingSection } from "./settings/useReadingSection";
 import { useHealth, useWorkspaceSettings, type ExecutorVariable, type TrackingStatus } from "./settingsQueries";
-import { SETTINGS_NAV_GROUPS, type SettingsScope, type SettingsSection } from "./settingsSections";
+import { SETTINGS_NAV_GROUPS, SETTINGS_SECTION_LABELS, type SettingsScope, type SettingsSection } from "./settingsSections";
 
 /** The tracking guide, in the repository, since the documentation site has no fixed address yet. */
 export const TRACKING_DOCS_URL = "https://github.com/Robomous/VisionSet/blob/main/docs/content/tracking.md";
@@ -101,15 +101,6 @@ export interface SettingsScreenProps {
    */
   readonly access?: SettingsAccess;
 }
-
-const SECTION_LABEL: Record<SettingsSection, string> = {
-  appearance: "Appearance",
-  browser: "Layout and tips",
-  access: "Access",
-  integrations: "Integrations",
-  server: "Server",
-  about: "About",
-};
 
 const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   appearance: Palette,
@@ -180,7 +171,7 @@ export function SettingsScreen({ section, hrefFor, onSectionChange, theme, onThe
                   aria-labelledby={`settings-${one}-title`}
                   className="scroll-mt-(--page-inset-top,0px) border-b"
                 >
-                  <SectionBand icon={SECTION_ICON[one]} title={SECTION_LABEL[one]} id={`settings-${one}-title`} />
+                  <SectionBand icon={SECTION_ICON[one]} title={SETTINGS_SECTION_LABELS[one]} id={`settings-${one}-title`} />
                   <SectionBody>
                     {one === "appearance" && <Appearance theme={theme} onThemeChange={onThemeChange} />}
                     {one === "browser" && <ThisBrowser />}
@@ -226,7 +217,7 @@ function IndexItem({
     <>
       {current && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-foreground" />}
       <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
-      {SECTION_LABEL[section]}
+      {SETTINGS_SECTION_LABELS[section]}
     </>
   );
   return href === undefined ? (
