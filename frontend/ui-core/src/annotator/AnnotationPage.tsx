@@ -3154,6 +3154,7 @@ function Workspace({
    *
    * **Review job** on the last frame, where the walk through the job ends and the
    * frames still waiting on a decision are what is left (`r` opens it anywhere).
+   * Not offered once the wire declares nothing for the job and no batch start.
    *
    * Undo and redo keep the frame verbs' lifetime: withheld with the reason on a
    * settled frame inside an open job, absent once the whole job is closed. On a
@@ -3161,6 +3162,7 @@ function Workspace({
    */
   const poseHistory = poses !== null && poses.bindings.length > 0 ? poses : null;
   const maskHistory = poseHistory === null && masks !== null && masks.bindings.length > 0 ? masks : null;
+  const offersReview = lastFrame && (jobActions.length > 0 || mayStartBatch);
   const contextEnd = (
     <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="context-end" data-history={poseHistory !== null ? "poses" : maskHistory === null ? "shapes" : "masks"}>
       {confirmMove !== undefined && !readOnly && (
@@ -3190,7 +3192,7 @@ function Workspace({
           <TooltipContent side="bottom">{confirmMove.tooltip}</TooltipContent>
         </Tooltip>
       )}
-      {lastFrame && (
+      {offersReview && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -3212,7 +3214,7 @@ function Workspace({
       )}
       {frameVerbs && (
         <>
-          {(confirmMove !== undefined && !readOnly) || lastFrame ? (
+          {(confirmMove !== undefined && !readOnly) || offersReview ? (
             <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
           ) : null}
           <HistoryIsland
