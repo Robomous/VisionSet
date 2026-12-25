@@ -275,6 +275,35 @@ function PublishSubmit({ disabled, pending, needsConsent }: { readonly disabled:
   );
 }
 
+/** Why the release was not published, and the consent that answers it where one does. */
+function PublishRefusal({
+  error,
+  consented,
+  onConsented,
+}: {
+  readonly error: unknown;
+  readonly consented: boolean;
+  readonly onConsented: (consented: boolean) => void;
+}): JSX.Element {
+  const failure = asApiError(error);
+  if (failure.code === HAS_UNREVIEWED_WORK) {
+    return <ConsentAlert failure={failure} unreviewed={unreviewedWork(failure.detail)} consented={consented} onConsented={onConsented} />;
+  }
+  const uncut = failure.code === SEQUENCE_SPLIT_REFUSED ? sequenceSplitRefusal(failure.detail) : null;
+  const blockers = failure.code === CONTENT_VIOLATES_SCHEMA ? classBlockers(failure.detail) : null;
+  return (
+    <>
+      <FieldError data-testid="publish-error">{refusalProse(error)}</FieldError>
+      {uncut !== null && (
+        <p className="text-sm" data-testid="publish-split-refusal">
+          {describeSequenceSplit(uncut)}
+        </p>
+      )}
+      {blockers !== null && <ClassBlockers blockers={blockers} />}
+    </>
+  );
+}
+
 export function PublishDialog({
   datasetId,
   stats,
@@ -300,12 +329,7 @@ export function PublishDialog({
   // `0.7 + 0.15 + 0.15 != 1.0` in binary floating point. Mirrored rather than
   // restated: a stricter check here would refuse a recipe the API accepts.
   const balanced = Math.abs(sum - 1) < 1e-9;
-  const failure = publish.isError ? asApiError(publish.error) : null;
-  const blockers =
-    failure?.code === CONTENT_VIOLATES_SCHEMA ? classBlockers(failure.detail) : null;
-  const uncut = failure?.code === SEQUENCE_SPLIT_REFUSED ? sequenceSplitRefusal(failure.detail) : null;
-  const needsConsent = failure?.code === HAS_UNREVIEWED_WORK;
-  const unreviewed = needsConsent ? unreviewedWork(failure.detail) : null;
+  const needsConsent = publish.isError && asApiError(publish.error).code === HAS_UNREVIEWED_WORK;
 
   function close(): void {
     setConsented(false);
@@ -375,20 +399,7 @@ export function PublishDialog({
           )}
           {split && <KeepTogetherField keeping={keeping} stats={stats} onChange={setKeeping} />}
 
-          {publish.isError && !needsConsent && (
-            <FieldError data-testid="publish-error">
-              {refusalProse(publish.error)}
-            </FieldError>
-          )}
-          {uncut !== null && (
-            <p className="text-sm" data-testid="publish-split-refusal">
-              {describeSequenceSplit(uncut)}
-            </p>
-          )}
-          {needsConsent && (
-            <ConsentAlert failure={failure} unreviewed={unreviewed} consented={consented} onConsented={setConsented} />
-          )}
-          {blockers !== null && <ClassBlockers blockers={blockers} />}
+          {publish.isError && <PublishRefusal error={publish.error} consented={consented} onConsented={setConsented} />}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
