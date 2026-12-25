@@ -438,3 +438,75 @@ function BackButton(): JSX.Element {
   const navigate = useNavigate();
   return <button type="button" data-testid="back" onClick={() => void navigate(-1)} />;
 }
+
+describe("the browser tab's title", () => {
+  const BATCH = "33333333-3333-4333-8333-333333333333";
+  const JOB = "44444444-4444-4444-8444-444444444444";
+  const progress = { total: 1, unannotated: 1, pre_labeled: 0, annotated: 0, skipped: 0, review_pending: 0, accepted: 0 };
+  const bodies: Record<string, unknown> = {
+    [`/projects/${PROJECT}`]: PROJECT_BODY,
+    [`/jobs/${JOB}`]: { id: JOB, batch_id: BATCH, state: "pending", asset_count: 1, assignee: null, pre_label_run: null, allowed_actions: [] },
+    [`/batches/${BATCH}`]: {
+      id: BATCH,
+      project_id: PROJECT,
+      name: "Night run",
+      state: "in_annotation",
+      asset_count: 1,
+      promoted_asset_count: 0,
+      schema_version: 2,
+      parent_batch_id: null,
+      modalities: ["image"],
+      pre_label_run: null,
+      progress,
+      allowed_actions: [],
+    },
+  };
+
+  beforeEach(() => {
+    writeToken("a-token");
+    document.title = "Robomous VisionSet";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        const body = bodies[new URL(request.url).pathname.replace(/^\/api/, "")];
+        return new Response(JSON.stringify(body ?? { detail: "stub" }), {
+          status: body === undefined ? 404 : 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.removeItem(OPEN_PROJECTS_KEY);
+  });
+
+  it.each([
+    ["/projects", "Projects · VisionSet"],
+    ["/models", "Models · VisionSet"],
+    ["/settings/about", "About · Settings · VisionSet"],
+    [`/projects/${PROJECT}/dataset`, "Dataset · Highway cameras · VisionSet"],
+    [`/projects/${PROJECT}/overview?add=images`, "Add images · Highway cameras · VisionSet"],
+    [`/jobs/${JOB}`, "Annotate · Night run · Highway cameras · VisionSet"],
+    ["/nowhere", "Page not found · VisionSet"],
+  ])("names %s", async (url, title) => {
+    open(url);
+    await waitFor(() => expect(document.title).toBe(title));
+  });
+
+  it("names the page before the project is read", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    open(`/projects/${PROJECT}/schema`);
+    await waitFor(() => expect(document.title).toBe("Classes · VisionSet"));
+  });
+
+  it("follows navigation inside the app", async () => {
+    open(`/projects/${PROJECT}/images`);
+    await waitFor(() => expect(document.title).toBe("Assets · Highway cameras · VisionSet"));
+    await userEvent.click(screen.getByTestId("nav-schema"));
+    await waitFor(() => expect(document.title).toBe("Classes · Highway cameras · VisionSet"));
+    await userEvent.click(screen.getByTestId("rail-models"));
+    await waitFor(() => expect(document.title).toBe("Models · VisionSet"));
+  });
+});

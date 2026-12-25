@@ -114,6 +114,25 @@ so `resolveProjectTab` can only say what a stale `?tab=` value resolves to, neve
 URL. An unknown section segment is a 404, because nothing ever linked to one; an unknown
 `?tab=` value redirects to `overview`, because old links exist.
 
+## Page titles
+
+Every page sets the browser tab's title: its parts joined by ` · `, the most specific first
+because tabs cut the end, and `VisionSet` last. A title names the page before its records are
+read and adds their names once they are.
+
+| Route | Title |
+| --- | --- |
+| `/projects`, `/models` | `Projects · VisionSet`, `Models · VisionSet` |
+| `/settings/<section>` | `<section label> · Settings · VisionSet` |
+| `/projects/:id/<section>` | `<section label> · <project> · VisionSet` |
+| `?add=images` over a section | `Add images · <project> · VisionSet` |
+| `/jobs/:jobId` | `Annotate · <batch> · <project> · VisionSet` |
+| an unknown address | `Page not found · VisionSet` |
+
+A redirect takes the title of where it lands. Titles are the host's, set in
+`frontend/app/src/shell/PageTitle.tsx` from the queries the screens already share; `ui-core`
+sets none.
+
 ## Entry points
 
 - **Annotate enters by job.** A project's `Annotate` control opens the chosen `in_annotation`

@@ -48,6 +48,8 @@ import {
   ModelsScreen,
   isProjectSection,
   isSettingsSection,
+  PROJECT_SECTION_LABELS,
+  SETTINGS_SECTION_LABELS,
   resolveProjectTab,
   ProjectScreen,
   ProjectsScreen,
@@ -67,6 +69,7 @@ import { ShowcaseFrame } from "./demo/ShowcaseFrame";
 import { AppShell, FullBleedPane, ListPane, PaddedPane, ProjectPane } from "./shell/AppShell";
 import { Gated } from "./shell/Gated";
 import { NotFound } from "./shell/NotFound";
+import { AnnotateTitle, PageTitle, ProjectPageTitle } from "./shell/PageTitle";
 import { useSettingsAccess } from "./shell/useSettingsAccess";
 import { Styleguide } from "./styleguide/Styleguide";
 
@@ -88,7 +91,7 @@ export function AppRoutes(): JSX.Element {
               `/inference` was its address before the page was named for the
               noun it catalogues; a bookmarked URL is a promise, so it redirects.
             */}
-            <Route path="models" element={<ModelsScreen />} />
+            <Route path="models" element={<Models />} />
             {/* One page of bands, full-bleed like the lists; each section is a place on it. */}
             <Route path="settings/:section" element={<Settings />} />
             {/* Projects left Settings: a project's details are its own menu's now. */}
@@ -143,7 +146,7 @@ export function AppRoutes(): JSX.Element {
 
       {/* No token, no server. Also what the browser suite drives. */}
       <Route path="demo" element={<Showcase />} />
-      <Route path="styleguide" element={<Styleguide />} />
+      <Route path="styleguide" element={<StyleguidePage />} />
     </Routes>
   );
 }
@@ -155,12 +158,36 @@ export function AppRoutes(): JSX.Element {
 function Showcase(): JSX.Element {
   const [query] = useSearchParams();
   const scene = query.get("scene");
-  if (scene === "asset-pixels") return <AssetPixelsFixture />;
   const bench = scene === "bench";
   return (
-    <ShowcaseFrame bench={bench}>
-      {bench ? <BenchmarkHost wirePane={query.get("chrome") === "wire"} /> : <AnnotatorDemo />}
-    </ShowcaseFrame>
+    <>
+      <PageTitle parts={["Annotator showcase"]} />
+      {scene === "asset-pixels" ? (
+        <AssetPixelsFixture />
+      ) : (
+        <ShowcaseFrame bench={bench}>
+          {bench ? <BenchmarkHost wirePane={query.get("chrome") === "wire"} /> : <AnnotatorDemo />}
+        </ShowcaseFrame>
+      )}
+    </>
+  );
+}
+
+function StyleguidePage(): JSX.Element {
+  return (
+    <>
+      <PageTitle parts={["Styleguide"]} />
+      <Styleguide />
+    </>
+  );
+}
+
+function Models(): JSX.Element {
+  return (
+    <>
+      <PageTitle parts={["Models"]} />
+      <ModelsScreen />
+    </>
   );
 }
 
@@ -174,7 +201,12 @@ function Showcase(): JSX.Element {
  */
 function Projects(): JSX.Element {
   const navigate = useNavigate();
-  return <ProjectsScreen onOpenProject={(projectId) => void navigate(PARENT.project(projectId))} />;
+  return (
+    <>
+      <PageTitle parts={["Projects"]} />
+      <ProjectsScreen onOpenProject={(projectId) => void navigate(PARENT.project(projectId))} />
+    </>
+  );
 }
 
 /** The query parameter that holds the Add images dialog open. */
@@ -303,7 +335,8 @@ function Project(): JSX.Element {
   // rather than on a 404.
   if (section === "batches") return <Navigate to={PARENT.project(projectId)} replace />;
   if (!isProjectSection(section)) return <NotFound />;
-  return (
+  const page = query.get(ADD_IMAGES) === "images" ? "Add images" : PROJECT_SECTION_LABELS[section].label;
+  const screen = (
     <ProjectScreen
       projectId={projectId}
       tab={section}
@@ -381,6 +414,12 @@ function Project(): JSX.Element {
       toProjects={{ href: base + PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
   );
+  return (
+    <>
+      <ProjectPageTitle page={[page]} projectId={projectId} />
+      {screen}
+    </>
+  );
 }
 
 /**
@@ -401,7 +440,7 @@ function Settings(): JSX.Element {
   const theme = useThemePreference();
   const access = useSettingsAccess();
   if (!isSettingsSection(section)) return <NotFound />;
-  return (
+  const screen = (
     <SettingsScreen
       section={section}
       hrefFor={(next) => base + PARENT.settingsSection(next)}
@@ -413,6 +452,12 @@ function Settings(): JSX.Element {
       onOpenModels={() => void navigate(PARENT.models)}
       {...(access === undefined ? {} : { access })}
     />
+  );
+  return (
+    <>
+      <PageTitle parts={[SETTINGS_SECTION_LABELS[section], "Settings"]} />
+      {screen}
+    </>
   );
 }
 
@@ -472,7 +517,7 @@ function Annotate(): JSX.Element {
   const base = useBasePrefix();
   if (jobId === undefined) return <NotFound />;
   const asset = query.get("asset");
-  return (
+  const screen = (
     <AnnotationPage
       jobId={jobId}
       {...(asset === null ? {} : { initialAssetId: asset })}
@@ -488,6 +533,12 @@ function Annotate(): JSX.Element {
       // The way on from a job that is not on record.
       toProjects={{ href: base + PARENT.projects, onNavigate: () => void navigate(PARENT.projects) }}
     />
+  );
+  return (
+    <>
+      <AnnotateTitle jobId={jobId} />
+      {screen}
+    </>
   );
 }
 

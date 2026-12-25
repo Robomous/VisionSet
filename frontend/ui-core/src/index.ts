@@ -237,6 +237,7 @@ export {
   DEFAULT_SETTINGS_SECTION,
   isSettingsSection,
   SETTINGS_NAV_GROUPS,
+  SETTINGS_SECTION_LABELS,
   SETTINGS_SECTIONS,
   type SettingsNavGroup,
   type SettingsScope,

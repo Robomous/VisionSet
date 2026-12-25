@@ -16,6 +16,8 @@ import { ErrorLink, ErrorPage } from "@visionset/ui-core";
 import type { JSX } from "react";
 import { useLocation, useNavigate } from "react-router";
 
+import { PageTitle } from "./PageTitle";
+
 /** The segment the box asks for: the address's last, or the root's slash. */
 function lastSegment(pathname: string): string {
   const parts = pathname.split("/").filter((part) => part !== "");
@@ -26,7 +28,7 @@ function lastSegment(pathname: string): string {
 export function NotFound(): JSX.Element {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  return (
+  const screen = (
     <ErrorPage
       data-testid="not-found"
       kind="route"
@@ -48,5 +50,11 @@ export function NotFound(): JSX.Element {
         <ErrorLink to={{ href: "/projects", onNavigate: () => void navigate("/projects") }}>Back to projects</ErrorLink>
       }
     />
+  );
+  return (
+    <>
+      <PageTitle parts={["Page not found"]} />
+      {screen}
+    </>
   );
 }
