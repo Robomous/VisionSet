@@ -124,12 +124,12 @@ function RailRow({
   // Where the rail meets the row's marker: a pill's centre, or a dot's beside the first line.
   const center = row.kind === "release" ? "0.75rem" : "0.625rem";
   return (
-    <li className={cn("relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-3", !last && "pb-3")} data-testid={row.kind === "release" ? `change-release-${row.release.tag}` : `change-${row.operation}`}>
+    <li className={cn("relative grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-3", !last && "pb-3")} data-testid={row.kind === "release" ? `change-release-${row.release.tag}` : `change-${row.operation}`}>
       {/* Full height, from the first marker's centre to the last's; the markers are opaque, so it runs behind them. */}
       {!(first && last) && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute left-[calc(1.125rem-0.5px)] border-l border-foreground/15"
+          className="pointer-events-none absolute left-[calc(1.75rem-0.5px)] border-l border-foreground/15"
           style={{ top: first ? center : 0, bottom: last ? `calc(100% - ${center})` : 0 }}
         />
       )}
@@ -143,8 +143,8 @@ function ReleaseMark({ release, onOpenVersion }: { readonly release: Release; re
   const content = (
     <>
       <span className="flex justify-center">
-        <span className="relative inline-flex h-6 min-w-9 items-center justify-center rounded-full bg-muted px-2 text-[11px] font-medium text-muted-foreground tabular-nums transition-colors duration-150 ease-out group-hover:text-foreground motion-reduce:transition-none">
-          {release.tag}
+        <span title={release.tag} className="relative inline-flex h-6 max-w-full min-w-9 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground tabular-nums transition-colors duration-150 ease-out group-hover:text-foreground motion-reduce:transition-none">
+          <span className="truncate">{release.tag}</span>
         </span>
       </span>
       <span className="text-xs text-muted-foreground">
