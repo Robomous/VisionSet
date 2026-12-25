@@ -49,11 +49,12 @@ import { ASSET_ACTION, declares, withheldCode, type AssetAction } from "../data/
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import { useNear } from "../lib/useIntersection";
 import type { LabelClass } from "../palette";
-import { AnnotationLayer, undrawnCount } from "../patterns/StaticAnnotationOverlay";
+import { undrawnCount } from "../patterns/drawnAnnotations";
+import { AnnotationLayer } from "../patterns/StaticAnnotationOverlay";
 import { AssetThumbnail } from "../screens/AssetThumbnail";
 import { progressDotClass, progressLabel } from "../screens/batchState";
 import type { BatchAsset } from "../screens/queries";
-import { useAssetAnnotations, useSetAssetProgress } from "./jobQueries";
+import { useAssetAnnotations, useSetAssetProgress, type WireAnnotation } from "./jobQueries";
 import { Withheld } from "./Withheld";
 
 /** Where a tile's moves take a frame: each is the edge its declared action rides. */
@@ -274,6 +275,64 @@ function ReviewFilters({
 const TILE_WIDTH = 280;
 const TILE_ASPECT = 4 / 3;
 
+interface PictureSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+const sizeOf = ({ width, height }: BatchAsset): PictureSize | null => (width && height ? { width, height } : null);
+
+interface TileLabels {
+  /** The labels to draw, or undefined while there are none to show. */
+  readonly read: readonly WireAnnotation[] | undefined;
+  readonly failed: boolean;
+  readonly loading: boolean;
+}
+
+/**
+ * The labels of one tile's frame, read only while the tile is near: a settled
+ * frame invalidates every read of the job, and only the tiles in view should
+ * answer that with a request.
+ */
+function useTileLabels(jobId: string, asset: BatchAsset, near: boolean): TileLabels {
+  const labels = asset.annotation_count ?? 0;
+  const drawable = labels > 0 && sizeOf(asset) !== null;
+  const { data, isError, isFetching } = useAssetAnnotations(jobId, asset.id, drawable && near);
+  if (!drawable) return { read: undefined, failed: false, loading: false };
+  return {
+    read: isError ? undefined : data,
+    failed: isError,
+    loading: data === undefined || (isFetching && data.length !== labels),
+  };
+}
+
+/** The whole frame with its labels over it. */
+function TilePicture({
+  projectId,
+  asset,
+  classes,
+  read,
+}: {
+  readonly projectId: string;
+  readonly asset: BatchAsset;
+  readonly classes: readonly LabelClass[];
+  readonly read: readonly WireAnnotation[] | undefined;
+}): JSX.Element {
+  const size = sizeOf(asset);
+  const picture = <AssetThumbnail projectId={projectId} assetId={asset.id} thumbnailHash={asset.thumbnail_hash} alt="" className="size-full object-contain" />;
+  if (size === null) return picture;
+  const aspect = size.width / size.height;
+  // The box is the picture's own shape, so the labels land on it exactly.
+  return (
+    <span className={cn("absolute inset-0 m-auto block", aspect >= TILE_ASPECT ? "w-full" : "h-full")} style={{ aspectRatio: `${size.width} / ${size.height}` }}>
+      {picture}
+      {read !== undefined && (
+        <AnnotationLayer {...size} annotations={read} classes={classes} drawnWidth={TILE_WIDTH * Math.min(1, aspect / TILE_ASPECT)} />
+      )}
+    </span>
+  );
+}
+
 /** One frame: its picture with its labels, its state in words, and the moves the wire offers on it. */
 function ReviewTile({
   jobId,
@@ -305,14 +364,7 @@ function ReviewTile({
   const labels = asset.annotation_count ?? 0;
   const tile = useRef<HTMLDivElement>(null);
   const near = useNear(tile, list, "200px 0px");
-  const size = asset.width && asset.height ? { width: asset.width, height: asset.height } : null;
-  const drawable = labels > 0 && size !== null;
-  // Off while the tile is away: a settled frame invalidates every read of the
-  // job, and only the tiles in view should answer that with a request.
-  const annotations = useAssetAnnotations(jobId, asset.id, drawable && near);
-  const read = drawable && !annotations.isError ? annotations.data : undefined;
-  const aspect = size === null ? null : size.width / size.height;
-  const picture = <AssetThumbnail projectId={projectId} assetId={asset.id} thumbnailHash={asset.thumbnail_hash} alt="" className="size-full object-contain" />;
+  const { read, failed, loading } = useTileLabels(jobId, asset, near);
   return (
     <div ref={tile} className="flex flex-col gap-2 rounded-xl border border-border p-1.5" data-testid={`review-${asset.id}`} data-progress={asset.progress ?? "unannotated"}>
       <button
@@ -322,17 +374,7 @@ function ReviewTile({
         {...(current ? { "aria-current": "true" } : {})}
         className="relative aspect-[4/3] overflow-hidden rounded-md bg-stage outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:outline after:outline-1 after:-outline-offset-1 after:outline-black/10 dark:after:outline-white/10 focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {size === null || aspect === null ? (
-          picture
-        ) : (
-          // The box is the picture's own shape, so the labels land on it exactly.
-          <span className={cn("absolute inset-0 m-auto block", aspect >= TILE_ASPECT ? "w-full" : "h-full")} style={{ aspectRatio: `${size.width} / ${size.height}` }}>
-            {picture}
-            {read !== undefined && (
-              <AnnotationLayer {...size} annotations={read} classes={classes} drawnWidth={TILE_WIDTH * Math.min(1, aspect / TILE_ASPECT)} />
-            )}
-          </span>
-        )}
+        <TilePicture projectId={projectId} asset={asset} classes={classes} read={read} />
         {current && <span className="absolute top-1.5 left-1.5 rounded-sm bg-background/90 px-1.5 py-0.5 text-[11px] font-medium">On screen</span>}
       </button>
       <div className="flex items-center justify-between gap-2 px-1 text-xs">
@@ -347,8 +389,8 @@ function ReviewTile({
       {labels > 0 && (
         <LabelFacts
           asset={asset}
-          failed={drawable && annotations.isError}
-          loading={drawable && (annotations.data === undefined || (annotations.isFetching && annotations.data.length !== labels))}
+          failed={failed}
+          loading={loading}
           drawn={read === undefined ? 0 : read.length - undrawnCount(read)}
         />
       )}

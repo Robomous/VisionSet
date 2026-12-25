@@ -11,7 +11,8 @@ import { describe, expect, it } from "vitest";
 
 import type { WireAnnotation } from "../annotator/jobQueries";
 import type { LabelClass } from "../palette";
-import { StaticAnnotationOverlay, undrawnCount } from "./StaticAnnotationOverlay";
+import { undrawnCount } from "./drawnAnnotations";
+import { StaticAnnotationOverlay } from "./StaticAnnotationOverlay";
 
 const VEHICLE: LabelClass = { name: "vehicle", geometries: ["bbox"], color: "#38bdf8", attributes: [] };
 

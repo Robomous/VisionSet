@@ -15,11 +15,12 @@
  */
 
 import { useMemo, type CSSProperties, type JSX } from "react";
-import { keypointLabels, parseGeometry, parseStoredGeometry, type Geometry, type KeypointsGeometry } from "@visionset/annotator";
+import { keypointLabels } from "@visionset/annotator";
 import { BboxShape, KeypointLayer, ObbShape, PolygonShape, PolylineShape, STROKE_PX } from "@visionset/annotator/react";
 
 import type { WireAnnotation } from "../annotator/jobQueries";
 import { classColor, type LabelClass } from "../palette";
+import { geometryOf, keypointsOf } from "./drawnAnnotations";
 
 export interface StaticAnnotationOverlayProps {
   /** The picture's pixel size, which is the frame every coordinate is read in. */
@@ -128,34 +129,4 @@ function Shape({
       )}
     </g>
   );
-}
-
-/** How many of these `AnnotationLayer` leaves out: whole-image tags, masks, 3D shapes, unreadable ones. */
-export function undrawnCount(annotations: readonly WireAnnotation[]): number {
-  const poses = new Set(keypointLabels(keypointsOf(annotations), NO_CLASSES).flatMap((one) => (one.points.length > 0 ? [one.id] : [])));
-  return annotations.filter((one) => !poses.has(one.id) && (geometryOf(one)?.type ?? "classification_tag") === "classification_tag").length;
-}
-
-/** The keypoints annotations, each read strictly; a malformed one is left out rather than failing the page. */
-function keypointsOf(
-  annotations: readonly WireAnnotation[],
-): { readonly id: string; readonly label_class: string; readonly geometry: KeypointsGeometry }[] {
-  return annotations.flatMap((annotation) => {
-    if ((annotation.geometry as { readonly type?: unknown } | null)?.type !== "keypoints") return [];
-    try {
-      const geometry = parseStoredGeometry(annotation.geometry);
-      return geometry.type === "keypoints" ? [{ id: annotation.id, label_class: annotation.label_class, geometry }] : [];
-    } catch {
-      return [];
-    }
-  });
-}
-
-/** `null` for a geometry the engine does not draw — a stored shape is never a reason to fail the page. */
-function geometryOf(annotation: WireAnnotation): Geometry | null {
-  try {
-    return parseGeometry(annotation.geometry);
-  } catch {
-    return null;
-  }
 }
