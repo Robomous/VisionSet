@@ -20,7 +20,7 @@
 
 import path from "node:path";
 
-import { DOCS_DIR, sync } from "../scripts/sync-docs.mjs";
+import { DOCS_DIR, SPANISH_DOCS_DIR, sync } from "../scripts/sync-docs.mjs";
 
 export default function docsSource() {
   return {
@@ -28,16 +28,16 @@ export default function docsSource() {
     hooks: {
       "astro:config:setup": ({ logger }) => {
         const { total } = sync();
-        logger.info(`projected ${total} pages from ${path.relative(process.cwd(), DOCS_DIR)}`);
+        logger.info(`projected ${total} pages from authored documentation corpora`);
       },
 
       "astro:server:setup": ({ server, logger }) => {
-        server.watcher.add(DOCS_DIR);
+        server.watcher.add([DOCS_DIR, SPANISH_DOCS_DIR]);
 
         const changed = (file) => {
           // The watcher also carries this project's own tree, and a rebuild
           // triggered by the file we just wrote is a loop.
-          if (!file.startsWith(`${DOCS_DIR}${path.sep}`) || !file.endsWith(".md")) return;
+          if ((!file.startsWith(`${DOCS_DIR}${path.sep}`) && !file.startsWith(`${SPANISH_DOCS_DIR}${path.sep}`)) || !file.endsWith(".md")) return;
           const { written, removed } = sync();
           if (written.length + removed.length === 0) return;
           logger.info(`content/${path.relative(DOCS_DIR, file)} → ${[...written, ...removed].join(", ")}`);

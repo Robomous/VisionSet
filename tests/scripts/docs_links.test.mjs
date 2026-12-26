@@ -81,7 +81,10 @@ export const MARKDOWN = [".md", ".mdx"];
  * the headings other documents point at.
  */
 function markdownFiles() {
-  return trackedFiles(MARKDOWN.map((e) => `*${e}`), REPO);
+  // The English corpus is the GitHub-facing link contract. Spanish links are
+  // validated against the built localized site by docs/scripts/check-links.mjs,
+  // which also accounts for the English anchor aliases added during projection.
+  return trackedFiles(MARKDOWN.map((e) => `*${e}`), REPO).filter((file) => file.startsWith("docs/content/"));
 }
 
 /** Is this a document whose headings this gate can read? */

@@ -1,8 +1,10 @@
 # Documentation site
 
 [Astro](https://astro.build) and [Starlight](https://starlight.astro.build) render the plain
-Markdown in [`content/`](content/README.md). Edit those files to update the docs on GitHub
-and the website. The site builds from its own pnpm workspace and lockfile inside the monorepo.
+Markdown in [`content/`](content/README.md) and its neutral Latin American Spanish
+counterparts in [`content-es/`](content-es/). Edit both language sources when
+updating documentation. English remains at the existing root URLs; Spanish is available
+under `/es/`. The site builds from its own pnpm workspace and lockfile inside the monorepo.
 
 ## Running it
 
@@ -25,7 +27,8 @@ Either way, editing a file under `content/` reloads the page.
 
 The `docsSource()` integration runs [the projection script](scripts/sync-docs.mjs) before
 `dev`, `build`, and `preview`. During development it re-runs when a source page changes.
-The script writes the generated Starlight collection to `src/content/docs/`.
+The script writes the generated English and Spanish Starlight collections to
+`src/content/docs/` and `src/content/docs/es/`.
 
 It uses the first level-one heading as Starlight's page title and adds an edit link to the
 source page. Links between documents become site routes such as `/install/`. Links to other
@@ -54,6 +57,8 @@ site:
 - `tests/scripts/docs_links.test.mjs` — every link in `content/` resolves, file and anchor.
 - `tests/scripts/docs_sidebar.test.mjs` — every document appears in `src/sidebar.mjs` exactly
   once, so a new page cannot land with nothing navigating to it.
+- `tests/scripts/docs_locales.test.mjs` — every English page has a same-path neutral Latin
+  American Spanish counterpart.
 
 ## Deployment
 
