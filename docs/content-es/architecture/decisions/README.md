@@ -94,6 +94,12 @@ carreras de navegador.  Estuvieron escritos juntos, y  son más fáciles de leer
 | [Un índice de vector es un exacto cosine el escáner encima almacenado embeddings](a-vector-index-is-an-exact-scan-over-stored-embeddings.md) | los vectores más Cercanos están encontrados por puntuar cada vector actual de un modelo y clase @subject con un reproducible `fsum` cosine, liga roto por @subject; el índice está derivado y almacena nada, un reconstruir equals una build fresca, y ninguna ANN está embarcada. |
 | [Un cercano-el grupo duplicado es un anclado clique](a-near-duplicate-group-is-an-anchored-clique.md) | los duplicados Exactos son un contenido  digiere; los duplicados cercanos son almacenó vectores al menos un umbral aparte en cosine, recuperado del índice exacto y puntuado otra vez, agrupado de modo que cada par en un grupo aclara el umbral, con las cadenas informaron como puentes, nunca fusionó. |
 
+## Analítica de datasets
+
+| Página | La regla |
+| --- | --- |
+| [Un resultado analítico nombra su evidencia, y una lectura nunca escribe](an-analytics-result-names-its-evidence-and-a-read-never-writes.md) | Un resultado se identifica por el contenido que leyó, nunca por un contador ni por un reloj; la evidencia que cambió se rechaza, lo que no se pudo medir nunca es un cero, todo lo que se conserva solo para responder antes es desechable, y ninguna consulta, desglose, comparación ni vista previa guarda nada duradero. |
+
 ## Salvado curation vistas
 
 | Página | La regla |

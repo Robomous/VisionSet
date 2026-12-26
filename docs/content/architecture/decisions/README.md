@@ -94,6 +94,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | [A vector index is an exact cosine scan over stored embeddings](a-vector-index-is-an-exact-scan-over-stored-embeddings.md) | Nearest vectors are found by scoring every current vector of one model and subject kind with a reproducible `fsum` cosine, ties broken by subject; the index is derived and stores nothing, a rebuild equals a fresh build, and no ANN is shipped. |
 | [A near-duplicate group is an anchored clique](a-near-duplicate-group-is-an-anchored-clique.md) | Exact duplicates are a content digest; near duplicates are stored vectors at least a threshold apart in cosine, retrieved from the exact index and scored again, grouped so that every pair in a group clears the threshold, with chains reported as bridges, never merged. |
 
+## Dataset analytics
+
+| Page | The rule |
+| --- | --- |
+| [An analytics result names its evidence, and a read never writes](an-analytics-result-names-its-evidence-and-a-read-never-writes.md) | A result is identified by the content it read, never by a counter or a clock; moved evidence is refused, what could not be measured is never a zero, anything kept only to answer sooner is disposable, and no query, drill-down, comparison or preview stores anything durable. |
+
 ## Saved curation views
 
 | Page | The rule |

@@ -6,6 +6,8 @@ Cada respuesta dice qué se midió, sobre qué evidencia y mediante qué algorit
 token que resuelve las ocurrencias exactas detrás de cada conteo.
 
 Análisis sólo lectura. Una consulta nunca escribe, nunca ejecuta un modelo y nunca cambia una versión.
+[Cómo está organizada la analítica](architecture/backend/analytics.md) muestra de dónde sale cada
+respuesta y qué la identifica.
 
 ## Rutas
 
