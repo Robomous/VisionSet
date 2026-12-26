@@ -51,6 +51,7 @@ const CANDIDATES: readonly ReviewCandidate[] = GEOMETRIES.map(([id, geometry], i
   maskConfidence: null,
   task: null,
   geometry,
+  alreadyLabeled: false,
 }));
 
 describe("paintProposals", () => {

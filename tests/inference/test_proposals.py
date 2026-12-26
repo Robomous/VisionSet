@@ -380,6 +380,44 @@ def test_identical_regions_are_proposed_once(tmp_path: Path) -> None:
     assert len(proposed.proposals) == 1
 
 
+def test_asking_the_same_model_again_marks_every_label_it_restates(tmp_path: Path) -> None:
+    def post(x: float, label: str = "post") -> PredictedRegion:
+        box = BboxGeometry(x=x, y=2, width=30, height=40)
+        return PredictedRegion(label=label, confidence=0.8, geometry=box)
+
+    fixture = Fixture(tmp_path, "twice", regions=(post(1), post(11)))
+    try:
+        fixture.pool = OfferedPool(CLOSED_SET, regions=fixture.pool.regions)
+        assert _proposed(fixture).already_labeled == ()
+        pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            pool=fixture.pool,  # type: ignore[arg-type]
+        )
+        before = fixture.annotations_on(fixture.assets[0])
+        assert len(before) == 2
+
+        again = _proposed(fixture)
+        assert again.already_labeled == tuple(one.id for one in again.proposals)
+
+        # A distinct object overlapping a stored one is still offered unmarked.
+        fixture.pool = OfferedPool(CLOSED_SET, regions=(post(1), post(6), post(11)))
+        crowded = _proposed(fixture)
+        fresh = [one for one in crowded.proposals if one.id not in crowded.already_labeled]
+        assert [one.geometry for one in fresh] == [post(6).geometry]
+
+        # The mark refuses nothing: a deliberate selection is stored.
+        chosen = [one for one in again.proposals if one.id == again.already_labeled[0]]
+        accepted = ProposalService(fixture.workspace).accept(
+            fixture.job_id, again.origin, chosen, intent=AcceptIntent.REVIEWED
+        )
+        assert len(accepted.written) == 1
+        assert len(fixture.annotations_on(fixture.assets[0])) == 3
+    finally:
+        fixture.close()
+
+
 def _proposed(fixture: Fixture, asset: UUID | None = None):  # type: ignore[no-untyped-def]
     return propose(
         fixture.workspace,

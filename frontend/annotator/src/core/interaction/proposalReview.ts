@@ -53,6 +53,8 @@ export interface ReviewCandidate {
   readonly maskConfidence: number | null;
   readonly task: string | null;
   readonly geometry: StoredGeometry;
+  /** It restates a label the asset already holds, so only a selection by hand accepts it. */
+  readonly alreadyLabeled: boolean;
 }
 
 /** One stage of the model run, in run order. */
@@ -224,6 +226,11 @@ export function visibleProposals(state: ProposalReviewState): readonly ReviewCan
   return state.candidates.filter((candidate) => passes(state.filters, candidate));
 }
 
+/** The visible candidates a bulk action reaches: a restated label is only ever chosen one at a time. */
+function bulkProposals(state: ProposalReviewState): readonly ReviewCandidate[] {
+  return visibleProposals(state).filter((candidate) => !candidate.alreadyLabeled);
+}
+
 export function isProposalVisible(state: ProposalReviewState, id: string): boolean {
   return visibleProposals(state).some((candidate) => candidate.id === id);
 }
@@ -260,20 +267,21 @@ export function proposalToggled(state: ProposalReviewState, id: string): Proposa
   return { ...withSelected(state, next), focused: id };
 }
 
+/** Selects every visible candidate but those already labeled, and keeps what was selected. */
 export function selectVisibleProposals(state: ProposalReviewState): ProposalReviewState {
-  return withSelected(state, new Set([...state.selected, ...visibleProposals(state).map((candidate) => candidate.id)]));
+  return withSelected(state, new Set([...state.selected, ...bulkProposals(state).map((candidate) => candidate.id)]));
 }
 
 export function clearProposalSelection(state: ProposalReviewState): ProposalReviewState {
   return withSelected(state, NOTHING);
 }
 
-/** Every visible candidate flips; a hidden selection is left alone. */
+/** Every visible candidate flips, but one already labeled is never selected; a hidden selection is left alone. */
 export function invertProposalSelection(state: ProposalReviewState): ProposalReviewState {
   const next = new Set(state.selected);
   for (const candidate of visibleProposals(state)) {
     if (next.has(candidate.id)) next.delete(candidate.id);
-    else next.add(candidate.id);
+    else if (!candidate.alreadyLabeled) next.add(candidate.id);
   }
   return withSelected(state, next);
 }
@@ -317,14 +325,15 @@ export type AcceptScope = "selected" | "shown";
 
 /**
  * The ids an acceptance in this scope sends: the visible selection, or every
- * visible candidate. A selected candidate a filter hides is not sent, and a
+ * visible candidate not already labeled. A selected candidate a filter hides is not sent, and a
  * rejected one cannot be, because it is no longer a candidate.
  */
 export function acceptableIds(state: ProposalReviewState, scope: AcceptScope): readonly string[] {
-  const shown = visibleProposals(state);
-  return (scope === "shown" ? shown : shown.filter((candidate) => state.selected.has(candidate.id))).map(
-    (candidate) => candidate.id,
-  );
+  const reached =
+    scope === "shown"
+      ? bulkProposals(state)
+      : visibleProposals(state).filter((candidate) => state.selected.has(candidate.id));
+  return reached.map((candidate) => candidate.id);
 }
 
 /** These were stored: they leave the session, and an empty session is idle. */

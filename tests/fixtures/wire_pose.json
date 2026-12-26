@@ -160,6 +160,7 @@
     "width": 640
   },
   "proposal_set": {
+    "already_labeled": [],
     "instances_unsegmented": 0,
     "origin": {
       "asset_id": "e2c4bb82-b000-5ec5-ad24-0f8bbe164089",

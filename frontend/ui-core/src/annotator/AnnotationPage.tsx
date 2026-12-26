@@ -2421,6 +2421,7 @@ function Workspace({
    */
   function goTo(next: number): void {
     if (next === assetIndex || next < 0 || next >= assetCount) return;
+    proposalReview.dropUnsent();
     attempt(() => onNavigate(next));
   }
 
@@ -2478,6 +2479,7 @@ function Workspace({
   function openTrackStep(next: number, then: () => void): void {
     if (next < 0 || next >= assetCount) return;
     const arriving = assets[next];
+    if (next !== assetIndex) proposalReview.dropUnsent();
     attempt(() => {
       then();
       if (arriving !== undefined) onTrackArrival({ assetId: arriving.id });
@@ -3313,7 +3315,10 @@ function Workspace({
             className="shrink-0"
             aria-label="Back to the batch"
             data-testid="back"
-            onClick={() => attempt(onOpenGallery)}
+            onClick={() => {
+              proposalReview.dropUnsent();
+              attempt(onOpenGallery);
+            }}
             disabled={onOpenGallery === undefined}
           >
             <ArrowLeft className="size-4" />

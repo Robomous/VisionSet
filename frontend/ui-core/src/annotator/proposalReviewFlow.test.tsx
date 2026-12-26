@@ -4,7 +4,7 @@
  * answers after the asset moved.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeMask } from "@visionset/annotator";
@@ -128,6 +128,7 @@ function proposalSet(assetId: string, components: unknown[] = []): Record<string
     proposals: mixedProposals(),
     regions_discarded: 0,
     regions_out_of_bounds: 0,
+    already_labeled: [],
     regions_already_tagged: 0,
     instances_unsegmented: 0,
   };
@@ -146,6 +147,8 @@ let answerOf: (assetId: string) => Record<string, unknown> = (assetId) => propos
 let acceptRefusal: { status: number; code: string } | null = null;
 let hold: { wait: Promise<void>; release: () => void } | null = null;
 let assetProgress: "unannotated" | "accepted" = "unannotated";
+/** Holds or refuses the annotation save, while set. */
+let saving: (() => Promise<Response>) | null = null;
 
 function held(): { release: () => void } {
   let release = (): void => {};
@@ -216,7 +219,10 @@ function read(path: string): unknown {
   }
   if (path.endsWith("/schema/versions/1") || path.endsWith("/schema")) return SCHEMA;
   if (path.endsWith("/assets")) return { items: [assetRow(ASSET, "abcdef0"), assetRow(ASSET_TWO, "1234560")], total: 2 };
-  if (path.endsWith("/annotations")) return { items: stored, total: stored.length };
+  if (path.endsWith("/annotations")) {
+    const items = stored.filter((one) => path.includes(`/assets/${String(one["asset_id"])}/`));
+    return { items, total: items.length };
+  }
   return { items: [], total: 0 };
 }
 
@@ -229,6 +235,7 @@ beforeEach(() => {
   acceptRefusal = null;
   hold = null;
   assetProgress = "unannotated";
+  saving = null;
   vi.stubGlobal("matchMedia", (query: string) => ({ media: query, matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -260,6 +267,7 @@ beforeEach(() => {
       stored = [...stored, ...written];
       return json({ already_accepted: 0, written });
     }
+    if (saving !== null && path.endsWith("/annotations")) return saving();
     if (request.method === "DELETE") return new Response(null, { status: 204 });
     return json({});
   });
@@ -487,6 +495,101 @@ describe("reviewing and accepting", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByTestId("proposal-list")).toBeNull();
     expect(accepts()).toHaveLength(1);
+  });
+});
+
+describe("proposals already labeled", () => {
+  const labeled = (...numbers: number[]): void => {
+    answerOf = (assetId) => ({ ...proposalSet(assetId), already_labeled: numbers.map(id) });
+  };
+  const sentIds = (): string[] =>
+    (JSON.parse(accepts()[0]!.body) as { proposals: { id: string }[] }).proposals.map((one) => one.id);
+
+  it("says how many, and leaves them out of All, Invert and Accept all shown", async () => {
+    labeled(1, 3);
+    await openPage();
+    await propose();
+    await waitFor(() => expect(rows()).toHaveLength(7));
+    expect(screen.getByTestId("proposal-already-labeled").textContent).toContain("2 proposals match labels already on this frame");
+    expect(rows().filter((row) => row.textContent.includes("Already labeled")).map((row) => row.getAttribute("data-proposal-id"))).toEqual([1, 3].map(id));
+
+    fireEvent.click(screen.getByTestId("proposal-select-shown"));
+    expect(screen.getByTestId("proposal-accept-selected").textContent).toBe("Accept selected (5)");
+    fireEvent.click(screen.getByTestId("proposal-select-none"));
+    fireEvent.click(screen.getByTestId("proposal-select-invert"));
+    expect(screen.getByTestId("proposal-accept-selected").textContent).toBe("Accept selected (5)");
+
+    expect(screen.getByTestId("proposal-accept-shown").textContent).toBe("Accept all shown (5)");
+    fireEvent.click(screen.getByTestId("proposal-accept-shown"));
+    await waitFor(() => expect(accepts()).toHaveLength(1));
+    expect(sentIds()).toEqual([2, 4, 5, 6, 7].map(id));
+  });
+
+  it("with nothing new, offers no bulk acceptance and still sends one selected by hand", async () => {
+    labeled(1, 2, 3, 4, 5, 6, 7);
+    await openPage();
+    await propose();
+    await waitFor(() => expect(rows()).toHaveLength(7));
+    expect(screen.getByTestId("proposal-already-labeled").textContent).toContain("Every proposal shown matches a label");
+    expect((screen.getByTestId("proposal-accept-shown") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByTestId("proposal-list"), { key: "A", shiftKey: true });
+
+    fireEvent.click(screen.getByTestId("proposal-check-" + id(1)));
+    fireEvent.click(screen.getByTestId("proposal-accept-selected"));
+    await waitFor(() => expect(accepts()).toHaveLength(1));
+    expect(sentIds()).toEqual([id(1)]);
+  });
+});
+
+/** Leaves the page with an edit no save has stored: an accepted label, undone. */
+async function editUnsaved(): Promise<void> {
+  await openPage();
+  await propose();
+  await waitFor(() => expect(rows()).toHaveLength(7));
+  fireEvent.click(screen.getByTestId("proposal-check-" + id(1)));
+  fireEvent.click(screen.getByTestId("proposal-accept-selected"));
+  await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("1"));
+  fireEvent.click(screen.getByTestId("proposal-discard"));
+  fireEvent.click(screen.getByTestId("tool-undo"));
+  await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("0"));
+  sent.length = 0;
+}
+
+describe("saving before asking", () => {
+  it("stores local edits first, then asks", async () => {
+    await editUnsaved();
+    fireEvent.click(await screen.findByTestId("proposal-run"));
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    expect(sent.map((one) => one.method)).toEqual(["DELETE", "POST"]);
+  });
+
+  it("shows a refused save and does not ask the model", async () => {
+    await editUnsaved();
+    saving = () => Promise.resolve(json({ code: "STALE_WRITE", message: "refused" }, 409));
+    fireEvent.click(await screen.findByTestId("proposal-run"));
+    expect((await screen.findByTestId("proposal-refusal")).textContent).not.toBe("");
+    expect(asks()).toHaveLength(0);
+  });
+
+  it.each(["proposal-cancel", "next-asset"])("asks nothing when %s comes while the save is out", async (control) => {
+    await editUnsaved();
+    let release = (): void => {};
+    const out = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    saving = async () => {
+      await out;
+      return new Response(null, { status: 204 });
+    };
+    fireEvent.click(await screen.findByTestId("proposal-run"));
+    await screen.findByTestId("proposal-asking");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    fireEvent.click(screen.getByTestId(control));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (control === "next-asset") await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2 of 2"));
+    expect(asks()).toHaveLength(0);
+    expect(rows()).toHaveLength(0);
   });
 });
 

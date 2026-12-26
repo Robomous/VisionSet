@@ -405,6 +405,13 @@ function toggledSet(current: ReadonlySet<string> | null, all: readonly string[],
   return next.size === all.length ? null : next;
 }
 
+function alreadyLabeledProse(count: number, rest: number): string {
+  if (rest === 0) return "Every proposal shown matches a label already on this frame. Select one to add it anyway.";
+  return count === 1
+    ? "1 proposal matches a label already on this frame and is left out of Accept all shown."
+    : `${count} proposals match labels already on this frame and are left out of Accept all shown.`;
+}
+
 function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
   const { state } = review;
   const listId = useId();
@@ -412,6 +419,7 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
   const classes = proposalClasses(state);
   const tasks = proposalTasks(state);
   const selectedCount = acceptableIds(state, "selected").length;
+  const acceptableCount = acceptableIds(state, "shown").length;
   const busy = review.accepting;
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
@@ -505,6 +513,12 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
         </span>
       </div>
 
+      {shown.length > acceptableCount && (
+        <p className="text-xs text-muted-foreground" data-testid="proposal-already-labeled">
+          {alreadyLabeledProse(shown.length - acceptableCount, acceptableCount)}
+        </p>
+      )}
+
       <div
         role="listbox"
         aria-multiselectable="true"
@@ -561,10 +575,10 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
           size="sm"
           className="h-8 w-full text-xs pointer-coarse:h-11"
           data-testid="proposal-accept-shown"
-          disabled={busy || shown.length === 0}
+          disabled={busy || acceptableCount === 0}
           onClick={() => review.accept("shown")}
         >
-          Accept all shown ({shown.length})
+          Accept all shown ({acceptableCount})
         </Button>
         <div className="grid grid-cols-2 gap-1">
           <Button
@@ -616,7 +630,7 @@ function Row({
       onClick={() => review.focus(candidate.id)}
     >
       <Checkbox
-        aria-label={`Select ${candidate.labelClass} ${confidencePercent(candidate.confidence)}`}
+        aria-label={`Select ${candidate.labelClass} ${confidencePercent(candidate.confidence)}${candidate.alreadyLabeled ? ", already labeled" : ""}`}
         data-testid={`proposal-check-${candidate.id}`}
         tabIndex={-1}
         checked={selected}
@@ -627,15 +641,18 @@ function Row({
       ) : (
         <GeometryIcon tool={kind} size={14} className="text-muted-foreground" />
       )}
-      <span className="min-w-0 flex-1 truncate">
-        {kind === "classification_tag" ? (
-          <Badge variant="outline" className="h-5">
-            {candidate.labelClass}
-          </Badge>
-        ) : (
-          candidate.labelClass
-        )}
-        {candidate.task === null ? null : <span className="text-muted-foreground"> · {candidate.task}</span>}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate">
+          {kind === "classification_tag" ? (
+            <Badge variant="outline" className="h-5">
+              {candidate.labelClass}
+            </Badge>
+          ) : (
+            candidate.labelClass
+          )}
+          {candidate.task === null ? null : <span className="text-muted-foreground"> · {candidate.task}</span>}
+        </span>
+        {candidate.alreadyLabeled && <span className="truncate text-muted-foreground">Already labeled</span>}
       </span>
       <span className="tabular-nums text-muted-foreground">{confidencePercent(candidate.confidence)}</span>
       <Button

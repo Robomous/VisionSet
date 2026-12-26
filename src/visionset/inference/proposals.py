@@ -53,6 +53,7 @@ from visionset.kernel.domain import (
     proposal_id,
     require_image,
 )
+from visionset.kernel.domain.already_labeled import matching_stored_labels
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.errors import AssetNotInJob, UnsupportedPrompt
 from visionset.kernel.ports import ModelProvider
@@ -86,6 +87,11 @@ class ProposalSet:
     #: floor, an empty or wrongly sized mask, or one no outline could be traced
     #: from. Always 0 for a single model.
     instances_unsegmented: int = 0
+    #: Ids of the proposals that restate a label the asset already carries, in
+    #: proposal order: same class and shape type, nearly or exactly the same place
+    #: (:mod:`~visionset.kernel.domain.already_labeled`). They stay in ``proposals``,
+    #: and accepting one stores a second label.
+    already_labeled: tuple[UUID, ...] = ()
 
 
 def require_phrases_alone(phrases: Mapping[str, str] | None, *, composed: bool) -> None:
@@ -138,7 +144,8 @@ def propose(
     tag of its class on the asset, whoever wrote the first. Under
     ``single_label`` an asset already carrying any tag gets none: a competing
     tag would make it a two-tag image. Both are counted in
-    ``regions_already_tagged``.
+    ``regions_already_tagged``. A proposal that restates a stored label is still
+    proposed, and named in ``already_labeled``: whether to accept it is the caller's.
 
     Raises:
         InferenceConnectionNotFound: no such connection.
@@ -239,11 +246,8 @@ def propose(
     classes = class_by_answer(asked)
     admits = {one.name: one.geometries for one in plan.class_geometries}
     slots = keypoint_slots(schema)
-    tagged = {
-        stored.label_class
-        for stored in AnnotationService(workspace).for_asset(job.id, asset.id)
-        if isinstance(stored.geometry, ClassificationGeometry)
-    }
+    stored = AnnotationService(workspace).for_asset(job.id, asset.id)
+    tagged = {one.label_class for one in stored if isinstance(one.geometry, ClassificationGeometry)}
     proposals: dict[UUID, Proposal] = {}
     discarded = out_of_bounds = already_tagged = 0
     cleared = [
@@ -290,4 +294,5 @@ def propose(
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,
         regions_already_tagged=already_tagged,
+        already_labeled=matching_stored_labels(proposals.values(), stored),
     )

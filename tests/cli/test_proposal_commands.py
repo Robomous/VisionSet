@@ -89,6 +89,52 @@ def test_propose_writes_nothing_and_accept_stores_it_once(root: Path, tmp_path: 
     assert _stored(root, job, asset) == [proposed["proposals"][0]["id"]]
 
 
+def test_accept_leaves_out_what_is_already_labeled_unless_only_names_it(
+    root: Path, tmp_path: Path
+) -> None:
+    batch, job, asset = _opened(root, tmp_path)
+    ok(root, "batch", "pre-label", batch, "multi")
+    (stored,) = _stored(root, job, asset)
+
+    summary = run(root, "inference", "propose", job, asset, "multi")
+    assert "1 match label(s) already on the asset" in " ".join(summary.output.split())
+    proposed = payload(root, "inference", "propose", job, asset, "multi")
+    (repeated,) = proposed["already_labeled"]
+    assert repeated == proposed["proposals"][0]["id"]
+    document = tmp_path / "proposed.json"
+    document.write_text(json.dumps(proposed), encoding="utf-8")
+
+    skipped = run(root, "inference", "accept", str(document), "--reviewed")
+    assert skipped.exit_code == 0
+    said = " ".join(skipped.output.split())
+    assert "Left out 1 proposal(s)" in said
+    assert "Stored nothing" in said
+    assert payload(root, "inference", "accept", str(document), "--reviewed") == {
+        "written": [],
+        "already_accepted": 0,
+    }
+    assert _stored(root, job, asset) == [stored]
+
+    ok(root, "inference", "accept", str(document), "--reviewed", "--only", repeated)
+    assert sorted(_stored(root, job, asset)) == sorted([stored, repeated])
+
+
+def test_accept_reads_a_document_without_the_already_labeled_list(
+    root: Path, tmp_path: Path
+) -> None:
+    _, job, asset = _opened(root, tmp_path)
+    proposed = payload(root, "inference", "propose", job, asset, "multi")
+    assert proposed.pop("already_labeled") == []
+    document = tmp_path / "proposed.json"
+    document.write_text(json.dumps(proposed | {"already_labeled": "x"}), encoding="utf-8")
+    assert run(root, "inference", "accept", str(document)).exit_code == 2
+    assert _stored(root, job, asset) == []
+
+    document.write_text(json.dumps(proposed), encoding="utf-8")
+    ok(root, "inference", "accept", str(document))
+    assert _stored(root, job, asset) == [proposed["proposals"][0]["id"]]
+
+
 def test_propose_narrows_a_class_and_accept_only_takes_ids_the_document_holds(
     root: Path, tmp_path: Path
 ) -> None:

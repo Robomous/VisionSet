@@ -82,6 +82,12 @@ def test_a_proposal_is_written_nowhere_until_it_is_accepted_and_accepted_once(
     assert payload(call("get_job", job_id=job_id))["state"] == "in_progress"
     assert _stored(job_id, asset_id) == [written]
 
+    assert proposed["already_labeled"] == []
+    repeated = payload(
+        call("propose_annotations", job_id=job_id, asset_id=asset_id, connection=connection)
+    )
+    assert repeated["already_labeled"] == [written["id"]]
+
 
 def test_an_unprompted_task_answers_the_whole_image(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

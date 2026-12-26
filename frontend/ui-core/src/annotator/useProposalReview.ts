@@ -3,9 +3,11 @@
  * state from `@visionset/annotator`, the ask, and the acceptance.
  *
  * Nothing is written until an Accept: the ask is a POST that stores nothing, and
- * rejected or discarded proposals are never sent anywhere. An acceptance saves
- * local edits first, sends the kept proposals unchanged with their origin, and
- * takes the stored rows into the document as one undo step per editing layer.
+ * rejected or discarded proposals are never sent anywhere. An ask and an
+ * acceptance each save local edits first: the server marks the proposals that
+ * restate a stored label, so it has to hold what the page shows. An acceptance
+ * sends the kept proposals unchanged with their origin, and takes the stored
+ * rows into the document as one undo step per editing layer.
  *
  * The page is remounted per asset, so a new asset is a new session; within one
  * asset the context key (job, asset, pinned schema, model and revision, task)
@@ -86,7 +88,7 @@ export interface ProposalReviewOptions {
   readonly schemaVersion: number;
   readonly readOnly: boolean;
   readonly frameSession: FrameSession;
-  /** The page's save-first step, read when an acceptance starts. */
+  /** The page's save-first step, read when an ask or an acceptance starts. */
   readonly commit: RefObject<(() => Promise<void>) | null>;
   readonly onRecorded: (records: Records) => void;
   /** What each accepted row claims if an undone delete creates it again; see `acceptedClaims`. */
@@ -127,6 +129,8 @@ export interface ProposalReview {
   readonly propose: () => void;
   readonly cancel: () => void;
   readonly discard: () => void;
+  /** Drops an ask still waiting on its save: leaving the frame waits on that same save, so nothing else would stop it. */
+  readonly dropUnsent: () => void;
   readonly toggle: (id: string) => void;
   readonly reject: (id: string) => void;
   readonly focus: (id: string) => void;
@@ -323,6 +327,7 @@ export function useProposalReview({
   const [open, setOpen] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const acceptingNow = useRef(false);
+  const unsent = useRef<AbortController | null>(null);
   const answer = useRef<{ readonly serial: number; readonly set: ProposalSet } | null>(null);
   const [excluded, setExcluded] = useState<{ readonly serial: number; readonly classes: readonly PreLabelExclusion[] }>({
     serial: -1,
@@ -361,25 +366,32 @@ export function useProposalReview({
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
+    unsent.current = controller;
     const next = askingReview(live.current, key);
     const asked = next.serial;
     answer.current = null;
     setState(next);
-    proposeAnnotations
-      .mutateAsync({
-        jobId,
-        assetId,
-        connectionId,
-        segmenterConnectionId,
-        poseConnectionId,
-        task: askedTask(config),
-        classGeometries: config.classGeometries,
-        minimumConfidence: floor,
-        signal: controller.signal,
+    const saveFirst = commit.current ?? (() => Promise.resolve());
+    saveFirst()
+      .then(() => {
+        // Cancelled, or moved to another context, while the save was out: the model is not asked.
+        if (controller.signal.aborted || live.current.serial > asked) return null;
+        unsent.current = null;
+        return proposeAnnotations.mutateAsync({
+          jobId,
+          assetId,
+          connectionId,
+          segmenterConnectionId,
+          poseConnectionId,
+          task: askedTask(config),
+          classGeometries: config.classGeometries,
+          minimumConfidence: floor,
+          signal: controller.signal,
+        });
       })
       .then(
         (set) => {
-          if (controller.signal.aborted) return;
+          if (set === null || controller.signal.aborted) return;
           answer.current = { serial: asked, set };
           setExcluded({ serial: asked, classes: set.plan.excluded_classes.filter((one) => one.reasons.includes("incompatible_skeleton")) });
           setState((now) => answeredReview(now, asked, key, reviewAnswerOf(set)));
@@ -391,14 +403,20 @@ export function useProposalReview({
       )
       .finally(() => {
         if (inFlight.current === controller) inFlight.current = null;
+        if (unsent.current === controller) unsent.current = null;
       });
   }
 
   function cancel(): void {
     inFlight.current?.abort();
     inFlight.current = null;
+    unsent.current = null;
     answer.current = null;
     setState((now) => reviewDiscarded(now));
+  }
+
+  function dropUnsent(): void {
+    if (unsent.current !== null) cancel();
   }
 
   function accept(scope: AcceptScope, edit = false): void {
@@ -470,6 +488,7 @@ export function useProposalReview({
     propose,
     cancel,
     discard: cancel,
+    dropUnsent,
     toggle: (id) => setState((now) => proposalToggled(now, id)),
     reject: (id) => setState((now) => proposalRejected(now, id)),
     focus: (id) => setState((now) => proposalFocusedOn(now, id)),

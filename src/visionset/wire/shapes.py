@@ -752,6 +752,7 @@ class ProposalSet(TypedDict):
     regions_out_of_bounds: int
     regions_already_tagged: int
     instances_unsegmented: int
+    already_labeled: list[str]
 
 
 @closed

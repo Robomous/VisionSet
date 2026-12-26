@@ -92,6 +92,7 @@ from visionset.kernel.domain import (
     require_boxes_on_asset,
     require_image,
 )
+from visionset.kernel.domain.already_labeled import matching_stored_labels
 from visionset.kernel.domain.geometry import clipped_to_asset
 from visionset.kernel.errors import (
     AssetNotInJob,
@@ -104,6 +105,7 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import KeypointEstimator, ModelProvider
 from visionset.kernel.services import (
+    AnnotationService,
     IngestService,
     JobService,
     WorkspaceService,
@@ -484,6 +486,9 @@ def run_pose_pipeline(
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,
         instances_unsegmented=unestimated,
+        already_labeled=matching_stored_labels(
+            proposals.values(), AnnotationService(workspace).for_asset(job.id, asset.id)
+        ),
     )
 
 

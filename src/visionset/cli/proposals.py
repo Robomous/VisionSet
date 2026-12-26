@@ -58,7 +58,11 @@ from visionset.kernel.domain import (
     Proposal,
     ProposalOrigin,
 )
-from visionset.kernel.services import InferenceConnectionService, ProposalService
+from visionset.kernel.services import (
+    InferenceConnectionService,
+    ProposalAcceptance,
+    ProposalService,
+)
 
 _COLUMNS = ("ID", "CLASS", "LABEL", "CONFIDENCE", "SHAPE")
 
@@ -268,6 +272,7 @@ def inference_propose(
         f"Proposed {len(proposed.proposals)}; discarded {proposed.regions_discarded} "
         f"unmappable, {proposed.regions_out_of_bounds} off-frame and "
         f"{proposed.regions_already_tagged} already-tagged region(s){unsegmented}. "
+        f"{len(proposed.already_labeled)} match label(s) already on the asset. "
         "Nothing written."
     )
 
@@ -279,7 +284,11 @@ def inference_accept(
     ],
     only: Annotated[
         list[UUID] | None,
-        typer.Option("--only", help="Accept only this proposal, by id; repeat for several."),
+        typer.Option(
+            "--only",
+            help="Accept only this proposal, by id; repeat for several. Also how to accept one "
+            "that matches a label already on the asset.",
+        ),
     ] = None,
     reviewed: Annotated[
         bool,
@@ -300,9 +309,13 @@ def inference_accept(
     or a model revision that has since changed. A proposal still stored is not
     written again; one a person deleted is. Without `--reviewed` the asset must be
     untouched, so adding more proposals to an asset already accepted into is refused.
+
+    Proposals the document lists in `already_labeled` match a label already on the asset
+    and are left out, unless `--only` names them.
     """
     with domain_errors():
-        origin, proposals = _read(source)
+        origin, proposals, already_labeled = _read(source)
+    left_out = 0
     if only is not None:
         wanted = set(only)
         proposals = [one for one in proposals if one.id in wanted]
@@ -313,6 +326,22 @@ def inference_accept(
             )
     if not proposals:
         raise typer.BadParameter("no proposal to accept")
+    if only is None:
+        offered = len(proposals)
+        proposals = [one for one in proposals if one.id not in already_labeled]
+        left_out = offered - len(proposals)
+    if left_out:
+        note(
+            f"Left out {left_out} proposal(s) matching label(s) already on the asset; "
+            "name one with --only to store it as well."
+        )
+    if not proposals:
+        if json_out:
+            document(wire.proposal_acceptance(ProposalAcceptance(written=(), already_accepted=0)))
+            return
+        note("Stored nothing: every proposal matches a label already on the asset.")
+        typer.echo("0")
+        return
     intent = AcceptIntent.REVIEWED if reviewed else AcceptIntent.UNREVIEWED
     with opened_workspace(workspace) as service:
         accepted = ProposalService(service).accept(origin.job_id, origin, proposals, intent=intent)
@@ -363,7 +392,7 @@ def _pipeline_document(source: str) -> Any:
         raise typer.BadParameter(f"{source} is not readable JSON: {exc}") from exc
 
 
-def _read(source: str) -> tuple[ProposalOrigin, list[Proposal]]:
+def _read(source: str) -> tuple[ProposalOrigin, list[Proposal], frozenset[UUID]]:
     try:
         text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
         loaded: Any = json.loads(text)
@@ -375,10 +404,14 @@ def _read(source: str) -> tuple[ProposalOrigin, list[Proposal]]:
         proposals = [Proposal.model_validate(one) for one in loaded["proposals"]]
     except ValidationError as exc:
         raise typer.BadParameter(validation_summary(exc)) from exc
+    try:
+        already_labeled = frozenset(UUID(one) for one in loaded.get("already_labeled", ()))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise typer.BadParameter(f"{source}: `already_labeled` is not a list of ids") from exc
     origin_raw = loaded.get("origin")
     if not isinstance(origin_raw, dict):
         raise typer.BadParameter(f"{source} has no `origin` object")
-    return ProposalOrigin.read(origin_raw), proposals
+    return ProposalOrigin.read(origin_raw), proposals, already_labeled
 
 
 def _class_geometries(values: list[str] | None) -> dict[str, frozenset[GeometryType]] | None:
