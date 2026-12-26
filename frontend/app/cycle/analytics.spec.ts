@@ -129,7 +129,7 @@ interface World {
 }
 
 /**
- * Three images in the dataset, and `v1` published over them:
+ * Three images in the dataset, and `v1` published over them with a split:
  * the first holds two crate boxes and a barrel box, the second a crate polygon and a cone
  * box, the third a crate box and a barrel box.
  */
@@ -184,7 +184,10 @@ async function seed(request: APIRequestContext): Promise<World> {
   await post(request, `/batches/${batch}/promote`);
 
   const { id: dataset } = await get<{ id: string }>(request, `/projects/${project}/dataset`);
-  const { id: release } = await post<{ id: string }>(request, `/datasets/${dataset}/releases`, { tag: "v1" });
+  const { id: release } = await post<{ id: string }>(request, `/datasets/${dataset}/releases`, {
+    tag: "v1",
+    split: { train: 0.4, val: 0.3, test: 0.3, seed: 0 },
+  });
   return { dataset, release, assets: [first, second, third] };
 }
 

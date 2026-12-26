@@ -514,10 +514,10 @@ class AnalyticsService:
         resolves to, and a stale or invalid one fails the whole call. Each side is then answered
         by :meth:`query` unchanged, with every bucket and no cursor, so its bounds, such as
         ``ANALYTICS_MAX_DECODED_IMAGES`` and ``ANALYTICS_MAX_COMPARED_VECTORS``, apply per side.
-        Sides that differ in schema, classes, folds, provenance, denominators or histogram
-        edges, that are not both available, or that measured less than their whole scope, are
-        reported as incompatibilities and every delta is withheld. The tokens a side mints
-        resolve within that side.
+        Sides that differ in schema, classes, provenance, denominators or histogram edges, that
+        are not both available, or that measured less than their whole scope, are reported as
+        incompatibilities and every delta is withheld. So are folds on one side only, when the
+        metric, grouping or filters use folds. The tokens a side mints resolve within that side.
 
         The scopes, projects, nesting and the length of the overlap tokens are judged from the
         tokens alone, before anything is measured. A bucket token is judged by its shortest
@@ -550,7 +550,13 @@ class AnalyticsService:
         proposed = self._answer(
             AnalyticsQuery(scope=prop_scope, **knobs), prop, prop_within, paged=False
         )
-        refused = incompatibilities(baseline, proposed, self._facts(base), self._facts(prop))
+        refused = incompatibilities(
+            baseline,
+            proposed,
+            self._facts(base),
+            self._facts(prop),
+            uses_folds=needs_folds(baseline.group_by, query.filters),
+        )
         mine = ComparisonSideRef(
             kind=base_scope.kind, id=base_scope.id, revision=base.revision, within=base_within
         )

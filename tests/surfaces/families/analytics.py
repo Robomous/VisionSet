@@ -941,6 +941,12 @@ def _compare(name: str, refusal: str | None = None, **arguments: Any) -> Scenari
 
 COMPARED: tuple[Scenario, ...] = (
     _compare(
+        "a-split-release-with-the-trunk",
+        baseline="release",
+        proposed="dataset",
+        expected={"compatible": True, "incompatibilities": []},
+    ),
+    _compare(
         "an-unavailable-side",
         baseline="release",
         proposed="dataset",
