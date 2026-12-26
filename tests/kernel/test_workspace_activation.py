@@ -236,6 +236,14 @@ def _no_workspace_row(db: Path) -> None:
     _edit(db, "DELETE FROM workspace")
 
 
+def _unreadable_id(db: Path) -> None:
+    _edit(db, "UPDATE workspace SET id = 'not-a-uuid'")
+
+
+def _unreadable_name(db: Path) -> None:
+    _edit(db, "UPDATE workspace SET name = x'ff00'")
+
+
 def _at_head_missing_a_column(db: Path) -> None:
     _edit(db, "ALTER TABLE source DROP COLUMN display_name")
 
@@ -247,6 +255,8 @@ def _at_head_missing_a_column(db: Path) -> None:
         pytest.param(_no_revision_above_l, WorkspaceSchemaMismatch, id="rule f"),
         pytest.param(_unknown_revision, WorkspaceSchemaMismatch, id="rule h"),
         pytest.param(_no_workspace_row, WorkspaceCorrupt, id="rule c2"),
+        pytest.param(_unreadable_id, WorkspaceCorrupt, id="unreadable id"),
+        pytest.param(_unreadable_name, WorkspaceCorrupt, id="unreadable name"),
         pytest.param(_at_head_missing_a_column, WorkspaceSchemaMismatch, id="at head, a gap"),
     ],
 )
@@ -265,6 +275,25 @@ def test_a_refused_file_is_never_written(
     assert db.read_bytes() == before
     assert sorted(path.name for path in root.iterdir()) == listing
     assert _journal_mode(db) == "delete"
+
+
+@pytest.mark.parametrize("tag", [None, "v0.0.1-beta.5", "v0.2.0"])
+@pytest.mark.parametrize("damage", [_unreadable_id, _unreadable_name])
+def test_open_and_check_give_the_same_reason_for_an_unreadable_row(
+    tmp_path: Path, tag: str | None, damage: Callable[[Path], None]
+) -> None:
+    root = _fresh(tmp_path) if tag is None else _released(tmp_path, FIXTURES[tag])
+    db = root / "visionset.db"
+    damage(db)
+    before = db.read_bytes()
+
+    with pytest.raises(WorkspaceCorrupt, match="holds something this build cannot") as caught:
+        WorkspaceService.open(root)
+
+    assert str(db) in str(caught.value)
+    assert db.read_bytes() == before
+    assert _backups(root) == []
+    assert str(WorkspaceService.backups().check(root).refusal) == str(caught.value)
 
 
 # --- injected failures --------------------------------------------------------------
