@@ -32,13 +32,13 @@ from typing import Final
 from visionset.kernel.errors import ExportFormatNotFound, ImportFormatNotFound
 from visionset.kernel.ports import Exporter, Importer, validate_installed
 
-#: Former format names still accepted, and the name each now means.
-#:
-#: An alias is honoured for one release and then removed; a caller resolving
-#: through one is told so by the marker :func:`pick` answers beside the plugin,
-#: which the CLI turns into a warning. Never a key of :func:`exporters`, so a
-#: format list names each installed plugin once, under its own name.
-ALIASES: Final[Mapping[str, str]] = {"yolo": "ultralytics"}
+#: Retired format names and the ones that replaced them, so a refusal can say which.
+_RENAMED: Final[Mapping[str, str]] = {"yolo": "ultralytics"}
+
+
+def _asked_for(format_name: str) -> str:
+    renamed = _RENAMED.get(format_name)
+    return repr(format_name) if renamed is None else f"{format_name!r} (renamed to {renamed!r})"
 
 
 def exporters() -> dict[str, Exporter]:
@@ -83,8 +83,8 @@ def importers() -> dict[str, Importer]:
     return found
 
 
-def pick(installed: Mapping[str, Exporter], format_name: str) -> tuple[Exporter, str | None]:
-    """One exporter out of a set already in hand, and the alias it was reached by, if any.
+def pick(installed: Mapping[str, Exporter], format_name: str) -> Exporter:
+    """One exporter out of a set already in hand.
 
     Split from :func:`exporter` so the refusal has one wording no matter who
     scanned the entry points. A caller holding the mapping — the HTTP surface
@@ -92,56 +92,46 @@ def pick(installed: Mapping[str, Exporter], format_name: str) -> tuple[Exporter,
     index it directly: a ``KeyError`` is outside the ``VisionSetError`` tree and
     would answer 500 to a caller who simply mistyped a format name.
 
-    The second value is the deprecated alias the caller typed, or ``None`` when
-    it typed the format's own name. A surface that can warn does; one that
-    cannot ignores it.
-
     Raises:
         ExportFormatNotFound: nothing is installed under that name.
     """
-    canonical = ALIASES.get(format_name, format_name)
-    if canonical not in installed:
+    if format_name not in installed:
         known = ", ".join(sorted(installed)) or "none"
         raise ExportFormatNotFound(
-            f"no exporter is installed for format {format_name!r}; installed formats: {known}"
+            f"no exporter is installed for format {_asked_for(format_name)}; "
+            f"installed formats: {known}"
         )
-    return installed[canonical], format_name if canonical != format_name else None
+    return installed[format_name]
 
 
 def exporter(format_name: str) -> Exporter:
-    """The installed exporter registered under that name, or under an alias of it.
+    """The installed exporter registered under that name.
 
     Raises:
         ExportFormatNotFound: nothing is installed under it.
     """
-    plugin, _ = pick(exporters(), format_name)
-    return plugin
+    return pick(exporters(), format_name)
 
 
-def pick_importer(
-    installed: Mapping[str, Importer], format_name: str
-) -> tuple[Importer, str | None]:
-    """One importer out of a set already in hand, and the alias it was reached by, if any.
-
-    :func:`pick` for the other port, with the same aliases.
+def pick_importer(installed: Mapping[str, Importer], format_name: str) -> Importer:
+    """One importer out of a set already in hand: :func:`pick` for the other port.
 
     Raises:
         ImportFormatNotFound: no importer is installed under that name.
     """
-    canonical = ALIASES.get(format_name, format_name)
-    if canonical not in installed:
+    if format_name not in installed:
         known = ", ".join(sorted(installed)) or "none"
         raise ImportFormatNotFound(
-            f"no importer is installed for format {format_name!r}; importable formats: {known}"
+            f"no importer is installed for format {_asked_for(format_name)}; "
+            f"importable formats: {known}"
         )
-    return installed[canonical], format_name if canonical != format_name else None
+    return installed[format_name]
 
 
 def importer(format_name: str) -> Importer:
-    """The installed importer registered under that name, or under an alias of it.
+    """The installed importer registered under that name.
 
     Raises:
         ImportFormatNotFound: no importer is installed under it.
     """
-    plugin, _ = pick_importer(importers(), format_name)
-    return plugin
+    return pick_importer(importers(), format_name)

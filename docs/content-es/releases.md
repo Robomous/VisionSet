@@ -1235,13 +1235,9 @@ uno es un *dialecto*: el identificador `format_name` de la API pública nombra l
 descriptor, y el modelo que alguien entrenará (el *destino*) se resuelve en exactamente un dialecto.
 `ultralytics` es lo que lee todo entrenador de YOLOv3 a YOLO26 de la línea Ultralytics;
 `yolov5-yaml` es la gramática anterior que lee YOLOv7; `darknet` es el layout del framework Darknet
-que lee YOLOv4. `yolo`, el nombre anterior de `ultralytics`, se acepta como alias hasta la versión
-siguiente a la próxima, y luego se elimina. Todas las interfaces lo resuelven al mismo plugin y
-reportan `format_name` como `ultralytics`; solo la CLI advierte, porque
-`visionset export --format yolo` tiene un stderr donde decirlo.
-`POST /releases/{id}/export?format=yolo` y `export_release(format="yolo")` lo aceptan en silencio,
-sin texto de obsolescencia en la respuesta: una advertencia no tiene campo donde ir en un 202 ni en
-el resultado de una herramienta.
+que lee YOLOv4. `yolo`, el nombre anterior de `ultralytics`,
+ya no se acepta: todas las interfaces lo rechazan como formato desconocido e indican el nombre
+`ultralytics`.
 
 El layout que comparten:
 
@@ -2501,8 +2497,7 @@ verificación](architecture/backend/formats.md#verification-matrix)).
 **`--target` y `--format` son una sola elección.** Un destino es el modelo que la release va a
 entrenar y se resuelve al formato que escribe para él; un formato no apunta a ningún entrenador. Dar
 ambos, o ninguno, es un error de uso con salida 2, pues el error está en la línea de comandos y aún
-no se abrió nada. `--format yolo`, el antiguo nombre de `ultralytics`, sigue funcionando durante una
-release e imprime en stderr una línea de obsolescencia que nombra el nombre actual.
+no se abrió nada.
 
 `--allow-lossy` es la tercera palabra de control, nunca fusionada con `--yes` ni
 `--allow-destructive`. Los formatos son [los dialectos YOLO](#the-yolo-dialects),

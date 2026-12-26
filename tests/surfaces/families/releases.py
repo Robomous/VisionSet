@@ -450,7 +450,7 @@ def _address(target: str | None, format_name: str | None) -> tuple[Exporter, Any
     if target is not None:
         return resolve_target(installed, target)
     assert format_name is not None
-    return registry.pick(installed, format_name)[0], None
+    return registry.pick(installed, format_name), None
 
 
 def _unknown_dataset(world: World, missing: str | None) -> Any:

@@ -42,7 +42,7 @@ def _sdk(root: Path, source: Path) -> None:
         project = ProjectService(workspace).get_by_name(NAME)
         ImportService(workspace).commit(
             project.id,
-            pick_importer(importers(), "icdar2015")[0],
+            pick_importer(importers(), "icdar2015"),
             source,
             consent=ImportConsent(),
         )

@@ -957,7 +957,7 @@ is *Model*: the catalog `GET /export-targets` answers, grouped under *Ultralytic
 *Community YOLO* and *Other formats*, the options names alone at the app's control size, and
 what each model takes — the tasks it accepts or, for a format with no task vocabulary, the
 geometries it carries — a card beside the one highlighted. The choice is sent as `target=`; the format it resolves to is the server's to
-work out, and the retired `yolo` alias is never offered. A family the build has no heading
+work out. A family the build has no heading
 for lands under *Other formats* rather than out of the list.
 
 `GET /releases/{id}/export-compatibility` would answer the lossy question before anything

@@ -133,6 +133,10 @@ def test_an_unknown_format_is_refused_with_the_importable_ones(tmp_path: Path) -
     assert error["code"] == "IMPORT_FORMAT_NOT_FOUND"
     assert "coco" in error["message"]
 
+    former = run(root, "import", "yolo", str(src), "--project", name)
+    assert former.exit_code == 1, former.output
+    assert "'yolo' (renamed to 'ultralytics')" in former.stderr
+
 
 def test_an_unreadable_source_is_refused(tmp_path: Path) -> None:
     root = workspace(tmp_path)

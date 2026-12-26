@@ -289,7 +289,7 @@ def run(
     # ``VisionSetError`` tree, and here it would fail a job with a traceback
     # instead of a sentence naming what is installed.
     installed = registry.exporters()
-    exporter, _ = registry.pick(installed, format_name)
+    exporter = registry.pick(installed, format_name)
     target = None if target_name is None else resolve_target(installed, target_name)[1]
 
     destination = workspace_root / EXPORTS_DIRNAME / str(release_id) / format_name

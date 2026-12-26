@@ -792,7 +792,7 @@ def recipe_replay(
 
 def _addressed(target: str | None, format_name: str | None) -> tuple[Exporter, ExportTarget | None]:
     installed = registry.exporters()
-    exporter, addressed, _ = pick_addressed(installed, target, format_name)
+    exporter, addressed = pick_addressed(installed, target, format_name)
     return exporter, addressed
 
 

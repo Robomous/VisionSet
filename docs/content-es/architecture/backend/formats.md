@@ -20,8 +20,8 @@ El kernel nunca resuelve un nombre. `ReleaseService.export` Toma un `Exporter`
 caso, porque el `Kernel purity` el contrato prohíbe
 `visionset.kernel` importador `visionset.formats` - un plugin el registro es descubrimiento ,
 y el kernel es la parte que tener que no  cualquiera. Así que la superficie que aguanta el nombre
- el lookup - `registry.pick(installed, name)` para un formato, el cual también dice
-si el nombre era un deprecated alias, y el puerto  propio `resolve_target` para un
+ el lookup - `registry.pick(installed, name)` para un formato, cuyo rechazo
+nombra el reemplazo de uno renombrado, y el puerto propio `resolve_target` para un
 objetivo - nunca a través de un dict, así que un typo respuestas un `VisionSetError` más que un
 `KeyError` y un traceback.
 
@@ -38,7 +38,7 @@ Cincuenta y un plugins en [`pyproject.toml`](../../../../pyproject.toml)
 
 | Módulo | de nombre |
 | --- | --- |
-| `ultralytics` | [`ultralytics/`](../../../../src/visionset/formats/ultralytics/) - `data.yaml` con `names` como mapeo y no `path` tono; `yolo` está aceptado como un alias para uno libera |
+| `ultralytics` | [`ultralytics/`](../../../../src/visionset/formats/ultralytics/) - `data.yaml` con `names` como mapeo y no `path` tono |
 | `yolov5-yaml` | [`yolov5_yaml/`](../../../../src/visionset/formats/yolov5_yaml/) - `data.yaml` con `nc` y `names` como lista; acciones [`_yolo_writer.py`](../../../../src/visionset/formats/_yolo_writer.py) con `ultralytics` |
 | `darknet` | [`darknet/`](../../../../src/visionset/formats/darknet/) - `obj.data`, `obj.names` y `train.txt`/`valid.txt` listas de imagen; acciones [`_yolo_writer.py`](../../../../src/visionset/formats/_yolo_writer.py) con `ultralytics` |
 | `yolo-obb` | [`yolo_obb/`](../../../../src/visionset/formats/yolo_obb/) - Ultralytics OBB filas, cuatro normalizó esquinas por rotated caja, bajo el `ultralytics` diseño y `data.yaml`; acciones [`_yolo_writer.py`](../../../../src/visionset/formats/_yolo_writer.py) y las reglas de esquina en [`_obb.py`](../../../../src/visionset/formats/_obb.py) |
@@ -77,7 +77,7 @@ importer es. Un dataset de punto-controles de escáners de la nube `scans`
 en cambio, cada cual una ruta relativa, un `ScanLayout` nombrando el float32 campos de su headerless récords,
 y label en el `ScanFrame` el dataset declara; `ImportService` almacena cada cual como binario PCD
 de los mismos bytes bajo un punto-fuente de nube que declara que marco. `registry.importers()` Filtra el escáner por aquel
-puerto, y `registry.pick_importer(installed, name)` resuelve un nombre con los mismos alias,
+puerto, y `registry.pick_importer(installed, name)` resuelve un nombre,
 rechazando con `ImportFormatNotFound`. `ImportService` Toma el caso, tan `ReleaseService.export`
 toma un exportador. El construido-ins es veintiún, veinte de ellos contestando a su exportador  `format_name`:
 [`ultralytics-import`](../../../../src/visionset/formats/ultralytics/reader.py),
@@ -120,8 +120,7 @@ cámara-cajas de marco al lidar marco en
  exportador es su inverse; y uno sin exportador,
 [`nuscenes-import`](../../../../src/visionset/formats/nuscenes/reader.py), El cual mueve nuScenes'
 cajas globales al LIDAR_marco SUPERIOR a través de cada keyframe  poses en
-[`nuscenes/poses.py`](../../../../src/visionset/formats/nuscenes/poses.py). El `yolo` el alias
-resuelve a `ultralytics` para importers también. Qué una importación hace con el dataset es
+[`nuscenes/poses.py`](../../../../src/visionset/formats/nuscenes/poses.py). Qué una importación hace con el dataset es
 [importación.md](../../import.md).
 
 ## Mapas de profundidad
@@ -374,8 +373,8 @@ La mesa está generada por `scripts/export_format_matrix.py` y corriente aguanta
 | `tfrecord` | detección | de objeto de la exportación: TensorFlow Detección de Objeto API tf.Tren.Récords de ejemplo: &lt;ruptura>.tfrecord De imagen/imagen codificada y normalizada/objeto/bbox/ cajas junto a un mapa_de label.pbtxt | bbox | — | Sí | validó | fixture; lector independiente (prueba-local TFRecord enmarcando, CRC32C y protobuf cable parser sobre los nombres de característica de Detección de Objeto); viaje de ronda |
 | `tfrecord` | detección | de objeto de la importación: TensorFlow Detección de Objeto API tf.Tren.Récords de ejemplo: &lt;ruptura>.tfrecord De imagen/imagen codificada y normalizada/objeto/bbox/ cajas junto a un mapa_de label.pbtxt | bbox | — | — | Validado | fixture; viaje de ronda |
 | `tusimple` | detección | de camino de la exportación: TuSimple: uno JSON récord por cuadro, caminos sampled en compartidos h_filas de muestras | — | polyline | sí | validó | fixture; lector independiente (prueba-lector local del TuSimple JSON diseño de Líneas); lector independiente (prueba-local re-implementación de TuSimple  LaneEval fórmula de exactitud) |
-| `ultralytics` (alias `yolo`) | detección | de objeto de la exportación, segmentación de caso, clasificación de imagen, valoración de pose: detecta: dato.yaml Con ruta y indexed nombres, clase cx cy w h filas; segmento: el mismo diseño con filas de polígono normalizado; clasifica: una clase-árbol de directorio por pliegue; pose: el mismo diseño con kpt_forma [N, 3] y clase cx cy w h entonces x y v por keypoint filas | bbox, etiqueta_de clasificación, keypoints, el polígono | — | sí | validó | fixture; viaje de ronda; lector independiente (ultralytics, `yolo` grupo); lector independiente (ultralytics entrenador, `yolo` grupo) |
-| `ultralytics` (alias `yolo`) | detección | de objeto de la importación, segmentación de caso, clasificación de imagen, valoración de pose: detecta: dato.yaml Con ruta y indexed nombres, clase cx cy w h filas; segmento: el mismo diseño con filas de polígono normalizado; clasifica: una clase-árbol de directorio por pliegue; pose: el mismo diseño con kpt_forma [N, 3] y clase cx cy w h entonces x y v por keypoint filas | bbox, etiqueta_de clasificación, keypoints, el polígono | — | — | validó | fixture; viaje de ronda |
+| `ultralytics` | detección | de objeto de la exportación, segmentación de caso, clasificación de imagen, valoración de pose: detecta: dato.yaml Con ruta y indexed nombres, clase cx cy w h filas; segmento: el mismo diseño con filas de polígono normalizado; clasifica: una clase-árbol de directorio por pliegue; pose: el mismo diseño con kpt_forma [N, 3] y clase cx cy w h entonces x y v por keypoint filas | bbox, etiqueta_de clasificación, keypoints, el polígono | — | sí | validó | fixture; viaje de ronda; lector independiente (ultralytics, `yolo` grupo); lector independiente (ultralytics entrenador, `yolo` grupo) |
+| `ultralytics` | detección | de objeto de la importación, segmentación de caso, clasificación de imagen, valoración de pose: detecta: dato.yaml Con ruta y indexed nombres, clase cx cy w h filas; segmento: el mismo diseño con filas de polígono normalizado; clasifica: una clase-árbol de directorio por pliegue; pose: el mismo diseño con kpt_forma [N, 3] y clase cx cy w h entonces x y v por keypoint filas | bbox, etiqueta_de clasificación, keypoints, el polígono | — | — | validó | fixture; viaje de ronda |
 | `voc` | Detección | de objeto de la exportación: Pascal VOC: uno XML por cuadro, 1-basado inclusive cajas, un ImageSets listado por plegar | bbox | obb, el polígono | sí | validó | fixture; viaje de ronda |
 | `voc` | detección | de objeto de la importación: Pascal VOC: uno XML por cuadro, 1-basado inclusive cajas, un ImageSets listado por pliegue | bbox | — | — | validado | fixture; viaje de ronda |
 | `yolo-depth` | valoración | de profundidad de la exportación: Ultralytics profundidad: uno 2D poco-endian float32 NPY de z-metros de profundidad por cuadro debajo pliegue/&lt;de profundidad>, NaN para ninguna medida, junto a pliegue/&lt;de imágenes>, con un dato.yaml Y una profundidad.json El descriptor | — | — | sí | validó | fixture; lector independiente (prueba-local NPY encabezamiento y lector de byte, ningún numpy); lector independiente (ultralytics DepthDataset, `yolo` grupo); lector independiente (ultralytics entrenador, `yolo` grupo) |
