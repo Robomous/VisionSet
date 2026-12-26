@@ -546,7 +546,7 @@ function baseline(recipes: ReturnType<typeof recipeRow>[] = []): void {
   });
   on("GET", /\/stats$/, {
     status: 200,
-    body: { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, classes: [] },
+    body: { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [] },
   });
   on("GET", /\/projects\/[^/]+\/assets$/, {
     status: 200,

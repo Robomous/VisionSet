@@ -1109,6 +1109,24 @@ class SplitFoldSize(BaseModel):
     units: int = Field(default=0, ge=0)
 
 
+class SequenceSplitRefusal(BaseModel):
+    """Why a split by sequence was refused, counted; ``message`` says the same in a sentence."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    reason: Literal["no_sequence", "empty_folds"]
+    #: The folds with a positive fraction that would hold nothing.
+    empty_folds: tuple[SplitFold, ...] = ()
+    block_size: int = Field(ge=1)
+    sequences: int = Field(default=0, ge=0)
+    blocks: int = Field(default=0, ge=0)
+    #: Blocks identical bytes tied to another one, which no block size separates.
+    joined_blocks: int = Field(default=0, ge=0)
+    #: What was left to share between the folds.
+    units: int = Field(default=0, ge=0)
+    message: str
+
+
 class SplitDiagnostics(BaseModel):
     """The structure behind one cut, so a caller can say what the folds really are.
 
@@ -1571,16 +1589,24 @@ def _groups_of(
 def _sequence_positions(
     assets: Sequence[ManifestAsset], sources: Sequence[ManifestSource]
 ) -> dict[UUID, tuple[tuple[UUID, int], ...]]:
-    """Every ``(source, position)`` each asset is drawn at, from clip frames and listed sources.
+    """Every ``(source, position)`` each asset is drawn at; see :func:`sequence_positions`."""
+    return sequence_positions({asset.asset_id: asset.clip_frames for asset in assets}, sources)
 
-    An asset in no sequence is absent. An occurrence naming an asset ``assets``
-    does not hold is ignored, which is what lets a caller pass a subset.
+
+def sequence_positions(
+    clip_frames: Mapping[UUID, Sequence[ManifestClipFrame]], sources: Sequence[ManifestSource]
+) -> dict[UUID, tuple[tuple[UUID, int], ...]]:
+    """Every ``(source, position)`` each held asset is drawn at, from clip frames and sources.
+
+    ``clip_frames`` has one key per held asset, empty for one in no video. An
+    asset in no sequence is absent from the answer. An occurrence naming an asset
+    that is not held is ignored, which is what lets a caller pass a subset.
     """
-    held = {asset.asset_id for asset in assets}
+    held = clip_frames.keys()
     placed: dict[UUID, set[tuple[UUID, int]]] = {}
-    for asset in assets:
-        for frame in asset.clip_frames:
-            placed.setdefault(asset.asset_id, set()).add((frame.source_id, frame.position))
+    for asset_id, frames in clip_frames.items():
+        for frame in frames:
+            placed.setdefault(asset_id, set()).add((frame.source_id, frame.position))
     for source in sources:
         for occurrence in source.occurrences:
             if occurrence.asset_id in held:
@@ -1591,6 +1617,21 @@ def _sequence_positions(
         asset_id: tuple(sorted(positions, key=lambda one: (str(one[0]), one[1])))
         for asset_id, positions in placed.items()
     }
+
+
+def sequence_neighbours(
+    clip_frames: Mapping[UUID, Sequence[ManifestClipFrame]], sources: Sequence[ManifestSource]
+) -> frozenset[UUID]:
+    """The held assets sharing a sequence with another held asset.
+
+    These are the ones a split that ignores sequences can put in another fold
+    than a neighbour; an asset alone in its sequence has none to be parted from.
+    """
+    by_source: dict[UUID, set[UUID]] = {}
+    for asset_id, positions in sequence_positions(clip_frames, sources).items():
+        for source_id, _ in positions:
+            by_source.setdefault(source_id, set()).add(asset_id)
+    return frozenset().union(*(held for held in by_source.values() if len(held) > 1))
 
 
 def _block_size(recipe: SplitRecipe) -> int:
@@ -1692,7 +1733,7 @@ def sequence_split_refusal(
     recipe: SplitRecipe,
     assets: Sequence[ManifestAsset],
     sources: Sequence[ManifestSource] = (),
-) -> str | None:
+) -> SequenceSplitRefusal | None:
     """Why ``recipe`` cannot cut these assets by sequence honestly, or ``None`` if it can.
 
     Two cuts are refused rather than published. One where no asset sits in a
@@ -1705,10 +1746,12 @@ def sequence_split_refusal(
         return None
     placed = _sequence_positions(assets, sources)
     if not placed:
-        return (
-            "no asset in this release sits in a sequence (a video import or an imported "
+        return SequenceSplitRefusal(
+            reason="no_sequence",
+            block_size=_block_size(recipe),
+            message="no asset in this release sits in a sequence (a video import or an imported "
             "sequence), so a split by sequence would cut frame by frame; group by "
-            "group_label or split per asset instead"
+            "group_label or split per asset instead",
         )
     diagnostics = split_diagnostics(recipe, assets, sources)
     if not diagnostics.empty_folds:
@@ -1722,18 +1765,29 @@ def sequence_split_refusal(
     sequences = {source_id for positions in placed.values() for source_id, _ in positions}
     units = diagnostics.train.units + diagnostics.val.units + diagnostics.test.units
     if diagnostics.bridged_labels:
-        return (
+        message = (
             f"identical bytes joined {diagnostics.bridged_labels} of {len(blocks)} block(s) "
             f"into shared units, leaving {units} unit(s), so the "
             f"{', '.join(diagnostics.empty_folds)} fold(s) stay empty; a smaller block_size "
             f"cannot separate repeated frames, so drop the repeats or the fold's fraction to 0"
         )
-    return (
-        f"{len(sequences)} sequence(s) cut into blocks of {size} position(s) give "
-        f"{len(blocks)} block(s) and {units} unit(s), which leaves the "
-        f"{', '.join(diagnostics.empty_folds)} fold(s) empty; a sequence this short cannot "
-        f"be split honestly at this block size, so lower block_size, add frames, or drop "
-        f"the fold's fraction to 0"
+    else:
+        message = (
+            f"{len(sequences)} sequence(s) cut into blocks of {size} position(s) give "
+            f"{len(blocks)} block(s) and {units} unit(s), which leaves the "
+            f"{', '.join(diagnostics.empty_folds)} fold(s) empty; a sequence this short cannot "
+            f"be split honestly at this block size, so lower block_size, add frames, or drop "
+            f"the fold's fraction to 0"
+        )
+    return SequenceSplitRefusal(
+        reason="empty_folds",
+        empty_folds=diagnostics.empty_folds,
+        block_size=size,
+        sequences=len(sequences),
+        blocks=len(blocks),
+        joined_blocks=diagnostics.bridged_labels,
+        units=units,
+        message=message,
     )
 
 

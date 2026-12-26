@@ -11,12 +11,15 @@ bytes all survive, which is why this is the one delete in the API with no gate.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Final
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.fixtures.media import write_image
 from tests.server._api import api_client
 from tests.server._flow import (
     a_box,
@@ -28,6 +31,9 @@ from tests.server._flow import (
     project_with_schema,
 )
 from tests.server._jobs import InlineDispatcher
+
+#: A clip's declared metadata, small so its frames are cheap.
+CLIP: Final = {"width": 64, "height": 48, "fps": 30.0, "codec": "h264"}
 
 
 @pytest.fixture()
@@ -204,6 +210,66 @@ def test_stats_count_assets_labels_and_only_the_classes_in_use(
     assert body["annotated_asset_count"] == 3
     assert body["annotation_count"] == 3
     assert body["classes"] == [{"label_class": "sign", "annotations": 3, "assets": 3}]
+
+
+def test_stats_count_the_neighbours_of_a_sequence_and_the_labelled_groups(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project_id = project_with_schema(client)
+    for label, seeds in (("scene-1", (1, 2, 3)), (None, (4,))):
+        started = client.post(
+            f"/projects/{project_id}/video-imports",
+            json={
+                "display_name": "drive.mp4",
+                "metadata": {**CLIP, "duration_seconds": float(len(seeds))},
+                "extraction_fps": 1.0,
+                "group_label": label,
+            },
+        )
+        assert started.status_code == 201, started.text
+        import_id = started.json()["id"]
+        frames = [
+            {
+                "ordinal": ordinal,
+                "requested_timestamp": float(ordinal),
+                "width": CLIP["width"],
+                "height": CLIP["height"],
+            }
+            for ordinal in range(len(seeds))
+        ]
+        size = (CLIP["width"], CLIP["height"])
+        sent = client.post(
+            f"/video-imports/{import_id}/frames",
+            files=[
+                (
+                    "files",
+                    (
+                        f"{seed}.jpg",
+                        write_image(tmp_path / f"{seed}.jpg", size=size, seed=seed).read_bytes(),
+                        "image/jpeg",
+                    ),
+                )
+                for seed in seeds
+            ],
+            data={"descriptors": json.dumps(frames)},
+        )
+        assert sent.status_code == 200, sent.text
+        batch_id = client.post(f"/video-imports/{import_id}/commit").json()["id"]
+        client.post(f"/batches/{batch_id}/approve")
+        client.post(f"/batches/{batch_id}/start")
+        job_id = client.get(f"/batches/{batch_id}/jobs").json()["items"][0]["id"]
+        client.post(f"/jobs/{job_id}/start")
+        for asset_id in asset_ids(client, batch_id):
+            client.put(f"/jobs/{job_id}/assets/{asset_id}/progress", json={"progress": "annotated"})
+        client.post(f"/jobs/{job_id}/complete")
+        client.post(f"/batches/{batch_id}/complete")
+        assert client.post(f"/batches/{batch_id}/promote").status_code == 200
+
+    body = client.get(f"/datasets/{dataset_of(client, project_id)}/stats").json()
+
+    assert body["asset_count"] == 4
+    assert body["sequenced_asset_count"] == 3
+    assert body["group_labelled_asset_count"] == 3
 
 
 def test_a_member_without_labels_counts_zero_of_no_class(

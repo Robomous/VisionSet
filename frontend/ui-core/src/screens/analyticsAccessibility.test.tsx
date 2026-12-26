@@ -104,7 +104,7 @@ function served(method: string, url: URL, body: Json): Answer {
   if (path.endsWith("/curation-views")) return method === "POST" ? refuseView : list([savedView(url)["view"]]);
   if (path.endsWith("/curation-views/many")) return ok(savedView(url));
   if (path.endsWith("/dataset")) return ok({ id: DATASET, project_id: PROJECT, name: "highway", description: null });
-  if (path.endsWith("/stats")) return ok({ dataset_id: DATASET, asset_count: 3, annotated_asset_count: 3, annotation_count: 8, classes: [{ label_class: "vehicle", annotations: 5, assets: 2 }, { label_class: "lane", annotations: 3, assets: 2 }] });
+  if (path.endsWith("/stats")) return ok({ dataset_id: DATASET, asset_count: 3, annotated_asset_count: 3, annotation_count: 8, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [{ label_class: "vehicle", annotations: 5, assets: 2 }, { label_class: "lane", annotations: 3, assets: 2 }] });
   if (path.endsWith("/releases")) return list(releases);
   if (path.endsWith("/analytics/metrics")) return list(["class_counts", "confidence_distribution"].map((name) => ({ name, unit: "annotations", group_by: [], available: true, reason: null })));
   if (path.endsWith("/occurrences")) {

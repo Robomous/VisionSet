@@ -253,6 +253,8 @@ def test_the_stats_out_names_every_number_the_domain_counted() -> None:
         asset_count=3,
         annotated_asset_count=2,
         annotation_count=5,
+        sequenced_asset_count=2,
+        group_labelled_asset_count=1,
         per_class=(ClassCount(label_class="sign", annotations=5, assets=2),),
     )
 
@@ -260,6 +262,7 @@ def test_the_stats_out_names_every_number_the_domain_counted() -> None:
 
     assert (published.asset_count, published.annotated_asset_count) == (3, 2)
     assert published.annotation_count == 5
+    assert (published.sequenced_asset_count, published.group_labelled_asset_count) == (2, 1)
     assert published.classes == [ClassCountOut(label_class="sign", annotations=5, assets=2)]
 
 
@@ -270,6 +273,8 @@ def test_per_class_counts_are_ordered_by_the_domain_and_not_by_the_caller() -> N
         asset_count=1,
         annotated_asset_count=1,
         annotation_count=2,
+        sequenced_asset_count=0,
+        group_labelled_asset_count=0,
         per_class=(
             ClassCount(label_class="zebra", annotations=1, assets=1),
             ClassCount(label_class="alpha", annotations=1, assets=1),

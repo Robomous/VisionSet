@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from tests.fixtures.video_decoder import FakeDecoder
@@ -26,6 +27,7 @@ from visionset.kernel.domain import (
     SplitRecipe,
     canonical_bytes,
 )
+from visionset.kernel.error_codes import error_detail
 from visionset.kernel.services import (
     CurationViewService,
     QualityService,
@@ -214,3 +216,63 @@ def test_a_counted_clip_splits_on_positions_that_keep_its_gaps_in_time_order(
     timestamps = [timestamp for _, timestamp in frames]
     assert timestamps == sorted(timestamps)
     assert world.releases.split_report(release.id).train.groups > 0
+
+
+def _group_of(world: Releasing, asset_id: UUID, label: str) -> None:
+    with world.workspace.unit_of_work() as uow:
+        asset = uow.assets.get(asset_id)
+        assert asset is not None
+        uow.assets.update(asset.model_copy(update={"group_label": label}))
+
+
+def test_the_dataset_counts_the_members_a_random_split_can_part_from_a_neighbour(
+    world: Releasing,
+) -> None:
+    def counts() -> tuple[int, int, int]:
+        stats = world.datasets.stats(world.dataset_id)
+        return stats.asset_count, stats.sequenced_asset_count, stats.group_labelled_asset_count
+
+    assert counts() == (0, 0, 0)
+    # Four positions, three images: the repeated one is one member.
+    clip = world.clip((0, 1, 2, 2))
+    lone, still = world.clip((3,)), world.clip((4, 5))
+    # Frames whose own video rows go away are plain images, until a sequence lists them.
+    with world.workspace.unit_of_work() as uow:
+        for one in uow.frame_occurrences.list(still.source_id):
+            uow.frame_occurrences.delete(one.id)
+    for made in (clip, lone, still):
+        (job,) = world.working(made.batch_id)
+        world.settle(job, made.batch_id)
+    assert counts() == (6, 3, 0)
+
+    sources = SourceService(world.workspace)
+    with world.workspace.unit_of_work() as uow:
+        sequence = sources.add_image_sequence_in(uow, world.project.id, "segment-1")
+        sources.add_occurrences_in(
+            uow, sequence, [(o.position, o.timestamp, o.asset_id) for o in still.occurrences]
+        )
+    assert counts() == (6, 5, 0)
+
+    _group_of(world, lone.at(0).asset_id, "scene-1")
+    assert counts() == (6, 5, 1)
+
+    # A neighbour outside the dataset is not one a split can part.
+    world.datasets.remove_asset(world.dataset_id, still.at(0).asset_id)
+    assert counts() == (5, 3, 1)
+
+
+def test_a_refused_sequence_split_carries_its_counts(world: Releasing) -> None:
+    _settled_clip(world, 4)
+
+    with pytest.raises(SequenceSplitRefused) as refused:
+        world.releases.publish(world.dataset_id, "v1", split=BLOCKED)
+
+    assert error_detail(refused.value) == {
+        "reason": "empty_folds",
+        "empty_folds": ["val", "test"],
+        "block_size": 5,
+        "sequences": 1,
+        "blocks": 1,
+        "joined_blocks": 0,
+        "units": 1,
+    }

@@ -63,7 +63,7 @@ async function serveEmpty(page: Page, projects: "one" | "none" = "one"): Promise
       });
     }
     if (path === `/datasets/${DATASET}/stats`) {
-      return route.fulfill({ json: { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, classes: [] } satisfies Wire["DatasetStatsOut"] });
+      return route.fulfill({ json: { dataset_id: DATASET, asset_count: 0, annotated_asset_count: 0, annotation_count: 0, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [] } satisfies Wire["DatasetStatsOut"] });
     }
     // Batches, assets, schema versions: every collection answers empty.
     return route.fulfill({ json: none });

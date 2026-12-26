@@ -273,6 +273,11 @@ none in the second, and both numbers are true - they answer "what does this proj
 "what would I train on?", which are different questions. Neither is derivable from the other, so
 a client showing a project page reads the first and a client shaping a release reads the second.
 
+The dataset's stats also count what a split needs to know: `sequenced_asset_count`, the members
+sharing a video clip or an imported sequence with another member, which a random split can put in a
+different fold from a neighbour, and `group_labelled_asset_count`, the members carrying a
+`group_label`. See [splits by sequence](releases.md#keeping-a-sequences-neighbours-apart).
+
 Three smaller rules the project's stats carry: `class_count` is what the **active schema version
 declares**, so a project that has authored an ontology and labeled nothing still reports its
 classes, while `classes` lists only the ones somebody has used; `annotated_pct` is **`0` for

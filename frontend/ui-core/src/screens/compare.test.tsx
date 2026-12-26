@@ -101,7 +101,7 @@ function served(method: string, path: string): Answer {
     return ok(side("open", [bucket("vehicle", 5, "tok-vehicle"), bucket("lane", 3, "tok-lane")]));
   }
   if (path.endsWith("/dataset")) return ok({ id: DATASET, project_id: PROJECT, name: "highway", description: null });
-  if (path.endsWith("/stats")) return ok({ dataset_id: DATASET, asset_count: 3, annotated_asset_count: 3, annotation_count: 9, classes: [{ label_class: "vehicle", annotations: 5, assets: 2 }] });
+  if (path.endsWith("/stats")) return ok({ dataset_id: DATASET, asset_count: 3, annotated_asset_count: 3, annotation_count: 9, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [{ label_class: "vehicle", annotations: 5, assets: 2 }] });
   if (path.endsWith("/releases")) return ok({ items: releases, total: releases.length });
   if (path.endsWith("/analytics/metrics")) {
     return ok({ items: [{ ...METRIC, name: "class_counts", group_by: ["class", "split"] }, { ...METRIC, name: "diversity", group_by: ["similarity"] }], total: 2 });

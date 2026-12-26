@@ -719,6 +719,8 @@ describe("the project view's sections", () => {
         asset_count: 9,
         annotated_asset_count: 9,
         annotation_count: 40,
+        sequenced_asset_count: 0,
+        group_labelled_asset_count: 0,
         classes: [{ label_class: "vehicle", annotations: 40, assets: 9 }],
       },
     });

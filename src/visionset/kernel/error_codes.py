@@ -28,6 +28,7 @@ from visionset.kernel.domain import (
     ClassCount,
     ExportCompatibility,
     ImportLoss,
+    SequenceSplitRefusal,
     StepCompatibility,
     UnreviewedBatch,
 )
@@ -369,6 +370,10 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
             "batch_total": exc.batch_total,
             "asset_total": exc.asset_total,
         }
+    if isinstance(exc, errors.SequenceSplitRefused) and isinstance(
+        exc.refusal, SequenceSplitRefusal
+    ):
+        return exc.refusal.model_dump(mode="json", exclude={"message"})
     if isinstance(exc, errors.SchemaChangeWouldOrphan) and isinstance(exc.blockers, tuple):
         return {"blockers": _class_counts(exc.blockers)}
     if isinstance(exc, errors.ReleaseContentWouldViolateSchema) and isinstance(exc.blockers, tuple):

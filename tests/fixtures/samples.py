@@ -470,6 +470,8 @@ DATASET_STATS = DatasetStats(
     asset_count=2,
     annotated_asset_count=1,
     annotation_count=5,
+    sequenced_asset_count=2,
+    group_labelled_asset_count=1,
     per_class=(ClassCount(label_class="sign", annotations=5, assets=1),),
 )
 

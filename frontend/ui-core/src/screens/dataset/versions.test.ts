@@ -28,7 +28,7 @@ function release(tag: string, createdAt: string, images: number, annotations: nu
 }
 
 function stats(images: number, annotations: number): DatasetStats {
-  return { dataset_id: "dataset", asset_count: images, annotated_asset_count: images, annotation_count: annotations, classes: [] };
+  return { dataset_id: "dataset", asset_count: images, annotated_asset_count: images, annotation_count: annotations, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [] };
 }
 
 const V1 = release("v1", "2026-07-01T10:00:00.000000Z", 100, 400);

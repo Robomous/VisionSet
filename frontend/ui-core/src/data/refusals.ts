@@ -216,6 +216,7 @@ export const REFUSAL_PROSE: Record<string, string> = {
     "The active schema no longer describes some annotations in this dataset.",
   RELEASE_HAS_UNREVIEWED_WORK:
     "An open batch has saved work on assets in this dataset that nobody has reviewed, so a release now would freeze it. Finish the batch, or publish anyway to freeze that work as it stands.",
+  SEQUENCE_SPLIT_REFUSED: "This dataset cannot be split by sequence this way, so nothing was published.",
   RELEASE_HAS_DELETED_LABELS:
     "Some assets in this dataset lost all their labels in an open batch, so a release now would ship them as reviewed negatives. Finish the batch to confirm the deletion, label them again, or remove them from the dataset.",
 
@@ -415,6 +416,51 @@ export function unreviewedWork(detail: Record<string, unknown> | null): Unreview
   if (!Array.isArray(batches) || !batches.every(isUnreviewedBatch)) return null;
   if (typeof batchTotal !== "number" || typeof assetTotal !== "number") return null;
   return { batches, batchTotal, assetTotal };
+}
+
+/** Why a split by sequence was refused, as `SEQUENCE_SPLIT_REFUSED` counts it. */
+export interface SequenceSplitRefusal {
+  readonly reason: "no_sequence" | "empty_folds";
+  readonly emptyFolds: readonly string[];
+  readonly blockSize: number;
+  readonly sequences: number;
+  readonly blocks: number;
+  readonly joinedBlocks: number;
+  readonly units: number;
+}
+
+/** The counts a `SEQUENCE_SPLIT_REFUSED` refusal carries, or null when its detail does not. */
+export function sequenceSplitRefusal(detail: Record<string, unknown> | null): SequenceSplitRefusal | null {
+  if (detail === null) return null;
+  const { reason, empty_folds: folds, block_size: blockSize, sequences, blocks, joined_blocks: joinedBlocks, units } = detail;
+  if (reason !== "no_sequence" && reason !== "empty_folds") return null;
+  if (!Array.isArray(folds) || !folds.every((one): one is string => typeof one === "string")) return null;
+  if (typeof blockSize !== "number" || typeof sequences !== "number" || typeof blocks !== "number") return null;
+  if (typeof joinedBlocks !== "number" || typeof units !== "number") return null;
+  return { reason, emptyFolds: folds, blockSize, sequences, blocks, joinedBlocks, units };
+}
+
+function counted(count: number, noun: string): string {
+  return `${formatCount(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** What stood in the way of a split by sequence, and what to change. */
+export function describeSequenceSplit(refusal: SequenceSplitRefusal): string {
+  if (refusal.reason === "no_sequence") {
+    return "No image in the dataset comes from a video or an imported sequence. Choose Group label or Nothing instead.";
+  }
+  const { emptyFolds, blockSize, sequences, blocks, joinedBlocks, units } = refusal;
+  const empty = `The ${listed(emptyFolds)} ${emptyFolds.length === 1 ? "fold" : "folds"} would be empty`;
+  if (joinedBlocks > 0) {
+    return (
+      `${empty}: identical frames join ${formatCount(joinedBlocks)} of the ${counted(blocks, "block")}, leaving ${counted(units, "piece")} to share out. ` +
+      "A smaller block cannot separate repeated frames — remove the repeats, or set the fraction of an empty fold to 0."
+    );
+  }
+  return (
+    `${empty}: ${counted(sequences, "sequence")} in blocks of ${counted(blockSize, "frame")} ${sequences === 1 ? "leaves" : "leave"} ${counted(units, "piece")} to share out. ` +
+    "Use a smaller block, add frames, or set the fraction of an empty fold to 0."
+  );
 }
 
 /** One blocker as a sentence: `lane: 12 annotations across 3 assets.` */
