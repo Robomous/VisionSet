@@ -1,0 +1,309 @@
+# Analytics
+
+`AnalyticsService` in [`src/visionset/kernel/services/`](../../../../src/visionset/kernel/services/)
+answers one metric over one scope. This page shows how an answer is put together, who owns each
+piece of it, and what identifies it. What each metric means is in
+[dataset analytics](../../analytics.md), and the rules that hold across all of it are in
+[the decision](../decisions/an-analytics-result-names-its-evidence-and-a-read-never-writes.md).
+
+## Data flow
+
+```mermaid
+flowchart LR
+    subgraph Asked["Operations a person asks for"]
+        Embed["EmbeddingService"]
+        Publish["ReleaseService.publish"]
+        Save["CurationViewService\nrun · freeze"]
+        Export["ReleaseService.export"]
+    end
+
+    subgraph Stored["Workspace"]
+        Trunk[("dataset members\nand labels")]
+        Vectors[("embedding vectors")]
+        Manifests[("release manifests")]
+        Views[("saved view revisions")]
+        Pixels[("image files")]
+    end
+
+    subgraph Read["Reads - nothing is stored"]
+        Evidence["ScopeEvidence\nmembers + revision"]
+        Service["AnalyticsService"]
+        Signals["QualityService\nimage signals"]
+    end
+
+    Surfaces["REST · CLI · MCP · your program"]
+    Report["visionset-export-report.json"]
+
+    Embed --> Vectors
+    Publish --> Manifests
+    Save --> Views
+    Trunk --> Publish
+    Manifests --> Export
+    Export --> Report
+
+    Trunk --> Evidence
+    Manifests --> Evidence
+    Evidence --> Service
+    Vectors --> Service
+    Pixels --> Signals
+    Signals --> Service
+    Service --> Surfaces
+    Service --> Save
+```
+
+Reads and writes meet only in the workspace. No metric runs as a
+[background job](jobs.md), and nothing a query computes is kept for the next one.
+
+The services reach the workspace through ports, so the same calculation runs over any adapter:
+
+| Port | Adapter | What analytics read through it |
+| --- | --- | --- |
+| `MetadataStore` | `SqliteMetadataStore` | members, labels, review state, occurrences, vector descriptors |
+| `BlobStore` | `FilesystemBlobStore` | release manifests, stored vectors, image files |
+| `ImageSignalMeter` | `PillowImageSignalMeter` | sharpness, brightness, contrast and clipping of one image |
+
+Nothing announces that an answer went out of date. The revision is worked out again on the next
+call and compared:
+
+```mermaid
+sequenceDiagram
+    participant C as caller
+    participant A as AnalyticsService
+    participant S as ScopeEvidence
+    C->>A: query
+    A->>S: read the scope
+    S-->>A: members, revision R1
+    A-->>C: answer, token bound to R1
+    Note over S: somebody edits a label
+    C->>A: resolve the token
+    A->>S: read the scope again
+    S-->>A: members, revision R2
+    A-->>C: ANALYTICS_SELECTION_STALE
+```
+
+## Who computes, keeps and invalidates what
+
+| Evidence or result | Computed by | Kept in | What makes it out of date | Read by |
+| --- | --- | --- | --- | --- |
+| Members and labels of a scope, with their revision | `ScopeEvidence`, on every call | nowhere | any change to what it digests | analytics, saved views |
+| Metric answer | `AnalyticsService`, on every call | nowhere | its tokens and cursors are refused once the scope, vectors or parameters they bind move | every surface |
+| Image signals | `QualityService`, on every call | nowhere | the images measured, or their values, change | analytics, quality |
+| Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
+| Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
+| Release manifest | `ReleaseService.publish` | a content-addressed file, as a record | never | analytics, exports |
+| Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional and carries no revision; it stores nothing, but holds the workspace's write lock while it reads | the CLI, MCP and SDK |
+| Export report | `ReleaseService.export` | the export directory | never; it describes files already written | whoever holds the export |
+
+## What identifies an answer
+
+| Part | Where it is | Covers |
+| --- | --- | --- |
+| Population | `scope.kind`, `scope.id` | which dataset or release |
+| Revision | `scope.evidence_revision` | a dataset's members, content, sizes, labels, review state and occurrences, as a SHA-256; a release's own id |
+| Vectors | `+` and a digest after the revision | which stored vectors were current, for a metric that compares them |
+| Parameters | `provenance.params_hash` | filters, grouping, bins, and the thresholds and version of the quality and vector metrics |
+| Algorithm | `provenance.algorithm`, `provenance.version` | which rule produced the number |
+| Narrowing | `within`, inside the tokens only | the selection a comparison side was narrowed to; the answer's own fields do not show it |
+
+### What the identity does not cover
+
+Anyone reusing an answer, or adding a metric, has to account for these:
+
+- **A dataset's revision does not cover the project's class list.** It digests the labels that
+  exist, so adding a class nobody has used leaves it unchanged. A metric that reports absent classes
+  has to add the schema version it read.
+- **Some metrics do not bind their algorithm version or thresholds.** That is `class_counts`, the
+  composition metrics, the review metrics and the exact-hash rule of `split_leakage`. Their answer states
+  the version, but a selection minted before a change to one of those rules would resolve under the
+  new one. `review_queue` neither binds nor reports the thresholds it judges by.
+- **Pixels are bound in one place only.** An `image_quality_distribution` selection carries a digest
+  of what it measured. Its cursors do not, and neither do the tokens and cursors of
+  `quality_issue_counts`, so an image file that disappears changes what those resolve to.
+- **A release's occurrences can grow.** Its members and labels are frozen, but the frame occurrences
+  a selection lists are read from the workspace, so importing a clip can add some without moving the
+  revision. Saved views add a digest of them.
+- **A release's `manifest_hash` is not its analytics revision.** The hash names the stored bytes and
+  proves they are intact. Two releases with equal content share it and still have different ids.
+
+## Coverage and missing states
+
+| Situation | What the answer says |
+| --- | --- |
+| Measured, and there are none | `available`, with no bucket or a zero value, and full `coverage` |
+| Some items could not be measured | `available`, with the rest in `coverage.missing` or `coverage.stale` |
+| Items the metric does not apply to, or too few vectors to score | `available`; `coverage.measured` leaves them out and `reason` says why, except that `quality_issue_counts` shows assets that are not images only as the gap between `total` and `measured` |
+| The question cannot be answered here | `unavailable`, with a `reason` |
+| The evidence moved since a token or cursor was minted | refused as `ANALYTICS_SELECTION_STALE` |
+
+`status` also declares `stale`, and nothing returns it today, because an answer is always computed
+from the evidence it names. `AnalyticsCoverage` is the shared measure of completeness. A saved
+view's `CurationCoverage` also counts saturated searches, which only its vector comparisons have.
+
+## Example answers
+
+These come from one small dataset of four images and five labels. Tokens are shortened to `…`,
+and the export
+report is abridged: it keeps one entry of a list and leaves some keys out.
+
+### A live dataset
+
+The revision is a digest, so it moves with the next edit.
+
+```json
+{
+  "schema_version": 1,
+  "scope": {
+    "kind": "dataset",
+    "id": "6dc4159c-8528-411e-b122-38e2684fca91",
+    "evidence_revision": "412682a6a7e5a2403049ab1d4a7cf746b4dee370f7535dfb02d6cbdfc47f871d",
+    "computed_at": "2026-12-26T10:48:09.624970Z"
+  },
+  "metric": "class_counts",
+  "status": "available",
+  "reason": null,
+  "unit": "annotations",
+  "group_by": "class",
+  "denominator": { "name": "annotations", "value": 5 },
+  "denominators": [],
+  "coverage": { "total": 4, "measured": 4, "missing": 0, "stale": 0 },
+  "provenance": {
+    "algorithm": "class_counts",
+    "version": 1,
+    "params_hash": "d2cfbade114e7b75289720481adc2988b4c2db50a14715e156703caa5252253d",
+    "thresholds": null,
+    "embedding_model": null
+  },
+  "buckets": [
+    {
+      "key": "lane",
+      "value": 1,
+      "assets": 1,
+      "per_asset": null,
+      "selection": { "token": "…", "assets": 1 },
+      "facet": null
+    }
+  ],
+  "histogram": null,
+  "next_cursor": "…",
+  "selection": { "token": "…", "assets": 3 }
+}
+```
+
+### An immutable release
+
+The same question over a release of that dataset. The revision is the release's id. `params_hash`
+is the same, because the question is.
+
+```json
+{
+  "schema_version": 1,
+  "scope": {
+    "kind": "release",
+    "id": "55517741-43db-47da-8dfd-c9a1d5ff010e",
+    "evidence_revision": "55517741-43db-47da-8dfd-c9a1d5ff010e",
+    "computed_at": "2026-12-26T10:48:09.664252Z"
+  },
+  "metric": "class_counts",
+  "status": "available",
+  "reason": null,
+  "unit": "annotations",
+  "group_by": "class",
+  "denominator": { "name": "annotations", "value": 5 },
+  "denominators": [],
+  "coverage": { "total": 4, "measured": 4, "missing": 0, "stale": 0 },
+  "provenance": {
+    "algorithm": "class_counts",
+    "version": 1,
+    "params_hash": "d2cfbade114e7b75289720481adc2988b4c2db50a14715e156703caa5252253d",
+    "thresholds": null,
+    "embedding_model": null
+  },
+  "buckets": [
+    {
+      "key": "lane",
+      "value": 1,
+      "assets": 1,
+      "per_asset": null,
+      "selection": { "token": "…", "assets": 1 },
+      "facet": null
+    }
+  ],
+  "histogram": null,
+  "next_cursor": "…",
+  "selection": { "token": "…", "assets": 3 }
+}
+```
+
+### An effective export
+
+What a trainer reads is a release after a format, a target, a class selection and a recipe have
+narrowed or changed it. That population is not an analytics scope, and no metric runs over it. What
+describes it is the report the export writes beside its files. `excluded_annotations` counts the
+labels the format, the target or a crop drops. Labels a class selection removes are counted only in
+`class_selection`, and reduced ones in `degraded_annotations`. Without a recipe `preprocessing` is
+null, so the report says what was dropped but not which files were written.
+
+```json
+{
+  "report_version": 3,
+  "release_id": "5e32814d-7e88-4022-bb27-ac70df556914",
+  "format": "coco",
+  "target": null,
+  "compatible": false,
+  "format_is_lossy": false,
+  "consent_required": true,
+  "excluded_annotations": 1,
+  "excluded_assets": 1,
+  "classes": [
+    {
+      "label_class": "tag",
+      "geometry": "classification_tag",
+      "status": "dropped",
+      "reason": "coco cannot place a classification_tag and drops it",
+      "annotations": 1,
+      "assets": 1
+    }
+  ],
+  "preprocessing": {
+    "recipe_name": "small",
+    "recipe_hash": "7724aa79667d772d8f23fdd43348e47f512bb8edc7c683ca4e11ee239b1f016f",
+    "spec": {
+      "target": null,
+      "steps": [
+        { "kind": "resize", "strategy": "stretch", "width": 32, "height": 32, "pad_value": 114 }
+      ],
+      "variants_per_asset": 0
+    },
+    "pillow_version": "13.0.0",
+    "drivers": [
+      {
+        "step_kind": "resize",
+        "name": "visionset.preprocessing.pillow.PillowResizeDriver",
+        "version": "0.3.1"
+      }
+    ],
+    "mapping": [
+      {
+        "file": "images/train/0a5258e2fd32139bacb0f22c8b2a07da14e3483cb40a4b85a03800ac941db7ba.png",
+        "source_content_hash": "0a5258e2fd32139bacb0f22c8b2a07da14e3483cb40a4b85a03800ac941db7ba",
+        "exported_sha256": "8e1b9f36f8e2e5bea8af8deaea406fa7d30f667f6eaf2feabe1dee2b5b971e2e",
+        "variant": 0
+      }
+    ]
+  }
+}
+```
+
+The report has no single digest of the export, and it does not record the exporter's version. Two
+exports are the same population when their release, format, target, class selection and
+`recipe_hash` agree and the same VisionSet build, exporter plugin and drivers wrote both.
+
+## Who owns the shape
+
+`visionset.kernel.domain` defines the query, the result and the tokens. The server's models and
+[`wire`](wire.md) are the two spellings of it, held to each other by tests, and `openapi.json` and the
+browser's types are generated from the server's. A new metric adds a catalogue entry and a
+calculation over `ScopeEvidence`; it adds no reader of the dataset and no second result type.
+
+An answer's `schema_version` covers its own shape. It is separate from a release's annotation
+`schema_version`, from an export's `report_version` and from the workspace format.
