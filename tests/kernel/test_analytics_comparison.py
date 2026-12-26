@@ -191,21 +191,32 @@ def test_a_schema_and_class_change_is_reported_and_withholds_every_delta(tmp_pat
     assert [one.baseline for one in found.deltas] == [1, 3, 1]
 
 
-def test_folds_on_one_side_only_are_incompatible(tmp_path: Path) -> None:
-    fixture, _ = _seeded(tmp_path)
+def test_folds_on_one_side_only_do_not_matter_to_a_question_without_folds(tmp_path: Path) -> None:
+    fixture, (first, *_) = _seeded(tmp_path)
     split = fixture.releases.publish(
         fixture.dataset_id, "v1", split=SplitRecipe(train=1.0, val=0.0, test=0.0)
     )
 
+    _add_sign(fixture, first)
+
     found = _compare(fixture, _scope(RELEASE, split.id), _scope(DATASET, fixture.dataset_id))
 
-    assert [(one.field, one.baseline, one.proposed) for one in found.incompatibilities] == [
-        ("folds", "true", "false")
-    ]
-    assert all(one.delta is None for one in found.deltas)
+    assert found.compatible and found.incompatibilities == ()
+    assert _rows(found) == [("lane", 1, 1, 0), ("sign", 3, 4, 1), ("tag", 1, 1, 0)]
 
 
-def test_an_unavailable_side_is_reported_not_raised(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "question",
+    [
+        {"metric": "split_breakdown"},
+        {"metric": "split_leakage"},
+        {"group_by": "split"},
+        {"filters": {"splits": ["train"]}},
+    ],
+)
+def test_folds_on_one_side_only_refuse_a_question_that_uses_folds(
+    tmp_path: Path, question: dict[str, Any]
+) -> None:
     fixture, _ = _seeded(tmp_path)
     split = fixture.releases.publish(
         fixture.dataset_id, "v1", split=SplitRecipe(train=1.0, val=0.0, test=0.0)
@@ -215,15 +226,16 @@ def test_an_unavailable_side_is_reported_not_raised(tmp_path: Path) -> None:
         fixture,
         _scope(RELEASE, split.id),
         _scope(DATASET, fixture.dataset_id),
-        metric="split_breakdown",
+        **question,
     )
 
     assert found.baseline.status is AnalyticsStatus.AVAILABLE
     assert found.proposed.status is AnalyticsStatus.UNAVAILABLE
     fields = [(one.field, one.baseline, one.proposed) for one in found.incompatibilities]
     assert fields == [("status", "available", "unavailable"), ("folds", "true", "false")]
-    assert [one.key for one in found.deltas] == ["test", "train", "val"]
     assert all(one.delta is None and one.proposed is None for one in found.deltas)
+    if question == {"metric": "split_breakdown"}:
+        assert [one.key for one in found.deltas] == ["test", "train", "val"]
 
 
 def test_histogram_edges_and_partial_coverage_are_reported(tmp_path: Path) -> None:

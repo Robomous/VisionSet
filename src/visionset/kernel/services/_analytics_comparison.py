@@ -47,8 +47,13 @@ def incompatibilities(
     proposed: AnalyticsResult,
     baseline_facts: SideFacts,
     proposed_facts: SideFacts,
+    *,
+    uses_folds: bool,
 ) -> tuple[AnalyticsIncompatibility, ...]:
-    """Every reason the two answers cannot be read bucket for bucket, in a fixed order."""
+    """Every reason the two answers cannot be read bucket for bucket, in a fixed order.
+
+    Folds on one side only are a reason only when ``uses_folds``: the question reads folds.
+    """
     found: list[AnalyticsIncompatibility] = []
     if baseline.metric in UNCOMPARABLE:
         found.append(
@@ -73,7 +78,8 @@ def incompatibilities(
         )
     differ("schema_version", lambda one: one.schema_version, baseline_facts, proposed_facts)
     differ("classes", lambda one: sorted(one.classes), baseline_facts, proposed_facts)
-    differ("folds", lambda one: one.has_folds, baseline_facts, proposed_facts)
+    if uses_folds:
+        differ("folds", lambda one: one.has_folds, baseline_facts, proposed_facts)
     if both:
         for name in ("params_hash", "version", "thresholds", "embedding_model"):
             differ(f"provenance.{name}", partial(_provenance, name=name), baseline, proposed)

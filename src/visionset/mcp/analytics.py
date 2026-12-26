@@ -216,11 +216,12 @@ def compare_analytics(
 
     Each side is the ordinary `query_analytics` result over all its buckets; a selection side
     counts only the assets its token resolves to. `compatible` is false, with every `delta`
-    null, when `incompatibilities` lists a difference in status, schema, classes, folds,
-    provenance, denominators, histogram edges or partial coverage. `overlap` holds selection
-    tokens for the shared and one-sided assets, for `list_selection_occurrences`. Sides of two
-    projects, or of another project than `project`, are `ANALYTICS_COMPARISON_REFUSED`; a stale
-    token is `ANALYTICS_SELECTION_STALE` and fails the whole call. Reads only.
+    null, when `incompatibilities` lists a difference in status, schema, classes, folds (only
+    when the metric, grouping or filters use them), provenance, denominators, histogram edges
+    or partial coverage. `overlap` holds selection tokens for the shared and one-sided assets,
+    for `list_selection_occurrences`. Sides of two projects, or of another project than
+    `project`, are `ANALYTICS_COMPARISON_REFUSED`; a stale token is `ANALYTICS_SELECTION_STALE`
+    and fails the whole call. Reads only.
     """
     sides = (
         ("baseline", baseline_tag, baseline_selection),

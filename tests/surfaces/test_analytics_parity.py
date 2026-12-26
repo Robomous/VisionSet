@@ -676,14 +676,20 @@ def test_the_cli_comparison_names_compatibility_deltas_and_overlap(world: world_
     lines = result.stdout.splitlines()
     assert lines[0].startswith("baseline: release ")
     assert lines[1].startswith("proposed: dataset ")
-    assert "compatible: no" in lines
-    assert "  folds: true -> false" in lines
+    assert "compatible: yes" in lines
     assert [line.split() for line in lines if line.startswith(("KEY", "lane", "sign"))] == [
         ["KEY", "FACET", "BASELINE", "PROPOSED", "DELTA"],
         ["lane", "-", "-", "2", "-"],
-        ["sign", "-", "3", "3", "-"],
+        ["sign", "-", "3", "3", "0"],
     ]
     assert any(line.startswith("shared (3 asset(s)): ") for line in lines)
+
+    by_fold = cli_run(world.root, *argv, "--baseline-release", world_.TAG, "--split", "train")
+
+    assert by_fold.exit_code == 0, by_fold.output
+    refused = by_fold.stdout.splitlines()
+    assert "compatible: no" in refused
+    assert "  folds: true -> false" in refused
 
 
 def test_the_cli_correction_says_what_it_creates_and_leaves_out(world: world_.World) -> None:
