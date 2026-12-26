@@ -2,9 +2,9 @@
  * Brings `element` into view inside its nearest scrolling ancestor and no further.
  * `Element.scrollIntoView` scrolls every ancestor, including an `overflow: hidden`
  * one the person cannot scroll back, which is how the annotator shell once left
- * the window.
+ * the window. `covered` is what a sticky heading hides of the scroller's top.
  */
-export function revealInScroller(element: HTMLElement): void {
+export function revealInScroller(element: HTMLElement, covered = 0): void {
   let scroller: HTMLElement | null = element.parentElement;
   while (scroller !== null) {
     const { overflowY } = getComputedStyle(scroller);
@@ -14,6 +14,7 @@ export function revealInScroller(element: HTMLElement): void {
   if (scroller === null) return;
   const box = scroller.getBoundingClientRect();
   const item = element.getBoundingClientRect();
-  if (item.top < box.top) scroller.scrollTop -= box.top - item.top;
+  const top = box.top + covered;
+  if (item.top < top) scroller.scrollTop -= top - item.top;
   else if (item.bottom > box.bottom) scroller.scrollTop += item.bottom - box.bottom;
 }

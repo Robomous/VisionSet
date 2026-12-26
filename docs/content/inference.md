@@ -1662,7 +1662,7 @@ the ones a person keeps with `POST /jobs/{job_id}/track-proposals/accept`, sendi
 the `origin` back unchanged. On the command line the same run is `track propose` (inline) and
 `track accept-proposals`; over MCP, `propose_tracks` (inline, but recorded as the same row:
 `get_track_proposals` reads its `run_id` again) and `accept_track_proposals`. In the browser
-the same run is *Track with a detector* in the annotator's Tracks popover: a progress line, a
+the same run is *Track with a detector* in the annotator's Tracks panel: a progress line, a
 cancel, and a review that draws each proposal as a dashed ghost on the sequence timeline and sends
 nothing until *Accept selected*; mask propagation is shown there and withheld. See [the Tracks
 region](ui/annotator.md).

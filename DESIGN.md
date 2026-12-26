@@ -580,7 +580,9 @@ they say is a line above them, never under a 32px square.
 **The annotation editor's side panel uses the same handle** (`annotator/EditorSidePanel.tsx`):
 256px to 640px, remembered, with the ceiling lowered on a small window so the picture is never
 narrower than it is at the editor's minimum viewport. It is not a `DetailPane`: it is always
-open, and a pointer drag gives the keyboard back to the canvas.
+open, and a pointer drag gives the keyboard back to the canvas. The sequence's tracks open in a
+second column, between the rail and the stage (`TracksPanel`, 360px), never over the picture;
+where the window cannot hold both columns they take the side panel's place.
 
 ### One image detail
 

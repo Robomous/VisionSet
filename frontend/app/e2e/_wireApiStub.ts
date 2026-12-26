@@ -268,6 +268,10 @@ export interface TrackWorld {
   readonly sourceId: string;
   readonly occurrences: readonly Wire["FrameOccurrenceOut"][];
   tracks: Wire["TrackOut"][];
+  /** Read only when a frame sits in more than one source, to name each. */
+  source?: Wire["SourceOut"];
+  /** A second source the same frames sit in, with tracks of its own; read, never written. */
+  second?: { readonly source: Wire["SourceOut"]; readonly occurrences: readonly Wire["FrameOccurrenceOut"][]; readonly tracks: readonly Wire["TrackOut"][] };
   /** A tracking run's background job and answer; absent, no detector is set up and no run is served. */
   run?: TrackRunWorld;
   /** Propagation from keyframes: the launched run, its review and its repropagation; absent, none is served. */
@@ -616,7 +620,7 @@ export async function serveApi(
     }
     const assetOccurrences = /^\/projects\/[^/]+\/assets\/([^/]+)\/occurrences$/.exec(path);
     if (assetOccurrences !== null) {
-      const items = (tracks?.occurrences ?? []).filter((one) => one.asset_id === assetOccurrences[1]);
+      const items = [...(tracks?.occurrences ?? []), ...(tracks?.second?.occurrences ?? [])].filter((one) => one.asset_id === assetOccurrences[1]);
       return route.fulfill({ json: { items, total: items.length } satisfies Wire["FrameOccurrencePage"] });
     }
     if (tracks !== undefined) {
@@ -680,6 +684,13 @@ function trackRoute(
   labels: Wire["AnnotationOut"][],
 ): Fulfilment | null {
   const sourcePath = `/sources/${world.sourceId}`;
+  if (path === sourcePath && world.source !== undefined) return { json: world.source };
+  if (world.second !== undefined && path.startsWith(`/sources/${world.second.source.id}`)) {
+    const { source, occurrences, tracks } = world.second;
+    if (path === `/sources/${source.id}`) return { json: source };
+    if (path.endsWith("/tracks")) return { json: { items: [...tracks], total: tracks.length } satisfies Wire["TrackPage"] };
+    return { json: { items: [...occurrences], total: occurrences.length } satisfies Wire["FrameOccurrencePage"] };
+  }
   if (path === `${sourcePath}/tracks` && method === "GET") {
     return { json: { items: world.tracks, total: world.tracks.length } satisfies Wire["TrackPage"] };
   }

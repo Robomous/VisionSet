@@ -1,5 +1,5 @@
 /**
- * The side panel's Tracks region: the tracks of every sequence source the frame
+ * The Tracks panel's region: the tracks of every sequence source the frame
  * sits in, a way along one of them, and the two writes this page makes to a
  * track — observing an object with it, and taking one off it.
  *
@@ -17,10 +17,11 @@
 
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, cn } from "@robomous/ui-core";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useEffect, useId, type Dispatch, type JSX, type SetStateAction } from "react";
+import { useEffect, useId, useRef, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { asApiError } from "../data/errors";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
+import { revealInScroller } from "./revealInScroller";
 import { TrackRepair } from "./TrackRepair";
 import { TrackSequenceTools } from "./TrackSequenceTools";
 import { Withheld } from "./Withheld";
@@ -125,6 +126,11 @@ function frameWord(occurrence: FrameOccurrence, jobAssets: ReadonlyMap<string, T
   return source === null ? name : `${name} in ${source}`;
 }
 
+const ROW_PX = 28;
+/** A source's heading on two lines, stuck over the rows. */
+const HEADING_PX = 36;
+const LIST_FLOOR_PX = 13 * ROW_PX;
+
 export function TrackRegion(props: TrackRegionProps): JSX.Element {
   const { jobId, sequences, candidate, onFocus } = props;
   const observe = useObserveTrack(jobId, props.batchId);
@@ -137,6 +143,22 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   const label = (track: Track): string => sequenceTrackLabel(track, sequences);
   const sourceName = (sourceId: string): string | null => sourceNameIn(sequences, sourceId);
   const regionId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const focusedId = focused?.id;
+  useEffect(() => {
+    const scroller = list.current;
+    if (scroller === null || focusedId === undefined) return undefined;
+    const reveal = (): void => {
+      const row = scroller.querySelector<HTMLElement>(`[data-testid="track-row-${focusedId}"]`);
+      if (row !== null) revealInScroller(row, sequences.length > 1 ? HEADING_PX : 0);
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    // The tools under the list take height from it as their reads answer.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [focusedId, sequences.length]);
 
   function failed(cause: unknown): void {
     setOutcome({ tone: "error", text: trackWriteRefusal(cause) });
@@ -171,7 +193,8 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-1 pb-2" data-testid="track-region">
+    // One scroller for the tools; the list above them has its own, and gives up its height to them down to a dozen rows.
+    <div className="flex min-h-0 flex-1 scroll-pb-16 flex-col gap-1 overflow-y-auto pb-2" data-testid="track-region">
       {/* The same section head as Classes and Objects: the word and its count, quiet, then the one tool. */}
       <div className="flex h-9 shrink-0 items-center gap-1.5 pr-2 pl-4">
         <span className="text-xs font-medium text-muted-foreground">Tracks</span>
@@ -198,9 +221,16 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
         </p>
       )}
 
-      {sequences.map((sequence) => (
-        <SequenceTracks key={sequence.sourceId} region={props} sequence={sequence} />
-      ))}
+      <div
+        ref={list}
+        className="flex flex-col gap-1 overflow-y-auto"
+        style={{ minHeight: `min(${String(LIST_FLOOR_PX)}px, ${String((tracks.length + sequences.length) * ROW_PX)}px)` }}
+        data-testid="track-sources"
+      >
+        {sequences.map((sequence) => (
+          <SequenceTracks key={sequence.sourceId} region={props} sequence={sequence} />
+        ))}
+      </div>
 
       {focused !== undefined && focusedSequence !== undefined && (
         <FocusedTrack
@@ -309,8 +339,8 @@ function SequenceTracks({ region, sequence }: { readonly region: TrackRegionProp
   if (sequence.heading === null) return <div className="contents">{body}</div>;
   return (
     <section className="flex flex-col gap-1" data-testid={`track-source-${sequence.sourceId}`}>
-      <div className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate font-medium" data-testid="track-source-name">
+      <div className="sticky top-0 z-10 flex items-baseline gap-2 bg-popover px-2 py-0.5 text-xs text-muted-foreground">
+        <span className="min-w-0 break-words font-medium" data-testid="track-source-name">
           {sequence.heading}
         </span>
         {sequence.tracks !== null && <span className="ml-auto shrink-0 tabular-nums">{sequence.tracks.length}</span>}
@@ -360,7 +390,7 @@ function TrackList({
     );
   }
   return (
-    <ul className="vs-scroll-fade-y flex max-h-32 flex-col overflow-y-auto" data-testid="track-list">
+    <ul className="flex flex-col" data-testid="track-list">
       {tracks.map((track) => {
         const on = focus?.trackId === track.id;
         const observesHere = track.observations.some((one) => one.asset_id === assetId);
@@ -375,7 +405,7 @@ function TrackList({
                 onFocus(on ? null : { trackId: track.id, position: null, passed: 0 });
               }}
               className={cn(
-                "flex h-7 w-full items-center gap-1.5 rounded-md border-l-2 px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                "flex h-7 w-full scroll-mt-9 items-center gap-1.5 rounded-md border-l-2 px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
                 on ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted",
               )}
             >

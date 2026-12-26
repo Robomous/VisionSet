@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react
 
 import { progressCellClass } from "../screens/batchState";
 import type { AssetProgress } from "../screens/queries";
+import { revealInScroller } from "./revealInScroller";
 import { cellWords, type CellSign, type SequenceMark, type TimelineCell } from "./trackTimelineModel";
 
 const MARK_ICON: Readonly<Record<SequenceMark, { readonly Icon: LucideIcon; readonly tone: string }>> = {
@@ -101,11 +102,8 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
   const anyLow = cells.some((one) => one.low);
 
   useEffect(() => {
-    const held = document.activeElement;
-    // A proposal row that kept the focus across the step stays in view instead.
-    if (strip.current?.closest("dialog")?.contains(held) && !strip.current.contains(held)) return;
     const current = strip.current?.querySelector<HTMLElement>('[data-current="true"]');
-    current?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    if (current != null) revealInScroller(current);
   }, [currentIndex]);
 
   function move(to: number): void {
@@ -138,7 +136,7 @@ export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelinePr
       aria-label={label}
       aria-orientation="horizontal"
       data-testid="track-timeline"
-      className="grid grid-cols-[repeat(auto-fill,minmax(1.25rem,1fr))] items-end gap-px pb-1 pointer-coarse:grid-cols-[repeat(auto-fill,minmax(1.5rem,1fr))]"
+      className="grid grid-cols-[repeat(auto-fill,minmax(1.25rem,1fr))] content-start items-end gap-px overflow-y-auto p-0.5 pb-1 max-h-36 pointer-coarse:grid-cols-[repeat(auto-fill,minmax(1.5rem,1fr))]"
       onKeyDown={onKeyDown}
     >
       {cells.map((cell, index) => {

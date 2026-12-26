@@ -192,6 +192,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -230,6 +231,7 @@ import {
   observedLocalId,
   sequenceTrackLabel,
   sequencesOf,
+  sourceLabels,
   trackAnchor,
   useAssetOccurrences,
   usePrefetchAssetOccurrences,
@@ -254,7 +256,7 @@ import { queueShown } from "./suggestReview";
 import { CanvasShapeMenu, type ShapeMenuRequest } from "./CanvasShapeMenu";
 import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
-import { EditorSidePanel } from "./EditorSidePanel";
+import { EditorSidePanel, TRACKS_BESIDE_PANEL_PX, TracksPanel } from "./EditorSidePanel";
 import { ScanShortcutSheet, ShortcutSheet } from "./ShortcutSheet";
 import { runSelectionNudge, selectionNudgeBindings } from "./selectionNudge";
 import { ScanToolPalette, ToolPalette } from "./ToolPalette";
@@ -801,15 +803,15 @@ function JobScreen({
    * that asked for the step is remounted with the workspace.
    */
   const [trackFocus, setTrackFocus] = useState<TrackFocus | null>(null);
-  // The rail's open popover and the frame's information card, here and not in the
+  // What the rail opened and the frame's information card, here and not in the
   // workspace for the reason the track focus is: a step to another frame remounts
-  // the workspace, and walking a track from its own popover must not close it.
+  // the workspace, and walking a track from its own panel must not close it.
   const [popover, setPopover] = useState<RailPopover | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
   // A tracking run, its answer and the reviewer's choices outlive a step for the track focus's reason.
   const [trackRun, setTrackRun] = useState<TrackRunSession>(IDLE_TRACK_RUN);
-  // A row pointed at or focused survives a step to its frame, and is let go when the Tracks popover closes.
+  // A row pointed at or focused survives a step to its frame, and is let go when the Tracks panel closes.
   const tracksOpen = popover?.kind === "tracks";
   useEffect(() => {
     if (tracksOpen) return;
@@ -1967,7 +1969,7 @@ function Workspace({
     // focus call is a no-op — which is exactly what "C does nothing" means,
     // with no second spelling of the mode to keep in step.
     if (name === FOCUS_CLASS_FIELD) {
-      classFilterRef.current?.focus();
+      withSidePanel(() => classFilterRef.current?.focus());
       return true;
     }
     // `mod+s`. Claimed even where it does nothing — a read-only view still has to
@@ -2528,7 +2530,9 @@ function Workspace({
    */
   // Escape closes the tags wherever the focus is — the canvas keeps the keyboard
   // while they are open, so the panel's own `onKeyDown` would not hear it.
-  const popoverOpen = popover !== null;
+  const tracksOpen = popover?.kind === "tracks";
+  const panelsFit = useViewportAtLeast(TRACKS_BESIDE_PANEL_PX);
+  const popoverOpen = popover !== null && !tracksOpen;
   useEffect(() => {
     if (!popoverOpen) return;
     const close = (event: KeyboardEvent): void => {
@@ -2545,16 +2549,21 @@ function Workspace({
   // The dock moves with the window, so the room left under it is read again on a resize.
   useEffect(() => {
     if (!popoverOpen) return;
-    const refit = (): void => setPopover((was) => (was === null ? null : { ...was, bottom: dockReserve(was.left, RAIL_POPOVER_WIDTH[was.kind]) }));
+    const refit = (): void => setPopover((was) => (was?.kind === "tags" ? { ...was, bottom: dockReserve(was.left) } : was));
     window.addEventListener("resize", refit);
     return () => window.removeEventListener("resize", refit);
   }, [popoverOpen, setPopover]);
   /** From the rail's button and the `T` key beside the rail; from the stage's chip row, under that row. */
   function toggleTags(row?: HTMLElement): void {
-    setPopover((was) => (was?.kind === "tags" ? null : railPopoverAt("tags", row)));
+    setPopover((was) => (was?.kind === "tags" ? null : tagsPopoverAt(row)));
+  }
+  /** Run `then` with the side panel on screen, which the tracks give way to where both do not fit. */
+  function withSidePanel(then: () => void): void {
+    if (tracksOpen && !panelsFit) flushSync(() => setPopover(null));
+    then();
   }
   function toggleTracks(): void {
-    setPopover((was) => (was?.kind === "tracks" ? null : railPopoverAt("tracks")));
+    setPopover((was) => (was?.kind === "tracks" ? null : { kind: "tracks" }));
   }
   /** How many of the frame's labels a model wrote — what the status tag says beside a pre-label. */
   const fromModel = [...snapshot.document.annotations.values()].filter(
@@ -2640,9 +2649,10 @@ function Workspace({
   const trackSequences: readonly TrackSequence[] | undefined = useMemo(() => {
     if (trackReads.bySource.some((one) => one.tracks === undefined && one.error === null)) return undefined;
     const named = sequences.length > 1;
+    const labels = sourceLabels(sourceNames.sources);
     return sequences.map((sequence, index) => {
       const read = trackReads.bySource[index];
-      const name = named ? (sourceNames.names[index] ?? null) : null;
+      const name = named ? (labels[index] ?? null) : null;
       return {
         ...sequence,
         name,
@@ -2651,7 +2661,7 @@ function Workspace({
         failure: read?.error == null ? null : { error: read.error, retry: () => refetchTracksOf(index) },
       };
     });
-  }, [sequences, sourceNames.names, sourceNames.error, trackReads.bySource, refetchTracksOf]);
+  }, [sequences, sourceNames.sources, sourceNames.error, trackReads.bySource, refetchTracksOf]);
   /** Every track read so far, of whichever sources have answered. */
   const readTracks = useMemo(() => trackReads.bySource.flatMap((one) => one.tracks ?? []), [trackReads.bySource]);
   const { refetch: refetchOccurrences } = occurrences;
@@ -2684,7 +2694,7 @@ function Workspace({
       if (to === null) return false;
       onTrackOutcome(null);
       onTrackFocus({ trackId: to.id, position: null, passed: 0 });
-      if (popover?.kind !== "tracks") setPopover(railPopoverAt("tracks"));
+      setPopover((was) => (was?.kind === "tracks" ? was : { kind: "tracks" }));
       return true;
     }
     const kind = trackMoveOfAction(name);
@@ -2714,7 +2724,7 @@ function Workspace({
   const scanDocument = scan?.snapshot.document ?? null;
   /** A row's track mark opens the tracks, on the track it names. */
   const openTracks = useCallback((): void => {
-    setPopover((was) => (was?.kind === "tracks" ? was : railPopoverAt("tracks")));
+    setPopover((was) => (was?.kind === "tracks" ? was : { kind: "tracks" }));
   }, [setPopover]);
   const trackMarks = useMemo(() => {
     const marks = new Map<string, TrackMark>();
@@ -3238,7 +3248,7 @@ function Workspace({
     </div>
   );
 
-  /** The tracks of the sequences this frame sits in, for the tracks popover — null where it is in none. */
+  /** The tracks of the sequences this frame sits in, for the tracks panel — null where it is in none. */
   const tracksBody: ReactNode =
     trackReadFailed !== null ? (
       <p className="px-2 text-xs text-destructive" role="alert" data-testid="track-read-failed">
@@ -3279,6 +3289,10 @@ function Workspace({
       </PropagationHistoryContext.Provider>
     );
 
+  // Kept while a step's reads are out, so the picture is not fitted twice on the way to the next frame.
+  const tracksReading = tracksBody === null && (occurrences.data === undefined || trackSequences === undefined);
+  const tracksShown = tracksOpen && (tracksBody !== null || tracksReading);
+
   return (
     // `data-asset` names the frame on screen, the way a rendered shape carries
     // `data-annotation-id`. The asset travels as a *query parameter* and the
@@ -3292,9 +3306,11 @@ function Workspace({
     // move; the tools run down a rail on the left; the picture takes the middle,
     // and the moves made on every frame float over it in one island under the
     // hand; the right column is the panel — what can be drawn and what is drawn.
+    // The sequence's tracks, while they are open, take a column between rail and picture.
     <div
       className={cn(
-        "relative grid h-screen grid-cols-[3rem_minmax(0,1fr)_auto] grid-rows-[3rem_minmax(0,1fr)] bg-background",
+        "relative grid h-screen grid-rows-[3rem_minmax(0,1fr)] bg-background",
+        tracksShown ? "grid-cols-[3rem_auto_minmax(0,1fr)_auto]" : "grid-cols-[3rem_minmax(0,1fr)_auto]",
       )}
       data-testid="annotation-page"
       data-asset={asset.id}
@@ -3381,7 +3397,7 @@ function Workspace({
                 onToggle: () => setHiddenIds(allObjectsHidden ? new Set() : new Set(hideable)),
               }}
               {...(hasTagClasses ? { tags: { open: popover?.kind === "tags", onToggle: () => toggleTags() } } : {})}
-              {...(tracksBody === null ? {} : { tracks: { open: popover?.kind === "tracks", onToggle: toggleTracks } })}
+              {...(tracksBody === null ? {} : { tracks: { open: tracksOpen, onToggle: toggleTracks } })}
             />
           )}
         </nav>
@@ -3405,7 +3421,7 @@ function Workspace({
           onActivateTool={onActivateTool}
           onToggleHelp={() => setHelpOpen((open) => !open)}
           {...(hasTagClasses ? { tags: { open: popover?.kind === "tags", onToggle: () => toggleTags() } } : {})}
-          {...(tracksBody === null ? {} : { tracks: { open: popover?.kind === "tracks", onToggle: toggleTracks } })}
+          {...(tracksBody === null ? {} : { tracks: { open: tracksOpen, onToggle: toggleTracks } })}
           // The strip hides it on a schema no class of which could
           // hold the answer; this page offers it because it has an API
           // behind it, which the showcase does not.
@@ -3425,6 +3441,21 @@ function Workspace({
           }}
         />
       </nav>
+      )}
+
+      {tracksShown && (
+        <TracksPanel
+          onClose={() => {
+            setPopover(null);
+            returnFocus();
+          }}
+        >
+          {tracksBody ?? (
+            <p className="px-2 py-3 text-xs text-muted-foreground" role="status">
+              Reading the tracks…
+            </p>
+          )}
+        </TracksPanel>
       )}
 
       <main className="row-start-2 flex min-h-0 min-w-0 flex-col">
@@ -3772,7 +3803,7 @@ function Workspace({
                   return next;
                 })
               }
-              onEditAttributes={(annotation) => attributesHandle.current?.edit(annotation.id)}
+              onEditAttributes={(annotation) => withSidePanel(() => attributesHandle.current?.edit(annotation.id))}
               gesturing={gesturing}
               queue={reviewing}
               onReturnFocus={returnFocus}
@@ -4009,7 +4040,7 @@ function Workspace({
         picture; the tools are the rail's, the tags and tracks open from it,
         settling a frame is the review's.
       */}
-      <EditorSidePanel label={Noun} onReturnFocus={returnFocus}>
+      <EditorSidePanel label={Noun} onReturnFocus={returnFocus} tracksOpen={tracksShown}>
         {/*
           The panel arms the drawing class; `activeClass` is still the page's, so
           the canvas, the tool rail, a digit and this list all land on the one
@@ -4177,23 +4208,21 @@ function Workspace({
         }}
         onReturnFocus={returnFocus}
       />
-      {/* The frame's tags or the sequence's tracks, beside the button that opened
-          them. A scrim takes the outside press, so the panel closes the way a
-          popover does without Radix taking the canvas's keyboard. */}
-      {popover !== null && (
+      {/* The frame's tags, beside the button that opened them. A scrim takes the
+          outside press, so they close the way a popover does without Radix
+          taking the canvas's keyboard. */}
+      {popover?.kind === "tags" && (
         <>
           <div className="fixed inset-0 z-30" aria-hidden="true" onPointerDown={() => setPopover(null)} />
           <dialog
             open
-            aria-label={popover.kind === "tags" ? "Frame tags" : "Tracks"}
-            data-testid={`${popover.kind}-popover`}
+            aria-label="Frame tags"
+            data-testid="tags-popover"
             className={cn(
               "fixed z-40 m-0 max-w-none overflow-y-auto rounded-xl border border-border bg-popover px-0 py-3 text-popover-foreground shadow-[0_4px_12px_-2px_rgb(0_0_0/0.05),0_16px_32px_-8px_rgb(0_0_0/0.1)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 motion-safe:ease-out",
               popover.origin === "bar" ? "origin-top-right" : "origin-top-left",
-              // The propagation review's action bar is sticky at the bottom; a row focused under it scrolls clear.
-              popover.kind === "tracks" && "scroll-pb-16",
             )}
-            style={{ ...popoverFit(popover.top, popover.bottom, window.innerHeight), left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind] }}
+            style={{ ...popoverFit(popover.top, popover.bottom, window.innerHeight), left: popover.left, width: TAGS_WIDTH }}
             onKeyDown={(event) => {
               if (event.key !== "Escape") return;
               event.stopPropagation();
@@ -4201,22 +4230,20 @@ function Workspace({
               returnFocus();
             }}
           >
-            {popover.kind === "tags" ? (
-              <TagsPanel
-                store={store}
-                readOnly={readOnly}
-                review={{
-                  policy: review.policy,
-                  onPolicy: review.onPolicy,
-                  isAccepted: (id) => review.isAccepted(asset.id, id),
-                  onAccept: (id) => review.accept(asset.id, id),
-                  bulkConfirmed: asset.bulk_confirmed,
-                  predictedNothing: review.preLabelRan && (asset.progress ?? "unannotated") === "unannotated",
-                  modelLabeled: asset.progress === "pre_labeled",
-                  confirmDeclared: declares(asset, ASSET_ACTION.confirm),
-                }}
-              />
-            ) :<div className="px-2">{tracksBody}</div>}
+            <TagsPanel
+              store={store}
+              readOnly={readOnly}
+              review={{
+                policy: review.policy,
+                onPolicy: review.onPolicy,
+                isAccepted: (id) => review.isAccepted(asset.id, id),
+                onAccept: (id) => review.accept(asset.id, id),
+                bulkConfirmed: asset.bulk_confirmed,
+                predictedNothing: review.preLabelRan && (asset.progress ?? "unannotated") === "unannotated",
+                modelLabeled: asset.progress === "pre_labeled",
+                confirmDeclared: declares(asset, ASSET_ACTION.confirm),
+              }}
+            />
           </dialog>
         </>
       )}
@@ -4224,12 +4251,12 @@ function Workspace({
   );
 }
 
-/**
- * One of the rail's popovers, open, and where: beside a rail button, under a scan's bar
- * button, or under the stage's row of tag chips.
- */
-interface RailPopover {
-  readonly kind: "tags" | "tracks";
+/** What the rail opened, one at a time: the tags in a popover, or the tracks in their column. */
+type RailPopover = { readonly kind: "tracks" } | TagsPopover;
+
+/** The tags, open, and where: beside their rail button, or under the stage's row of tag chips. */
+interface TagsPopover {
+  readonly kind: "tags";
   readonly origin: "rail" | "bar" | "stage";
   readonly top: number;
   readonly left: number;
@@ -4237,36 +4264,36 @@ interface RailPopover {
   readonly bottom: number;
 }
 
-// Tracks carries the timeline and the propagation form, which read better with the room; the editor targets tablets and larger.
-const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags: 288, tracks: 560 };
+const TAGS_WIDTH = 288;
 
 /**
- * Where a popover opens: beside its rail button, at the button's height (the
+ * Where the tags open: beside their rail button, at the button's height (the
  * rail's order is the schema's, so a fixed offset would point at another tool),
- * or — on a scan, which has no rail — under its button in the bar, its right
- * edge on the button's. From the stage's tag chips it opens under that row instead.
+ * or under the button where it sits in a bar, its right edge on the button's.
+ * From the stage's tag chips they open under that row instead.
  */
-function railPopoverAt(kind: RailPopover["kind"], under?: HTMLElement): RailPopover {
-  const placed = railPopoverPlace(kind, under);
-  return { ...placed, bottom: dockReserve(placed.left, RAIL_POPOVER_WIDTH[kind]) };
+function tagsPopoverAt(under?: HTMLElement): TagsPopover {
+  const placed = tagsPopoverPlace(under);
+  return { ...placed, bottom: dockReserve(placed.left) };
 }
 
-function dockReserve(left: number, width: number): number {
+function dockReserve(left: number): number {
   const dock = document.querySelector<HTMLElement>('[data-testid="frame-dock"]')?.getBoundingClientRect();
-  return popoverBottomReserve(dock === undefined || dock.height === 0 ? null : dock, left, width, window.innerHeight);
+  return popoverBottomReserve(dock === undefined || dock.height === 0 ? null : dock, left, TAGS_WIDTH, window.innerHeight);
 }
 
-function railPopoverPlace(kind: RailPopover["kind"], under?: HTMLElement): Omit<RailPopover, "bottom"> {
+function tagsPopoverPlace(under?: HTMLElement): Omit<TagsPopover, "bottom"> {
+  const kind = "tags";
   if (under !== undefined) {
     // Under the stage's chip row, its left edge on the row's — kept inside the window.
     const rect = under.getBoundingClientRect();
-    return { kind, origin: "stage", top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - RAIL_POPOVER_WIDTH[kind] - 8)) };
+    return { kind, origin: "stage", top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - TAGS_WIDTH - 8)) };
   }
-  const rect = document.querySelector<HTMLElement>(`[data-testid="tool-${kind}"]`)?.getBoundingClientRect();
+  const rect = document.querySelector<HTMLElement>('[data-testid="tool-tags"]')?.getBoundingClientRect();
   if (rect === undefined) return { kind, origin: "rail", top: 56, left: 56 };
   return rect.left < 64
     ? { kind, origin: "rail", top: Math.max(56, rect.top), left: rect.right + 8 }
-    : { kind, origin: "bar", top: rect.bottom + 6, left: Math.max(8, rect.right - RAIL_POPOVER_WIDTH[kind]) };
+    : { kind, origin: "bar", top: rect.bottom + 6, left: Math.max(8, rect.right - TAGS_WIDTH) };
 }
 
 const TOOL_WORD: Readonly<Record<Tool, string>> = {

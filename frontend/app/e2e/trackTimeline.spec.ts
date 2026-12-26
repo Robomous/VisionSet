@@ -1,5 +1,5 @@
 /**
- * The tracks popover's sequence tools, in a real browser: the timeline, a tracking
+ * The tracks panel's sequence tools, in a real browser: the timeline, a tracking
  * run and its non-writing review, the one accepting write, and split and merge.
  *
  * Frames are the occurrences of tracks.spec.ts's source: position 2 is held by a
@@ -220,23 +220,23 @@ for (const size of SIZES) {
     await focusCanvas(page);
     await openTracks(page);
 
-    const overflow = await page.getByTestId("tracks-popover").evaluate((popover) => {
+    const overflow = await page.getByTestId("tracks-panel").evaluate((panel) => {
       const wide = (element: Element): boolean => element.scrollWidth > element.clientWidth + 1;
-      const timeline = popover.querySelector("[data-testid='track-timeline']");
-      const inner = [...popover.querySelectorAll("*")].filter((one) => {
+      const timeline = panel.querySelector("[data-testid='track-timeline']");
+      const inner = [...panel.querySelectorAll("*")].filter((one) => {
         if (one === timeline || timeline?.contains(one)) return false;
-        return one.getBoundingClientRect().right > popover.getBoundingClientRect().right + 1;
+        return one.getBoundingClientRect().right > panel.getBoundingClientRect().right + 1;
       });
-      return { popover: wide(popover), inner: inner.map((one) => one.getAttribute("data-testid") ?? one.tagName) };
+      return { panel: wide(panel), inner: inner.map((one) => one.getAttribute("data-testid") ?? one.tagName) };
     });
-    expect(overflow).toEqual({ popover: false, inner: [] });
+    expect(overflow).toEqual({ panel: false, inner: [] });
 
     const shots = process.env.VISIONSET_SHOTS;
     if (shots !== undefined) {
       mkdirSync(shots, { recursive: true });
       for (const part of ["track-timeline", "track-run-panel", "track-proposals"]) {
         await page.getByTestId(part).scrollIntoViewIfNeeded();
-        await page.getByTestId("tracks-popover").screenshot({ path: path.join(shots, `${part}-${size.name}.png`) });
+        await page.getByTestId("tracks-panel").screenshot({ path: path.join(shots, `${part}-${size.name}.png`) });
       }
     }
   });
