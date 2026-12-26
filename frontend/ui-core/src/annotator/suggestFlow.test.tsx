@@ -102,6 +102,7 @@ let detectHold: { readonly wait: Promise<void>; readonly release: () => void } |
 /** What `POST .../proposals` answers, or the refusal it answers with. */
 let proposals: Record<string, unknown> | null = null;
 let acceptRefusal: { status: number; code: string } | null = null;
+let deleting = (): Promise<Response> => Promise.resolve(new Response(null, { status: 204 }));
 
 function held(): { readonly release: () => void } {
   let open = (): void => {};
@@ -283,6 +284,7 @@ beforeEach(() => {
   detectHold = null;
   proposals = null;
   acceptRefusal = null;
+  deleting = () => Promise.resolve(new Response(null, { status: 204 }));
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
     matches: true,
@@ -353,7 +355,7 @@ beforeEach(() => {
         return json({ already_accepted: 0, written: stored });
       }
       if (path.endsWith("/annotations") && request.method === "DELETE") {
-        return new Response(null, { status: 204 });
+        return deleting();
       }
       if (path.endsWith("/annotations") && request.method === "POST") {
         const bodies = JSON.parse(sent[sent.length - 1].body) as Record<string, unknown>[];
@@ -1748,9 +1750,9 @@ describe("Detect and outline", () => {
       .map((row) => JSON.parse(row.body) as Record<string, unknown>);
   }
 
-  async function outline(): Promise<void> {
+  async function outline(labeled: readonly string[] = []): Promise<void> {
     connections = [connectionRow("ready"), detector(), outliner()];
-    proposals = proposalSet();
+    proposals = { ...proposalSet(), already_labeled: labeled };
     await open();
     await arm();
     await userEvent.click(screen.getByTestId("class-row-sign-name"));
@@ -1818,6 +1820,90 @@ describe("Detect and outline", () => {
     await userEvent.click(screen.getByTestId("tool-undo"));
     expect(screen.getByTestId("object-count").textContent).toBe("0");
     expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  const acceptedIds = (): unknown[] =>
+    (accepted()[0]?.["proposals"] as Record<string, unknown>[]).map((one) => one["id"]);
+
+  it("marks outlines already labeled and leaves them out of the default acceptance", async () => {
+    await outline([IDS[0]!, IDS[2]!]);
+    expect(screen.getByTestId("suggest-status").textContent).toBe("1 of 3 chosen · 2 already labeled");
+    expect(screen.getAllByTestId("suggestion-preview").map((one) => one.getAttribute("data-chosen"))).toEqual(["false", "true", "false"]);
+    await userEvent.click(screen.getByTestId("suggest-chosen"));
+    await screen.findByTestId("suggest-chosen-0");
+    expect([0, 1, 2].map((at) => screen.getByTestId(`suggest-chosen-${at}`).textContent.includes("Already labeled"))).toEqual([true, false, true]);
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    await waitFor(() => expect(accepted()).toHaveLength(1));
+    expect(acceptedIds()).toEqual([IDS[1]]);
+  });
+
+  it("with every outline already labeled, says why nothing is accepted and still sends one chosen by hand", async () => {
+    await outline(IDS);
+    expect(screen.getByTestId("suggest-status").textContent).toContain("Already labeled · choose one to add it anyway");
+    const accept = screen.getByTestId("suggest-accept");
+    expect(accept.getAttribute("aria-disabled")).toBe("true");
+    expect(accept.getAttribute("aria-label")).toContain("Every proposal shown matches a label already on this frame");
+    await userEvent.click(accept);
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(accepted()).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("suggest-chosen"));
+    await userEvent.click(await screen.findByTestId("suggest-chosen-1"));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    await waitFor(() => expect(accepted()).toHaveLength(1));
+    expect(acceptedIds()).toEqual([IDS[1]]);
+  });
+
+  /** Leaves an edit no save has stored, an accepted outline undone, and asks again. */
+  async function askWithUnsavedEdit(): Promise<void> {
+    await outline();
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("3"));
+    await userEvent.click(screen.getByTestId("tool-undo"));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("0"));
+    sent.length = 0;
+    await userEvent.click(await screen.findByTestId("suggest-detect-outline"));
+  }
+
+  it("saves local edits before asking", async () => {
+    await askWithUnsavedEdit();
+    await waitFor(() => expect(proposed()).toHaveLength(1));
+    expect(sent.map((row) => row.method)).toEqual(["DELETE", "POST"]);
+  });
+
+  it("shows a refused save and does not ask the model", async () => {
+    deleting = () => Promise.resolve(json({ code: "STALE_WRITE", message: "refused" }, 409));
+    await askWithUnsavedEdit();
+    await screen.findByTestId("suggest-refused");
+    expect(proposed()).toHaveLength(0);
+  });
+
+  it.each(["Escape", "next-asset"])("asks nothing when %s comes while the save is out", async (way) => {
+    let release = (): void => {};
+    const out = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    deleting = async () => {
+      await out;
+      return new Response(null, { status: 204 });
+    };
+    await askWithUnsavedEdit();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    stored = [];
+    if (way === "Escape") {
+      screen.getByTestId("annotator-root").focus();
+      await userEvent.keyboard("{Escape}");
+    } else {
+      await userEvent.click(screen.getByTestId("next-asset"));
+    }
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (way === "next-asset") await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2 of 2"));
+    expect(proposed()).toHaveLength(0);
   });
 
   it("re-creates an undone acceptance with both stages claimed, so its record keeps the pipeline", async () => {

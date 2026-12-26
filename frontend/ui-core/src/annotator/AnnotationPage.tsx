@@ -305,10 +305,10 @@ import { runAddClass } from "./addClassRules";
 import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
 import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
 import { outlinePipeline, suggestModels } from "./suggestModels";
+import { useOutlineAsk } from "./useOutlineAsk";
 import {
   defaultModel,
   useConnections,
-  useProposeOutlines,
   useProviders,
   usableConnection,
   usableDetectConnection,
@@ -343,7 +343,6 @@ import {
 import { DEFAULT_LABEL_POLICY } from "../screens/preLabelModels";
 import { readStoredSuggestTarget, useBrowserTargets, writeStoredSuggestTarget, type StoredSuggestTarget } from "./suggestTargets";
 import { connectionClaim, pointClaim, type Asked, type AskedConnection } from "./suggestClaim";
-import type { ClearedConnectionId } from "../data/remoteSend";
 import { useRemoteConsent } from "../inference/useRemoteConsent";
 import { KEEP_DRAWING_TOOL_PREF, PRECISE_DEVICE_HINT_PREF, readFlagPref, readPref, writePref } from "../data/prefs";
 import { assetNoun } from "../lib/assetNoun";
@@ -473,6 +472,7 @@ function readAnswer(answer: SuggestionOut, asked: Asked): Answer {
  */
 function readProposals(set: ProposalSet): Answer {
   const suggestions: Suggestion[] = [];
+  const labeled = new Set(set.already_labeled);
   for (const proposal of set.proposals) {
     try {
       suggestions.push({
@@ -483,6 +483,7 @@ function readProposals(set: ProposalSet): Answer {
         labelClass: proposal.label_class,
         id: proposal.id,
         ...(proposal.mask_confidence == null ? {} : { maskConfidence: proposal.mask_confidence }),
+        ...(labeled.has(proposal.id) ? { alreadyLabeled: true } : {}),
       });
     } catch {
       continue;
@@ -1499,13 +1500,16 @@ function Workspace({
     readPref(preferredOutlinerKey(projectId)),
   );
   const pipeline = outlinePipeline(connections.data?.items, sessionKinds, preferredDetector, preferredOutliner);
-  const proposeOutlines = useProposeOutlines();
+  const outlines = useOutlineAsk({
+    jobId,
+    assetId: asset.id,
+    session,
+    setSession,
+    commit: commitLatest,
+    read: readProposals,
+  });
+  const outlineAsk = outlines.ask;
   const acceptProposals = useAcceptProposals(jobId, asset.id);
-  /** The session ask that Detect and outline made, and its answer once it lands. */
-  const [outlineAsk, setOutlineAsk] = useState<{
-    readonly serial: number;
-    readonly set: ProposalSet | null;
-  } | null>(null);
   const acceptingOutlines = useRef(false);
 
   const [storedTarget, setStoredTarget] = useState<StoredSuggestTarget>(() => readStoredSuggestTarget(projectId));
@@ -1750,36 +1754,8 @@ function Workspace({
     const next = detecting(session);
     if (next === session) return;
     consent.through([pipeline.detector, pipeline.outliner], "image", ([detectorId, segmenterId]) =>
-      sendOutline(next, declared.name, detectorId, segmenterId),
+      outlines.send(next, declared.name, detectorId, segmenterId),
     );
-  }
-
-  function sendOutline(
-    next: SuggestionState,
-    labelClass: string,
-    detectorId: ClearedConnectionId,
-    segmenterId: ClearedConnectionId,
-  ): void {
-    setSession(next);
-    const asked = next.serial;
-    setOutlineAsk({ serial: asked, set: null });
-    void proposeOutlines
-      .mutateAsync({
-        jobId,
-        assetId: asset.id,
-        detectorId,
-        segmenterId,
-        labelClass,
-      })
-      .then(
-        (set) => {
-          setOutlineAsk((live) => (live?.serial === asked ? { serial: asked, set } : live));
-          setSession((live) => (live === null ? live : answered(live, asked, readProposals(set))));
-        },
-        (error: unknown) => {
-          setSession((live) => (live === null ? live : refused(live, asked, refusalProse(error))));
-        },
-      );
   }
 
   /**
@@ -2417,6 +2393,11 @@ function Workspace({
     jobAssets: timelineAssets,
   });
 
+  function dropUnsentAsks(): void {
+    proposalReview.dropUnsent();
+    outlines.dropUnsent();
+  }
+
   /**
    * Open a frame by its position, saving first.
    *
@@ -2427,7 +2408,7 @@ function Workspace({
    */
   function goTo(next: number): void {
     if (next === assetIndex || next < 0 || next >= assetCount) return;
-    proposalReview.dropUnsent();
+    dropUnsentAsks();
     attempt(() => onNavigate(next));
   }
 
@@ -2485,7 +2466,7 @@ function Workspace({
   function openTrackStep(next: number, then: () => void): void {
     if (next < 0 || next >= assetCount) return;
     const arriving = assets[next];
-    if (next !== assetIndex) proposalReview.dropUnsent();
+    if (next !== assetIndex) dropUnsentAsks();
     attempt(() => {
       then();
       if (arriving !== undefined) onTrackArrival({ assetId: arriving.id });
@@ -3337,7 +3318,7 @@ function Workspace({
             aria-label="Back to the batch"
             data-testid="back"
             onClick={() => {
-              proposalReview.dropUnsent();
+              dropUnsentAsks();
               attempt(onOpenGallery);
             }}
             disabled={onOpenGallery === undefined}

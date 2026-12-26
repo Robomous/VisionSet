@@ -1250,7 +1250,9 @@ armed, absent on a read-only frame, and kept across frames like the hand.
   `polygon`), and the held class admits a polygon. More than one outline model adds an
   *Outline with* list, remembered per project. It asks `POST /jobs/{job_id}/assets/{asset_id}/proposals`
   with `segmenter_connection_id`; each outline is a candidate shown at the detector's
-  confidence, with the segmenter's score in the candidate list. Accepting sends the chosen
+  confidence, with the segmenter's score in the candidate list. Local edits are saved before the
+  ask, and an outline that [restates a label already on the frame](../batches.md#proposing-before-writing)
+  reads *Already labeled* and starts left out; only choosing it stores it. Accepting sends the chosen
   proposals and the returned origin to `.../proposals/accept` as `reviewed`, so the stored label
   keeps both stages. The page saves local edits first, then adopts the stored rows into the
   document as one command: one undo step, and undoing it deletes them through the ordinary save.
@@ -1273,19 +1275,19 @@ go one candidate, accept the chosen set (one command, one undo step), discard th
 
 | bar | holds |
 | --- | --- |
-| **Review bar**, on a lone proposal | its confidence, then Accept (`↵`) and Discard (`Esc`) |
-| **Review bar**, on the candidate in focus of several | its confidence, Include / Leave out (a detection's candidates only), and Next |
+| **Review bar**, on a lone proposal | its confidence, *Already labeled* where it is, then Accept (`↵`) and Discard (`Esc`) |
+| **Review bar**, on the candidate in focus of several | its confidence, *Already labeled* where it is, Include / Leave out (a detection's candidates only), and Next |
 | **Queue bar**, at the stage's top while several wait | ✦ and `chosen/total` (the sentence `N of M candidates chosen` is its name and tooltip), Accept the chosen (`↵`), Discard all (`Esc`) |
 
 Icon buttons only, as on the object bar; the confidence — whole percent, coloured by tier
-(80% and over `success`, 50% and over `warning`, below `destructive`) — is the only text, and
-it is a state. Which candidate is in focus is the page's view, not part of the session: it
+(80% and over `success`, 50% and over `warning`, below `destructive`) — and *Already labeled*
+are the only text, and both are states. Which candidate is in focus is the page's view, not part of the session: it
 starts on the first, Next moves it, and a click on a candidate lets it go or takes it back
 and moves the focus there; accepting writes the chosen set whichever one is in focus. The
 review bar has no entrance animation (it moves with every `↵` and every click). While a
 refine is out the held proposal and its bars stay, and Accept refuses its press with
 *Waiting for the model…*, as `↵` writes nothing then; with none chosen it says *Nothing chosen
-to accept*. The keyboard is unchanged: `↵` accepts and `Esc` discards from anywhere on the
+to accept*, or that every proposal matches a label already on the frame. The keyboard is unchanged: `↵` accepts and `Esc` discards from anywhere on the
 canvas, and Next has no chord.
 Where the click runs, the model and the shape are drawn only while nothing is pending. The
 bar is a size container: below 48rem of bar its words drop and its icons stay (each control

@@ -476,6 +476,8 @@ def test_each_instance_is_accepted_on_its_own_with_both_stages_recorded(world: W
         world.fixture.job_id, proposed.origin, proposed.proposals[1:], intent=AcceptIntent.REVIEWED
     )
     (only,) = world.fixture.annotations_on(asset)
+    assert proposed.already_labeled == ()
+    assert world.propose().already_labeled == (only.id,)
     again = service.accept(
         world.fixture.job_id, proposed.origin, proposed.proposals, intent=AcceptIntent.REVIEWED
     )
