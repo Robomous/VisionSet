@@ -9,8 +9,8 @@ qué producido lo.
 ## Las dos mitades
 
 Un `SuggestionRequest` es qué está siendo pidió: de quién ventaja, cada acumulado punto positivo
-y negativo en placement orden, las clases de geometría este pide aceptará, y donde el
-estand de ajustamientos. Un `SuggestionExecutor` respuestas un.
+y negativo en placement orden, los tipos de geometría que acepta la solicitud, los ajustes
+vigentes y la clase que llevaría una forma aceptada. Un `SuggestionExecutor` respuestas un.
 
 ```ts
 interface SuggestionExecutor {

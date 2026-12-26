@@ -2636,9 +2636,7 @@ test("the detail slider moves under the pointer, and hands the keyboard back", a
  * writes the chosen ones as one undo step. The detect route is faked here: the
  * stub segmenter cannot detect, and no detector runs in this suite.
  */
-test("detect all proposes every instance, and accepting two of five is one undo step", async ({ page }) => {
-  const sent: Request[] = [];
-  await openJob(page, sent, undefined, undefined, undefined, undefined, true);
+async function serveDetection(page: Page, labeled: readonly string[] = []): Promise<unknown[]> {
   const detector = {
     ...READY_SAM,
     id: "77777777-7777-4777-8777-777777777777",
@@ -2674,9 +2672,16 @@ test("detect all proposes every instance, and accepting two of five is one undo 
           over_limit: 0,
         },
         limit: 100,
+        already_labeled: [...labeled],
       } satisfies Wire["DetectionOut"],
     });
   });
+  return asked;
+}
+
+test("detect all proposes every instance, and accepting two of five is one undo step", async ({ page }) => {
+  await openJob(page, [], undefined, undefined, undefined, undefined, true);
+  const asked = await serveDetection(page);
 
   await page.getByTestId("tool-suggest").click();
   // Armed on the page before the press is aimed: the click lands on a tool that has taken.
@@ -2707,6 +2712,39 @@ test("detect all proposes every instance, and accepting two of five is one undo 
   await expect(page.getByTestId("object-count")).toHaveText("0");
   await page.getByTestId("tool-redo").click();
   await expect(page.getByTestId("object-count")).toHaveText("2");
+});
+
+test("detect all leaves out a candidate already labeled, and a click marks one but keeps it acceptable", async ({ page }) => {
+  await openJob(page, [], undefined, undefined, undefined, undefined, true);
+  await serveDetection(page, ["c1"]);
+  await page.route("**/inference/suggest", async (route) =>
+    route.fulfill({
+      json: {
+        model_ref: "facebook/sam2-hiera-base-plus@main",
+        confidence: 0.91,
+        regions: [{ geometry: { type: "bbox", x: 40, y: 80, width: 90, height: 70 }, contour: [], already_labeled: true }],
+        applied: { tolerance: 1 },
+        parameters: [],
+      } satisfies Wire["SuggestionOut"],
+    }),
+  );
+
+  await page.getByTestId("tool-suggest").click();
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
+  await page.getByTestId("suggest-detect").click();
+  await expect(page.getByTestId("suggest-status")).toHaveText("4 of 5 chosen · 1 already labeled");
+  await expect(page.getByTestId("suggestion-preview").nth(1)).toHaveAttribute("data-chosen", "false");
+  await page.getByTestId("suggest-review-next").click();
+  await expect(page.getByTestId("suggest-review-labeled")).toHaveText("Already labeled");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("object-count")).toHaveText("4");
+
+  const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
+  await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
+  await expect(page.getByTestId("suggest-review-labeled")).toHaveText("Already labeled");
+  await expect(page.getByTestId("suggestion-preview")).toHaveAttribute("data-chosen", "true");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("object-count")).toHaveText("5");
 });
 
 test("a press in the suggest bar never reaches the picture", async ({ page }) => {

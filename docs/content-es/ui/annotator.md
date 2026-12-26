@@ -1230,8 +1230,8 @@ Debajo No disponible, inutilizado, cada cual con la razón el cable da (no poner
   en su nombre.
 - El estado en unas cuantas palabras — `Click the thing you want`, `Proposed shape`, `Nothing to
   suggest there`, *`Suggestion refused`, *`No model connection`, *`“lane” cannot hold a
-  suggestion`, y para una detección *`Nothing detected` o *`N of M chosen` (un botón que abre
-  la lista de candidatos). Mientras un modelo está pedido los espectáculos de barra  sólo un pequeño spinner junto al nombre del
+  suggestion`, `Already labeled · accept to add it anyway`, y para una detección *`Nothing detected`
+  o *`N of M chosen` (un botón que abre la lista de candidatos). Mientras un modelo está pedido los espectáculos de barra  sólo un pequeño spinner junto al nombre del
   modelo de contestar, y la frase (`Looking at that…`, `Detecting…`) estancias en el vivos
   `status` para un lector de pantalla; el cuadro lleva la espera (encima). Una ⓘ de quién carta aguanta la
   explicación llena palabra por palabra (una negativa de servidor citada exactamente, porque  lleva el
@@ -1244,7 +1244,8 @@ Debajo No disponible, inutilizado, cada cual con la razón el cable da (no poner
 - Detectar todo en Backend mientras nada es pendiente, pidiendo el detector elegido en la lista
   de modelo. Discapacitado donde ningún texto listo-conexión de detección dibuja una forma los controles de clase, con
   la razón en unas cuantas palabras junto a él (`No detector for this shape`) y en lleno como su
-  descripción; ausente en el navegador.
+  descripción; ausente en el navegador. Un candidato que repite una etiqueta que ya está en la
+  imagen muestra *Already labeled* y empieza fuera de la selección, como se explica abajo.
 - Detectar y esbozo junto a él, sólo dónde un par listo existe: una ofrenda de conexión
   (`detect`, `text_detect`, `bbox`) y un diferente una ofrenda (`segment`, `box_suggest`,
 `polygon`), y la clase aguantada admite un polígono. Más de uno perfila el modelo añade un
@@ -1268,6 +1269,23 @@ Debajo No disponible, inutilizado, cada cual con la razón el cable da (no poner
 Mientras algo es pendiente con nada en la tela para decidir aproximadamente (quieto pidiendo, encontrado
 nada, rechazado), Claro `Esc` sienta en el fin lejano de la barra (abajo 48rem  mantiene sólo su
 `X`).
+
+**Un resultado que repite una etiqueta que ya está en la imagen lo indica.** Lo decide el servidor
+con [una sola regla](../batches.md#proposing-before-writing); el editor no compara nada. Un candidato
+detectado empieza fuera de la selección. Una forma obtenida con un clic también se marca, pero sigue
+elegida y `↵` la agrega: una persona señaló ese objeto. Antes de que un clic, *Detect all* o
+*Detect and outline* llegue al servidor, se guardan los cambios pendientes para que la comparación
+los tenga en cuenta; si no hay ninguno, no se envía ningún guardado. Si el guardado se rechaza, la
+barra muestra el rechazo y no se consulta al modelo. Escape, otro clic, un cambio de clase o salir de
+la imagen descartan una solicitud que todavía espera su guardado.
+
+La marca se refiere a una forma, una clase y las etiquetas del momento de la solicitud, así que
+desaparece cuando cambia cualquiera de ellas: un paso de *Detail* que cambia la forma, o editar,
+eliminar o agregar una etiqueta de esa clase. Deshacer ese cambio la recupera; después de un paso de
+*Detail* hace falta otro clic. Lo que quedó fuera de la selección sigue fuera. Cambiar de clase
+descarta la propuesta junto con su marca. **Un modelo que se ejecuta en el navegador nunca llega al
+servidor, así que sus sugerencias nunca se marcan**: comprueba si ya existe una etiqueta antes de
+aceptar una.
 
 Las decisiones sobre una propuesta montan la propuesta (`CanvasSuggestionBars`), y no es
 repetido en la barra. Ellos el mapa a qué la sesión puede hacer y nada más — escoge o dejar

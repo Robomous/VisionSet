@@ -447,6 +447,14 @@ def suggest_region(workspace: WorkspaceDep, body: SuggestRequest) -> SuggestionO
     client starting from anything else could not be held to the same answer. A
     box carries none, because there is nothing it was reduced from.
 
+    **`label_class` asks whether the answer is already labeled.** Optional: the class an
+    accepted shape would be stored as. Each region's `already_labeled` then says whether it
+    restates a label of that class stored on the asset, by the rule `POST
+    /jobs/{job_id}/assets/{asset_id}/proposals` applies; without it nothing is compared and the
+    field is `null`. A match is a statement, never a refusal. A class the schema does not
+    declare, or one that does not admit every kind in `allowed_geometries`, is 422
+    `GEOMETRY_NOT_PRODUCED`. It is not sent to the model.
+
     **Every point must be on the asset**, positive and negative alike — `x` in
     `[0, width]` and `y` in `[0, height]`, both ends included, in the asset's own
     pixel frame. One point off the picture refuses the whole request with 422
@@ -492,14 +500,20 @@ def suggest_region(workspace: WorkspaceDep, body: SuggestRequest) -> SuggestionO
         connection_id=body.connection_id,
         prompt=prompt,
         allowed=tuple(body.allowed_geometries),
+        label_class=body.label_class,
         tolerance=body.tolerance,
     )
+    labeled = answer.already_labeled
     return SuggestionOut(
         model_ref=answer.model_ref,
         confidence=answer.confidence,
         regions=[
-            SuggestedRegion(geometry=shape.geometry, contour=list(shape.contour))
-            for shape in answer.shapes
+            SuggestedRegion(
+                geometry=shape.geometry,
+                contour=list(shape.contour),
+                already_labeled=None if labeled is None else position in labeled,
+            )
+            for position, shape in enumerate(answer.shapes)
         ],
         applied=AppliedParameters(tolerance=body.tolerance),
         parameters=list(answer.parameters),
@@ -531,6 +545,10 @@ def detect_instances(workspace: WorkspaceDep, body: DetectRequest) -> DetectionO
     `over_limit`. Each candidate's `id` is its position, `c0` first, and means
     nothing outside this answer. Overlapping candidates are not merged: overlap
     alone does not make two answers one object.
+
+    **`already_labeled`** lists the candidates that restate a label of the class already
+    stored on the asset, by the rule `POST /jobs/{job_id}/assets/{asset_id}/proposals`
+    applies. They stay in `candidates`: leave them out unless a second label is wanted.
 
     An empty `candidates` is a successful answer. Refusals: an unknown project, asset or
     connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or

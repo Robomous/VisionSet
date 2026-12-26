@@ -1369,6 +1369,16 @@ pasado de respuestas la herramienta  están aguantando, con nada en su pantalla 
 el cliente propio hace exactamente esto (`suggestGeometriesFor`, angostado a través de la misma resolución la
 tira de herramienta lee).
 
+**`label_class` pregunta si la respuesta ya está etiquetada.** Es opcional: la clase con la que se
+guardaría una forma aceptada. Cada región incluye entonces `already_labeled`: `true` cuando
+[repite una etiqueta](batches.md#proposing-before-writing) de esa clase ya guardada en la imagen y
+`false` cuando no. Sin `label_class` no se compara nada y `already_labeled` es `null`, porque la
+regla se aplica por clase. Una coincidencia no rechaza nada: la forma todavía se puede guardar. La
+clase nunca se envía al modelo. Una clase que el esquema no declara, o que no admite todos los tipos
+de `allowed_geometries`, responde 422 `GEOMETRY_NOT_PRODUCED`. Solo se comparan las etiquetas
+guardadas en el momento de la solicitud, y `already_labeled` describe la forma tal como se devolvió:
+si la simplificas de nuevo desde `contour`, o la guardas con otra clase, deja de ser válido.
+
 Un vacío `regions` es una respuesta exitosa con nada para proponer - un clic en fondo
 vacío, un modelo menos seguro que  pediste, o una forma demasiado delgado de ser un polígono. `model_ref` Es todavía allí, porque  es lo que  una sugerencia aceptada tiene que
 llevar, y así que es `parameters`, porque una visita que ajustó su manera a una respuesta vacía necesita
@@ -1524,7 +1534,8 @@ POST /inference/detect
   ],
   "discarded": {"unmapped_label": 0, "incompatible_geometry": 0, "out_of_bounds": 0,
                 "below_minimum_confidence": 1, "over_limit": 0},
-  "limit": 100
+  "limit": 100,
+  "already_labeled": ["c1"]
 }
 ```
 
@@ -1550,6 +1561,11 @@ Orden y límite. Los candidatos vienen confianza más alta primero, entonces por
 su geometría. Como máximo `limit` - 100 - vuelto; el pasado menos seguro  está contado como
 `over_limit`. `id` Es la puesto del candidato en aquel orden, `c0` primero, y significa nada fuera de
 esta respuesta. Un vacío `candidates` es una respuesta exitosa.
+
+**`already_labeled` enumera los candidatos que coinciden con una etiqueta guardada.** Contiene el
+`id` de cada candidato que [repite una etiqueta](batches.md#proposing-before-writing) de
+`label_class` que ya está en la imagen. Siguen en `candidates`, y guardar uno agrega una segunda
+etiqueta, así que déjalos fuera salvo que eso sea lo que quieres.
 
 Overlapping Los candidatos no son fusionados. Overlap Sólo no hace dos respuestas un objeto,
 y el modelo ya aplicó su supresión propia; SDK

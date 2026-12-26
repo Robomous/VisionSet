@@ -628,6 +628,7 @@ describe("a click asks the model", () => {
     // The caller's schema, not a preference: `vehicle` is a bbox class, so a
     // polygon answer would be a suggestion that could not be accepted.
     expect(ask["allowed_geometries"]).toEqual(["bbox"]);
+    expect(ask["label_class"]).toBe("vehicle");
     expect(ask["positive"]).toHaveLength(1);
     expect(ask["negative"]).toEqual([]);
     fireEvent.pointerUp(screen.getByTestId("annotator-pane"), {
@@ -980,6 +981,175 @@ describe("acceptance", () => {
   });
 });
 
+describe("a clicked shape already labeled", () => {
+  const BOX = { type: "bbox", x: 12, y: 34, width: 56, height: 78 };
+  const label = (id: string, geometry: Record<string, unknown>): Record<string, unknown> => ({
+    id,
+    asset_id: ASSET,
+    label_class: "vehicle",
+    schema_version: 1,
+    geometry,
+    attributes: {},
+    provenance: "human",
+    model_ref: null,
+    confidence: null,
+    job_id: JOB,
+    inference: null,
+  });
+  const matching = (geometry: Record<string, unknown> = BOX, contour: unknown[] = []): Record<string, unknown> => ({
+    ...suggestion,
+    regions: [{ geometry, contour, already_labeled: true }],
+    parameters: contour.length === 0 ? [] : ["tolerance"],
+  });
+  const press = async (keys: string): Promise<void> => {
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard(keys);
+  };
+
+  async function clicked(): Promise<void> {
+    stored = [label("a0000000-0000-4000-8000-000000000001", BOX)];
+    suggestion = matching();
+    await open();
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("1"));
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggest-review-labeled");
+  }
+
+  /** Leaves an edit nothing has saved: an accepted shape, saved, then undone. */
+  async function unsavedEdit(): Promise<void> {
+    await open();
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggestion-shape");
+    await press("{Enter}");
+    await press("{Control>}s{/Control}");
+    await waitFor(() => expect(screen.getByTestId("save-state").dataset["state"]).not.toBe("dirty"));
+    await waitFor(() => expect(sent.some((row) => row.path.endsWith("/annotations"))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await userEvent.click(screen.getByTestId("tool-undo"));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("0"));
+    sent.length = 0;
+  }
+
+  it("is marked, stays chosen, and is still accepted on purpose", async () => {
+    await clicked();
+    expect(screen.getByTestId("suggest-status").textContent).toContain("Already labeled · accept to add it anyway");
+    expect(screen.getByTestId("suggestion-preview").getAttribute("data-chosen")).toBe("true");
+    // Nothing was unsaved, so the click sent the ask and no save.
+    expect(sent.map((row) => row.path)).toEqual(["/inference/suggest"]);
+    await press("{Enter}");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
+  });
+
+  it("is not marked when the server says it is new, or compared nothing", async () => {
+    await open();
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggestion-shape");
+    expect(screen.queryByTestId("suggest-review-labeled")).toBeNull();
+    expect(screen.getByTestId("suggest-status").textContent).toContain("Proposed shape");
+  });
+
+  it("loses its mark when the label it matched is deleted, and regains it on undo", async () => {
+    await clicked();
+    await userEvent.click(screen.getByTestId("object-menu-0"));
+    await userEvent.click(await screen.findByTestId("object-delete-0"));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("0"));
+    expect(screen.queryByTestId("suggest-review-labeled")).toBeNull();
+    expect(screen.getByTestId("suggestion-shape")).toBeTruthy();
+    await userEvent.click(screen.getByTestId("tool-undo"));
+    await screen.findByTestId("suggest-review-labeled");
+  });
+
+  it("loses its mark with its preview when the class changes", async () => {
+    await clicked();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    expect(screen.queryByTestId("suggest-review-labeled")).toBeNull();
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
+  });
+
+  it("loses its mark when Detail changes the shape", async () => {
+    const ring = Array.from({ length: 48 }, (_, at) => [160 + 90 * Math.cos((at / 24) * Math.PI), 160 + 90 * Math.sin((at / 24) * Math.PI)]);
+    suggestion = matching({ type: "polygon", points: ring }, ring);
+    await open();
+    await userEvent.click(screen.getByTestId("class-row-lane-area-name"));
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggest-review-labeled");
+    await press("[[");
+    await waitFor(() => expect(screen.queryByTestId("suggest-review-labeled")).toBeNull());
+    expect(asks()).toHaveLength(1);
+  });
+
+  it("takes the next answer's mark when a point is added", async () => {
+    await clicked();
+    suggestion = { ...matching(), regions: [{ geometry: { ...BOX, x: 200 }, contour: [], already_labeled: false }] };
+    clickCanvasAt(210, 60);
+    await waitFor(() => expect(asks()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId("suggest-review-labeled")).toBeNull());
+    expect(screen.getByTestId("suggestion-shape")).toBeTruthy();
+  });
+
+  it("never takes the answer of a session put away before it, on another class", async () => {
+    suggestion = matching();
+    const first = held();
+    await open();
+    await arm();
+    clickCanvas();
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    await userEvent.click(screen.getByTestId("tool-suggest"));
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    const second = held();
+    await arm();
+    clickCanvas();
+    await waitFor(() => expect(asks()).toHaveLength(2));
+    first.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
+    second.release();
+    await screen.findByTestId("suggestion-shape");
+  });
+
+  it("saves unsaved edits before asking", async () => {
+    await unsavedEdit();
+    clickCanvas();
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    expect(sent.map((row) => row.method)).toEqual(["DELETE", "POST"]);
+  });
+
+  it("shows a refused save and asks nothing", async () => {
+    deleting = () => Promise.resolve(json({ code: "STALE_WRITE", message: "refused" }, 409));
+    await unsavedEdit();
+    clickCanvas();
+    await screen.findByTestId("suggest-refused");
+    expect(asks()).toHaveLength(0);
+  });
+
+  it.each([
+    ["Escape", 0],
+    ["another click", 1],
+  ])("sends only the live ask when %s comes while the save is out", async (way, left) => {
+    let release = (): void => {};
+    const out = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await unsavedEdit();
+    deleting = async () => {
+      await out;
+      return new Response(null, { status: 204 });
+    };
+    clickCanvas();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    if (way === "Escape") await press("{Escape}");
+    else clickCanvasAt(120, 120);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asks()).toHaveLength(left);
+    if (left === 1) expect(asks()[0]!["positive"]).toHaveLength(2);
+  });
+});
+
 describe("a connection over HTTP, before its first send", () => {
   const REMOTE = { connection_type: "http", endpoint_url: "https://models.example.com/v1?key=abc", device: null, precision: null };
   const DETECTOR = "77777777-7777-4777-8777-777777777777";
@@ -1056,7 +1226,7 @@ describe("a connection over HTTP, before its first send", () => {
 
   it("asks before Detect all, for the detector", async () => {
     connections = [connectionRow("ready"), { ...aDetector(), ...REMOTE }];
-    detection = { model_ref: "IDEA-Research/grounding-dino-tiny@main", phrase: "vehicle", candidates: [], limit: 100, discarded: { unmapped_label: 0, incompatible_geometry: 0, out_of_bounds: 0, below_minimum_confidence: 0, over_limit: 0 } };
+    detection = { model_ref: "IDEA-Research/grounding-dino-tiny@main", phrase: "vehicle", candidates: [], already_labeled: [], limit: 100, discarded: { unmapped_label: 0, incompatible_geometry: 0, out_of_bounds: 0, below_minimum_confidence: 0, over_limit: 0 } };
     await open();
     await arm();
     await userEvent.click(await screen.findByTestId("suggest-detect"));
@@ -1115,6 +1285,7 @@ describe("Detect all, and accepting some of it", () => {
         over_limit: 0,
       },
       limit: 100,
+      already_labeled: [],
     };
   }
 
@@ -1277,6 +1448,20 @@ describe("Detect all, and accepting some of it", () => {
       { connection_id: DETECTOR, prompt: "text_detect", task: null },
       { connection_id: DETECTOR, prompt: "text_detect", task: null },
     ]);
+  });
+
+  it("marks candidates already labeled, and leaves them out until one is chosen", async () => {
+    connections = [connectionRow("ready"), aDetector()];
+    detection = { ...fiveDetected(), already_labeled: ["c0", "c3"] };
+    await open();
+    await arm();
+    await userEvent.click(await screen.findByTestId("suggest-detect"));
+    await waitFor(() => expect(screen.getByTestId("suggest-status").textContent).toBe("3 of 5 chosen · 2 already labeled"));
+    expect(screen.getByTestId("suggest-review-labeled").textContent).toBe("Already labeled");
+    clickCandidate(3);
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    const body = await saved();
+    expect(body.map((one) => one["geometry"])).toEqual([BOXES[1], BOXES[2], BOXES[3], BOXES[4]]);
   });
 
   it("draws a let-go candidate as excluded: dotted, hatched, and named so in its label", async () => {

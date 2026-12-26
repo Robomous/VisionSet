@@ -32,6 +32,11 @@ export interface SuggestionRequest {
   readonly allowedGeometries: readonly GeometryType[];
   /** Where the settings stand. Sent on every ask, echoed by every answer. */
   readonly adjustments: Adjustments;
+  /**
+   * The class an accepted shape would carry. The server marks a shape that restates a
+   * stored label of it; an executor that cannot read the stored labels ignores it.
+   */
+  readonly labelClass?: string;
 }
 
 export interface SuggestionExecutor {
@@ -66,6 +71,7 @@ export function useServerSuggestionExecutor(): (connectionId: ClearedConnectionI
         negative: request.negative,
         allowedGeometries: request.allowedGeometries,
         adjustments: request.adjustments,
+        ...(request.labelClass === undefined ? {} : { labelClass: request.labelClass }),
       }),
   });
 }

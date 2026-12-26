@@ -1426,7 +1426,7 @@ de detección lista que sorteos una forma los controles de clase, el botón est�
 dice por qué en unas cuantas palabras junto a él, y su descripción dice que cuál falta. Una
 caja-cajas de respuestas de modelo únicas, incluso para una clase que también toma polígonos.
 
-Cada candidato empieza escogido, cada cual con su confianza propia, y la barra  estatal
+Cada candidato que no esté ya etiquetado empieza elegido, cada cual con su confianza propia, y la barra  estatal
 lee tan uno cuenta, `N of M chosen`, un botón que abre la lista de candidatos.
 Mientras muchos son arriba, un pequeños queue barra en la copa de los espectáculos de cuadro ✦ y la
 cuenta escogida de encontrado, con Aceptar el escogido (`↵`) y Discard todo (`Esc`);

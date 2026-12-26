@@ -1425,7 +1425,7 @@ detection connection that draws a shape the class holds, the button is disabled,
 says why in a few words beside it, and its description says which is missing. A
 box-only model answers boxes, even for a class that also takes polygons.
 
-Every candidate starts chosen, each with its own confidence, and the bar's state
+Every candidate not already labeled starts chosen, each with its own confidence, and the bar's state
 reads as one count, `N of M chosen`, a button that opens the list of candidates.
 While several are up, a small queue bar at the top of the picture shows ✦ and the
 count chosen of found, with **Accept the chosen** (`↵`) and **Discard all** (`Esc`);

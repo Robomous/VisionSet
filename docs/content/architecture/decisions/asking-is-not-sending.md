@@ -9,8 +9,8 @@ what produced it.
 ## The two halves
 
 A `SuggestionRequest` is what is being asked: whose asset, every accumulated positive and
-negative point in placement order, the geometry kinds this ask will accept, and where the
-adjustments stand. A `SuggestionExecutor` answers one.
+negative point in placement order, the geometry kinds this ask will accept, where the
+adjustments stand, and the class an accepted shape would carry. A `SuggestionExecutor` answers one.
 
 ```ts
 interface SuggestionExecutor {

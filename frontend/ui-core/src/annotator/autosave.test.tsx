@@ -463,10 +463,9 @@ describe("autosave", () => {
   });
 
   describe("while a suggestion waits to be accepted", () => {
-    /** An unsaved edit, then a proposal on screen over it. */
-    async function editThenPropose(): Promise<void> {
+    /** A proposal on screen, then an unsaved edit: one made before the click is saved by the click itself. */
+    async function proposeThenEdit(): Promise<void> {
       await open();
-      await deleteRow(user, 0);
       await user.click(screen.getByTestId("tool-suggest"));
       await screen.findByTestId("suggest-idle");
       fireEvent.pointerDown(screen.getByTestId("annotator-pane"), {
@@ -476,10 +475,11 @@ describe("autosave", () => {
         pointerId: 1,
       });
       await screen.findByTestId("suggest-accept");
+      await deleteRow(user, 0);
     }
 
     it("holds the save, and sends it once the proposal is accepted", async () => {
-      await editThenPropose();
+      await proposeThenEdit();
 
       // The proposal is a decision still being made, like a drag: a save now
       // would be a write somebody is in the middle of changing their mind about.
@@ -490,7 +490,7 @@ describe("autosave", () => {
       await user.click(screen.getByTestId("suggest-accept"));
       await wait(AUTOSAVE_MS + 100);
 
-      // One save, carrying both the edit made before and the shape accepted.
+      // One save, carrying both the edit and the shape accepted.
       await waitFor(() => expect(writes.map((one) => one.method).sort()).toEqual(["DELETE", "POST"]));
       const created = JSON.parse(writes.find((one) => one.method === "POST")!.body) as Row[];
       expect(created.map((row) => row.provenance)).toEqual(["model"]);
@@ -498,7 +498,7 @@ describe("autosave", () => {
     });
 
     it("holds the save, and sends it once the proposal is discarded", async () => {
-      await editThenPropose();
+      await proposeThenEdit();
 
       await wait(AUTOSAVE_MS * 3);
       expect(writes).toEqual([]);
