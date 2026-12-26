@@ -203,7 +203,7 @@ filtrar los activos en esos pliegues. Una señal nunca es un defecto y no se eli
 El proyecto tiene un activo por hash de contenido. Se activa solo en una versión cuyo manifiesto se creó a mano.
 o importado. Un cero significa que no se encontró ninguna mediante hash, no que no haya dos imágenes iguales.
 
-**Costo.** Cada página de consulta y cada página de desglose de un depósito de señales decodifica cada imagen dentro del alcance.
+Costo. Cada página de consulta y cada página de desglose de un depósito de señales decodifica cada imagen dentro del alcance.
 nuevamente, uno a la vez, y no se almacena nada en caché. `limit` limita los depósitos devueltos, no las imágenes
 decodificado. Lo que limita la decodificación es `ANALYTICS_MAX_DECODED_IMAGES`, 1000 imágenes, contadas después
 los filtros de clase, geometría y división y sobre los recursos de imagen únicamente. Una consulta sobre más respuestas.
@@ -266,7 +266,7 @@ un [subconjunto diverso](quality.md#embedding-subsets) es una vista previa separ
 [La proyección bidimensional ](quality.md#embedding-projection) es una imagen separada, que el
 El navegador dibuja como [incrustar map](#the-embedding-map).
 
-**Vector vinculado.** Cada par de vectores se compara en Python puro, por lo que el tiempo crece con el
+Vector vinculado. Cada par de vectores se compara en Python puro, por lo que el tiempo crece con el
 cuadrado de su número: 500 vectores de 768 dimensiones tardan unos 3 segundos en una computadora portátil, por
 página de consulta y por página de desglose, sin nada almacenado en caché. `ANALYTICS_MAX_COMPARED_VECTORS` es 500,
 se cuenta después de los filtros sobre los vectores actuales únicamente, antes de leer cualquier vector. una consulta al respecto
@@ -342,9 +342,9 @@ Todas las demás métricas catalogadas que no figuran en la lista anterior respo
 
 ### Etiquetas verificadas y no revisadas
 
-Una etiqueta se **verifica** cuando una persona la juzga: su trabajo mantiene su activo en un progreso juzgado,
+Una etiqueta se verifica cuando una persona la juzga: su trabajo mantiene su activo en un progreso juzgado,
 o no tiene trabajo y no es de modelo (etiqueta de persona o de importación). Cualquier otra etiqueta es
-**sin revisar**. Ésta es la regla que utiliza el informe de anotación de sospechosos. Etiquetas de modelo en un
+sin revisar. Ésta es la regla que utiliza el informe de anotación de sospechosos. Etiquetas de modelo en un
 Los activos preetiquetados, sin anotaciones o omitidos no se revisan hasta que alguien los revise.
 
 Un activo tiene un estado de revisión, la regla de la
@@ -365,7 +365,7 @@ cada etiqueta contaba. Un lanzamiento no registra quién juzgó a sus sellos, po
 ### Confianza reportada
 
 `confidence_distribution` es un histograma de la confianza que informó un modelo en sus propias etiquetas.
-(`provenance` `model`). Es la puntuación informada por el modelo, **no una probabilidad calibrada**. humano
+(`provenance` `model`). Es la puntuación informada por el modelo, no una probabilidad calibrada. humano
 y las etiquetas importadas nunca se cuentan. Una etiqueta de modelo sin puntuación se cuenta en
 `coverage.missing`, no en un contenedor, por lo que `coverage` cuenta aquí las etiquetas de modelo, no los activos.
 
@@ -460,7 +460,7 @@ En CLI y MCP, los lados deben pertenecer al proyecto nombrado por `--project` o 
 cuando ambas son selecciones: un proyecto desconocido es `PROJECT_NOT_FOUND` y lados de otro proyecto
 son `ANALYTICS_COMPARISON_REFUSED`. REST no requiere ningún proyecto; sus lados sólo necesitan compartir uno.
 
-**Límites.** `ANALYTICS_MAX_DECODED_IMAGES` y `ANALYTICS_MAX_COMPARED_VECTORS` están vinculados cada uno
+Límites. `ANALYTICS_MAX_DECODED_IMAGES` y `ANALYTICS_MAX_COMPARED_VECTORS` están vinculados cada uno
 medición, no la llamada. Responder a un lado es una medida, y resolver el lado de una selección
 token es uno más por cada token de selección que anida, excepto los tokens superpuestos, que miden
 nada ellos mismos. Un token de selección anida como máximo 3 tokens (`ANALYTICS_MAX_SELECTION_DEPTH`),
@@ -537,31 +537,31 @@ su compendio o su revisión de evidencia.
 
 ## La vista del navegador
 
-La vista **Análisis** de la sección Conjunto de datos (`screens/dataset/analytics/`) mide la versión abierta
+La vista Análisis de la sección Conjunto de datos (`screens/dataset/analytics/`) mide la versión abierta
 junto a las apariciones detrás de cada número, sobre las rutas anteriores. Un interruptor al final de la pared.
-la banda se mueve entre *Images* y *Analytics*; donde se sienta es
+la banda se mueve entre Images y Analytics; donde se sienta es
 [navigation.md](ui/navigation.md#inside-a-project)'s. La banda de la vista lleva el filtro compartido.
 (clase, forma y división en un lanzamiento publicado con uno), una línea debajo nombra los filtros aplicados
 como chips removibles y dice, en una región cortésmente en vivo, qué se selecciona y cuántos activos posee,
-con *Borrar selección* y *Restablecer*. Se elige una métrica a la vez y su agrupación donde
+con Borrar selección y Restablecer. Se elige una métrica a la vez y su agrupación donde
 el catálogo enumera más de uno; una métrica que esta compilación no puede calcular permanece en la lista, deshabilitada con
 su razón. Su respuesta es una lista de barras, un cuadro de lista donde las flechas caminan y Enter selecciona, con su
 estatus como chip, su cobertura, con qué cuenta, el algoritmo y la revisión de evidencia.
 La vista solicita 200 depósitos, el máximo que contiene una página. Cuando hay más, el título dice solo el
-Primero se muestran, una línea debajo dice que una barra que no se muestra puede ser más larga, y *Mostrar más* dice lo siguiente
+Primero se muestran, una línea debajo dice que una barra que no se muestra puede ser más larga, y Mostrar más dice lo siguiente
 página. `spatial_distribution` nunca se muestra en parte: cada página se lee y luego se dibuja como la imagen cortada
 en celdas de 20 por 20 (`SpatialGrid.tsx`), incluidas las vacías, sombreadas por sus etiquetas con una leyenda,
 y caminó siguiendo las flechas en ambas direcciones.
 Una respuesta con `histogram` se dibuja como una (`ScoreHistogram.tsx`): una columna por contenedor en
 orden numérico, cada uno sosteniendo su borde inferior pero no el superior y el último sosteniendo ambos, el
 bordes bin en el eje con una precisión que mantiene distintos los bordes vecinos, y una línea discontinua donde se muestra un valor `provenance.thresholds` en
-el propio eje de esa puntuación cae (*borroso por debajo de 25*, *valor atípico por encima de 1,5*), con una leyenda que lo dice en
+el propio eje de esa puntuación cae (borroso por debajo de 25, valor atípico por encima de 1,5), con una leyenda que lo dice en
 palabras; las columnas son el mismo cuadro de lista, y una línea debajo de ellas lee el valor y los activos del
 columna enfocada, o de la seleccionada. `split_leakage` de `split_pair` es una mesa plegable a pliegue
 (`SplitPairMatrix.tsx`), uno para bytes idénticos y otro para vectores casi duplicados cuando un modelo
 los comparó, cada par contado una celda que selecciona su cubo y un par no listado un 0, sobre los pliegues el
 la receta dividida del lanzamiento se mantiene; claves que
-No nombre dos pliegues, quédese en una lista de pares. *Acerca de esta puntuación* (`ScoreAbout.tsx`) dobla la medida
+No nombre dos pliegues, quédese en una lista de pares. Acerca de esta puntuación (`ScoreAbout.tsx`) dobla la medida
 definición, que son las propias palabras de la vista porque el cable no lleva nada, aparte de los umbrales,
 versión del algoritmo y modelar los nombres de procedencia. La evidencia faltante y obsoleta se dice al lado de la
 tanto en el gráfico como en la cobertura, y las medidas de curación dicen que una puntuación, una señal o un mensaje compartido
@@ -569,17 +569,17 @@ El grupo es para que lo revise una persona, nunca un veredicto: una imagen rara 
 El navegador pregunta `split_leakage` sin `embedding_model`, por lo que muestra la tabla hash exacta.
 Sólo y dice que un cero no hay ninguna afirmación de que los pliegues no contengan imágenes similares. Una barra seleccionada llena la galería a su lado con las ocurrencias a las que se resuelve su token de selección, y
 sin ninguna barra seleccionada, la galería contiene todo lo que cuenta la respuesta. Un mosaico nombra su ocurrencia.
-fuente y marco, y las fuentes de un nombre están numeradas en orden de registro (*drive.webm (2), marco
-12*). El responsable de la galería cuenta los bienes y, cuando difiere, con qué frecuencia fueron vistos: *58 bienes,
-visto 146 veces*. Un suceso recogido en el
+fuente y marco, y las fuentes de un nombre están numeradas en orden de registro (drive.webm (2), marco
+12). El responsable de la galería cuenta los bienes y, cuando difiere, con qué frecuencia fueron vistos: 58 bienes,
+visto 146 veces. Un suceso recogido en el
 La galería marca las barras cuyos tokens contienen su activo, leídos del servidor, nunca derivados. Cada uno de esos
 La búsqueda lee todo el alcance, por lo que la vista pregunta alrededor de 50 barras a la vez, aquellas con más activos.
-primero, y *Marca 50 más* continúa; hasta que cada barra esté cargada y verificada, dice *en al menos 2
-barras*, *no en las barras marcadas* o *no en las barras mostradas*, nunca un conteo simple. una respuesta
-el servidor no puede decir por qué en una oración (*Las etiquetas por división no se pueden medir aquí*), un mensaje obsoleto
-uno ofrece *Medir de nuevo*, y una selección que el conjunto de datos ha superado lo dice en palabras y medidas
-otra vez. Analytics solo lee, pero para dos acciones. La acción *Eliminar del conjunto de datos* de la copia de trabajo actúa sobre el
-activo elegido, a través del propio diálogo y servicio del muro. *Selección correcta*, en la cabecera de la galería,
+primero, y Marca 50 más continúa; hasta que cada barra esté cargada y verificada, dice en al menos 2
+barras, no en las barras marcadas o no en las barras mostradas, nunca un conteo simple. una respuesta
+el servidor no puede decir por qué en una oración (Las etiquetas por división no se pueden medir aquí), un mensaje obsoleto
+uno ofrece Medir de nuevo, y una selección que el conjunto de datos ha superado lo dice en palabras y medidas
+otra vez. Analytics solo lee, pero para dos acciones. La acción Eliminar del conjunto de datos de la copia de trabajo actúa sobre el
+activo elegido, a través del propio diálogo y servicio del muro. Selección correcta, en la cabecera de la galería,
 envía todo lo que muestra la galería a [corrección](batches.md#correcting-an-analytics-selection), desde
 la copia de trabajo o una autorización.
 
@@ -592,54 +592,54 @@ la respuesta no tiene selección y en el mapa de incrustación, cuyo informe no 
 
 ### Comparando en el navegador
 
-*Comparar*, en la banda de la vista, pregunta [`POST /analytics/compare`](#comparing-two-sides) en lugar de
+Comparar, en la banda de la vista, pregunta [`POST /analytics/compare`](#comparing-two-sides) en lugar de
 abra la consulta propia de la versión (`ComparePane.tsx`). Con una barra seleccionada, compara los activos de esa barra con
 la versión completa en la que se encuentran; de lo contrario, compara la versión abierta con la versión anterior, o
 con cualquier otra versión cuando no la haya. Sin ninguno, la herramienta lo dice y no hace nada.
 
-- **Lados.** *Línea de base* y *Propuesta* cada uno elige la copia de trabajo, una versión o una barra guardada del
+- Lados. Línea de base y Propuesta cada uno elige la copia de trabajo, una versión o una barra guardada del
   versión abierta; No se puede elegir el mismo bando dos veces. Una barra se mantiene comparándola, por lo que dos barras
   comparar una vez que cada uno ha sido. Al abrir otra versión finaliza la comparación y se eliminan las barras mantenidas.
   La medida, su agrupación y los filtros aplican para ambos lados.
-- **La respuesta.** El estado, la cobertura, los denominadores y el algoritmo de cada lado están uno al lado del otro, luego el
+- La respuesta. El estado, la cobertura, los denominadores y el algoritmo de cada lado están uno al lado del otro, luego el
   activos en ambos lados o en uno, luego una tabla con una fila por delta. La vista no calcula nada de eso. un
   un valor que un bando no tiene y un cambio que el servidor retiene, son un guión y nunca un cero.
-- **Lados que no se comparan.** La vista dice que no se dan cambios y enumera todas las incompatibilidades.
+- Lados que no se comparan. La vista dice que no se dan cambios y enumera todas las incompatibilidades.
   con los valores de ambas partes; un `field` para el que no tiene palabras está escrito. Los valores todavía se muestran.
-- **Detrás de un valor.** Un valor o un recuento de superposición selecciona los activos de su token en la galería. mientras
+- Detrás de un valor. Un valor o un recuento de superposición selecciona los activos de su token en la galería. mientras
   Al comparar, no se puede eliminar nada del conjunto de datos, enviarlo a corrección o guardarlo como una vista, y el
   No se ofrece incrustar mapa.
-- **Una selección que el conjunto de datos pasó.** El token de la barra conservada está obsoleto para siempre, por lo que la vista ofrece
+- Una selección que el conjunto de datos pasó. El token de la barra conservada está obsoleto para siempre, por lo que la vista ofrece
   elija otro lado o suelte las barras guardadas y compare versiones completas.
 
 ### El mapa de incrustación
 
-*Incrustar mapa* en la lista *Medidas* es una vista, no una métrica: no se solicita ninguna consulta de análisis mientras
+Incrustar mapa en la lista Medidas es una vista, no una métrica: no se solicita ninguna consulta de análisis mientras
 está abierto. Dibuja `GET /datasets/{id}/projection` con los valores predeterminados del servidor.
 ([proyección de incrustación](quality.md#embedding-projection)), una marca por vector almacenado, cada una en pie
 para una imagen completa o para una etiqueta confirmada (`EmbeddingMap.tsx`, `EmbeddingScatter.tsx`).
 
-- **Una selección.** Los puntos seleccionados llenan la misma galería, cada vez que ocurre una vez, desde el
+- Una selección. Los puntos seleccionados llenan la misma galería, cada vez que ocurre una vez, desde el
   `asset_id` y `occurrence_id` les da el informe; sin ninguno seleccionado, contiene todo en el
   mapa. El vector de una imagen completa no nombra ninguna ocurrencia, por lo que se cuentan como activos. Un activo que el mapa tiene en
   varias ocurrencias tiene la fuente y el marco de cada una en sus mosaicos. Un azulejo recogido
-  la galería marca cada punto de su activo. *Borrar selección* y *Restablecer* funcionan como para una barra.
-- **Puntero y teclado.** Un clic selecciona un punto y un arrastre selecciona un cuadro. Mayús+clic agrega o
+  la galería marca cada punto de su activo. Borrar selección y Restablecer funcionan como para una barra.
+- Puntero y teclado. Un clic selecciona un punto y un arrastre selecciona un cuadro. Mayús+clic agrega o
   elimina un punto y Mayús+arrastrar agrega un cuadro.
   Al presionar nuevamente donde los puntos se superponen, se pasa al siguiente. El avión es una tabulación: las flechas van
   al punto más cercano de esa manera, Inicio y Fin hasta los extremos, Re Pág y Av Pág a través de cada punto
   de izquierda a derecha, Intro o Espacio selecciona y Escape borra.
-- **Los filtros solo atenúan y lo dicen.** El filtro de clase atenúa las etiquetas de otras clases y las cuenta.
+- Los filtros solo atenúan y lo dicen. El filtro de clase atenúa las etiquetas de otras clases y las cuenta.
   ese partido, manteniendo la selección. No se aplica a imágenes completas, ni a la forma ni a la división.
   los filtros no se aplican al mapa; la vista lo dice cuando se configura una.
-- **Lo que vale la imagen.** La vista siempre dice que una distancia en ella no es una similitud.
+- Lo que vale la imagen. La vista siempre dice que una distancia en ella no es una similitud.
   puntuación. Indica qué tan bien se mantienen los vecindarios, qué parte de la varianza de los vectores se muestra, una
-  plano que no convergió, una muestra sembrada (*500 de 1240*), clases que no estaban seguras de un lugar en ella,
+  plano que no convergió, una muestra sembrada (500 de 1240), clases que no estaban seguras de un lugar en ella,
   y los vectores que están desactualizados, faltantes o no comparables.
-- **Cuando el conjunto de datos se mueve.** Una marca que muestra otro `digest`, `parameters` o `runtime` dice
+- Cuando el conjunto de datos se mueve. Una marca que muestra otro `digest`, `parameters` o `runtime` dice
   que el conjunto de datos cambió y el mapa se dibujó nuevamente y borra la selección. Mientras se ejecuta un cheque,
-  o después de que uno falló, el mapa dice que puede estar desactualizado; *Comprueba de nuevo* pide uno.
-- **Cuando no hay ninguno.** No hay vectores almacenados, muy pocos y los vectores que no difieren son tres
+  o después de que uno falló, el mapa dice que puede estar desactualizado; Comprueba de nuevo pide uno.
+- Cuando no hay ninguno. No hay vectores almacenados, muy pocos y los vectores que no difieren son tres
   explicaciones sobre cómo se crean los vectores: el navegador no incrusta. Un lanzamiento no tiene mapa, porque
   la proyección cubre el conjunto de datos tal como está.
 

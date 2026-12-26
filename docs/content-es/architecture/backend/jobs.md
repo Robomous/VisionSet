@@ -1,9 +1,9 @@
 # Trabajos
 
-[*`src/visionset/jobs/`](../../../../src/visionset/jobs/) Controles el *handlers para obra
-como *ingest, exportación, descarga de peso, controles de integridad, *pre-marcaje, y
-*thumbnail *backfill. El RESTO *API *queues que obra para un trabajador. Algunos #CLI órdenes
-y *MCP las herramientas corren la misma obra *inline.
+[`src/visionset/jobs/`](../../../../src/visionset/jobs/) Controles el handlers para obra
+como ingest, exportación, descarga de peso, controles de integridad, pre-marcaje, y
+thumbnail backfill. El RESTO API queues que obra para un trabajador. Algunos #CLI órdenes
+y MCP las herramientas corren la misma obra inline.
 
 ## Lanzador y urna
 
@@ -30,17 +30,17 @@ sequenceDiagram
     end
 ```
 
-El consentimiento de controles de ruta de exportación antes de *enqueueing, así que la visita recibe un
+El consentimiento de controles de ruta de exportación antes de enqueueing, así que la visita recibe un
 409 de la petición lanzadora. Los controles de trabajador consienten otra vez cuándo  corre la
 exportación.
 
-** hay no ruta lanzadora genérica.** Nada crea un trabajo por nombrar un tipo y un
-*payload: una exportación está lanzada de *`POST /releases/{id}/export`, un *ingest de
-*`POST /sources/{id}/ingest-jobs`. Un genérico *endpoint sería una superficiedecódigo
-remoto con un *token delante de él, y el *payloads es contratos internos que
+ hay no ruta lanzadora genérica. Nada crea un trabajo por nombrar un tipo y un
+payload: una exportación está lanzada de `POST /releases/{id}/export`, un ingest de
+`POST /sources/{id}/ingest-jobs`. Un genérico endpoint sería una superficiedecódigo
+remoto con un token delante de él, y el payloads es contratos internos que
 acaecería público el día uno embarcó.
 
-## Uno vivo *pre-etiquetar corrido por trabajo
+## Uno vivo pre-etiquetar corrido por trabajo
 
 ```mermaid
 sequenceDiagram
@@ -69,35 +69,35 @@ sequenceDiagram
     end
 ```
 
-El índice es el *arbiter, no un leer seguido por un insertar, así que  aguanta a través del servidor, el
-CLI y *MCP encima uno *workspace lima. Quién aguanta una fila viva, y cómo un *stale uno está recuperado, es la
+El índice es el arbiter, no un leer seguido por un insertar, así que  aguanta a través del servidor, el
+CLI y MCP encima uno workspace lima. Quién aguanta una fila viva, y cómo un stale uno está recuperado, es la
 sección próxima.
 
 ## Propiedad corrida, recuperación y la valla
 
-Un *`running` *pre-fila de #sello nombra su dueño en *`worker` como
-*`<kind>:<host>:<pid>:<start>:<machine>`: *`inline` para un CLI o *MCP carrera, escrito *`running` del
- inicio, y *`dispatcher` para la reclamación de un servidor. *`start` Es el tiempo de inicio del proceso (reloj
-*ticks de *`/proc` encima Linux, el tiempo de creación en Ventanas), así que un *reused *pid no es equivocado para
-el dueño. *`machine` Es un *pid espacio, no un *hostname: encima Linux la bota *id con el *pid
-*namespace. La fila *id es la identidad de la carrera. Una carrera de sustitución es siempre una fila nueva, y la
-máquina estatal nunca mueve una fila resuelta atrás a *`running`.
+Un `running` pre-fila de #sello nombra su dueño en `worker` como
+`<kind>:<host>:<pid>:<start>:<machine>`: `inline` para un CLI o MCP carrera, escrito `running` del
+ inicio, y `dispatcher` para la reclamación de un servidor. `start` Es el tiempo de inicio del proceso (reloj
+ticks de `/proc` encima Linux, el tiempo de creación en Ventanas), así que un reused pid no es equivocado para
+el dueño. `machine` Es un pid espacio, no un hostname: encima Linux la bota id con el pid
+namespace. La fila id es la identidad de la carrera. Una carrera de sustitución es siempre una fila nueva, y la
+máquina estatal nunca mueve una fila resuelta atrás a `running`.
 
 Qué puede ser probado sobre el dueño tiene tres respuestas, leídos por
-[*`process_owner.liveness`](../../../../src/visionset/kernel/adapters/process_owner.py) y
-publicados como *`pre_label_run.owner_liveness` mientras las carreras de fila:
+[`process_owner.liveness`](../../../../src/visionset/kernel/adapters/process_owner.py) y
+publicados como `pre_label_run.owner_liveness` mientras las carreras de fila:
 
-| *Liveness | Cuándo | Qué resuelve la fila |
+| Liveness | Cuándo | Qué resuelve la fila |
 | --- | --- | --- |
-| *`alive` | el *pid carreras en esta máquina y su tiempo de inicio grabado empareja | nada; *`cancel_pre_label` parones él en su marco próximo |
-| *`gone` | el *pid no está corriendo en esta máquina, o un proceso diferente lo aguanta ahora | la lancha próxima sobre el trabajo, o el inicio de un servidor-arriba porra, resuelve él *`failed` |
-| *`unknown` | otra máquina, un trabajador deletreó otra manera, una sonda la #programa rechazó, o una etiqueta sin tiempo de inicio (ningún *`/proc`, como en *macOS), de quién corriendo *pid puede haber sido *reused | un explícito abandonar una persona pide; un *`dispatcher` fila, también el inicio de un servidor-arriba porra |
+| `alive` | el pid carreras en esta máquina y su tiempo de inicio grabado empareja | nada; `cancel_pre_label` parones él en su marco próximo |
+| `gone` | el pid no está corriendo en esta máquina, o un proceso diferente lo aguanta ahora | la lancha próxima sobre el trabajo, o el inicio de un servidor-arriba porra, resuelve él `failed` |
+| `unknown` | otra máquina, un trabajador deletreó otra manera, una sonda la #programa rechazó, o una etiqueta sin tiempo de inicio (ningún `/proc`, como en macOS), de quién corriendo pid puede haber sido reused | un explícito abandonar una persona pide; un `dispatcher` fila, también el inicio de un servidor-arriba porra |
 
-*`unknown` Nunca es leído como muerto por una lancha, y un *inline lectura de fila nunca es barrió. Un
-*`dispatcher` la fila está barrida a no ser que su dueño es *provably *`alive`: un servidor posee un *workspace
+`unknown` Nunca es leído como muerto por una lancha, y un inline lectura de fila nunca es barrió. Un
+`dispatcher` la fila está barrida a no ser que su dueño es provably `alive`: un servidor posee un workspace
 expedidor, así que una reclamación que nombra otra bota o el envase es que la encarnación anterior del servidor.
-El *bare *`dispatcher` y *`NULL` trabajadores las complexiones más viejas escribieron es todavía resuelto por el inicio-arriba
-porra, como siempre eran. La porra resuelve cada huérfano con el mismo *guarded escribe, así que una fila
+El bare `dispatcher` y `NULL` trabajadores las complexiones más viejas escribieron es todavía resuelto por el inicio-arriba
+porra, como siempre eran. La porra resuelve cada huérfano con el mismo guarded escribe, así que una fila
 alguien abandonado entretanto mantiene qué  escribieron, y una sustitución el vivo-residuos de índice corrido
 está caído más que rodar la porra atrás.
 
@@ -117,18 +117,18 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-**Recuperación explícita.** *`JobService.abandon_pre_label_run(job_id, run_id=, owner=, confirm=)`
-Es el implementación. El resto lo expone tan *`POST /jobs/{job_id}/pre-label/abandon`; el CLI
-como *`visionset job abandon-pre-label`.  Es *scoped a lo que la visita leyó: el corrido *id y la
-serie de dueño.  Rechaza *`PRE_LABEL_RUN_STALE` cuándo cualquier ya no empareja el trabajo está corriendo
-carrera, incluyendo un *queued carrera (anula resuelve aquello) y un resuelto uno.  Rechaza
-*`PRE_LABEL_RUN_OWNER_ALIVE` cuándo el dueño es *provably corriendo aquí, y *`CONFIRMATION_REQUIRED`
-sin *`confirm`. *Otherwise Uno *guarded *`UPDATE … WHERE id AND state = 'running' AND worker =
+Recuperación explícita. `JobService.abandon_pre_label_run(job_id, run_id=, owner=, confirm=)`
+Es el implementación. El resto lo expone tan `POST /jobs/{job_id}/pre-label/abandon`; el CLI
+como `visionset job abandon-pre-label`.  Es scoped a lo que la visita leyó: el corrido id y la
+serie de dueño.  Rechaza `PRE_LABEL_RUN_STALE` cuándo cualquier ya no empareja el trabajo está corriendo
+carrera, incluyendo un queued carrera (anula resuelve aquello) y un resuelto uno.  Rechaza
+`PRE_LABEL_RUN_OWNER_ALIVE` cuándo el dueño es provably corriendo aquí, y `CONFIRMATION_REQUIRED`
+sin `confirm`. Otherwise Uno guarded `UPDATE … WHERE id AND state = 'running' AND worker =
 :owner` resuelve la fila *`failed` con *`error_code` *`PRE_LABEL_RUN_ABANDONED`. De dos concurrente
-abandona exactamente una tierras, y el otro está rechazado *stale. Nada es asesinado o *re-*queued, y
-cada marco la carrera introdujo estancias *`pre_labeled`. La lancha próxima es una fila nueva  sobre qué es todavía
-*unlabeled. *MCP No Lo ofrece: un agente-la bandera suministrada no es el consentimiento de una persona, así que los tres
-códigos' *MCP las pistas dicen el agente para pedir el operador.
+abandona exactamente una tierras, y el otro está rechazado stale. Nada es asesinado o re-queued, y
+cada marco la carrera introdujo estancias `pre_labeled`. La lancha próxima es una fila nueva  sobre qué es todavía
+unlabeled. MCP No Lo ofrece: un agente-la bandera suministrada no es el consentimiento de una persona, así que los tres
+códigos' MCP las pistas dicen el agente para pedir el operador.
 
 ```mermaid
 sequenceDiagram
@@ -149,23 +149,23 @@ sequenceDiagram
     Note over P: its report says failed, never completed,<br/>and a handed-back row is never re-queued
 ```
 
-**La valla.** Cada marco es escribe abre su transacción con aquel *guarded no-*op *`UPDATE` en la fila propia de la
-carrera, antes de cualquier leído, así que  toma *SQLite es escribe cerradura en un fresco *snapshot. Una fila
-resuelta bajo su corrido por tanto rechaza el marco próximo de la carrera con *`PRE_LABEL_RUN_SUPERSEDED`, y
-las parones de carrera allí. Un *skipped marco (*`ASSET_NOT_WRITABLE`) nunca lo traga. Una fila resuelta
-también rechaza el recibo de la carrera (*`finish` es *guarded en el trabajador) y su progreso escribe, así que un
-*superseded carrera nunca *overwrites la fila terminal o *re-*queues él.
+La valla. Cada marco es escribe abre su transacción con aquel guarded no-op `UPDATE` en la fila propia de la
+carrera, antes de cualquier leído, así que  toma SQLite es escribe cerradura en un fresco snapshot. Una fila
+resuelta bajo su corrido por tanto rechaza el marco próximo de la carrera con `PRE_LABEL_RUN_SUPERSEDED`, y
+las parones de carrera allí. Un skipped marco (`ASSET_NOT_WRITABLE`) nunca lo traga. Una fila resuelta
+también rechaza el recibo de la carrera (`finish` es guarded en el trabajador) y su progreso escribe, así que un
+superseded carrera nunca overwrites la fila terminal o re-queues él.
 
-**La frontera soportada.** Uno *workspace encima una máquina y uno *pid espacio. La valla está
-aplicada por el compartido *SQLite lima, así que  aguanta para cada proceso que escribe que lima, pero nada
-aquí es una cerradura distribuida: ninguna garantía está hecha para un *workspace compartido a través de máquinas, y un
+La frontera soportada. Uno workspace encima una máquina y uno pid espacio. La valla está
+aplicada por el compartido SQLite lima, así que  aguanta para cada proceso que escribe que lima, pero nada
+aquí es una cerradura distribuida: ninguna garantía está hecha para un workspace compartido a través de máquinas, y un
 trabajador que corre una complexión más vieja que la valla escribe sin él. Un expedidor parado y empezó
 otra vez interior un servidor vivo el proceso no barre las filas que el proceso alegó antes, desde entonces
-todavía leen *`alive`; sólo un servidor nuevo procesa hace. Windows *liveness pasa por
-*`OpenProcess` y *`GetProcessTimes`. Único *mocked las sondas loverifican; no ha corrido en Ventanas
+todavía leen `alive`; sólo un servidor nuevo procesa hace. Windows liveness pasa por
+`OpenProcess` y `GetProcessTimes`. Único mocked las sondas loverifican; no ha corrido en Ventanas
 reales.
 
-## *Pre-Anulación de #sello y retomar
+## Pre-Anulación de #sello y retomar
 
 ```mermaid
 sequenceDiagram
@@ -193,34 +193,34 @@ sequenceDiagram
 ```
 
 Anula está leído entre marcos, nunca dentro de un pase de delantero, así que un marco es tampoco escrito entero
-o en absoluto. Un retomar es una fila nueva, no el viejo uno *resumed.
+o en absoluto. Un retomar es una fila nueva, no el viejo uno resumed.
 
 ## Dónde  sienta
 
-*`visionset.jobs` No puede importar *`visionset.server`, *`visionset.cli`,
-*`visionset.mcp`, *`fastapi`, *`typer` o *`uvicorn` - el *`Job handlers are below the
+`visionset.jobs` No puede importar `visionset.server`, `visionset.cli`,
+`visionset.mcp`, `fastapi`, `typer` o `uvicorn` - el `Job handlers are below the
 surfaces` contrato.
 
-La razón es más aguda que *layering. Un *handler carreras en un trabajador el expedidor
-empezado con *`spawn`, así que el niño importa cualquier cosa el *handler nombres. Si  nombró
-*`visionset.server`, el niño  *re-ejecutar aquel módulo  *`app = create_app()`
-y construir una **segunda aplicación** - con su propio *workspace mango y su expedidor
+La razón es más aguda que layering. Un handler carreras en un trabajador el expedidor
+empezado con `spawn`, así que el niño importa cualquier cosa el handler nombres. Si  nombró
+`visionset.server`, el niño  re-ejecutar aquel módulo  `app = create_app()`
+y construir una segunda aplicación - con su propio workspace mango y su expedidor
 propio - dentro de un trabajador.
 
-El *kernel, en turno, no puede importar *`visionset.jobs`: un *handler resuelve un formato
-*plugin, tan *`jobs` importaciones *`formats`, y un *kernel que podría lograr un *handler podría
-lograr un *plugin a través de él. Es también qué mantiene *`SqliteJobQueue` incapaz de resolver
-un tipo de trabajo, el cual es por qué *`UnknownJobType` está criado fuera del *kernel.
+El kernel, en turno, no puede importar `visionset.jobs`: un handler resuelve un formato
+plugin, tan `jobs` importaciones `formats`, y un kernel que podría lograr un handler podría
+lograr un plugin a través de él. Es también qué mantiene `SqliteJobQueue` incapaz de resolver
+un tipo de trabajo, el cual es por qué `UnknownJobType` está criado fuera del kernel.
 
-*`visionset.jobs` Importaciones *`visionset.tracking` para grabar cada intento de ejecución como
+`visionset.jobs` Importaciones `visionset.tracking` para grabar cada intento de ejecución como
 corrido, y nunca el revés: siguiendo sabe nada sobre trabajos, y lo que las cruces a
 una trabajadora es los encuadres de seguir, no un cliente. Ve
-[experimento *tracking](../../tracking.md#background-jobs).
+[experimento tracking](../../tracking.md#background-jobs).
 
 ## Narrado
 
-[*`docs/content/background-jobs.md`](../../background-jobs.md) Es el ejecutor él: el
-*`JobQueue` puerto, el *SQLite *queue, el expedidor, y el *handler contrato.  Es
-una cosa diferente  de [*`docs/content/jobs.md`](../../jobs.md), el cual es *obra* de
-anotación humana . [*`docs/content/performance.md`](../../performance.md) Medidas lo que el *ingest y exportar
-*handlers coste, y qué recuperando de unos costes de trabajador asesinados.
+[`docs/content/background-jobs.md`](../../background-jobs.md) Es el ejecutor él: el
+`JobQueue` puerto, el SQLite queue, el expedidor, y el handler contrato.  Es
+una cosa diferente  de [`docs/content/jobs.md`](../../jobs.md), el cual es obra de
+anotación humana . [`docs/content/performance.md`](../../performance.md) Medidas lo que el ingest y exportar
+handlers coste, y qué recuperando de unos costes de trabajador asesinados.
