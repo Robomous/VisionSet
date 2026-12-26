@@ -106,7 +106,7 @@ from visionset.kernel.errors import (
     StaleWrite,
     WorkspaceCorrupt,
 )
-from visionset.kernel.ports import UnitOfWork
+from visionset.kernel.ports import JobQueue, UnitOfWork
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
@@ -145,11 +145,12 @@ class BatchService:
             return jobs_of(uow, self.require_batch(uow, batch_id))
 
     def latest_pre_label_job(self, batch_id: UUID) -> PreLabelRun | None:
-        """That batch's most recent pre-labeling run, live or settled, if it has one.
+        """The pre-labeling run that batch shows, live or settled, if it has one.
 
         Asked over every state rather than only the live ones — a dialog
         reopened after a cancelled run or a failure needs the *last* thing that
-        happened here, not only one still in flight. Delegates to :meth:`pre_label_runs`
+        happened here, not only one still in flight. Which run that is, is
+        :func:`shown_pre_label_runs`'s to say. Delegates to :meth:`pre_label_runs`
         rather than repeating its payload match: the queue read costs the same
         either way, so a second body here would only be a second place for that
         match to drift from the first.
@@ -157,7 +158,7 @@ class BatchService:
         return self.pre_label_runs().get(batch_id)
 
     def pre_label_runs(self) -> Mapping[UUID, PreLabelRun]:
-        """Every batch's most recent pre-labeling run, read from the queue at once.
+        """The pre-labeling run each batch shows, read from the queue at once.
 
         ``InferenceConnectionService.connection_jobs``'s reasoning, one resource
         over: a caller listing batches needs this for every row, and reading the
@@ -165,25 +166,9 @@ class BatchService:
         query per batch — the ``promoted`` parameter's cost model, applied here
         instead of to trunk membership.
 
-        The newest per batch, because both questions get asked: *is something
-        running now* and *what happened last time*. The queue answers
-        newest-first, so the first job seen for a batch is that batch's latest.
-
-        A job whose payload names no batch or no annotation job is skipped
-        rather than raised over: it cannot be a run this method is about, and
-        a batch listing is the wrong place to discover a malformed row.
+        One per batch, across its jobs, chosen by :func:`shown_pre_label_runs`.
         """
-        latest: dict[UUID, PreLabelRun] = {}
-        for job in self._workspace.job_queue.list(types={PRE_LABEL_JOB_TYPE}):
-            named = job.payload.get(BATCH_JOB_KEY)
-            if not isinstance(named, str) or not isinstance(
-                job.payload.get(ANNOTATION_JOB_KEY), str
-            ):
-                continue
-            batch_id = UUID(named)
-            if batch_id not in latest:
-                latest[batch_id] = pre_label_run_of(job)
-        return latest
+        return shown_pre_label_runs(self._workspace.job_queue, BATCH_JOB_KEY)
 
     def assets(self, batch_id: UUID) -> list[Asset]:
         """Everything in the batch, in membership order.
@@ -1134,6 +1119,35 @@ def pre_label_run_of(job: BackgroundJob) -> PreLabelRun:
     """``job`` read as a pre-labeling run, with its owner's liveness while it runs."""
     running = job.state is BackgroundJobState.RUNNING
     return PreLabelRun.of(job, owner_liveness=liveness(job.worker) if running else None)
+
+
+def shown_pre_label_runs(queue: JobQueue, key: str) -> dict[UUID, PreLabelRun]:
+    """The run to show for each batch or annotation job, by the id under payload ``key``.
+
+    The newest run, unless it succeeded without processing a frame: then the
+    newest one that did process a frame, whatever its state, so a run with
+    nothing to do does not hide the run that wrote the labels. With no such run
+    the empty one is shown.
+
+    One queue read, however many are asked about. A row naming no batch or no
+    annotation job is skipped rather than raised over: a listing is the wrong
+    place to discover a malformed row.
+    """
+    shown: dict[UUID, BackgroundJob] = {}
+    for row in queue.list(types={PRE_LABEL_JOB_TYPE}):
+        if not all(
+            isinstance(row.payload.get(k), str) for k in (BATCH_JOB_KEY, ANNOTATION_JOB_KEY)
+        ):
+            continue
+        subject = UUID(str(row.payload[key]))
+        newer = shown.get(subject)
+        if newer is None or (_did_nothing(newer) and row.processed > 0):
+            shown[subject] = row
+    return {subject: pre_label_run_of(row) for subject, row in shown.items()}
+
+
+def _did_nothing(run: BackgroundJob) -> bool:
+    return run.state is BackgroundJobState.SUCCEEDED and run.processed == 0
 
 
 def correction_of(parent: Batch, name: str, asset_ids: Iterable[UUID]) -> Batch:

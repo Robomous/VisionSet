@@ -501,7 +501,8 @@ deliberately absent - no route reaches a task group, so publishing the id would 
 surface that could never be removed.
 
 It also carries **`pre_label_run`**, this job's most recent pre-labeling run - live or settled,
-`null` where none ever ran - so a reload, a second tab or a run launched at a terminal is read
+`null` where none ever ran, and passing over a run that
+[had nothing to do](batches.md#pre-labeling) - so a reload, a second tab or a run launched at a terminal is read
 off the job rather than off an id some component happened to keep. `PreLabelRunOut` names both
 ids: `annotation_job_id` is the job the run is over, `job_id` the queue row to poll.
 

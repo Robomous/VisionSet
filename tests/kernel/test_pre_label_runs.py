@@ -389,6 +389,78 @@ def test_the_newest_run_is_the_one_reported(
     assert run.job_id == second.id
 
 
+def settle_run(
+    workspace: WorkspaceService,
+    batch_id: UUID,
+    job_id: UUID,
+    state: BackgroundJobState,
+    processed: int,
+) -> BackgroundJob:
+    """One run of that job, claimed and settled, whose result carries no counts."""
+    row = enqueue_run(workspace, batch_id, job_id)
+    workspace.job_queue.claim("worker-1")
+    workspace.job_queue.finish(
+        row.id,
+        BackgroundJobOutcome(
+            state=state,
+            processed=processed,
+            total=processed,
+            error="the model stopped" if state is BackgroundJobState.FAILED else None,
+        ),
+    )
+    return row
+
+
+@pytest.mark.parametrize(
+    "worked",
+    [BackgroundJobState.SUCCEEDED, BackgroundJobState.CANCELLED, BackgroundJobState.FAILED],
+)
+def test_runs_with_nothing_to_do_do_not_hide_the_run_that_did_the_work(
+    workspace: WorkspaceService, batches: BatchService, worked: BackgroundJobState
+) -> None:
+    batch_id, job_id, sibling = uuid4(), uuid4(), uuid4()
+    settle_run(workspace, batch_id, job_id, BackgroundJobState.SUCCEEDED, 9)
+    mine = settle_run(workspace, batch_id, job_id, worked, 5)
+    settle_run(workspace, batch_id, job_id, BackgroundJobState.SUCCEEDED, 0)
+    settle_run(workspace, batch_id, job_id, BackgroundJobState.SUCCEEDED, 0)
+    empty = settle_run(workspace, batch_id, sibling, BackgroundJobState.SUCCEEDED, 0)
+
+    of_jobs = JobService(workspace).pre_label_runs()
+
+    assert of_jobs[job_id].job_id == mine.id
+    assert of_jobs[sibling].job_id == empty.id
+    assert batches.pre_label_runs()[batch_id].job_id == mine.id
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        BackgroundJobState.QUEUED,
+        BackgroundJobState.RUNNING,
+        BackgroundJobState.CANCELLED,
+        BackgroundJobState.FAILED,
+    ],
+)
+def test_a_newest_run_that_did_not_succeed_is_shown_even_with_no_frame_processed(
+    workspace: WorkspaceService, batches: BatchService, state: BackgroundJobState
+) -> None:
+    batch_id, job_id = uuid4(), uuid4()
+    settle_run(workspace, batch_id, job_id, BackgroundJobState.SUCCEEDED, 5)
+    if state in (BackgroundJobState.QUEUED, BackgroundJobState.RUNNING):
+        newest = enqueue_run(workspace, batch_id, job_id)
+        if state is BackgroundJobState.RUNNING:
+            workspace.job_queue.claim("worker-1")
+    else:
+        newest = settle_run(workspace, batch_id, job_id, state, 0)
+
+    for run in (
+        batches.latest_pre_label_job(batch_id),
+        JobService(workspace).latest_pre_label_run(job_id),
+    ):
+        assert run is not None
+        assert (run.job_id, run.state) == (newest.id, state)
+
+
 def test_another_batchs_run_is_not_returned(
     workspace: WorkspaceService, batches: BatchService
 ) -> None:

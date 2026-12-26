@@ -901,6 +901,38 @@ it("offers the replacing re-run when a completed run left nothing untouched", as
   expect(screen.queryByTestId("prelabel-blocked-reason")).toBeNull();
 });
 
+it("says a run found nothing to do, though the job still shows the run that labeled it", async () => {
+  renderDialog(
+    {
+      pre_label_run: preLabelRunOf({
+        state: "succeeded",
+        assets_processed: 48,
+        assets_total: 48,
+        stopped_early: false,
+        assets_labeled: 48,
+      }),
+    },
+    { counts: { unannotated: 0, pre_labeled: 48, total: 48 } },
+  );
+  on("GET", /\/background-jobs\/99999999/, {
+    status: 200,
+    body: backgroundJobOf({
+      state: "succeeded",
+      processed: 0,
+      total: 0,
+      result: { assets_labeled: 0, annotations_written: 0, stopped_early: false },
+    }),
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
+  await userEvent.click(await screen.findByTestId("prelabel-replace"));
+  await userEvent.click(await screen.findByTestId("prelabel-run-again"));
+
+  await waitFor(() =>
+    expect(screen.getByTestId("prelabel-summary").textContent).toContain("Labeled 0 assets"),
+  );
+});
+
 it("forgets a ticked replace once the dialog closes", async () => {
   renderDialog(
     {

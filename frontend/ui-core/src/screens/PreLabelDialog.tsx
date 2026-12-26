@@ -60,7 +60,7 @@
  * `ExportDialog`'s precedent, rather than closing over an outcome nobody saw.
  *
  * A run also outlives the *dialog*: `job.pre_label_run` is `JobOut`'s own
- * memory of the most recent one, live or settled, on `ConnectionJob`'s
+ * memory of the run to show, live or settled, on `ConnectionJob`'s
  * reasoning. Reopening this dialog after a cancelled run, a failure, or a run
  * that finished must not read as a blank form with a smaller count and no sign
  * anything happened — so every render here is driven by a `RunView` resolved

@@ -1232,7 +1232,7 @@ class ConnectionJobs(BaseModel):
 
 
 class PreLabelRun(BaseModel):
-    """A job's most recent pre-labeling run, read off its queue row.
+    """A job's pre-labeling run, read off its queue row.
 
     ``ConnectionJob``'s model, applied to an annotation job instead of a
     connection: a run outlives the request that launched it and the page that

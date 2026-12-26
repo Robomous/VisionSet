@@ -1632,6 +1632,15 @@ def test_an_inline_run_is_recorded_as_the_jobs_latest_run(prelabel_fixture: Fixt
     batch_runs = BatchService(prelabel_fixture.workspace).pre_label_runs()
     assert batch_runs[run.batch_id].job_id == run.job_id
 
+    pre_label_recorded(
+        prelabel_fixture.workspace,
+        job_id=prelabel_fixture.job_id,
+        connection_id=prelabel_fixture.connection.id,
+        pool=prelabel_fixture.pool,
+    )
+
+    assert jobs.latest_pre_label_run(prelabel_fixture.job_id) == run
+
 
 def test_a_refused_inline_run_leaves_no_row(polygon_only_fixture: Fixture) -> None:
     with pytest.raises(SchemaHasNoDetectableClass):

@@ -175,7 +175,8 @@ def get_job(job_id: JobRef) -> JobDetail:
     `progress.unannotated` is how much is left; the job can be completed once
     it, `progress.pre_labeled` and `progress.review_pending` are all zero.
     `pre_label_run` is this job's own most recent `pre_label_job` run, or null
-    if nothing has pre-labeled it yet.
+    if nothing has pre-labeled it yet. A run that succeeded with nothing to do is
+    passed over for the newest one that processed a frame, if there is one.
 
     `job_id` comes from `approve_batch`, `get_batch` or `list_batch_assets`. It
     is not the `ingest_job_id` an `ingest` run returns — that names the run that
