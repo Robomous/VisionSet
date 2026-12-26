@@ -160,7 +160,7 @@ Face cache, through the provider's own runner in the repository's environment: P
 2.15.0+cu132, transformers 5.27.0, huggingface_hub 2.7.0, Linux x86_64, every connection in fp32.
 torch numbered an NVIDIA GeForce RTX 4070 as `cuda` and an NVIDIA GeForce RTX 5070 Ti as `cuda:1`.
 The images are the fixture of [real inference, on
-demand](../../inference.md#real-inference-on-demand) and its transpose. The box prompt asks for both
+demand](../../inference-model-reference.md#real-inference-on-demand) and its transpose. The box prompt asks for both
 regions at once, each by its exact extent, and again with each box grown by 12 pixels; each answer
 must be one mask per box, in box order, with IoU at least 0.95 against its region. A mask that only
 filled its box would score 0.77 on the circle, so the floor separates an outline from the prompt
@@ -232,7 +232,7 @@ bytes as a server record, and the questions the browser adapter answers as the d
 manifest that does not offer `segment: point_suggest` is a finding. A manifest that records no
 runtime yields no record and is enabled nowhere. Its runtime evidence is the manifest's `runtimes`
 together with the execution providers its `onnx` block names; each is a run recorded on real graphs
-([browser execution evidence](../../inference.md#browser-execution-evidence)).
+([browser execution evidence](../../inference-model-reference.md#browser-execution-evidence)).
 
 The browser catalog enforces the record at run time: the app refuses a hosted manifest or graph
 whose identity, size or SHA-256 differs from the build's, refuses negative points with

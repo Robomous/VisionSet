@@ -289,7 +289,7 @@ ninguna herramienta para cualquier, y carga un holding de trabajo un y lo salva 
 `nuscenes` importers escribe `cuboid_3d` label en los escáners  importan, y un proyecto sin
 schema coge sus clases del dataset (ve [importación.md](import.md)). El schema ofertas de editor
 tanto como 3D caja y 3D polyline debajo Dibujado como (ve
-[el schema editor](ui.md#the-schema-editor-and-the-three-409s)), junto a las formas de imagen: una
+[el schema editor](browser-workflows.md#the-schema-editor-and-the-three-409s)), junto a las formas de imagen: una
 clase puede declarar 2D y 3D geometrías juntas, y cuál de ellos una label puede tomar está decidido
 por ventaja cuándo  está escrito. Ve
 [annotations](annotations.md#a-3d-polyline-is-read-against-a-calibration) y [el cuboid  fields](annotations.md#a-3d-cuboid-is-a-center-a-size-and-a-yaw).
@@ -670,7 +670,7 @@ filas abren a la clase en lleno - sus formas y sus atributos - con nada para edi
 versión tiene la manera atrás al borrador, un explorador a las versiones más viejas y más nuevas (y
 cada versión, searchable), y una manera de restaurarlo. Un restaurar marcas el borrador que las clases de la versión y
 publica nada hasta que Salva, como la versión próxima: la historia nunca es reescrita. Ninguno de aquel es parte del contrato: el borrador, el preestreno y el publicar abajo ver
-la misma clase lista cualquier cosa lo presenta. Ve [ui.md](ui.md#the-schema-editor-and-the-three-409s).
+la misma clase lista cualquier cosa lo presenta. Ve [ui.md](browser-workflows.md#the-schema-editor-and-the-three-409s).
 
 `POST /projects/{id}/schema/preview` Rutas `SchemaService.preview`, así que un cliente puede pedir
 ambas cuestiones sobre un borrador antes de que  publica; el cometer la reseña de la barra lista los cambios del
@@ -684,7 +684,7 @@ residuos de preestreno, y de un traslado de clase  rechaza - más que como secci
 Cada enlaces de fila a cada lote que aguanta su marco - una anotación no nombra ningún lote, tan  hay no
 solo uno para enviar cualquiera a - y el diálogo asoma el primer doce y declara el total. Ambas
 lecturas andan el proyecto una vez, la misma manera, así que la cuenta y las filas nunca discrepan. Ve
-[ui.md](ui.md#frames-in-the-way),
+[ui.md](browser-workflows.md#frames-in-the-way),
 [api.md](api.md#asking-before-you-are-refused) Y
 [api.md](api.md#reaching-what-is-in-the-way).
 

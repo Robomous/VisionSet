@@ -160,7 +160,7 @@ Cara cache, a través del corredor propio del proveedor en el entorno del reposi
 2.15.0+cu132, transformadores 5.27.0, huggingface_hub 2.7.0, Linux x86_64, cada conexión en fp32.
 La linterna numeró un NVIDIA GeForce RTX 4070 como `cuda` y un NVIDIA GeForce RTX 5070 Ti tan `cuda:1`.
 Las imágenes son el fixture de [inferencia real, en
-demand](../../inference.md#real-inference-on-demand) y su transpose. La caja apunta pide ambas
+demand](../../inference-model-reference.md#real-inference-on-demand) y su transpose. La caja apunta pide ambas
 regiones inmediatamente, cada cual por su alcance exacto, y otra vez con cada caja crecida por 12 píxeles; cada respuesta
 tiene que ser una  enmascara por cajas, en orden de cajas, con IoU al menos 0.95 contra su región. Una máscara que sólo
 llenó su caja puntuaría 0.77 en el círculo, así que el piso separa un esbozo del puntual
@@ -232,7 +232,7 @@ de peso como récord de servidor, y las cuestiones las respuestas de adaptador d
 manifestar aquello no ofrece `segment: point_suggest` es un hallazgo. Un manifestar aquello graba no
 runtime cede no récord y está habilitado en ninguna parte. Su runtime la evidencia es el manifestar es `runtimes`
 junto con los proveedores de ejecución su `onnx` nombres de bloque; cada cual es una carrera  grabado en real graphs
-([ejecución de navegador evidence](../../inference.md#browser-execution-evidence)).
+([ejecución de navegador evidence](../../inference-model-reference.md#browser-execution-evidence)).
 
 El navegador cataloga aplica el récord en tiempo corrido: la aplicación rechaza un hosted manifestar o graph
 cuya identidad, medida o SHA-256 difiere de la build es, rechaza puntos negativos con

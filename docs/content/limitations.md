@@ -235,11 +235,11 @@ browser's Analytics view cannot be sent to
   it. CI runs its runtime on a generated graph; the real EfficientSAM-Ti specs skip unless the
   git-ignored model artifacts are built locally.
 - **No CI job runs real model weights or a real hosted endpoint.** The full matrix is in
-  [inference](inference.md#tested-and-not-tested). One checkpoint of each local family and the
+  [inference](inference-model-reference.md#tested-and-not-tested). One checkpoint of each local family and the
   EfficientSAM-Ti browser graphs are run for real on demand, on CPU and two CUDA GPUs in fp32; all
   four RF-DETR checkpoints ran in fp32 on both GPUs and in fp16 on one, nano and large also on
   CPU; see
-  [Real inference, on demand](inference.md#real-inference-on-demand). Grounding DINO has been run
+  [Real inference, on demand](inference-model-reference.md#real-inference-on-demand). Grounding DINO has been run
   on only one photograph, RF-DETR on five and D-FINE on three, so no detector's quality is
   measured. The four D-FINE checkpoints ran in fp32 on CPU and both GPUs on 2026-12-06; D-FINE
   in fp16 is not verified, and D-FINE does not run in the browser. The six

@@ -24,8 +24,9 @@
 export const sidebar = [
   {
     label: "Start here",
+    translations: { es: "Primeros pasos" },
     items: [
-      { label: "What VisionSet is", link: "/" },
+      { label: "What VisionSet is", translations: { es: "Qué es VisionSet" }, link: "/" },
       { slug: "install" },
       { slug: "tutorial" },
       { slug: "examples" },
@@ -35,6 +36,7 @@ export const sidebar = [
   },
   {
     label: "Architecture",
+    translations: { es: "Arquitectura" },
     items: [
       { slug: "architecture" },
       { slug: "architecture/cross-cutting" },
@@ -72,6 +74,7 @@ export const sidebar = [
       },
       {
         label: "Decisions",
+        translations: { es: "Decisiones" },
         items: [
           { slug: "architecture/decisions" },
           { slug: "architecture/decisions/a-connection-is-not-a-browser" },
@@ -119,6 +122,7 @@ export const sidebar = [
     // sources, a source is ingested into assets, assets are batched into jobs,
     // jobs produce annotations, annotations are promoted and then released.
     label: "Concepts",
+    translations: { es: "Conceptos" },
     items: [
       { slug: "glossary" },
       { slug: "workspaces" },
@@ -132,7 +136,9 @@ export const sidebar = [
       { slug: "batches" },
       { slug: "jobs" },
       { slug: "annotations" },
+      { slug: "annotation-editor-reference" },
       { slug: "inference" },
+      { slug: "inference-model-reference" },
       { slug: "visual-prompts" },
       { slug: "datasets" },
       { slug: "releases" },
@@ -149,6 +155,7 @@ export const sidebar = [
   },
   {
     label: "Surfaces",
+    translations: { es: "Interfaces" },
     items: [
       { slug: "surfaces" },
       { slug: "api" },
@@ -159,8 +166,10 @@ export const sidebar = [
       { slug: "cli" },
       {
         label: "UI",
+        translations: { es: "Interfaz web" },
         items: [
           { slug: "ui" },
+          { slug: "browser-workflows" },
           { slug: "ui/product-principles" },
           { slug: "ui/navigation" },
           { slug: "ui/annotator" },
@@ -174,10 +183,11 @@ export const sidebar = [
   },
   {
     label: "Project",
+    translations: { es: "Proyecto" },
     items: [
       { slug: "reporting" },
       { slug: "releasing" },
-      { label: "Source on GitHub", link: "https://github.com/Robomous/VisionSet", attrs: { target: "_blank" } },
+      { label: "Source on GitHub", translations: { es: "Código en GitHub" }, link: "https://github.com/Robomous/VisionSet", attrs: { target: "_blank" } },
     ],
   },
 ];

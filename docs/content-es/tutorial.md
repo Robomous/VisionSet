@@ -1,32 +1,32 @@
-# Vuestro primer dataset
+# Tu primer dataset
 
-Inicio con una carpeta de fotografías, les etiqueta en el navegador, y exportar un YOLO dataset de un
-versioned release. Estos usos preceptorales la versión de repositorio actual de VisionSet. Las
-releases más tempranas pueden tener un signo de navegador diferente-en flujo o menos órdenes. Ver el
-[instalación guide](install.md).
+Parte de una carpeta de fotos, etiquétalas en el navegador y exporta un dataset en formato YOLO
+a partir de una release versionada. Este tutorial usa la versión actual del repositorio de VisionSet.
+Las releases anteriores pueden tener otro flujo de inicio de sesión o menos comandos. Consulta la
+[guía de instalación](install.md).
 
-Para seguir el mismo general workflow en Python, ve
-[el runnable SDK example](../../examples/thirty_minute_flow.py).
+Para seguir un flujo similar en Python, usa el [ejemplo ejecutable del SDK](../../examples/thirty_minute_flow.py).
 
-## 1. Un workspace
+## 1. Crear un workspace
 
 ```bash
 visionset init ~/datasets/road-signs
 cd ~/datasets/road-signs
 ```
 
-El workspace tiendas metadata en `visionset.db` y medios de comunicación en `blobs/`. Uso un directorio vacío
-o una ruta que no existe todavía. Corrido las órdenes restantes del workspace directorio.
+El workspace guarda los metadatos en `visionset.db` y los archivos multimedia en `blobs/`.
+Usa un directorio vacío o una ruta que todavía no exista. Ejecuta el resto de los comandos desde
+el directorio del workspace.
 
-## 2. Un proyecto y un contrato de etiquetar
+## 2. Crear un proyecto y definir el esquema de anotación
 
 ```bash
 visionset project create road-signs
 ```
 
-Un proyecto tiene uno dataset, llamó su tronco. Las releases son snapshots de aquel comisariados dataset.
-Antes de que marcaje, definir las clases y la geometría dejada para cada clase. Salvar este ejemplo
-como `schema.json` en el workspace:
+Cada proyecto tiene un dataset principal llamado `trunk`. Las releases son snapshots de ese dataset.
+Antes de etiquetar, define las clases y la geometría que admite cada una. Guarda este ejemplo como
+`schema.json` en el workspace:
 
 ```json
 {
@@ -41,83 +41,89 @@ como `schema.json` en el workspace:
 visionset schema apply schema.json --project road-signs
 ```
 
-Esto publica schema versión 1. Cada versión es inmutable. Las versiones más tardías pueden extender el
-schema mientras preservando las versiones que releases y anotaciones más tempranas remisión.
-Ve [anotación schemas](schemas.md).
+El comando publica la versión 1 del esquema. Cada versión es inmutable. Puedes ampliar el esquema
+en versiones posteriores y conservar las versiones a las que hacen referencia las anotaciones y
+releases anteriores. Consulta los [esquemas de anotación](schemas.md).
 
-## 3. Punto él en una carpeta de imágenes
+## 3. Importar una carpeta de imágenes
 
-Sitio vuestras fotografías en un `photos/` directorio en el workspace, o sustituir una ruta absoluta
-a vuestro directorio de imagen:
+Guarda las fotos en el directorio `photos/` del workspace o usa la ruta absoluta de tu carpeta:
 
 ```bash
 BATCH=$(visionset ingest ./photos --project road-signs)
 ```
 
-VisionSet Registros la carpeta como fuente y escanea su nivel superior.  Informa entradas
-ilegibles y crea un lote de borrador para el exitosamente ingested imágenes. Dentro de un proyecto,
-los bytes idénticos identifican la misma ventaja. Corriendo la orden otra vez en una carpeta sin cambios sin
- ventajas nuevas imprime ningún lote ID.
+VisionSet registra la carpeta como fuente y revisa su primer nivel. Reporta los archivos que no
+puede leer y crea un lote en borrador con las imágenes que sí pudo importar. Dentro de un proyecto,
+dos archivos con los mismos bytes corresponden al mismo activo. Si vuelves a ejecutar el comando
+en una carpeta sin activos nuevos, no se imprime ningún ID de lote.
 
-Si  estás empezando de un vídeo, tampoco correr `visionset server`, abre la visión general de proyecto en el
-navegador, y escoger el clip en Añadir imágenes (el navegador lo descodifica localmente), o, con FFmpeg 6.1
-o más nuevo instalado, pase la archivo a `visionset ingest ./drive.mp4 --project road-signs`, el cual
-imprime el lote ID. Carrera `visionset batch list --project road-signs` para encontrar un lote ID del
-navegador, entonces poner `BATCH` a aquel ID para el paso próximo. Ve [ingest](ingest.md#server-side-video-ingest).
+Si empiezas con un video, ejecuta `visionset server`, abre la vista general del proyecto y
+selecciona el clip en Añadir imágenes (Add images). El navegador lo decodifica localmente.
+También puedes instalar FFmpeg 6.1 o posterior y ejecutar
+`visionset ingest ./drive.mp4 --project road-signs`, que imprime el ID del lote. Para encontrar
+el ID de un lote creado desde el navegador, ejecuta `visionset batch list --project road-signs`.
+Asigna ese ID a `BATCH` para el siguiente paso. Consulta la
+[ingesta de video en el servidor](ingest.md#server-side-video-ingest).
 
-## 4. Abierto el lote para anotación
+## 4. Abrir el lote para anotación
 
 ```bash
 visionset batch approve "$BATCH" --jobs-of 100 --start
 ```
 
-La aprobación clava el proyecto  activo schema versión y particiones el lote a trabajos de hasta
-100 ventajas. Cada ventaja pertenece a exactamente un trabajo. La afiliación se queda fijada después de que aprobación.
-Uso Skip si una ventaja tendría que ser excluida durante anotación.
+Al aprobar el lote, VisionSet fija la versión activa del esquema del proyecto y lo divide en
+tareas de hasta 100 activos. Cada activo pertenece a una sola tarea y esa asignación queda fija
+al aprobar el lote. Usa Omitir (Skip) para excluir un activo durante la anotación.
 
-El `--start` la bandera abre el lote aprobado para anotación. Para inspeccionar los trabajos primero, carrera
-`batch approve` sin la bandera, entonces correr `visionset batch start "$BATCH"`. El lote utiliza su
-clavó schema para validar label. Ve [cómo los lotes abiertos siguen compatibles schema updates](batches.md#the-pin-follows-a-widening-version-on-its-own).
+La opción `--start` abre el lote aprobado para anotación. Si prefieres revisar las tareas antes
+de empezar, ejecuta `batch approve` sin esa opción y luego `visionset batch start "$BATCH"`.
+El lote valida las etiquetas con la versión asignada del esquema. Consulta
+[cómo se aplican las actualizaciones compatibles del esquema a los lotes abiertos](batches.md#the-pin-follows-a-widening-version-on-its-own).
 
-## 5. Sorteo las cajas
+## 5. Dibujar las cajas delimitadoras
 
-Inicio el servidor del workspace:
+Inicia el servidor desde el workspace:
 
 ```bash
 visionset server
 ```
 
-Abierto el lugareño [navegador app](http://127.0.0.1:8000/app). Los signos de servidor en el navegador
- sirve automáticamente. Ve [el navegador session](auth.md#the-browser-session).
+Abre la [aplicación web local](http://127.0.0.1:8000/app). El servidor inicia sesión
+automáticamente en el navegador desde el que se abre la aplicación. Consulta la
+[sesión del navegador](auth.md#the-browser-session).
 
-Carretera de → Proyectos abiertos-signos, seleccionar el lote, y abrir un trabajo. Escoge vehículo o signo
-de Clases, entonces arrastrar una caja alrededor del objeto. Repite para cada objeto en la imagen.
+Abre Projects → road-signs, selecciona el lote y abre una tarea. Selecciona `vehicle` o `sign`
+en Classes y arrastra el cursor para dibujar una caja alrededor del objeto. Repite el proceso
+para cada objeto de la imagen.
 
-| Control | de acción |
+| Acción | Control |
 | --- | --- |
-| Seleccionar unas Clases | de clase, o el Movimiento de |
-| tonos del número o resize una caja | Arrastra la caja o uno de sus mangos |
-| Elimina la caja seleccionada | <kbd>Delete</kbd> |
+| Seleccionar una clase | Classes o las teclas numéricas |
+| Mover o cambiar el tamaño de una caja | Arrastra la caja o uno de sus controles |
+| Eliminar la caja seleccionada | <kbd>Delete</kbd> |
 | Deshacer o rehacer | <kbd>Ctrl/⌘ Z</kbd> o <kbd>Ctrl/⌘ ⇧ Z</kbd> |
-| Cabido la imagen | <kbd>Ctrl/⌘ 0</kbd> |
-| Movimiento a la ventaja próxima | Luego |
+| Ajustar la imagen a la vista | <kbd>Ctrl/⌘ 0</kbd> |
+| Pasar al siguiente activo | Next |
 
-Edita salvar después de pausa a escasa. La navegación salva pendiente edita primero, y <kbd>Ctrl/⌘ S</kbd>
-salva inmediatamente. Control el salvar estado en el toolbar antes de cerrar la página. Uso Skip
-para cualquier imagen  pretendes excluir del dataset. Ver el [editor shortcuts](annotations.md#keys-are-bound-in-one-place-and-the-table-is-data).
+Los cambios se guardan después de una pausa breve. Al cambiar de imagen, la aplicación guarda
+primero los cambios pendientes. Para guardarlos de inmediato, presiona <kbd>Ctrl/⌘ S</kbd>.
+Revisa el estado de guardado en la barra de herramientas antes de cerrar la página. Usa Skip
+para excluir del dataset las imágenes que no quieras incluir. Consulta los
+[atajos del editor](annotations.md#keys-are-bound-in-one-place-and-the-table-is-data).
 
-## 6. Cercano la obra y promoverlo
+## 6. Cerrar el lote e incorporar los activos al dataset
 
-Una vez cada ventaja en cada trabajo está anotada, skipped, o aceptado, regreso a vuestro terminal y corrido:
+Cuando todos los activos de cada tarea estén anotados, omitidos o aceptados, vuelve a la terminal:
 
 ```bash
 visionset batch finish "$BATCH" --promote
 ```
 
-`finish` Completa los trabajos restantes y el lote en una transacción. El opcional
-`--promote` el paso entonces añade anotado y aceptó ventajas al tronco. Un ascenso repetido
-añade sólo ventajas elegibles que falta del tronco. Ve [batches](batches.md#finishing-closes-the-jobs-and-the-batch-together)
-y [datasets](datasets.md).
+`finish` completa las tareas pendientes y cierra el lote en una sola transacción. La opción
+`--promote` incorpora después al `trunk` los activos anotados y aceptados. Si repites la promoción,
+solo se agregan los activos elegibles que todavía no están en el `trunk`. Consulta
+[lotes](batches.md#finishing-closes-the-jobs-and-the-batch-together) y [datasets](datasets.md).
 
 ## 7. Publicar una release
 
@@ -126,53 +132,54 @@ visionset release publish --tag v1.0 --project road-signs \
   --split 0.7,0.15,0.15 --seed 42
 ```
 
-El manifestar congelaciones los medios de comunicación hashes y label en el tronco. La receta de ruptura especifica
-tren, validación, y proporciones de prueba y una semilla. VisionSet Computa la tarea del
-manifestar, así que una imagen con el mismo contenido hash siempre va al mismo pliegue para aquella semilla,
-y dos copias de una imagen siempre comparte un pliegue. `visionset release split-report` Espectáculos lo que el
-corte vino a.
+El manifiesto fija los hashes de los archivos multimedia y las etiquetas del `trunk`.
+La configuración de la partición indica las proporciones de entrenamiento, validación y prueba,
+además de una semilla. VisionSet calcula las asignaciones con el manifiesto. Para una misma semilla,
+cada hash de contenido queda en la misma partición, incluidas todas las copias de una imagen.
+`visionset release split-report` muestra el resultado.
 
 ```bash
 visionset release verify v1.0 --project road-signs
 ```
 
-Verificación re-lee y hashes los medios de comunicación nombrados en el manifestar. Unas salidas de verificación falladas
-con estado 1.
+La verificación vuelve a leer los archivos del manifiesto y calcula sus hashes.
+Si la verificación falla, el comando termina con código de salida 1.
 
-## 8. Lo exporta
+## 8. Exportar el dataset
 
-Uso `visionset target list` para ver el entrenador apunta instalado en vuestro entorno. El
-`yolo11` el objetivo escribe el Ultralytics formato. Preestreno su informe de compatibilidad antes de
-escribir archivos. El control imprime sus hallazgos y salidas con estado 1 cuándo la exportación
-requiere consentimiento de pérdida.
+Ejecuta `visionset target list` para ver los formatos de entrenamiento disponibles en tu
+entorno. El destino `yolo11` exporta en formato Ultralytics. Revisa el informe de compatibilidad
+antes de escribir los archivos. El comando muestra los resultados y termina con código 1 si
+la exportación requiere que aceptes la pérdida de información.
 
 ```bash
 visionset export --project road-signs --release v1.0 --target yolo11 --check
 ```
 
-Ultralytics Filas de label llevan índices de clase y geometría. Exportador a este formato requiere
-consentimiento porque información como atributos, confianza, y provenance está perdido. Si aquella
-pérdida es aceptable, exportación:
+Cada línea de etiquetas de Ultralytics contiene el índice de la clase y la geometría.
+El formato descarta información como los atributos, la confianza y la procedencia.
+Si aceptas esa pérdida, exporta el dataset:
 
 ```bash
 visionset export --project road-signs --release v1.0 --target yolo11 --out ../road-signs-yolo --allow-lossy
 ```
 
-Exportación a un directorio fuera del workspace. La salida contiene `data.yaml`, directorios de pliegue
-bajo `images/` y `labels/`, y `visionset-export-report.json`. Control que cada pliegue tiene
-bastantes imágenes para entrenar y evaluación. El descriptor aguanta no ruta absoluta, así que  puedes entrenar
-de cualquier directorio por pasar su ruta absoluta, por ejemplo
-`yolo detect train data=/path/to/road-signs-yolo/data.yaml`, y movimiento o rebautizar la exportación libremente.
+Exporta a un directorio fuera del workspace. La salida incluye `data.yaml`, los directorios
+de cada partición dentro de `images/` y `labels/`, y `visionset-export-report.json`.
+Comprueba que cada partición tenga suficientes imágenes para entrenamiento y evaluación.
+El descriptor usa rutas relativas. Puedes mover o renombrar el directorio exportado e iniciar
+el entrenamiento desde cualquier directorio pasando la ruta absoluta del descriptor, por ejemplo
+`yolo detect train data=/path/to/road-signs-yolo/data.yaml`.
 
-Para otros objetivos, diseños, y exportación opcional-cronometrar resizing o augmentation, ve
-[exporting](releases.md#exporting) y [pre-processing](preprocessing.md).
+Para conocer otros destinos y estructuras de salida, o aplicar cambios de tamaño y augmentations
+durante la exportación, consulta [exportación](releases.md#exporting) y [preprocesamiento](preprocessing.md).
 
-## Qué para leer luego
+## Siguientes pasos
 
-| | |
+| Guía | Contenido |
 | --- | --- |
-| [cli.md](cli.md) | Cada orden, `--json` para scripting, y los tres códigos de salida |
-| [mcp.md](mcp.md) | Señalando un agente en el workspace - el mismo ciclo, con las herramientas para mirar |
-| [api.md](api.md) | La superficie de REST, y por qué rama de clientes en `code` más que en el estado |
-| [releases.md](releases.md) | Manifiesta, rupturas, y lo que cada lata de formato de la exportación y no puede llevar |
-| [ejemplos.md](examples.md) | Seis runnable ejemplos, incluyendo este flujo con sus aserciones |
+| [CLI](cli.md) | Todos los comandos, la opción `--json` para scripts y los tres códigos de salida |
+| [MCP](mcp.md) | Cómo conectar un agente al workspace para seguir el mismo flujo y consultar su estado |
+| [API REST](api.md) | La interfaz REST y por qué los clientes toman decisiones a partir de `code` |
+| [Releases](releases.md) | Manifiestos, particiones y qué información admite cada formato de exportación |
+| [Ejemplos](examples.md) | Seis ejemplos ejecutables, incluido este flujo con sus verificaciones |

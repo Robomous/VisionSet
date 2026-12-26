@@ -81,10 +81,7 @@ export const MARKDOWN = [".md", ".mdx"];
  * the headings other documents point at.
  */
 function markdownFiles() {
-  // The English corpus is the GitHub-facing link contract. Spanish links are
-  // validated against the built localized site by docs/scripts/check-links.mjs,
-  // which also accounts for the English anchor aliases added during projection.
-  return trackedFiles(MARKDOWN.map((e) => `*${e}`), REPO).filter((file) => file.startsWith("docs/content/"));
+  return trackedFiles(MARKDOWN.map((e) => `*${e}`), REPO);
 }
 
 /** Is this a document whose headings this gate can read? */
@@ -226,6 +223,8 @@ test("every anchor fragment resolves to a heading in the file it names", () => {
   const broken = [];
 
   for (const file of markdownFiles()) {
+    // The built-site check resolves aliases added to Spanish headings by the projection.
+    if (file.startsWith("docs/content-es/")) continue;
     const source = readFileSync(path.join(REPO, file), "utf8");
     for (const { target, line } of linksIn(source)) {
       const hash = target.indexOf("#");

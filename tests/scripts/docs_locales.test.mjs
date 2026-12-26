@@ -1,24 +1,24 @@
 /** Every authored English documentation page has a same-path Spanish counterpart. */
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const REPO = new URL("../..", import.meta.url);
+import { trackedFiles } from "./tracked.mjs";
 
-function tracked(pattern) {
-  const result = spawnSync("git", ["-C", REPO.pathname, "ls-files", pattern], { encoding: "utf8" });
-  assert.equal(result.status, 0, "git ls-files must succeed");
-  return new Set(result.stdout.split("\n").filter(Boolean));
+const REPO = new URL("../../", import.meta.url);
+
+function pages(corpus) {
+  return trackedFiles([`${corpus}/*.md`]).map((file) => file.slice(corpus.length + 1)).sort();
 }
 
-test("every English documentation page has a neutral Latin American Spanish counterpart", () => {
-  const english = [...tracked("docs/content/*.md"), ...tracked("docs/content/**/*.md")]
-    .map((file) => file.replace(/^docs\/content\//, ""));
-  const spanish = tracked("docs/content-es/*.md");
-  const missing = english
-    .filter((relative) => !spanish.has(`docs/content-es/${relative}`))
-    .map((relative) => `docs/content-es/${relative}`);
+test("English and Spanish documentation have the same relative page paths", () => {
+  assert.deepEqual(pages("docs/content-es"), pages("docs/content"));
+});
 
-  assert.deepEqual(missing, [], `missing Spanish documentation pages:\n  ${missing.join("\n  ")}`);
+test("Spanish pages contain no leftover translation placeholders", () => {
+  for (const page of pages("docs/content-es")) {
+    const file = `docs/content-es/${page}`;
+    assert.doesNotMatch(readFileSync(new URL(file, REPO), "utf8"), /VSPACEHOLDER\d+END/, file);
+  }
 });

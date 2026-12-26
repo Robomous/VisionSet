@@ -12,7 +12,7 @@ NVIDIA GPUs, y las secciones abajo dicen qué  hace y no cubre.
 
 El servidor-lado counterpart es [SAM 2.1 máscara propagation](../backend/model-admission.md#sam-21-mask-propagation),
 el cual está admitido en `cuda` y `cpu` a través de `Sam2VideoModel`. El objetivo de navegador hoy contesta
-el punto apunta para imágenes solas sólo ([ejecución de navegador evidence](../../inference.md#browser-execution-evidence)).
+el punto apunta para imágenes solas sólo ([ejecución de navegador evidence](../../inference-model-reference.md#browser-execution-evidence)).
 
 ## Resumen
 

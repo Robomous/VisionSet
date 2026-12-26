@@ -235,11 +235,11 @@ Exportación. `yolo-depth` Es el diseño de entrenador: Ultralytics lo carga y e
   ofrece. Ci carreras su runtime en un generados graph; el real EfficientSAM-Ti specs skip a no ser que el
   git-artefactos de modelo ignorado están construidos localmente.
 - Ningún CI trabajo corre pesos de modelo real o un reales hosted endpoint. La matriz llena es en
-  [inference](inference.md#tested-and-not-tested). Un punto de asistencia de cada familia local y el
+  [inference](inference-model-reference.md#tested-and-not-tested). Un punto de asistencia de cada familia local y el
   EfficientSAM-Ti navegador graphs está estado en cartelera real encima demanda, en CPU y dos CUDA GPUs en fp32; todo
   cuatro RF-DETR los puntos de asistencia corrieron en fp32 en ambos GPUs y en fp16 encima uno, nano y grande también en
   CPU; ve
-  [inferencia Real, en demand](inference.md#real-inference-on-demand). Grounding DINO ha sido corrido
+  [inferencia Real, en demand](inference-model-reference.md#real-inference-on-demand). Grounding DINO ha sido corrido
   en único una fotografía, RF-DETR encima cinco y D-FINO encima tres, así que la calidad de ningún detector está
   medida. El cuatro D-los puntos de asistencia FINOS corrieron en fp32 en CPU y ambos GPUs encima 2026-12-06; D-FINO
   en fp16 no es verificado, y D-FINO  no corrido en el navegador. El seis

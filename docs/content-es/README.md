@@ -1,62 +1,64 @@
-# VisionSet Documentación
+# Documentación de VisionSet
 
-VisionSet Ayudas  creas, curation, y ordenador de versión-visión datasets en un local workspace.
-Trae en imágenes, marcos de vídeo, point-cloud scans, o un existiendo labeled dataset. Organiza
-obra de anotación a lotes, promueve revisado etiqueta al dataset, y publicar una release
-inmutable que te puede exportar para entrenar.
+VisionSet te permite crear, depurar y versionar datasets de visión por computadora en un workspace local.
+Puedes importar imágenes, fotogramas de video, escaneos de nubes de puntos o un dataset ya etiquetado.
+Organiza la anotación en lotes, incorpora al dataset las etiquetas revisadas y publica una release
+inmutable que puedas exportar para entrenar modelos.
 
-[Instala VisionSet](install.md) y seguir el [primero dataset tutorial](tutorial.md) para probar el
-workflow. El [examples](examples.md) espectáculo cómo para correr él a través de la Python SDK, REST API, CLI,
-y MCP. Estas páginas describen el repositorio  `main` rama. Ver el
-[instalación guide](install.md#install) para la diferencia entre el envase publicado y una build
-de fuente.
+[Instala VisionSet](install.md) y sigue el [tutorial para crear tu primer dataset](tutorial.md).
+Los [ejemplos](examples.md) muestran el mismo flujo con el SDK de Python, la API REST, la CLI y MCP.
+Estas páginas describen la rama `main` del repositorio. La [guía de instalación](install.md#install)
+explica la diferencia entre instalar el paquete publicado y compilarlo desde el código fuente.
 
-## VisionSet En una mirada
+## VisionSet en imágenes
 
-Estos screenshots espectáculo un local workspace con labeled marcos de tráfico y point-cloud scans.
+Las capturas muestran un workspace local con fotogramas de tráfico etiquetados y nubes de puntos.
 
 | | |
 | --- | --- |
-| ![La lista de proyecto: proyectos de imagen y un punto-proyecto de nube, cada cual con su progress](../public/screenshots/projects.png) | ![La visión general de un proyecto: los marcos de un clip como un lote, plenamente labeled, con la mezcla de clase y una imagen grid](../public/screenshots/project-overview.png) |
-| Proyectos. Explora proyectos y ver cuentas de ventaja, progreso de anotación, y la release más tardía. | Visión general. Ver los lotes de un proyecto, ventajas, y distribución de clase. |
-| ![El annotator en un marco de vídeo: cajas para coches, un camión, una motocicleta y un peatón, con la panel de objetos junto a them](../public/screenshots/annotator-image.png) | ![El annotator en un punto-escáner de nube: puntos colored por cota, en el lidar_marco de gripe, con el 3D editando tools](../public/screenshots/annotator-point-cloud.png) |
-| anotación de Imagen. label de sorteo en imágenes y marcos de vídeo en el [annotator](ui/annotator.md). | Punto-anotación de nube. Sorteo cuboids y 3D polylines en el escáner está declarado [coordenada frame](media.md). |
+| ![Lista de proyectos de imágenes y de nubes de puntos, con su progreso](../public/screenshots/projects.png) | ![Vista general de un proyecto con un lote de fotogramas etiquetados, su distribución de clases y una cuadrícula de imágenes](../public/screenshots/project-overview.png) |
+| Proyectos. Consulta cuántos activos tiene cada proyecto, el progreso de anotación y la release más reciente. | Vista general. Explora los lotes, los activos y la distribución de clases del proyecto. |
+| ![Editor con cajas alrededor de autos, un camión, una motocicleta y un peatón, junto al panel de objetos](../public/screenshots/annotator-image.png) | ![Editor con una nube de puntos coloreada por altura en el sistema lidar_flu y herramientas de edición 3D](../public/screenshots/annotator-point-cloud.png) |
+| Anotación de imágenes. Dibuja etiquetas sobre imágenes y fotogramas en el [editor de anotaciones](ui/annotator.md). | Anotación de nubes de puntos. Dibuja cuboides y polilíneas 3D en el [sistema de coordenadas](media.md) del escaneo. |
 
-## Obra con un dataset
+## Trabajar con un dataset
 
-|  Quiero… | Leído |
+| Quiero… | Consulta |
 | --- | --- |
-| Traer en crudo o labeled dato | [Sources](sources.md), [ingest](ingest.md), [labeled dataset import](import.md), y [media](media.md) |
-| Conjunto arriba de un workspace y proyecto | [Workspaces](workspaces.md), [projects](projects.md), y [schemas](schemas.md) |
-| Atrás arriba, restaura o upgrade un workspace, o recuperar un | [Recuperando un workspace](recovery.md) |
-| Asigna obra de anotación y label de reseña | [Batches](batches.md), [anotación jobs](jobs.md), [annotations](annotations.md), y [modelo-asistido labeling](inference.md) |
-| Publicar y dato de formación de la exportación | [Datasets](datasets.md), [releases y exportar targets](releases.md), el [calidad report](quality.md), [analytics](analytics.md), [curation views](curation.md), [preprocessing](preprocessing.md), y [MLflow tracking](tracking.md) |
-| Ver los índices de aceptación de la release para tareas, superficies y programa | [Apoyo matrix](support-matrix.md) |
-| Saber qué no es apoyado, y qué es sólo obra futura posible | [Limitaciones y posibles futuros work](limitations.md) |
-| Cariz arriba de un plazo | [Glossary](glossary.md) |
+| Importar datos sin etiquetar o ya etiquetados | [Fuentes](sources.md), [ingesta](ingest.md), [importación de datasets etiquetados](import.md) y [archivos multimedia](media.md) |
+| Configurar un workspace y un proyecto | [Workspaces](workspaces.md), [proyectos](projects.md) y [esquemas](schemas.md) |
+| Crear una copia de seguridad, restaurar o actualizar un workspace | [Recuperar un workspace](recovery.md) |
+| Asignar tareas de anotación y revisar etiquetas | [Lotes](batches.md), [tareas de anotación](jobs.md), [anotaciones](annotations.md) y [etiquetado asistido por modelos](inference.md) |
+| Publicar y exportar datos de entrenamiento | [Datasets](datasets.md), [releases y formatos de exportación](releases.md), [informe de calidad](quality.md), [análisis](analytics.md), [vistas de curación](curation.md), [preprocesamiento](preprocessing.md) y [seguimiento con MLflow](tracking.md) |
+| Consultar qué tareas, interfaces y plataformas se verificaron para una release | [Matriz de compatibilidad](support-matrix.md) |
+| Conocer las funciones no compatibles y las posibles mejoras | [Limitaciones y posibles mejoras](limitations.md) |
+| Consultar un término | [Glosario](glossary.md) |
 
-## Escoger una interfaz
+## Elegir una interfaz
 
-El [superficie comparison](surfaces.md) espectáculos qué operaciones son disponibles en cada interfaz.
+La [comparación de interfaces](surfaces.md) muestra qué operaciones puedes realizar en cada una.
 
-| Guías | de interfaz y remisión |
+| Interfaz | Guías y referencias |
 | --- | --- |
-| Navegador | [Navegador client](ui.md), [navigation](ui/navigation.md), y [annotator](ui/annotator.md) |
-| Python SDK | [Examples](examples.md) y [kernel architecture](architecture/backend/kernel.md) |
-| REST API | [API conventions](api.md), [authentication](auth.md), [security](security.md), y [error codes](error-codes.md) |
-| CLI | [CLI guide](cli.md) |
-| MCP | [Servidor setup](mcp.md), [walkthrough](mcp-walkthrough.md), [vídeo-a-YOLO puntual examples](prompt-examples.md), y [herramienta generada reference](mcp-tools.md) |
+| Navegador | [Aplicación web](ui.md), [navegación](ui/navigation.md) y [editor de anotaciones](ui/annotator.md) |
+| SDK de Python | [Ejemplos](examples.md) y [arquitectura del kernel](architecture/backend/kernel.md) |
+| API REST | [Convenciones de la API](api.md), [autenticación](auth.md), [seguridad](security.md) y [códigos de error](error-codes.md) |
+| CLI | [Guía de la CLI](cli.md) |
+| MCP | [Configuración del servidor](mcp.md), [guía paso a paso](mcp-walkthrough.md), [ejemplos de prompts para pasar de video a YOLO](prompt-examples.md) y [referencia de herramientas](mcp-tools.md) |
 
-## Contribuye a VisionSet
+## Contribuir a VisionSet
 
-Inicio con el repositorio [README](../../README.md) y [contribuyendo guide](../../CONTRIBUTING.md).
-Para informar un bug o un workflow vacío, o para abrir una petición de atracción, seguir el
-[informando policy](reporting.md); informe una vulnerabilidad a través del
-[seguridad policy](../../SECURITY.md) en cambio.
-El [arquitectura overview](architecture/README.md) explica las fronteras de envase y enlaces al
- [arquitectura decisions](architecture/decisions/README.md). Para runtime comportamiento, ve
-[persistence](persistence.md), [events](events.md), y [de fondo jobs](background-jobs.md).
+Empieza con el [README](../../README.md) y la [guía de contribución](../../CONTRIBUTING.md).
+Para reportar un error o una carencia en un flujo de trabajo, o para abrir un pull request, sigue la
+[política de reportes](reporting.md). Para reportar una vulnerabilidad, sigue la
+[política de seguridad](../../SECURITY.md).
 
-Para cambios de interfaz, ver el [diseño visual contract](../../DESIGN.md), el [UI producto
-principles](ui/product-principles.md), y el [navegación rules](ui/navigation.md). El
-[release runbook](releasing.md) las portadas que publican la Python y npm envases.
+La [vista general de la arquitectura](architecture/README.md) explica los límites entre paquetes
+y enlaza a las [decisiones de arquitectura](architecture/decisions/README.md).
+Para entender el comportamiento en ejecución, consulta [persistencia](persistence.md),
+[eventos](events.md) y [tareas en segundo plano](background-jobs.md).
+
+Si vas a modificar la interfaz, revisa el [contrato de diseño visual](../../DESIGN.md), los
+[principios de producto para la interfaz](ui/product-principles.md) y las
+[reglas de navegación](ui/navigation.md). La [guía de publicación](releasing.md) explica cómo publicar
+los paquetes de Python y npm.

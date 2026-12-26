@@ -37,7 +37,7 @@ screens brings its own global navigation, so nothing reusable reads the standalo
 The theme is the host's too: a screen follows `.dark` on `<html>` and never sets it. The standalone
 app sets it from the viewer's System / Light / Dark choice in Settings > Appearance
 ([`docs/content/ui/navigation.md`](docs/content/ui/navigation.md#the-rail)), kept per browser and
-never on the server ([`docs/content/ui.md`](docs/content/ui.md#the-theme-and-where-the-choice-is-kept));
+never on the server ([`docs/content/ui.md`](docs/content/browser-workflows.md#the-theme-and-where-the-choice-is-kept));
 the rail holds no theme control. The choice's tiles each preview their own theme on either page,
 so their drawings (`.vs-theme-preview` in `frontend/ui-core/src/styles.css`) name the neutral ramp
 both themes are built from rather than the tokens, which follow the page.

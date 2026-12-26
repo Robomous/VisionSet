@@ -148,7 +148,7 @@ Sobre un conjunto de datos o una versión sin una receta dividida, es `unavailab
 el más grande, `edge[i] = min + (max - min) * i / n`, con ambos extremos exactos. Si cada valor es igual
 el rango es `[v, v + 1]`. Un valor `x` cae en el contenedor `i` cuando `edge[i] <= x < edge[i + 1]`, y el
 el valor más grande cae en el último contenedor. Las claves de depósito son los índices de contenedor `0` a `n - 1`, cada contenedor
-enumerados, y VSPACEHOLDER10END tiene los mismos valores. Una imagen sin tamaño grabado o una
+enumerados, y `histogram.counts` tiene los mismos valores. Una imagen sin tamaño grabado o una
 activo de nube de puntos, nunca se adivina: `coverage.missing` lo cuenta y `reason` dice cuál. con un
 filtro de clase o geometría, solo se agrupan los activos que llevan una anotación coincidente.
 
@@ -185,7 +185,7 @@ código sobre las imágenes del alcance y agrega un depósito `DUPLICATE_CONTENT
 el contenido comparte dos o más activos mediante hash; tres copias de una imagen son un grupo. No puntúa nada
 propio: las señales son el informe de señal de imagen del conjunto de datos, medido según el valor predeterminado
 umbrales y sin su límite de evidencia. `provenance.thresholds` enumera los umbrales y
-`provenance.version` es la versión del algoritmo de señal de imagen. Ambos están vinculados a VSPACEHOLDER5END y
+`provenance.version` es la versión del algoritmo de señal de imagen. Ambos están vinculados a `params_hash` y
 en cada token de selección, por lo que un cursor acuñado bajo otros umbrales u otra versión es
 `ANALYTICS_TOKEN_INVALID` y un token es `ANALYTICS_SELECTION_STALE`.
 
@@ -243,7 +243,7 @@ vectores de ese modelo almacenados para los activos que mantienen los filtros; l
 El vector del activo es actual cuando se almacena bajo la clave, su contenido y el modelo dan ahora, el
 juicio [incorporar evidencia ](quality.md#embedding-evidence) hace. Sólo una tenencia de activos
 vectores de otro modelo o revisión, o de otro contenido, cuentan en `coverage.stale`, y uno
-no manteniendo ninguno en VSPACEHOLDER5END; ninguno se compara y nada se calcula ni se elimina.
+no manteniendo ninguno en `coverage.missing`; ninguno se compara y nada se calcula ni se elimina.
 La partición es por vector de activos totales, a diferencia de la incorporación de evidencia, que cuenta los activos y
 regiones separadas: un activo cuyo único vector actual es un vector de región cuenta como faltante, y uno
 mantener el vector de activos de otro modelo junto a un vector de región actual se considera obsoleto. una corriente
@@ -430,7 +430,7 @@ no `limit` o `cursor`: el resultado de cada lado se lleva a cada segmento.
 La respuesta lleva:
 
 - `baseline` y `proposed`: el resultado de cada lado, exactamente lo que responde una consulta sobre ese lado, con
-  cada depósito y VSPACEHOLDER2END nulo. Sobre un lado de selección, `coverage.total` y cada conteo son
+  cada depósito y `next_cursor` nulo. Sobre un lado de selección, `coverage.total` y cada conteo son
   los activos restringidos, y cada token que lleva se resuelve dentro de ese lado.
 - `compatible` y `incompatibilities`: todos los motivos por los que los dos resultados no se pueden leer en el depósito
   depósito, cada uno de ellos un `field` con el valor `baseline` y `proposed` representado como texto. ellos son

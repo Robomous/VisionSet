@@ -21,7 +21,7 @@ Or in the dev stack, with nothing installed on the host:
 docker compose -f ../docker/compose.yaml up docs      # http://localhost:4321
 ```
 
-Either way, editing a file under `content/` reloads the page.
+Either way, editing a file under `content/` or `content-es/` reloads the page.
 
 ## How `content/` reaches Starlight
 
@@ -51,14 +51,14 @@ node scripts/check-links.mjs    # every internal link in dist/ resolves, anchors
 Run `bash ../scripts/check.sh docs` from this directory to run all three checks. The
 `docs site` CI job runs them for documentation changes.
 
-Two more gates live with the repository's others, because they read `content/` rather than the
-site:
+The repository also checks the authored Markdown and the sidebar:
 
-- `tests/scripts/docs_links.test.mjs` — every link in `content/` resolves, file and anchor.
+- `tests/scripts/docs_links.test.mjs` — internal links point to existing files. Spanish anchor
+  links are checked in the built site, where the projection provides aliases.
 - `tests/scripts/docs_sidebar.test.mjs` — every document appears in `src/sidebar.mjs` exactly
   once, so a new page cannot land with nothing navigating to it.
-- `tests/scripts/docs_locales.test.mjs` — every English page has a same-path neutral Latin
-  American Spanish counterpart.
+- `tests/scripts/docs_locales.test.mjs` — both languages have the same page paths, and Spanish
+  pages have no leftover translation placeholders.
 
 ## Deployment
 

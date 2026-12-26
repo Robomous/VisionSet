@@ -1,25 +1,26 @@
-# Instalando VisionSet
+# Instalar VisionSet
 
-Un VisionSet la rueda incluye la Python SDK, REST API, CLI, MCP servidor, y aplicación de navegador compilado. La
-base instala Python de necesidades 3.11 o más nuevo y espacio de disco para el workspace base de datos y almacenó copias
-de vuestras ventajas. Uso un navegador para abrir la aplicación o vídeo de importación. El envase classifiers Python
-de lista 3.11 a 3.15. Python 3.15 está construido e instalado por CI  trabajo de rueda sólo. La prueba llena suite carreras encima
-un intérprete, y el `mlflow` el extra no instala encima 3.15; ver el
-[apoyo matrix](support-matrix.md#platforms-and-runtimes).
+El paquete wheel de VisionSet incluye el SDK de Python, la API REST, la CLI, el servidor MCP y la
+aplicación web compilada. La instalación base requiere Python 3.11 o posterior y espacio para
+la base de datos del workspace y las copias de tus activos. Usa un navegador para abrir la
+aplicación o importar video. El paquete declara compatibilidad con Python 3.11 a 3.15. En Python
+3.15, CI solo compila e instala el wheel y el extra `mlflow` no se puede instalar. La suite
+completa se ejecuta en una sola versión de Python. Consulta la
+[matriz de compatibilidad](support-matrix.md#platforms-and-runtimes).
 
-## Instala
+## Instalación
 
-Instalar la release publicada de [PyPI](https://pypi.org/project/visionset/):
+Instala la release publicada en [PyPI](https://pypi.org/project/visionset/):
 
 ```bash
 uv tool install visionset
 ```
 
-Para instalar a un entorno de Python activo, uso `python -m pip install visionset`.
+Para instalar en un entorno de Python activo, usa `python -m pip install visionset`.
 
-Esta documentación sigue `main`, el cual incluye cambios después de la release publicada. Para utilizar las
-características documentaron aquí, build la rueda del actual checkout. La build de fuente también necesita
-`uv`, pnpm, y la versión de Nodo en [`.nvmrc`](../../.nvmrc).
+Esta documentación sigue la rama `main`, que incluye cambios posteriores a la última release.
+Para usar esas funciones, compila el wheel desde tu checkout. Necesitas `uv`, pnpm y la
+versión de Node indicada en [`.nvmrc`](../../.nvmrc).
 
 ```bash
 git clone https://github.com/Robomous/VisionSet
@@ -29,83 +30,82 @@ bash scripts/build_dist.sh
 uv tool install --reinstall dist/visionset-*.whl
 ```
 
-El [build script](../../scripts/build_dist.sh) instala el frontend dependencias del lockfile (`pnpm install --frozen-lockfile`, no-interactivos), compila y bundles la aplicación de navegador antes de construir
-la rueda de Python. Un sencillo `pip install git+https://github.com/Robomous/VisionSet`, o un instalar
-directamente del checkout sin el guión de build, tiene ninguna aplicación de navegador: el SDK, CLI, REST API
-y MCP obra de servidor, pero `/app/` respuestas una página que dice la aplicación no es bundled, y `visionset server`
-registros igual en startup. Ver el [build de distribución guide](../../CONTRIBUTING.md#building-the-distribution).
+El [script de compilación](../../scripts/build_dist.sh) instala las dependencias del frontend
+desde el lockfile con `pnpm install --frozen-lockfile`, sin interacción. Después compila y
+empaqueta la aplicación web antes de generar el wheel. Si instalas con
+`pip install git+https://github.com/Robomous/VisionSet` o directamente desde el checkout sin
+usar el script, podrás usar el SDK, la CLI, la API REST y el servidor MCP. Al abrir `/app/`
+verás un aviso de que la aplicación web no está incluida. `visionset server` también lo
+registra al iniciar. Consulta la [guía de compilación](../../CONTRIBUTING.md#building-the-distribution).
 
-## Lo comprueba
+## Verificar la instalación
 
 ```bash
 visionset --version
 visionset format list
 ```
 
-`format list` Lee puntos de entrada instalada, incluyendo cualquier tercer-formatos de fiesta  has instalado.
-Para ver los objetivos de formación disponibles, corridos `visionset target list`.
+`format list` lee los puntos de entrada instalados, incluidos los formatos de terceros.
+Para ver los destinos de entrenamiento disponibles, ejecuta `visionset target list`.
 
-## Vídeo, y donde  está descodificado
+## Dónde se decodifica el video
 
-Importación de vídeo en el navegador utiliza WebCodecs. VisionSet Envía el seleccionó marcos y su
-provenance al servidor, mientras las estancias de clip originales en el navegador. Soportado codecs depender
-en el navegador y programa. Ve [ingest](ingest.md#in-the-browser).
+La importación desde el navegador usa WebCodecs. VisionSet envía al servidor los fotogramas
+seleccionados y su procedencia, y conserva el video original en el navegador. Los códecs
+disponibles dependen del navegador y la plataforma. Consulta la
+[ingesta desde el navegador](ingest.md#in-the-browser).
 
-El CLI, MCP y el REST puede también ingest un clip en el servidor, descodificando con un FFmpeg 6.1 o más nuevo
-que te instalas. VisionSet Nunca bundles o lo instala, y la importación de navegador necesita
-ninguno de él. Ve [servidor-vídeo de lado ingest](ingest.md#server-side-video-ingest).
+La CLI, MCP y la API REST también pueden importar el clip en el servidor. Para ello, instala
+FFmpeg 6.1 o posterior. VisionSet no incluye ni instala FFmpeg, y el navegador no lo necesita.
+Consulta la [ingesta de video en el servidor](ingest.md#server-side-video-ingest).
 
-## Corriendo un modelo en esta máquina
+## Ejecutar un modelo local
 
-La inferencia runtime para un `local` la conexión es parte  del mismo `visionset` instala, tan
-`uv tool install visionset` o `python -m pip install visionset` es todo allí es: ningún extra de nombrar.
- Trae PyTorch y Transformadores donde un soportados stack existe (CPython encima Linux x86_64 y
-aarch64, Windows AMD64 y macOS encima Silicio de Manzana) y es skipped en otro lugar. Nada instala en
-startup y ningún peso venido con él.
+El runtime de inferencia para conexiones `local` viene con la instalación de `visionset`.
+Puedes usar `uv tool install visionset` o `python -m pip install visionset` sin indicar un extra.
+La instalación incluye PyTorch y Transformers cuando hay soporte para el entorno: CPython en
+Linux x86_64 y aarch64, Windows AMD64 y macOS con Apple Silicon. En otros entornos se omite
+el runtime. La aplicación no instala dependencias al iniciar y los pesos se descargan por separado.
 
-Plan para la medida. Encima Linux x86_64 el PyPI bundles de rueda de la linterna CUDA: sobre un 3 GB descarga y
-5.5 GB instalado. En Ventanas PyPI  la linterna es CPU-único (aproximadamente 127 MB), y un CUDA la build necesita el
-PyTorch índice de envase, el cual un sencillo `pip install visionset` no selecciona
-([CUDA en Windows](#cuda-on-windows)). Encima macOS el resolver puede escoger una linterna más vieja que encima
-Linux (2.11.0 en macOS más viejo que 14, donde la linterna más nueva no tiene ninguna rueda), y carreras de Silicio de la Manzana
-en `mps`. macOS Intel (x86_64), Ventanas encima BRAZO
-y PyPy coger el producto de base: el instalar tiene éxito sin el runtime, la inferencia local está rechazada
-con un error escrito, y marcaje manual, el SDK, REST, CLI y MCP operaciones que necesidad ningún modelo,
-conexiones de HTTP y el en-modelo de navegador todos obran.
+En Linux x86_64, el wheel de torch de PyPI incluye CUDA: descarga unos 3 GB y ocupa unos
+5.5 GB instalado. En Windows, el wheel de PyPI solo admite CPU y pesa unos 127 MB. Para CUDA
+necesitas elegir el índice de paquetes de PyTorch. Consulta [CUDA en Windows](#cuda-on-windows).
+En macOS anterior a 14, el resolvedor puede elegir torch 2.11.0 porque las versiones más recientes
+no tienen un wheel compatible. Apple Silicon usa `mps`. En Mac con Intel, Windows ARM y PyPy se
+instala el producto base. La inferencia local devuelve un error con código definido. El
+etiquetado manual y las operaciones del SDK, REST, CLI y MCP que no requieren un modelo
+siguen disponibles, al igual que las conexiones HTTP y los modelos que se ejecutan en el navegador.
 
-El runtime requiere linterna 2.10 o más nuevo (2.14.x Excluido) y transformadores 5.17 o más nuevos; las
-razones son en [el floors](inference.md#checked-before-anything-costs). Una máquina cuya rueda
-de linterna más nueva es más vieja que aquello no puede instalar el runtime.
+El runtime requiere torch 2.10 o posterior, excepto 2.14.x, y transformers 5.17 o posterior.
+Consulta los [requisitos del runtime](inference.md#checked-before-anything-costs). Si el wheel
+más reciente para tu equipo es anterior a esos mínimos, no puedes instalar el runtime.
 
-El instalar falla, más que skipping el runtime, en programa que partido los marcadores pero
-tener ninguna rueda de linterna: musl-Linux basado en x86_64 y aarch64, Linux con glibc más viejo que 2.28
-(x86_64 incluido, ahora que el piso de linterna es 2.10; una linterna más vieja utilizó para resolver allí), y
-32-mordió CPython en un 64-mordió Ventanas kernel. Un marcador no puede nombrar estos, tan `pip install visionset`
-allí parones sin distribución de emparejar para `torch`. Windows ARM64, macOS Intel, PyPy, otro CPU
-las arquitecturas y La Python más viejas que 3.11 está excluido por sus marcadores y coger el producto de base.
-Libre-roscado CPython no es en esta lista: el resolver encuentra una rueda de linterna para él. En las
-programa que falla, con uv, instala sin el runtime por primordial sus envases fuera de la
-resolución:
+La instalación falla en plataformas que coinciden con los marcadores de dependencias para
+torch pero no tienen un wheel compatible: Linux con musl en x86_64 o aarch64, Linux con glibc
+anterior a 2.28 (incluido x86_64 desde que el mínimo de torch es 2.10) y CPython de 32 bits en
+Windows de 64 bits. En esos entornos, `pip install visionset` no encuentra una distribución
+compatible de `torch`. Los marcadores excluyen Windows ARM64, macOS Intel, PyPy, otras
+arquitecturas y versiones de Python anteriores a 3.11 de las dependencias del runtime.
+CPython sin GIL sí tiene un wheel de torch. Para instalar con uv sin el runtime en una de las
+plataformas donde falla la instalación, excluye sus paquetes de la resolución:
 
 ```bash
 printf "%s; python_version < '0'\n" torch torchvision transformers accelerate huggingface-hub > without-runtime.txt
 uv pip install --override without-runtime.txt visionset
 ```
 
-Aquello da el producto de base y la negativa escrita para un modelo local.  Estuvo comprobado en glibc Linux
-x86_64 con el override estando en para una rueda desaparecida, no en musl o en el otro afectó
-programa ellos; `pip` tiene no bandera equivalente, tan  hay no soportado `pip` orden para
-estas programa. Ve
-[la programa table](support-matrix.md#local-inference-by-platform) para qué está verificado, y
-[por qué un más viejo PyTorch no es embarcado para Intel Macs](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md#the-legacy-runtime-was-investigated-and-is-not-shipped).
+Este comando instala el producto base y las solicitudes de inferencia local devuelven el error
+correspondiente. Se verificó en Linux x86_64 con glibc, simulando con el override la ausencia
+del wheel. En musl y las otras plataformas afectadas queda pendiente la verificación.
+`pip` carece de una opción equivalente. Consulta la [tabla por plataforma](support-matrix.md#local-inference-by-platform)
+y [por qué no se incluye un PyTorch anterior para Mac con Intel](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md#the-legacy-runtime-was-investigated-and-is-not-shipped).
 
-### CUDA En Ventanas
+### CUDA en Windows
 
-PyPI  linterna de Windows y torchvision es CPU-único, así que un sencillo `pip install visionset` modelos de carreras
-en el CPU. Para utilizar un NVIDIA GPU, mantiene uno VisionSet distribución e instalar linterna y
-torchvision de un PyTorch CUDA índice primero, en el mismo entorno virtual, entonces instalar
-VisionSet, el cual reutilizaciones les: su `torch>=2.10` el requisito acepta una versión local como
-`2.15.0+cu132`.
+Los wheels de torch y torchvision de PyPI para Windows solo admiten CPU. Para usar una GPU
+NVIDIA, instala primero torch y torchvision desde un índice CUDA de PyTorch. En ese mismo
+entorno virtual, instala VisionSet. El requisito `torch>=2.10` acepta versiones con un
+identificador local, como `2.15.0+cu132`.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -115,19 +115,19 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 pip install visionset
 ```
 
-Instala torchvision del mismo índice como linterna: un torchvision instalado después de PyPI es
-el CPU build. Elegir el sabor (`cu130` encima) vuestros apoyos de motor: CUDA 13.x Las builds necesitan un
-NVIDIA motor 580 o más nuevo, y CUDA 12.x Las builds corridas en una motor 525 o más nuevo bajo CUDA
-compatibilidaddeversión menor, con algunas características limitaron. Qué sabores llevan qué cambios de
-versión de la linterna; el pip el ejemplo clava el sabor, tan `pip` toma la linterna más nueva que el sabor tiene.
+Instala torchvision desde el mismo índice que torch. El wheel de torchvision de PyPI solo
+admite CPU. Elige la variante que admita tu controlador (`cu130` en el ejemplo). CUDA 13.x
+requiere un controlador NVIDIA 580 o posterior. Las builds de CUDA 12.x funcionan con un
+controlador 525 o posterior mediante la compatibilidad entre versiones menores de CUDA, con
+algunas restricciones. El comando fija la variante y `pip` elige la versión más reciente de
+torch disponible en ese índice.
 
-Un un-disparó `pip install visionset --extra-index-url https://download.pytorch.org/whl/cu132` elige
-el CUDA build sólo para el sabor que lleva la linterna más nueva (`cu132` cuándo esto estuvo
-escrito). Los otros sabores carecen de que versión, tan pip silenciosamente instala el CPU linterna de PyPI.
-Preferir los dos pasos encima.
+El comando `pip install visionset --extra-index-url https://download.pytorch.org/whl/cu132`
+elige CUDA solo si ese índice ofrece la versión más reciente de torch. Para las demás
+variantes, `pip` puede instalar la build de CPU de PyPI sin aviso. Usa los dos pasos anteriores.
 
-Con uv, el backend la opción redirige linterna única y sus compañeros y deja cada otro
-envase en PyPI:
+Con uv, `--torch-backend` cambia el índice de torch y sus paquetes asociados. Los demás
+paquetes siguen instalándose desde PyPI:
 
 ```powershell
 uv venv --python 3.12
@@ -136,78 +136,77 @@ uv pip install visionset --torch-backend cu130    # or: --torch-backend auto
 uv tool install visionset --torch-backend cu130   # or: auto
 ```
 
-`auto` Lee la motor instalada y caídas atrás al CPU build sin un GPU. Si
-`uv tool upgrade` mantiene el escogido backend no es verificado. Un CUDA rueda de linterna es aproximadamente 2 GB.
+`auto` detecta el controlador y usa la build de CPU si no encuentra una GPU. Está pendiente
+verificar si `uv tool upgrade` conserva el backend elegido. Un wheel de torch con CUDA ocupa
+alrededor de 2 GB.
 
-Control el resultado con `visionset inference providers` (su línea de aparatos tendría que listar `cuda`) y
-`python -c "import torch; print(torch.cuda.is_available())"`.
+Verifica la instalación con `visionset inference providers` (la lista de dispositivos debe
+incluir `cuda`) y `python -c "import torch; print(torch.cuda.is_available())"`.
 
-Esta receta estuvo comprobada por resolver el instala contra los índices de envase reales. No fue corrido
- en hardware de Ventanas, así que  es unverified allí. Si ya diriges linterna tú, por ejemplo
- en un conda entorno o un existiendo entorno virtual, una linterna instalada que cumple
-los pisos es reused; un más viejo uno es upgraded por pip, o rechazado en runtime cuándo algo para
-el upgrade.
+La resolución de dependencias se verificó contra los índices reales. La ejecución en hardware
+Windows queda pendiente de verificación. Si administras torch en un entorno virtual existente
+o en conda, se reutiliza la versión instalada si cumple los mínimos. Si es anterior, `pip`
+la actualiza. Si algo impide la actualización, la inferencia local se rechaza al ejecutarse.
 
-### Licencias del CUDA bibliotecas
+### Licencias de las bibliotecas CUDA
 
-Encima Linux, `pip install visionset` también instala PyTorch  CUDA runtime ruedas
-(`nvidia-*`, `cuda-toolkit`) de PyPI.  Son NVIDIA software propietario bajo NVIDIA  plazos
-de licencia propia, embarcados dentro de cada rueda, el cual  aceptas por instalarles. VisionSet  No
-bundle o redistribuirles: su rueda y distribución de fuente contienen ninguno, y pip fetches les
-de PyPI recto a vuestra máquina. VisionSet Publica no Docker imagen; el Docker las archivos en
-el repositorio son para desarrollo y build localmente. El campo de licencia de un envase es su reclamación propia,
-y el metadata y la archivo dentro de una rueda  no siempre acuerda, así que leído la archivo de licencia en la
-rueda  instalas. Esto no es asesoría jurídica.
+En Linux, `pip install visionset` también instala desde PyPI los wheels de CUDA de PyTorch
+(`nvidia-*` y `cuda-toolkit`). Son software propietario de NVIDIA y se rigen por los términos
+incluidos en cada wheel. El wheel y la distribución fuente de VisionSet no incluyen esas
+bibliotecas. `pip` las descarga desde PyPI. Los archivos de Docker del repositorio son para
+compilaciones locales de desarrollo. Consulta el archivo de licencia del wheel que instales:
+los metadatos del paquete y ese archivo pueden diferir.
 
-`pip install "visionset[local-inference]"`, la orden las releases más viejas imprimieron, obras quietas como un
-alias vacío. Para restaurar un averiado runtime, corrido `python -m pip install --upgrade visionset`.
+El comando `pip install "visionset[local-inference]"` de releases anteriores sigue funcionando
+como alias vacío. Para reparar el runtime, ejecuta `python -m pip install --upgrade visionset`.
 
-Uso `visionset inference download CONNECTION` a fetch los pesos para una conexión configurada. Los pesos van al
- estándares Hugging Cara cache del usuario que corre VisionSet (`HF_HUB_CACHE`, `HF_HOME`, o
-`~/.cache/huggingface`), nunca al workspace, así que cada workspace en la máquina comparte una copia
-y un segundo workspace clavado a los mismos conjuntos de modelo arriba sin descargarlo otra vez. Ve
-[inference](inference.md) para configuración de modelo, inferencia de navegador, y conexiones de HTTP.
+Usa `visionset inference download CONNECTION` para descargar los pesos de una conexión
+configurada. VisionSet los guarda en el caché de Hugging Face del usuario que lo ejecuta
+(`HF_HUB_CACHE`, `HF_HOME` o `~/.cache/huggingface`). Todos los workspaces del equipo
+pueden reutilizar esa copia si usan la misma revisión del modelo. Consulta
+[inferencia](inference.md) para configurar modelos locales, del navegador o mediante HTTP.
 
-Antes de cualquier descarga, carga o trabajo, VisionSet controles esta máquina  runtime y residuos con un error
-escrito si no puede correr el modelo ([qué es checked](inference.md#checked-before-anything-costs));
-`visionset inference providers` espectáculos el veredicto para cada modelo curated. Todo exterior
-sugiriendo, pre-marcaje y descargando los pesos obra a toda costa, incluyendo marcaje a mano.
-Sólo la descarga necesita la red: una vez los pesos son en el cache, carga leído lo y no logra
- el hub, y una conexión puede ser puesta arriba de off-line de un completo snapshot ya cached
-([fetching weights](inference.md#fetching-weights)). Un copiado o restaurado workspace lleva sus
-conexiones' revisión y modelo clavados, no los pesos: en otra máquina, puesto cada cual uno arriba otra vez. Modelos detrás de una puerta
-de acceso, como SAM 3, también necesitar un `HF_TOKEN` ([details](inference.md#fetching-weights)).
+Antes de descargar, cargar o ejecutar un modelo, VisionSet
+[verifica el runtime](inference.md#checked-before-anything-costs) y devuelve un error si el
+equipo no puede ejecutarlo. `visionset inference providers` muestra el resultado por modelo.
+Las funciones que no requieren pesos, incluido el etiquetado manual, siguen disponibles.
+Solo la descarga requiere conexión a la red. Si el caché contiene el snapshot completo,
+puedes preparar y usar la conexión sin conexión a internet. Una copia o restauración del
+workspace conserva la revisión y el identificador del modelo, así que en otro equipo debes
+preparar la conexión de nuevo. Los modelos con acceso restringido, como SAM 3, también
+requieren `HF_TOKEN`. Consulta [descargar pesos](inference.md#fetching-weights).
 
-RTMPose, el posa modelo, carreras en ONNX Runtime y necesita el optar-en `onnx` extra, el cual clava
-`onnxruntime` 1.29.0 para el CPU: `python -m pip install 'visionset[onnx]'`. Para un NVIDIA GPU
-reemplaza él con `onnxruntime-gpu` en la misma versión; ambas ruedas instaladas juntos está rechazado como
-`BROKEN_RUNTIME_DEPENDENCY`, y tampoco tan `LOCAL_INFERENCE_UNAVAILABLE`. Cada otro modelo necesita
-no extra ([limits](limitations.md#models)).
+RTMPose usa ONNX Runtime y requiere el extra opcional `onnx`, que fija `onnxruntime` 1.29.0
+para CPU. Instálalo con `python -m pip install 'visionset[onnx]'`. Para una GPU NVIDIA,
+sustituye ese paquete por `onnxruntime-gpu` en la misma versión. Si instalas ambos, VisionSet
+devuelve `BROKEN_RUNTIME_DEPENDENCY`. Si falta el runtime, devuelve
+`LOCAL_INFERENCE_UNAVAILABLE`. Los otros modelos no requieren extras. Consulta
+[limitaciones de los modelos](limitations.md#models).
 
-## Grabando carreras en MLflow
+## Registrar ejecuciones en MLflow
 
-Siguiendo es opcional y fuera por default. Para  utilizarlo, instalar el `mlflow` extra en el mismo
-entorno como VisionSet, entonces girarlo encima; la base instala nunca importa el cliente:
+El seguimiento es opcional y está desactivado de forma predeterminada. Para habilitarlo,
+instala el extra `mlflow` en el mismo entorno que VisionSet:
 
 ```bash
 python -m pip install 'visionset[mlflow]'
 ```
 
-El extra requiere `mlflow-skinny` 3.18.0 o más nuevo. Ve [experimento tracking](tracking.md) para
-girarlo encima, el soportado setups y qué está enviado.
+El extra requiere `mlflow-skinny` 3.18.0 o posterior. La guía de
+[seguimiento de experimentos](tracking.md) explica cómo activarlo, qué configuraciones
+admite y qué datos envía. La instalación base no importa el cliente.
 
-## Extras opcionales, para comprobar exportaciones
+## Dependencias opcionales para verificar exportaciones
 
-Los colaboradores pueden utilizar el `yolo`, `coco` y `mot` grupos de dependencia para comprobar exportaciones con
-Ultralytics, pycocotools y motmetrics, en las versiones `uv.lock` alfileres
-([qué cada lector checks](examples.md#what-each-reader-checks) les lista). Esto es el
-`format-smoke` CI trabajo y un conjunto de pytest archivos, no un `visionset` orden. Ve
-[reproduciendo el evidence](examples.md#reproduce-the-independent-consumer-evidence) para las
-órdenes y lo que cada controles de lector.
+Si contribuyes al proyecto, puedes usar los grupos `yolo`, `coco` y `mot` para verificar
+exportaciones con Ultralytics, pycocotools y motmetrics, respectivamente. Las versiones están
+fijadas en `uv.lock`. CI usa el job `format-smoke` y pruebas de pytest para esta tarea.
+Consulta [qué verifica cada lector](examples.md#what-each-reader-checks) y
+[cómo reproducir las verificaciones](examples.md#reproduce-the-independent-consumer-evidence).
 
-## Dónde vuestro dato va
+## Dónde se guardan los datos
 
-Crear un workspace, entonces empezar el servidor de aquel directorio:
+Crea un workspace y ejecuta el servidor desde ese directorio:
 
 ```bash
 visionset init ~/datasets/road-signs
@@ -215,27 +214,30 @@ cd ~/datasets/road-signs
 visionset server
 ```
 
-Abierto `http://127.0.0.1:8000/app`. El workspace controles `visionset.db` para metadata y `blobs/` para
-contenido-medios de comunicación dirigidos. VisionSet Crea directorios adicionales para carga y exportaciones como
-necesitó; pesos de modelo están mantenidos exteriores lo, en vuestro Hugging Cara cache. Ve [workspaces](workspaces.md) para el diseño lleno y qué VisionSet resuelve
-`--workspace`, `VISIONSET_WORKSPACE`, y el directorio laborable.
+Abre `http://127.0.0.1:8000/app`. El workspace guarda los metadatos en `visionset.db`
+y los archivos multimedia en `blobs/`, identificados por su contenido. VisionSet crea
+directorios de carga y exportación según sea necesario. Los pesos de modelos se guardan
+en tu caché de Hugging Face. Consulta [workspaces](workspaces.md) para conocer la estructura
+completa y cómo se resuelven `--workspace`, `VISIONSET_WORKSPACE` y el directorio actual.
 
-## Upgrading
+## Actualizar VisionSet
 
-Parón el servidor, entonces upgrade con `python -m pip install --upgrade visionset`. El primer
-tiempo un más nuevo VisionSet abre un workspace escrito por un más viejo un,  comprueba en una copia provisional
-que el workspace puede ser upgraded, lo recula arriba a
-`backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/`, y entonces emigra él en sitio; el más viejo
-VisionSet ya no puede abrir el emigrado workspace, pero  puede abrir aquella copia de seguridad una vez restauró.
-Workspaces Escrito por 0.0.1b1 a 0.0.1b6, 0.1.0, 0.2.0 y 0.3.0 está probado a upgrade.
+Detén el servidor y ejecuta `python -m pip install --upgrade visionset`. La primera vez que
+la nueva versión abre un workspace de una versión anterior, prueba la migración sobre una
+copia temporal. Después crea una copia de seguridad en
+`backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/` y migra el workspace en el mismo
+directorio. La versión anterior solo puede abrir el workspace si restauras esa copia.
+Se verifica la actualización de workspaces creados con las versiones 0.0.1b1 a 0.0.1b6, 0.1.0,
+0.2.0 y 0.3.0.
 
-Para mantener una copia en otro disco también, corrido `visionset workspace backup DEST` después de instalar la
-versión nueva y antes de que cualquier cosa abre el workspace: `workspace backup` no abre o emigrarlo
-, y builds antes de esta orden existida no lo tiene. Rodando un upgrade atrás, y qué para hacer
-cuando la versión nueva rechaza un workspace, es en [Recuperando un workspace](recovery.md#upgrading).
+Si también quieres guardar una copia en otro disco, ejecuta `visionset workspace backup DEST`
+después de instalar la versión nueva y antes de abrir el workspace. Ese comando no abre ni
+migra el workspace y solo está disponible a partir de las versiones que lo incluyen.
+Consulta [recuperar un workspace](recovery.md#upgrading) para revertir una actualización o
+resolver un rechazo de migración.
 
-## Luego
+## Siguientes pasos
 
-- [Crea vuestro primer dataset](tutorial.md).
-- [Uso la orden line](cli.md).
-- [Configura un MCP client](mcp.md).
+- [Crea tu primer dataset](tutorial.md).
+- [Usa la línea de comandos](cli.md).
+- [Configura un cliente MCP](mcp.md).

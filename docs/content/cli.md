@@ -1321,7 +1321,7 @@ the labels are still stored; see [proposing before writing](batches.md#proposing
 for the edges. `--reviewed` is for the person who looked, never for a script acting on its own.
 
 Covered in full, including the two kinds, where the weights land and why deleting a connection
-never touches an annotation's provenance, in [inference.md](inference.md#at-a-terminal).
+never touches an annotation's provenance, in [inference.md](inference-model-reference.md#at-a-terminal).
 
 ### Device discovery
 

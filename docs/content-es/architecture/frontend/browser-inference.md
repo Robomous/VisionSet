@@ -4,7 +4,7 @@
 el navegador.  Posee un trabajador persistente, ONNX Runtime Web, y una capa de modelo que puede ejecutar una
 visita-suministró graph para cada modelo  tiene una definición para - EfficientSAM-Ti, MobileSAM y
 EfficientViT-SAM-L0, listado con el registro es otros modelos  en
-[la inferencia page](../../inference.md#browser-models-and-their-status). Ningún barco de pesos con el envase,  ofrece
+[la inferencia page](../../inference-model-reference.md#browser-models-and-their-status). Ningún barco de pesos con el envase,  ofrece
 no UI, y no tiene ningún conocimiento que VisionSet existe.
 
 El envase depende en ONNX Runtime Web. Su raíz entrypoint puede ser importado
@@ -271,7 +271,7 @@ impedir, una capa abajo.
 La póliza no es la elección para hacer de la aplicación libremente. La aplicación lee los proveedores un artefacto es manifestar
 récords como verificados y deriva la póliza de ellos; una petición fuera de aquel conjunto está rechazada con
 `unverified-execution-provider`. EfficientSAM-Ti Récords tanto `wasm` y `webgpu`, cada cual de su carrera
-propia ([ejecución de navegador evidence](../../inference.md#browser-execution-evidence)).
+propia ([ejecución de navegador evidence](../../inference-model-reference.md#browser-execution-evidence)).
 
 Una secuencia runtime toma sólo `require-webgpu`, su default, o `wasm-only`, y `prefer-webgpu` echa
 `RangeError`. Cuándo un navegador no tiene ningún adaptador, ONNX Runtime respuestas `prefer-webgpu` por emotivos a

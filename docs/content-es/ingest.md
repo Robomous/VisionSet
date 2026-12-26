@@ -774,7 +774,7 @@ no tocará, o un navegador que pierde WebCodecs enteramente - superficies un de 
 cerrado conjunto de razones más que un fallo genérico, y empieza ninguna importación en absoluto.
 
 Directorio ingest espectáculos la cuenta de progreso y asuntos de grupos por `IngestFailureKind`.  Ofrece
-Resume cuándo una carrera ha fallado. Ve [el Añadir imágenes dialog](ui.md#the-add-images-dialog-and-the-order-the-domain-forces).
+Resume cuándo una carrera ha fallado. Ve [el Añadir imágenes dialog](browser-workflows.md#the-add-images-dialog-and-the-order-the-domain-forces).
 
 Importación de vídeo asoma cuántos marcos la sesión ha recibido y comete automáticamente después del
 último marco está cargado. El uso Anula importación para parar un en-importación de progreso antes del cometer.

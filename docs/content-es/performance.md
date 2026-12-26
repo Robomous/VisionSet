@@ -589,7 +589,7 @@ difiere de la constante en el código.
 Tiempos de marco del navegador están medidos por el separados annotator benchmark, no por este arnés:
 220 anotaciones en un 4K control de ventaja 60 fps para cacerola y arrastrar sin paradas, y el zum es el
 primer gesto  para caer marcos bajo CPU throttling. La escena, el instrumento y el grabado
-baseline es en [anotaciones.md](annotations.md#the-performance-benchmark). La mitad de servidor de
+baseline es en [anotaciones.md](annotation-editor-reference.md#the-performance-benchmark). La mitad de servidor de
 responsiveness es el `browse` y `curate` filas de latencia encima. Nada aquí mide el dos
 junto a través de un navegador real contra un grande workspace.
 

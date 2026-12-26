@@ -12,7 +12,7 @@ NVIDIA GPUs, and the sections below say what it does and does not cover.
 
 The server-side counterpart is [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation),
 which is admitted on `cuda` and `cpu` through `Sam2VideoModel`. The browser target today answers
-point prompts for single images only ([browser execution evidence](../../inference.md#browser-execution-evidence)).
+point prompts for single images only ([browser execution evidence](../../inference-model-reference.md#browser-execution-evidence)).
 
 ## Summary
 

@@ -420,7 +420,7 @@ Vale la pena leer precisamente dos de ellos:
   cerrado, y luego el lote - que es lo que hace `POST /batches/{id}/finish` en uno
   transacción, respondiendo `{ "batch": …, "jobs_completed": n }`. Un acabado rechazado no mueve ningún trabajo.
 - `annotate` en un activo por lotes es el derecho a escribir etiquetas, no un movimiento de progreso: es
-  declarado exactamente cuándo se aceptará VSPACEHOLDER9END. Un anotador decidiendo
+  declarado exactamente cuándo se aceptará `POST /jobs/{id}/annotations`. Un anotador decidiendo
   Si se abre en modo de edición debería leer esto en lugar de inferirlo.
 
 Una lista vacía es normal y significa lo que dice. Cada activo de un lote `completed` declara
@@ -889,7 +889,7 @@ ninguno entra en una diferencia). No escribe nada.
   "is_refused": true }
 ```
 
-`diff.is_destructive` decide si la publicación necesita `allow_destructive=true`. VSPACEHOLDER2END
+`diff.is_destructive` decide si la publicación necesita `allow_destructive=true`. `is_refused`
 decide si algún indicador ayudaría - y `blockers` es byte por byte la estructura
 `SCHEMA_CHANGE_WOULD_ORPHAN` coloca su `detail`, por lo que un renderizador envía la advertencia y el
 negativa.
@@ -983,7 +983,7 @@ dentro de su propio `unit_of_work()`.
 401 no está declarado a nivel de aplicación, y eso también soporta carga. `/health` es público y
 no puede 401, por lo que el guardia y su respuesta documentada viajan juntos en el enrutador -
 `protected_router()` en `server/dependencies.py`. Construya todos los enrutadores privados con él.
-que repetir VSPACEHOLDER3END por ruta; consulte [auth.md](auth.md).
+que repetir `Depends(require_token)` por ruta; consulte [auth.md](auth.md).
 
 ## El contrato generado
 

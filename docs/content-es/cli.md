@@ -1321,7 +1321,7 @@ las label son todavía almacenó; ve [proponiendo antes de writing](batches.md#p
 para los bordes. `--reviewed` Es para la persona quién miraba, nunca para un guión que obra en su propio.
 
 Cubierto en lleno, incluyendo las dos clases, donde la tierra de pesos y por qué eliminando una conexión
-nunca toca una anotación  provenance, en [inferencia.md](inference.md#at-a-terminal).
+nunca toca una anotación  provenance, en [inferencia.md](inference-model-reference.md#at-a-terminal).
 
 ### Descubrimiento de aparato
 

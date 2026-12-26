@@ -646,7 +646,7 @@ Siguiendo para [#1585](https://github.com/Robomous/VisionSet/issues/1585) admite
 y cambia ningún veredicto. Detección-carreras de asociación basada en una detectora está existiendo `detect` oferta
 en `bbox`, así que cada detector admitido encima puede ser utilizado, en la revisión su manifestar alfileres. La
 carrera grabada utilizó `ustc-community/dfine-small-coco`
-([evidence](../../inference.md#real-inference-on-demand)).
+([evidence](../../inference-model-reference.md#real-inference-on-demand)).
 
 El modo de seguir `mask_propagation` las estancias rechazaron con `TRACKING_MODE_UNSUPPORTED`: la ruta
 de propuesta de la pista llama ninguna sesión de secuencia ([why](inference.md#video)). Keyframe Propagación, el cual
@@ -861,7 +861,7 @@ para 517 x 333, 333 x 517, 512 x 384 y 384 x 512 entradas. Un conjunto sintétic
 objetodedos tonos clicked en un parche interior) separa nada útil: el superior-la máscara pronosticada es el parche interior
 para cada modelo pero MobileSAM, mientras el mejor de las tres máscaras puntúa 0.97 a 0.99 para todo cinco, así que
  mide cada modelo  IoU ranking más que sus máscaras. Cumbre CUDA memoria para SlimSAM y SAM 2.1 partidos el
-[grabados run](../../inference.md#real-inference-on-demand) dentro 9%.
+[grabados run](../../inference-model-reference.md#real-inference-on-demand) dentro 9%.
 
 Constreñimientos puntuales, del código de cada modelo. EfficientSAM Toma como máximo seis puntos y silenciosamente cae el
 resto. Su label 0 no ha aprendido embedding, así que unas leyes de punto negativas como positivos: en una sonda  movió la
@@ -1032,6 +1032,6 @@ propios elevados. Qué existe en cambio:
 
 - [inference](inference.md) - Las reglas de comisariar y el compartió controles de pesos.
 - [Admisión record](admission-record.md) - el por-runtime el récord derivado de la evidencia y el manifestar.
-- [Modelo de navegador licences](../../inference.md#licence-and-integrity-of-the-browser-models).
+- [Modelo de navegador licences](../../inference-model-reference.md#licence-and-integrity-of-the-browser-models).
 - [Un modelo está ofrecido como tuples, nunca tan sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md).
-- [Los Modelos page](../../inference.md#the-models-page) - donde un veredicto logra la lista de modelo Nueva: placa, inutilizado cuándo negado, nunca el default.
+- [Los Modelos page](../../inference-model-reference.md#the-models-page) - donde un veredicto logra la lista de modelo Nueva: placa, inutilizado cuándo negado, nunca el default.
