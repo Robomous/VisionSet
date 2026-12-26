@@ -1831,11 +1831,13 @@ class SqliteMetadataStore:
 
         The file is classified, with rule c2 when ``workspace_row`` says the caller
         needs the one ``workspace`` row, and at the head compared with the head's tables.
+        That row is then read, on the rehearsal's copy when there is one.
         A file behind the head is copied, under a read lock and this store's busy timeout,
         into a temporary directory outside the workspace, and the copy is upgraded and
         thrown away. A table-less file returns ``False``: creating is not upgrading.
 
         Raises:
+            WorkspaceCorrupt: the ``workspace`` row holds a value that cannot be read.
             WorkspaceDiskFull: the temporary directory lacks room for the rehearsal.
             WorkspaceNotWritable: the temporary directory cannot be written.
         """
@@ -1847,6 +1849,8 @@ class SqliteMetadataStore:
         if found.at_head:
             with _readable(self._db_path), self._engine.connect() as connection:
                 _refuse_a_gap(connection, self._db_path, self._chain.head_format)
+            if workspace_row:
+                self._require_readable_row()
             self._classified = evidence
             return False
         with storage_faults(_REHEARSAL, "temporary directory", outside=True):
@@ -1859,6 +1863,8 @@ class SqliteMetadataStore:
             rehearsal = SqliteMetadataStore(rehearsal_path, busy_timeout_ms=self._busy_timeout_ms)
             try:
                 rehearsal.initialize()
+                if workspace_row:
+                    rehearsal._require_readable_row()
             except (WorkspaceDiskFull, WorkspaceNotWritable) as exc:
                 raise disk_full(_REHEARSAL, disk=elsewhere) from exc
             except VisionSetError as exc:
@@ -1973,8 +1979,11 @@ class SqliteMetadataStore:
 
     def _require_readable_row(self) -> None:
         """Read the workspace's own row, as an open does once the schema is right."""
-        with _readable(self._db_path), self.unit_of_work() as uow:
-            uow.workspaces.list()
+        try:
+            with _readable(self._db_path), self.unit_of_work() as uow:
+                uow.workspaces.list()
+        except UNUSABLE as exc:
+            raise self._unusable(exc) from exc
 
     def _gaps_at_head(self) -> tuple[str, ...]:
         with _readable(self._db_path), self._engine.connect() as connection:

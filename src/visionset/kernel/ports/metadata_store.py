@@ -1105,7 +1105,7 @@ class MetadataStore(Protocol):
 
         Lets a caller refuse a store it cannot upgrade before writing anything else on
         its behalf, such as a pre-migration backup. ``workspace_row`` also refuses a
-        store whose ``workspace`` table holds other than one row.
+        store whose ``workspace`` table holds other than one row, or a row it cannot read.
         """
         ...
 

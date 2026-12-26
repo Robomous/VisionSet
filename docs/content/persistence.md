@@ -485,7 +485,9 @@ database and its write-ahead log, under a read lock and the store's busy timeout
 temporary directory outside the workspace (`visionset-upgrade-check-*` in the system's temporary
 directory), runs `initialize()` on the copy and deletes it. A file the markers already refuse -
 too new, inconsistent, or without exactly one `workspace` row - is refused by
-`check_upgrade()` before that, from one read-only snapshot. Whatever the real migration would
+`check_upgrade()` before that, from one read-only snapshot. Once the schema is known to
+be right, `check_upgrade()` also reads that row - in the file at the head, on the upgraded copy
+otherwise - and refuses one it cannot read with `WorkspaceCorrupt`. Whatever the real migration would
 raise - `WorkspaceSchemaMismatch`, `WorkspaceCorrupt` for a damaged 0.0.1b1 or 0.0.1b2 file,
 `WorkspaceBusy` - is raised there, so a workspace this build cannot upgrade is refused before
 anything is written to it, and retrying such an open never fills `backups/`. The copy needs room
