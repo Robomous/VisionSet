@@ -1659,12 +1659,14 @@ describe("the augment rows read the catalog", () => {
     expect(step).toEqual({ kind: "augment", op: "brightness_contrast", amount: 0.2, version: 2, params: { seed_offset: 2, per_channel: true, gamma: 1.1 } });
   });
 
-  it("offers the spatial ops in their own words, and rotate's angle as a slider bounded by the catalog", async () => {
+  it("offers the spatial ops in their own words, and rotate's angle and fill as sliders bounded by the catalog", async () => {
     const MAX_DEGREES: AugmentParameter = { name: "max_degrees", kind: "float", default: 15, minimum: 0.01, maximum: 45, exclusive_minimum: false, inert: false, description: "Each variant turns by up to this angle." };
+    const FILL: AugmentParameter = { name: "fill", kind: "int", default: 0, minimum: 0, maximum: 255, exclusive_minimum: false, inert: false, description: "The grey the bare corners take." };
     const spatial = [
       ...CATALOG,
       operation("vflip", { semantics: "mirrors" }),
       operation("rotate", { semantics: "reorients", loss: "lossy", parameters: [INERT_AMOUNT, MAX_DEGREES] }),
+      operation("rotate", { version: 2, semantics: "reorients", loss: "lossy", parameters: [INERT_AMOUNT, MAX_DEGREES, FILL] }),
     ];
     on("GET", /\/augmentation-operations$/, { status: 200, body: { items: spatial, total: spatial.length } });
     on("POST", /\/preprocessing-recipes$/, { status: 201, body: recipeRow("tilted", PLAIN) });
@@ -1678,10 +1680,14 @@ describe("the augment rows read the catalog", () => {
     await userEvent.click(within(dialog).getByRole("switch", { name: "Tilt" }));
 
     const params = await within(dialog).findByTestId("recipe-rotate-params");
-    const angle = within(params).getByRole("slider");
+    const [angle, fill] = within(params).getAllByRole("slider") as [HTMLElement, HTMLElement];
     expect(angle.getAttribute("aria-valuemax")).toBe("45");
     expect(angle.getAttribute("aria-valuenow")).toBe("15");
     angle.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(fill.getAttribute("aria-valuemax")).toBe("255");
+    expect(fill.getAttribute("aria-valuenow")).toBe("0");
+    fill.focus();
     await userEvent.keyboard("{ArrowRight}");
 
     const name = within(dialog).getByTestId("recipe-name");
@@ -1693,6 +1699,7 @@ describe("the augment rows read the catalog", () => {
     expect(steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["vflip", "rotate"]);
     const rotate = steps.find((one) => one.kind === "augment" && one.op === "rotate");
     expect(rotate?.kind === "augment" ? rotate.params?.max_degrees : undefined).toBeGreaterThan(15);
+    expect(rotate).toMatchObject({ version: 2, params: { fill: 1 } });
   });
 
   it("gives the photometric and spatial ops their own words and drawing, and says what each does to labels", async () => {

@@ -44,6 +44,7 @@ from visionset.kernel.domain import (
     Verdict,
     assign_split,
     augment_operation,
+    augment_operations,
     augmentation_matrix,
     carried_by,
     incompatible,
@@ -257,11 +258,14 @@ def _expected(
 def test_the_matrix_answers_every_kind_and_op(task: Task | None) -> None:
     tasks = None if task is None else frozenset({task})
     cells = augmentation_matrix(tasks)
-    by_key = {(cell.kind, cell.op): (cell.reasons, cell.verdict) for cell in cells}
+    by_key = {(cell.kind, cell.op, cell.version): (cell.reasons, cell.verdict) for cell in cells}
     expected = {}
     for kind in LabelKind:
-        for op in OPS:
-            expected[kind, op.value] = _expected(kind, op, task)
+        for operation in augment_operations():
+            assert operation.op in OPS
+            expected[kind, operation.op.value, operation.version] = _expected(
+                kind, operation.op, task
+            )
 
     assert len(cells) == len(by_key)
     assert by_key == expected

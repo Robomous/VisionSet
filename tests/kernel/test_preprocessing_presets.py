@@ -97,9 +97,10 @@ def test_the_presets_fill_moved_areas_with_the_letterbox_grey() -> None:
         (preset.name, step.op): step.params.get("fill")
         for preset in RECIPE_PRESETS
         for step in preset.spec.steps
-        if isinstance(step, AugmentStep) and step.op in (AugmentOp.TRANSLATE, AugmentOp.ZOOM)
+        if isinstance(step, AugmentStep)
+        and step.op in (AugmentOp.ROTATE, AugmentOp.TRANSLATE, AugmentOp.ZOOM)
     }
-    assert fills
+    assert ("classification", AugmentOp.ROTATE) in fills
     assert set(fills.values()) == {grey}, fills
 
 

@@ -83,7 +83,9 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
         spec=_spec(
             2,
             AugmentStep(op=AugmentOp.HFLIP),
-            _step(AugmentOp.ROTATE, max_degrees=10.0),
+            AugmentStep(
+                op=AugmentOp.ROTATE, version=2, params={"max_degrees": 10.0, "fill": _PAD_GREY}
+            ),
             _step(AugmentOp.ZOOM, max_zoom=0.1, fill=_PAD_GREY),
             *_TONE,
         ),

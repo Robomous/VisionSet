@@ -97,6 +97,41 @@ def test_the_uncovered_corners_fill_black_and_alpha_stays_opaque() -> None:
     assert out.getpixel((30, 20)) == (200, 150, 100, 255)
 
 
+@pytest.mark.parametrize("degrees", [30.0, -12.5])
+@pytest.mark.parametrize(
+    ("mode", "corner"),
+    [
+        ("L", 114),
+        ("LA", (114, 255)),
+        ("RGB", (114, 114, 114)),
+        ("RGBA", (114, 114, 114, 255)),
+        ("P", (114, 114, 114)),
+        ("I;16", (114, 114, 114)),
+    ],
+)
+def test_a_version_two_turn_fills_the_corners_with_its_grey_in_every_mode(
+    mode: str, corner: object, degrees: float
+) -> None:
+    step = AugmentStep(op=AugmentOp.ROTATE, version=2, params={"max_degrees": 45.0, "fill": 114})
+    draw = RotateDraw(version=2, degrees=degrees, fill=114)
+    out = _open(
+        AUGMENT.apply(step, _png(Image.new(mode, (60, 40))), seed=b"", variant=1, draw=draw)
+    )
+    assert out.size == (60, 40)
+    for at in ((0, 0), (59, 0), (0, 39), (59, 39)):
+        assert out.getpixel(at) == corner
+    assert out.getpixel((30, 20)) != corner
+
+
+def test_a_version_two_turn_filled_black_writes_the_pixels_version_one_writes() -> None:
+    image = _png(Image.effect_noise((60, 40), 60).convert("RGB"))
+    step = AugmentStep(op=AugmentOp.ROTATE, version=2)
+    second = RotateDraw(version=2, degrees=30.0, fill=0)
+    assert AUGMENT.apply(step, image, seed=b"", variant=1, draw=second) == AUGMENT.apply(
+        ROTATE, image, seed=b"", variant=1, draw=RotateDraw(degrees=30.0)
+    )
+
+
 @pytest.mark.parametrize("degrees", [7.25, -19.0, 33.3, 45.0])
 @pytest.mark.parametrize("size", [(37, 23), (40, 30)])
 def test_the_kernel_mask_turn_reads_the_pixel_pillow_nearest_reads_up_to_its_rounding(

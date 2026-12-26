@@ -87,6 +87,20 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
             ("max_degrees", "float", 15.0, 0.01, 45.0, False, False),
         ),
     },
+    ("rotate", 2): {
+        "family": "spatial",
+        "semantics": "reorients",
+        "loss": "lossy",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "classify", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (
+            ("amount", "float", 0.2, 0.0, 0.5, True, True),
+            ("max_degrees", "float", 15.0, 0.01, 45.0, False, False),
+            ("fill", "int", 0, 0, 255, False, False),
+        ),
+    },
     **{
         (op, 1): {
             "family": "photometric",

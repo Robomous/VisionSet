@@ -174,6 +174,13 @@ the pixel-value ops, whose rule is that every pixel stays. The recipe's ordering
 set of label-keeping ops, the pixel-value ops and this one, so it may precede `object_safe_crop`
 and follow `mosaic` as they may. Augmented variants still carry no track observation.
 
+[#2233](https://github.com/Robomous/VisionSet/issues/2233) registered `rotate` v2, the first second
+version of an op. It adds `fill`, the grey its bare corners take, black by default as `translate`'s
+is. A parameter is part of what a version declares, so version 1 did not gain it: it still refuses
+`fill`, its corners stay black, and its serialized draw has no such field, so a stored recipe, its
+hash and the plans in an export report are what they were. The two share one sampler, each reading
+the stream of its own version, so the same variant seed turns them by different angles.
+
 ## Amendment: operations that read labels
 
 Accepted with [#1242](https://github.com/Robomous/VisionSet/issues/1242), which kept the

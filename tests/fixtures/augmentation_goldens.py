@@ -12,7 +12,8 @@ An operation registered later adds recipes of its own when it lands (``vflip``
 and ``rotate`` with #1241, the photometric, camera-degradation and occlusion
 ops with #1243, #1244 and #1245, the moves, zoom, shear and crops with #1241 and
 #1242, ``mosaic``, which composes donors of four other sizes, ``fog`` with
-#1681, ``perspective`` with #1683 and ``chromatic_aberration`` with #1682), and only
+#1681, ``perspective`` with #1683, ``chromatic_aberration`` with #1682 and version 2
+of ``rotate`` with #2233), and only
 adds: every entry already in the file stays byte for byte what it was. The one
 kind of entry that may change is a refusal a later issue lifts, because no
 export was ever written under it: #1246 let a resize carry a mask,
@@ -97,9 +98,14 @@ _BEFORE_1243 = frozenset(
 
 
 def _augment(
-    op: str, amount: float | None = None, params: dict[str, Any] | None = None
+    op: str,
+    amount: float | None = None,
+    params: dict[str, Any] | None = None,
+    version: int | None = None,
 ) -> dict[str, Any]:
     step: dict[str, Any] = {"kind": "augment", "op": op}
+    if version is not None:
+        step["version"] = version
     if amount is not None:
         step["amount"] = amount
     if params is not None:
@@ -164,6 +170,12 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             "vflip": _doc(_augment("vflip"), variants=2),
             "rotate": _doc(_augment("rotate"), variants=3),
             "rotate-max-40": _doc(_augment("rotate", params={"max_degrees": 40.0}), variants=2),
+            "rotate-v2": _doc(_augment("rotate", version=2), variants=2),
+            "rotate-v2-fill": _doc(
+                _resize("letterbox", 48, 64),
+                _augment("rotate", version=2, params={"max_degrees": 40.0, "fill": 114}),
+                variants=2,
+            ),
             "hflip-vflip-rotate": _doc(
                 _augment("hflip"), _augment("vflip"), _augment("rotate"), variants=2
             ),
@@ -472,7 +484,9 @@ def _draws(spec: RecipeSpec, spec_hash: str) -> list[dict[str, Any]]:
         step for step in spec.steps if isinstance(step, AugmentStep) and step.op is AugmentOp.ROTATE
     ]
     later = [
-        step for step in spec.steps if isinstance(step, AugmentStep) and step.op not in _BEFORE_1243
+        step
+        for step in spec.steps
+        if isinstance(step, AugmentStep) and (step.op not in _BEFORE_1243 or step.version != 1)
     ]
     draws: list[dict[str, Any]] = []
     for content_hash in CONTENT_HASHES:
