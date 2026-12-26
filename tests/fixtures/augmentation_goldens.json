@@ -5593,7 +5593,7 @@
     }
    ],
    "geometry": {
-    "bbox": "7c0c4a0f33a66fd88309edf548c66f1e6ec919b21928ff2d1351d9cb88d1cae4",
+    "bbox": "7f9cf3a595dfe74d6f1849c513a5ce373af6f77b6b55275d496416cbcc42b703",
     "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
     "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
     "mask": "5d4817cc1afcabb89962d33c038d8093d576f5f046a7876fd41f5aae087a11d2",

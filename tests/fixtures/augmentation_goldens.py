@@ -20,6 +20,9 @@ export was ever written under it: #1246 let a resize carry a mask,
 so the ``mask`` views of the resize recipes went from a refusal to a digest.
 
     uv run python -m tests.fixtures.augmentation_goldens   # rewrite the JSON
+
+Run it on Linux, as CI does: macOS rounds some sines and cosines differently, which
+changes a geometry digest.
 """
 
 from __future__ import annotations
