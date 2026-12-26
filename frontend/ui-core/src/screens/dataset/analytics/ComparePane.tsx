@@ -9,7 +9,7 @@
  */
 
 import { ArrowLeftRight, ChartColumn, TriangleAlert, X } from "lucide-react";
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
 
 import {
   Alert,
@@ -21,13 +21,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   cn,
 } from "@robomous/ui-core";
 
@@ -35,6 +28,7 @@ import { asApiError } from "../../../data/errors";
 import { refusalProse } from "../../../data/refusals";
 import { formatCount } from "../../../lib/format";
 import { EmptyState, ErrorState, LoadingState } from "../../../patterns/AsyncStates";
+import { NativeTable, TABLE_BAND, TABLE_CELL, TABLE_HEAD, TABLE_ROW } from "../../../patterns/NativeTable";
 import { StateChip } from "../../../patterns/StateChip";
 import type { AnalyticsComparison, AnalyticsResult } from "../../analyticsQueries";
 import type { DatasetVersion } from "../versions";
@@ -227,9 +221,9 @@ function SideHeads(): JSX.Element {
   return (
     <>
       {ROLES.map((role) => (
-        <TableHead key={role} scope="col" className="text-right">
+        <th key={role} scope="col" className={cn(TABLE_HEAD, "text-end")}>
           {ROLE_LABELS[role]}
-        </TableHead>
+        </th>
       ))}
     </>
   );
@@ -245,38 +239,37 @@ const SUMMARY: readonly { readonly name: string; readonly term: string; readonly
 function SidesSummary({ data, onRetry }: { readonly data: AnalyticsComparison; readonly onRetry: () => void }): JSX.Element {
   return (
     <div className="flex flex-col items-start gap-2">
-      <Table className="table-fixed text-xs" data-testid="compare-summary">
-        <TableCaption className="sr-only">What each side answered</TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col" className="w-28">
+      <NativeTable aria-label="What each side answered" className="table-fixed text-xs" data-testid="compare-summary">
+        <thead className={TABLE_BAND}>
+          <tr>
+            <th scope="col" className={cn(TABLE_HEAD, "w-28")}>
               <span className="sr-only">Fact</span>
-            </TableHead>
+            </th>
             <SideHeads />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow>
-            <TableHead scope="row">Status</TableHead>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className={TABLE_ROW}>
+            <th scope="row" className={TABLE_HEAD}>Status</th>
             {ROLES.map((role) => (
-              <TableCell key={role} className="text-right whitespace-normal" data-testid={`compare-status-${role}`}>
+              <td key={role} className={cn(TABLE_CELL, "text-end whitespace-normal")} data-testid={`compare-status-${role}`}>
                 <StateChip state={statusState(data[role])} />
                 {data[role].reason !== null && <span className="block text-pretty text-muted-foreground">{reasonProse(data[role].reason)}</span>}
-              </TableCell>
+              </td>
             ))}
-          </TableRow>
+          </tr>
           {SUMMARY.map(({ name, term, text }) => (
-            <TableRow key={name}>
-              <TableHead scope="row">{term}</TableHead>
+            <tr key={name} className={TABLE_ROW}>
+              <th scope="row" className={TABLE_HEAD}>{term}</th>
               {ROLES.map((role) => (
-                <TableCell key={role} className="text-right break-words whitespace-normal tabular-nums" data-testid={`compare-${name}-${role}`}>
+                <td key={role} className={cn(TABLE_CELL, "text-end break-words whitespace-normal tabular-nums")} data-testid={`compare-${name}-${role}`}>
                   {text(data[role]) ?? <Dash means="not given" />}
-                </TableCell>
+                </td>
               ))}
-            </TableRow>
+            </tr>
           ))}
-        </TableBody>
-      </Table>
+        </tbody>
+      </NativeTable>
       {ROLES.some((role) => data[role].status === "stale") && (
         <LeavingButton variant="outline" size="sm" fallback={metricTrigger} onClick={onRetry} data-testid="compare-measure-again">
           Measure again
@@ -308,6 +301,7 @@ function Rows({ data, busy, state, dispatch }: Omit<PaneProps, "versions"> & { r
   const [shown, setShown] = useState(ROWS_SHOWN);
   const body = useRef<HTMLTableSectionElement>(null);
   const added = useRef<number | null>(null);
+  const captionId = useId();
   // The button leaves with the last rows, so the focus goes to the first of those it brought.
   useEffect(() => {
     if (added.current === null) return;
@@ -323,37 +317,37 @@ function Rows({ data, busy, state, dispatch }: Omit<PaneProps, "versions"> & { r
   const drawn = rows.slice(0, shown);
   return (
     <div className="flex flex-col items-start gap-2">
-      <Table data-testid="compare-table">
-        <TableCaption className="mt-0 caption-top pb-1.5 text-left text-xs">
-          {title}. Change is proposed less baseline; a dash is not a zero. Select a value to see the assets behind it.
-        </TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">{grouping === null ? "Counted" : groupLabel(grouping)}</TableHead>
+      <p id={captionId} className="text-xs text-muted-foreground">
+        {title}. Change is proposed less baseline; a dash is not a zero. Select a value to see the assets behind it.
+      </p>
+      <NativeTable aria-label={title} aria-describedby={captionId} data-testid="compare-table">
+        <thead className={TABLE_BAND}>
+          <tr>
+            <th scope="col" className={TABLE_HEAD}>{grouping === null ? "Counted" : groupLabel(grouping)}</th>
             <SideHeads />
-            <TableHead scope="col" className="text-right">
+            <th scope="col" className={cn(TABLE_HEAD, "text-end")}>
               Change
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody ref={body}>
+            </th>
+          </tr>
+        </thead>
+        <tbody ref={body}>
           {drawn.map((row, index) => (
-            <TableRow key={row.id} data-testid={`compare-row-${index}`}>
-              <TableHead scope="row" className="h-auto font-normal whitespace-normal text-foreground">
+            <tr key={row.id} className={TABLE_ROW} data-testid={`compare-row-${index}`}>
+              <th scope="row" className={cn(TABLE_HEAD, "h-auto whitespace-normal text-foreground")}>
                 {row.label}
-              </TableHead>
+              </th>
               {ROLES.map((role) => (
-                <TableCell key={role} className="text-right" data-testid={`compare-${role}-${index}`}>
+                <td key={role} className={cn(TABLE_CELL, "text-end")} data-testid={`compare-${role}-${index}`}>
                   <SideValue result={data[role]} role={role} row={row} busy={busy} state={state} dispatch={dispatch} />
-                </TableCell>
+                </td>
               ))}
-              <TableCell className="text-right font-medium tabular-nums" data-testid={`compare-change-${index}`}>
+              <td className={cn(TABLE_CELL, "text-end font-medium tabular-nums")} data-testid={`compare-change-${index}`}>
                 {row.delta.delta === null ? <Dash means="no change given" /> : changeText(row.delta.delta)}
-              </TableCell>
-            </TableRow>
+              </td>
+            </tr>
           ))}
-        </TableBody>
-      </Table>
+        </tbody>
+      </NativeTable>
       {rows.length > shown && (
         <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
           <span>

@@ -544,7 +544,7 @@ for (const viewport of [
     await expect(submit).toBeEnabled();
     await submit.click({ trial: true });
 
-    await expect(form.getByTestId("lossy-classes")).toBeHidden();
+    await expect(form.locator("[inert]").getByTestId("lossy-classes")).toHaveCount(1);
     await form.getByTestId("lossy-classes-toggle").click();
     await expect(form.getByTestId("lossy-classes").getByRole("listitem")).toHaveCount(DROPPED.length);
   });

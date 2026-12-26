@@ -405,7 +405,7 @@ export function ShortcutSheet({ open, onOpenChange, registry, onReturnFocus }: S
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="shortcut-sheet"
-        className="flex max-h-[80vh] flex-col sm:max-w-xl"
+        className="flex max-h-[80vh] flex-col overflow-visible sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onReturnFocus?.();
@@ -513,7 +513,7 @@ export function ScanShortcutSheet({ open, onOpenChange, onReturnFocus }: ScanSho
       <DialogContent
         data-testid="shortcut-sheet"
         data-sheet="scan"
-        className="flex max-h-[80vh] flex-col sm:max-w-xl"
+        className="flex max-h-[80vh] flex-col overflow-visible sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onReturnFocus?.();

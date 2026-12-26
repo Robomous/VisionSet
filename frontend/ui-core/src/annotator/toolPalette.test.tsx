@@ -365,6 +365,9 @@ describe("hiding every object, from the strip's foot", () => {
 
     const button = screen.getByTestId("tool-visibility");
     expect(button.getAttribute("aria-disabled")).toBe("true");
+    // The icon carries the dimming, so the Button's own must not multiply with it.
+    expect(button.className).toContain("aria-disabled:opacity-100");
+    expect(button.className).not.toContain("aria-disabled:opacity-50");
     expect(button.getAttribute("aria-label")).toBe("No objects to hide");
     await userEvent.click(button);
     expect(onToggle).not.toHaveBeenCalled();

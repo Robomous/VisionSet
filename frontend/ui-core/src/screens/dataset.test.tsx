@@ -1229,7 +1229,7 @@ describe("export, and the third gate word", () => {
     await waitFor(() => expect(document.activeElement).toBe(consent));
     expect(consent.getAttribute("role")).toBe("group");
     expect(document.getElementById(consent.getAttribute("aria-describedby")!)?.textContent).toBe("5 augmentations hide or crop some objects.");
-    expect(screen.queryByTestId("lossy-classes")).toBeNull();
+    expect(screen.getByTestId("lossy-classes").closest("[inert]")).not.toBeNull();
     const toggle = screen.getByTestId("lossy-classes-toggle");
     expect(screen.getByTestId("export-submit").compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

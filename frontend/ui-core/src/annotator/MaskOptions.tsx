@@ -119,7 +119,8 @@ export function MaskOptions({ masks, classSlot }: { readonly masks: MaskWorkspac
             <Slider
               aria-label={`Brush size: ${masks.diameter} pixels`}
               data-testid="mask-size-slider"
-              className="w-28 py-2 @max-[48rem]:hidden"
+              className="w-28 @max-[48rem]:hidden"
+              showValue={false}
               min={toSlider(MIN_BRUSH_DIAMETER)}
               max={toSlider(MAX_BRUSH_DIAMETER)}
               step={1}
@@ -190,6 +191,7 @@ export function MaskSettings({ masks }: { readonly masks: MaskWorkspace }): JSX.
           <Slider
             aria-label={`Mask opacity: ${percent} percent`}
             data-testid="mask-opacity"
+            showValue={false}
             min={5}
             max={100}
             step={5}

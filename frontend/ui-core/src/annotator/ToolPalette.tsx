@@ -752,7 +752,8 @@ function PaletteButton({
             "before:absolute before:-inset-0.5 before:content-['']",
             BAND_PRESS,
             active && "bg-muted text-foreground ring-1 ring-inset ring-foreground/10 dark:bg-muted",
-            disabled && "cursor-not-allowed hover:bg-transparent hover:text-muted-foreground",
+            // The icon carries the dimming; the Button's own would multiply with it.
+            disabled && "cursor-not-allowed aria-disabled:opacity-100 hover:bg-transparent hover:text-muted-foreground",
             disabled && active && "hover:bg-muted",
           )}
           onMouseDown={onMouseDown}

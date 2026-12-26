@@ -36,8 +36,8 @@ const LENGTH = 2 * Math.PI * RADIUS;
 
 export type ProgressTone = "progress" | "info";
 
-const ARC: Record<ProgressTone, string> = { progress: "stroke-progress", info: "stroke-info" };
-const TRACK: Record<ProgressTone, string> = { progress: "stroke-progress/15", info: "stroke-info/15" };
+const ARC: Record<ProgressTone, string> = { progress: "stroke-partway", info: "stroke-info" };
+const TRACK: Record<ProgressTone, string> = { progress: "stroke-partway/15", info: "stroke-info/15" };
 
 export interface ProgressRingProps {
   readonly value: number;

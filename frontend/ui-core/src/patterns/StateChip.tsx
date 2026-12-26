@@ -51,7 +51,7 @@ export interface State {
 
 const TONE: Record<Tone, string> = {
   draft: "bg-muted text-muted-foreground",
-  progress: "bg-progress/10 text-progress",
+  progress: "bg-partway/10 text-partway",
   review: "bg-info/10 text-info",
   done: "bg-success/10 text-success",
   failed: "bg-destructive/10 text-destructive",

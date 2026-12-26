@@ -98,7 +98,7 @@ export function ProgressHoverCard({ detail, value, total, tone, complete, childr
 
 function Card({ detail, value, total, tone, complete }: Omit<ProgressHoverCardProps, "children">): JSX.Element {
   const segments = detail.segments ?? [];
-  const plain = complete ? "bg-success" : tone === "info" ? "bg-info" : "bg-progress";
+  const plain = complete ? "bg-success" : tone === "info" ? "bg-info" : "bg-partway";
   return (
     <div className="flex flex-col gap-2 text-xs tabular-nums">
       <p className="flex min-w-0 items-baseline gap-1.5">
@@ -108,7 +108,7 @@ function Card({ detail, value, total, tone, complete }: Omit<ProgressHoverCardPr
         </span>
       </p>
       {/* One bar, the whole: each part grows from its own left edge, 30ms after the one before it. */}
-      <span aria-hidden="true" className={cn("flex h-1.5 w-full gap-px overflow-hidden rounded-full", segments.length === 0 && "bg-progress/15")}>
+      <span aria-hidden="true" className={cn("flex h-1.5 w-full gap-px overflow-hidden rounded-full", segments.length === 0 && "bg-partway/15")}>
         {segments.length === 0 ? (
           <span className={cn("vs-progress-grow h-full rounded-full", plain)} style={{ width: `${total <= 0 ? 0 : Math.min(1, value / total) * 100}%` }} />
         ) : (

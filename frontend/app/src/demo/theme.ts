@@ -16,7 +16,7 @@
  * (`--radius-sm` … `--radius-4xl`) and font size only as Tailwind's own
  * scale, neither of which this file's `style={{}}` shape can consume as a
  * bare number without re-deriving it here. The numbers below are that
- * derivation, done once, matching `--radius`'s `0.625rem` step and the type
+ * derivation, done once, matching `--radius`'s `0.5rem` step and the type
  * sizes this showcase always used.
  *
  * The showcase keeps inline styles rather than moving to Tailwind utilities. The
@@ -69,14 +69,14 @@ export const COLOR = {
 /**
  * `DESIGN.md` → rounded, as numbers, because these land in `style={{}}`.
  *
- * The preset's own derivation from `--radius: 0.625rem` (10px): `sm` is
- * `* 0.6`, `md` is `* 0.8`, `lg` is `--radius` itself, `xl` is `* 1.4`.
+ * The preset's own derivation from `--radius: 0.5rem` (8px): `sm` is
+ * `* 0.5`, `md` is `* 0.75`, `lg` is `--radius` itself, `xl` is `* 1.5`.
  */
 export const RADIUS = {
-  sm: 6,
-  md: 8,
-  lg: 10,
-  xl: 14,
+  sm: 4,
+  md: 6,
+  lg: 8,
+  xl: 12,
   full: 9999,
 } as const;
 

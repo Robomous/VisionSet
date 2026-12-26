@@ -10,7 +10,7 @@ they read data against. Everything except routing and the transport itself.
 flowchart TB
     Screens["screens/ + annotator/\nthe domain surfaces"]
     Patterns["patterns/\nasync states, back link, class fields, data display,\nproject/ — the Overview's project components"]
-    Primitives["@robomous/ui-core\nthe design system: Button, Dialog, Select, Table, Tabs, Badge…"]
+    Primitives["@robomous/ui-core\nthe design system: Button, Dialog, Select, DataTable, Tabs, Badge…"]
     Data["data/\nport, VisionSetDataProvider, check, refusals"]
     Generated["generated/\napi.ts + checks.ts — from openapi.json"]
     Tokens["styles.css + tokens.ts\nthe @theme block"]
@@ -242,7 +242,7 @@ whenever its asserted type is and `tsc` cannot see the mismatch.
 The primitives, the foundation tokens and the shadcn preset live in
 [Robomous/ui-core](https://github.com/Robomous/ui-core), consumed as `@robomous/ui-core`, which
 this package re-exports whole. [`DESIGN.md`](../../../../DESIGN.md) says what stays here: the
-three extension roles `stage`, `origin-custom` and `progress` in `styles.css`, mirrored by
+three extension roles `stage`, `origin-custom` and `partway` in `styles.css`, mirrored by
 `tokens.ts`, and the interaction patterns VisionSet's screens share. There is no
 `tailwind.config.js` in this repository and there must not be one - the tokens would acquire a
 second home.

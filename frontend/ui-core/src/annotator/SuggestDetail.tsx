@@ -110,6 +110,7 @@ export function SuggestDetail({
               // The thumb is what a screen reader lands on, so its name carries the value as words.
               aria-label={`Detail: ${px(tolerance)} px, ${count} points`}
               data-testid="suggest-detail"
+              showValue={false}
               min={0}
               max={LAST_STOP}
               step={1}
@@ -118,12 +119,6 @@ export function SuggestDetail({
                 if (next !== undefined && next !== at) onTolerance(2 ** (COARSEST - next));
               }}
             />
-            {/* The ticks sit where the thumb's centre can land: inset by half its width. */}
-            <span className="flex justify-between px-1.5" aria-hidden="true">
-              {STOPS.map((stop) => (
-                <span key={stop} className={cn("h-1.5 w-px", stop === exponent ? "bg-foreground" : "bg-border")} />
-              ))}
-            </span>
             <span className="flex justify-between text-[11px] text-muted-foreground" aria-hidden="true">
               <span>Coarse</span>
               <span>Fine</span>

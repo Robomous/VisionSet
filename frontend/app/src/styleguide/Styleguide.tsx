@@ -86,12 +86,6 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tabs,
   TabsContent,
   TabsList,
@@ -105,6 +99,9 @@ import {
   classColor,
   formatGeometries,
   toast,
+  DataTable,
+  DataTableContent,
+  createDataTableColumnHelper,
 } from "@visionset/ui-core";
 import { ArrowUpRight, CircleCheck, Database, ImageIcon, Info, MousePointer2, Plus, Square, SquareDashed, Tag, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -119,11 +116,29 @@ const CLASSES = [
   { name: "pedestrian", geometries: ["bbox"], color: null, attributes: [] },
 ] as const;
 
-const BATCHES = [
+interface StyleguideBatch {
+  readonly name: string;
+  readonly state: string;
+  readonly assets: number;
+  readonly done: number;
+}
+
+const BATCHES: StyleguideBatch[] = [
   { name: "drive-01", state: "in_annotation", assets: 412, done: 240 },
   { name: "drive-02", state: "draft", assets: 96, done: 0 },
   { name: "night-run", state: "completed", assets: 1204, done: 1204 },
-] as const;
+];
+
+const batchColumn = createDataTableColumnHelper<StyleguideBatch>();
+const BATCH_COLUMNS = batchColumn.columns([
+  batchColumn.accessor("name", { header: "Batch", cell: (info) => <span className="font-medium">{info.getValue()}</span> }),
+  batchColumn.accessor("state", {
+    header: "State",
+    cell: (info) => <Badge variant={info.getValue() === "in_annotation" ? "default" : "secondary"}>{info.getValue()}</Badge>,
+  }),
+  batchColumn.accessor("assets", { header: "Assets", meta: { align: "end" } }),
+  batchColumn.accessor("done", { header: "Annotated", meta: { align: "end" } }),
+]);
 
 // Sorted descending, because that is the order the chart is drawn in and the
 // first row is where its shared max comes from. The tail is deliberately tiny:
@@ -424,30 +439,9 @@ export function Styleguide(): JSX.Element {
               <TabsTrigger value="about">About</TabsTrigger>
             </TabsList>
             <TabsContent value="batches">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Batch</TableHead>
-                    <TableHead>State</TableHead>
-                    <TableHead>Assets</TableHead>
-                    <TableHead>Annotated</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {BATCHES.map((batch) => (
-                    <TableRow key={batch.name}>
-                      <TableCell className="font-medium">{batch.name}</TableCell>
-                      <TableCell>
-                        <Badge variant={batch.state === "in_annotation" ? "default" : "secondary"}>
-                          {batch.state}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{batch.assets}</TableCell>
-                      <TableCell>{batch.done}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataTable columns={BATCH_COLUMNS} data={BATCHES} sortable={false} paginated={false}>
+                <DataTableContent aria-label="Batches" />
+              </DataTable>
             </TabsContent>
             <TabsContent value="about">
               <Card className="max-w-md">

@@ -10,5 +10,5 @@ import { Progress, cn } from "@robomous/ui-core";
 import type { ComponentProps, JSX } from "react";
 
 export function ProgressBar({ className, ...props }: ComponentProps<typeof Progress>): JSX.Element {
-  return <Progress className={cn("bg-progress/15 [&>[data-slot=progress-indicator]]:bg-progress", className)} {...props} />;
+  return <Progress className={cn("bg-partway/15 [&>[data-slot=progress-indicator]]:bg-partway", className)} {...props} />;
 }

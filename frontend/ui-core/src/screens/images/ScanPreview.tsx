@@ -178,7 +178,7 @@ function OpenScan({
 
       {/* In the view's corner, so never rounder than it: the list at 8px, its triggers concentric inside its 3px inset. */}
       <Tabs value={view} onValueChange={(value) => setView(value as View)} className="absolute top-2 left-2">
-        <TabsList className="h-7 rounded-md [&>[data-slot=tabs-trigger]]:rounded-[5px]" aria-label="Angle">
+        <TabsList className="h-7 rounded-md [&>[data-slot=tabs-trigger]]:rounded-[3px]" aria-label="Angle">
           <TabsTrigger value="3d" className="px-2.5 text-xs">
             3D
           </TabsTrigger>

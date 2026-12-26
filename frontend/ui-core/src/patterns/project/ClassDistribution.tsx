@@ -97,7 +97,7 @@ export function ClassDistribution({
         )}
       </CardContent>
       {note !== undefined && note !== null && (
-        <CardFooter className="gap-2 text-xs text-muted-foreground" data-testid="imbalance-note">
+        <CardFooter className="flex-nowrap justify-start gap-2 text-xs text-muted-foreground" data-testid="imbalance-note">
           <Scale className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="text-pretty">{note}</span>
         </CardFooter>

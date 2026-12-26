@@ -31,9 +31,9 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 
-import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@robomous/ui-core";
+import { Badge, DataTable, DataTableContent, createDataTableColumnHelper } from "@robomous/ui-core";
 import { ProgressBar } from "../../patterns/ProgressBar";
 import type { BadgeTone } from "../batchState";
 import { queryKeys, useIngestJob, useResumeIngest, useStartIngest, type IngestFailure, type IngestJob, type Source } from "../queries";
@@ -161,15 +161,43 @@ export function IngestProgress({ job }: { readonly job: IngestJob }): JSX.Elemen
   );
 }
 
+const failureColumn = createDataTableColumnHelper<ReturnType<typeof keyedFailures>[number]>();
+const FAILURE_COLUMNS = failureColumn.columns([
+  failureColumn.accessor((row) => row.failure.name, {
+    id: "file",
+    header: "File",
+    cell: ({ row }) => (
+      <span className="font-mono text-xs" title={row.original.failure.name}>
+        {basename(row.original.failure.name)}
+      </span>
+    ),
+  }),
+  failureColumn.accessor((row) => row.failure.kind, {
+    id: "kind",
+    header: "Kind",
+    cell: ({ row: { original } }) => (
+      <Badge variant={original.failure.kind === "corrupt" ? "destructive" : "secondary"}>{FAILURE_KIND_LABEL[original.failure.kind] ?? original.failure.kind}</Badge>
+    ),
+  }),
+  failureColumn.accessor((row) => row.failure.reason, {
+    id: "reason",
+    header: "Reason",
+    cell: ({ row }) => <span className="text-muted-foreground">{row.original.failure.reason}</span>,
+  }),
+]);
+
 /**
  * The per-file report of what did *not* arrive, grouped by kind: an
  * `unsupported` file is operator noise, a `corrupt` one is data loss, and
  * reading fifty rows to notice the second is the mistake a table can prevent.
  */
 export function Failures({ failures }: { readonly failures: readonly IngestFailure[] }): JSX.Element | null {
-  const corrupt = failures.filter((failure) => failure.kind === "corrupt");
-  const unsupported = failures.filter((failure) => failure.kind === "unsupported");
-  const rest = failures.filter((failure) => failure.kind !== "corrupt" && failure.kind !== "unsupported");
+  const { corrupt, unsupported, rows } = useMemo(() => {
+    const corrupt = failures.filter((failure) => failure.kind === "corrupt");
+    const unsupported = failures.filter((failure) => failure.kind === "unsupported");
+    const rest = failures.filter((failure) => failure.kind !== "corrupt" && failure.kind !== "unsupported");
+    return { corrupt, unsupported, rows: [...keyedFailures([...corrupt, ...unsupported, ...rest])] };
+  }, [failures]);
   const refused = failures.length;
   if (refused === 0) return null;
 
@@ -191,31 +219,17 @@ export function Failures({ failures }: { readonly failures: readonly IngestFailu
           </Badge>
         )}
       </p>
-      <div className="max-h-48 overflow-y-auto rounded-lg border border-border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>File</TableHead>
-              <TableHead className="w-32">Kind</TableHead>
-              <TableHead>Reason</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {keyedFailures([...corrupt, ...unsupported, ...rest]).map(({ failure, key }, index) => (
-              <TableRow key={key} data-testid={`failure-${index}`}>
-                <TableCell className="font-mono text-xs" title={failure.name}>
-                  {basename(failure.name)}
-                </TableCell>
-                <TableCell>
-                  <Badge variant={failure.kind === "corrupt" ? "destructive" : "secondary"}>
-                    {FAILURE_KIND_LABEL[failure.kind] ?? failure.kind}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-pretty text-muted-foreground">{failure.reason}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      <div className="max-h-48 overflow-y-auto rounded-surface border border-border">
+        <DataTable
+          columns={FAILURE_COLUMNS}
+          data={rows}
+          getRowId={(row) => row.key}
+          sortable={false}
+          paginated={false}
+          className="**:data-[slot=table-card]:rounded-none **:data-[slot=table-card]:border-0"
+        >
+          <DataTableContent aria-label="Files that could not be read" />
+        </DataTable>
       </div>
     </div>
   );

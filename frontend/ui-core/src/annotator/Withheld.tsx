@@ -4,11 +4,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@robomous/ui-core";
 
 /**
  * Drawn as disabled, yet focusable: dimmed, the not-allowed cursor, and a
- * button's hover ground and press nudge held back, so it does not answer the
+ * button's hover ground and press held back, so it does not answer the
  * pointer as an action would.
  */
 export const WITHHELD_LOOK =
-  "cursor-not-allowed opacity-50 active:not-aria-[haspopup]:translate-y-0 data-[variant=default]:hover:bg-primary data-[variant=outline]:hover:bg-transparent data-[variant=outline]:hover:text-inherit dark:data-[variant=outline]:hover:bg-input/30 data-[variant=ghost]:hover:bg-transparent dark:data-[variant=ghost]:hover:bg-transparent data-[variant=ghost]:hover:text-inherit";
+  "cursor-not-allowed opacity-50 scale-100! data-[variant=default]:hover:bg-primary data-[variant=outline]:hover:bg-transparent data-[variant=outline]:hover:text-inherit dark:data-[variant=outline]:hover:bg-input/30 data-[variant=ghost]:hover:bg-transparent dark:data-[variant=ghost]:hover:bg-transparent data-[variant=ghost]:hover:text-inherit";
 
 /**
  * Disabled-with-reason on the control itself: `aria-disabled`, never the native

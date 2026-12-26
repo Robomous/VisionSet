@@ -132,7 +132,7 @@ function JobGlyph({ job }: { readonly job: SheetJob }): JSX.Element {
   if (job.finished) return <StateGlyph tone="done" className="text-success" />;
   const fraction = job.images === 0 ? 0 : (job.done ?? 0) / job.images;
   if (fraction <= 0) return <StateGlyph tone="draft" glyph="todo" className="text-muted-foreground" />;
-  return <StateGlyph tone="progress" glyph="partway" fraction={fraction} className="text-progress" />;
+  return <StateGlyph tone="progress" glyph="partway" fraction={fraction} className="text-partway" />;
 }
 
 /** Who holds the job: their initials, or a dashed seat nobody has taken. */

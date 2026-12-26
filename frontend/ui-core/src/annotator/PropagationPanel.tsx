@@ -206,7 +206,7 @@ function SeedFields({
                   disabled={busy || (!usable && !form.seeds.has(seed.key))}
                   onCheckedChange={() => onToggle(seed)}
                   aria-describedby={usable ? undefined : `${id}-why`}
-                  className="focus-visible:border-foreground focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+                  className="focus-visible:*:data-[slot=checkbox-box]:border-foreground focus-visible:*:data-[slot=checkbox-box]:ring-2 focus-visible:*:data-[slot=checkbox-box]:ring-foreground focus-visible:*:data-[slot=checkbox-box]:ring-offset-1 focus-visible:*:data-[slot=checkbox-box]:ring-offset-background"
                 />
                 <label htmlFor={id} className={cn("flex min-w-0 flex-col", !usable && "text-muted-foreground")}>
                   <span className="flex items-start gap-1">
