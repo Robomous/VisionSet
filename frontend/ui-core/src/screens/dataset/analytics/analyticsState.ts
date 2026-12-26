@@ -87,7 +87,7 @@ export interface AnalyticsViewState {
   readonly groupBy: AnalyticsGroupBy | null;
   readonly filters: AnalyticsFilters;
   readonly bucket: SelectedBucket | null;
-  readonly picked: OccurrenceRef | null;
+  readonly picked: GalleryOccurrence | null;
   readonly saved: OpenedView | null;
   /** The two sides being compared, in place of the open version's own answer. */
   readonly compare: Comparison | null;
@@ -107,7 +107,7 @@ export type AnalyticsAction =
   | { readonly type: "rebucket"; readonly token: string; readonly assets: number }
   /** The saved view's bar: found in the answer, or null once the whole answer lacks it. */
   | { readonly type: "sought"; readonly bucket: SelectedBucket | null }
-  | { readonly type: "pick"; readonly occurrence: OccurrenceRef | null }
+  | { readonly type: "pick"; readonly occurrence: GalleryOccurrence | null }
   | { readonly type: "compare"; readonly sides: Comparison; readonly keep: KeptBar | null }
   | { readonly type: "side"; readonly role: SideRole; readonly side: CompareSide }
   | { readonly type: "swapSides" }
@@ -130,12 +130,15 @@ export const INITIAL_ANALYTICS: AnalyticsViewState = {
   kept: [],
 };
 
+/** An occurrence as the gallery holds it. The map's report does not say where one sits, so its place can be missing. */
+export type GalleryOccurrence = Pick<OccurrenceRef, "asset_id" | "occurrence_id"> & Partial<Pick<OccurrenceRef, "source_id" | "position">>;
+
 /** The occurrence's identity, as a string a list can key by. */
-export function occurrenceKey(occurrence: OccurrenceRef): string {
+export function occurrenceKey(occurrence: GalleryOccurrence): string {
   return `${occurrence.asset_id}:${occurrence.occurrence_id ?? "-"}`;
 }
 
-export function sameOccurrence(a: OccurrenceRef | null, b: OccurrenceRef | null): boolean {
+export function sameOccurrence(a: GalleryOccurrence | null, b: GalleryOccurrence | null): boolean {
   return a !== null && b !== null && occurrenceKey(a) === occurrenceKey(b);
 }
 

@@ -1,7 +1,7 @@
 /** The occurrences beside the chart, as tiles: a tile picked marks what holds it, the bar under them removes it, and the head sends all of them to correction. */
 
 import { Trash2, X } from "lucide-react";
-import { useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { Button, cn } from "@robomous/ui-core";
 
@@ -11,13 +11,15 @@ import { formatCount } from "../../../lib/format";
 import { EmptyState, ErrorState, LoadingState } from "../../../patterns/AsyncStates";
 import { AssetThumbnail } from "../../AssetThumbnail";
 import { trunkAssetLabel } from "../../datasetAsset";
-import { useProjectAsset, useSelectionOccurrences, type AnalyticsResult, type OccurrenceRef, type useAnalyticsQuery } from "../../analyticsQueries";
+import { useProjectAsset, useSelectionOccurrences, type AnalyticsResult, type useAnalyticsQuery } from "../../analyticsQueries";
+import { useSources } from "../../queries";
 import { RemoveAssetDialog } from "../dialogs";
 import { metricLabel } from "./analyticsWords";
 import { CorrectSelection } from "./CorrectSelection";
 import { FOCUS_OUTLINE, PAST_THE_RING } from "./focusOutline";
 import { LeavingButton } from "./LeavingButton";
-import { GALLERY_PAGE, occurrenceKey, sameOccurrence, type AnalyticsAction, type AnalyticsViewState } from "./analyticsState";
+import { GALLERY_PAGE, occurrenceKey, sameOccurrence, type AnalyticsAction, type AnalyticsViewState, type GalleryOccurrence } from "./analyticsState";
+import { occurrenceCaption, seenWords, sourceNames, type OccurrenceCaption, type SourceName } from "./occurrenceWords";
 
 /** What every gallery is handed, whatever names its occurrences. */
 export interface GalleryHost {
@@ -63,7 +65,7 @@ export function Gallery({
   const title = state.bucket?.label ?? (comparing ? "Everything counted, proposed" : "Everything counted");
 
   const total = page.data?.total ?? 0;
-  const counted = token !== null && page.data !== undefined && !page.isError;
+  const count = token === null || page.data === undefined || page.isError ? null : seenWords(page.data.assets, page.data.total);
 
   const withheld = correctionWithheld(comparing, query, token);
   const action = (
@@ -77,7 +79,7 @@ export function Gallery({
   );
 
   return (
-    <GalleryFrame {...host} heading={heading} title={title} action={action} count={counted ? `${formatCount(total)} ${total === 1 ? "occurrence" : "occurrences"}` : null} total={total} offset={offset} onPage={(next) => setPaging({ token, offset: next })}>
+    <GalleryFrame {...host} heading={heading} title={title} action={action} count={count} total={total} offset={offset} onPage={(next) => setPaging({ token, offset: next })}>
       <GalleryBody projectId={projectId} token={token} page={page} title={title} state={state} dispatch={dispatch} heading={heading} onMeasureAgain={onMeasureAgain} />
     </GalleryFrame>
   );
@@ -204,8 +206,14 @@ function GalleryBody({
   return <GalleryGrid projectId={projectId} items={page.data.items} title={title} busy={page.isPlaceholderData} state={state} dispatch={dispatch} />;
 }
 
+/** The project's source names, read once however many tiles ask; undefined while they are on their way. */
+function useGallerySourceNames(projectId: string, wanted: boolean): ReadonlyMap<string, SourceName> | undefined {
+  const { data, isError } = useSources(projectId, wanted);
+  return useMemo(() => (data === undefined && !isError ? undefined : sourceNames(data?.items ?? [])), [data, isError]);
+}
+
 /** The one tile that takes Tab: the picked one while it is shown here, else the first. */
-function tabStopAt(items: readonly OccurrenceRef[], picked: OccurrenceRef | null): number {
+function tabStopAt(items: readonly GalleryOccurrence[], picked: GalleryOccurrence | null): number {
   const at = picked === null ? -1 : items.findIndex((one) => sameOccurrence(one, picked));
   return at >= 0 ? at : 0;
 }
@@ -219,13 +227,14 @@ export function GalleryGrid({
   dispatch,
 }: {
   readonly projectId: string;
-  readonly items: readonly OccurrenceRef[];
+  readonly items: readonly GalleryOccurrence[];
   readonly title: string;
   readonly busy: boolean;
   readonly state: AnalyticsViewState;
   readonly dispatch: (action: AnalyticsAction) => void;
 }): JSX.Element {
   const grid = useRef<HTMLDivElement>(null);
+  const names = useGallerySourceNames(projectId, items.some((one) => one.source_id != null));
   const tabStop = tabStopAt(items, state.picked);
 
   function columns(): number {
@@ -254,6 +263,7 @@ export function GalleryGrid({
           key={occurrenceKey(occurrence)}
           projectId={projectId}
           occurrence={occurrence}
+          names={names}
           picked={sameOccurrence(occurrence, state.picked)}
           tabbable={index === tabStop}
           onPick={() => dispatch({ type: "pick", occurrence })}
@@ -267,25 +277,28 @@ export function GalleryGrid({
 function GalleryTile({
   projectId,
   occurrence,
+  names,
   picked,
   tabbable,
   onPick,
   onKeyDown,
 }: {
   readonly projectId: string;
-  readonly occurrence: OccurrenceRef;
+  readonly occurrence: GalleryOccurrence;
+  readonly names: ReadonlyMap<string, SourceName> | undefined;
   readonly picked: boolean;
   readonly tabbable: boolean;
   readonly onPick: () => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 }): JSX.Element {
   const asset = useProjectAsset(projectId, occurrence.asset_id);
-  const label = asset.data === undefined ? "Asset" : trunkAssetLabel(asset.data);
+  const caption = occurrenceCaption(occurrence, asset.data, names);
   return (
     <div
       role="option"
       aria-selected={picked}
-      aria-label={label}
+      aria-label={caption.full}
+      title={caption.full}
       tabIndex={tabbable ? 0 : -1}
       data-testid={`gallery-${occurrenceKey(occurrence)}`}
       onClick={onPick}
@@ -297,10 +310,34 @@ function GalleryTile({
       )}
     >
       {asset.data !== undefined && <AssetThumbnail projectId={projectId} assetId={occurrence.asset_id} thumbnailHash={asset.data.thumbnail_hash} alt="" className="size-full object-cover" />}
-      <span className="dark pointer-events-none absolute inset-x-0 bottom-0 flex h-2/5 items-end bg-linear-to-t from-background/80 via-background/35 to-transparent px-2 pb-1.5 text-[11px] leading-none text-foreground tabular-nums [text-shadow:0_1px_2px_var(--background)]">
-        <span className="truncate font-mono text-foreground/80">{label}</span>
-      </span>
+      <TileCaption caption={caption} />
     </div>
+  );
+}
+
+/** A name too long for a tile is cut in the middle: recordings of one session often differ only at the end. */
+const NAME_END = 10;
+
+function TileCaption({ caption: { source, frame } }: { readonly caption: OccurrenceCaption }): JSX.Element {
+  const cut = source === null || source.name.length <= NAME_END ? undefined : -NAME_END;
+  return (
+    <span
+      className={cn(
+        "dark pointer-events-none absolute inset-x-0 bottom-0 flex flex-col justify-end gap-1 bg-linear-to-t from-background/80 to-transparent px-2 pb-1.5 font-mono text-[11px] leading-none text-foreground/80 tabular-nums [text-shadow:0_1px_2px_var(--background)]",
+        source === null ? "h-2/5 via-background/35" : "h-3/5 via-background/55",
+      )}
+    >
+      {source !== null && (
+        <span className="flex leading-tight whitespace-pre">
+          <span className="truncate">{source.name.slice(0, cut)}</span>
+          <span className="shrink-0">
+            {cut !== undefined && source.name.slice(cut)}
+            {source.mark !== null && ` ${source.mark}`}
+          </span>
+        </span>
+      )}
+      <span className="truncate">{frame}</span>
+    </span>
   );
 }
 
@@ -317,7 +354,7 @@ function Picked({
   readonly projectId: string;
   readonly datasetId: string | undefined;
   readonly working: boolean;
-  readonly occurrence: OccurrenceRef;
+  readonly occurrence: GalleryOccurrence;
   readonly heading: RefObject<HTMLHeadingElement | null>;
   /** The gallery tile Tab reaches, if any is shown. */
   readonly tile: () => HTMLElement | null;
@@ -327,12 +364,14 @@ function Picked({
   const asset = useProjectAsset(projectId, occurrence.asset_id);
   const [removing, setRemoving] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const names = useGallerySourceNames(projectId, occurrence.source_id != null);
   const label = asset.data === undefined ? "Asset" : trunkAssetLabel(asset.data);
+  const caption = occurrenceCaption(occurrence, asset.data, names).full;
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-t border-border/70 bg-muted/40 px-4 text-sm md:px-6" data-testid="analytics-picked">
       <span className="min-w-0 flex-1 truncate">
         <span className="text-muted-foreground">Picked </span>
-        <span className="font-mono">{label}</span>
+        <span className="font-mono" title={caption}>{caption}</span>
       </span>
       {working && datasetId !== undefined && asset.data !== undefined && (
         <Button ref={opener} variant="ghost" size="sm" data-testid="analytics-remove" onClick={() => setRemoving(true)}>

@@ -278,10 +278,7 @@ def test_a_bucket_drills_down_to_each_frame_occurrence(tmp_path: Path) -> None:
     page = service.resolve_selection(result.selection.token)
     flagged = {UUID(row.asset_id) for s in report.signals for row in s.evidence}
     assert clip.at(0).asset_id in flagged
-    expected = sorted(
-        ((o.asset_id, o.id) for o in clip.occurrences if o.asset_id in flagged),
-        key=lambda pair: (str(pair[0]), str(pair[1])),
-    )
+    expected = [(o.asset_id, o.id) for o in clip.occurrences if o.asset_id in flagged]
     assert [(ref.asset_id, ref.occurrence_id) for ref in page.items] == expected
     world.workspace.close()
 

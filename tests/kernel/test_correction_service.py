@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import threading
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from tests.kernel.test_annotation_conformance import Fixture, _valid
@@ -20,6 +20,7 @@ from visionset.kernel.domain import (
     BatchState,
     CorrectionPlan,
     DatasetMember,
+    FrameOccurrence,
     correction_names,
 )
 from visionset.kernel.domain.names import NAME_MAX_LENGTH
@@ -155,16 +156,20 @@ def test_one_original_batch_keeps_the_name_and_a_bad_request_is_refused(world: W
     assert world.drafts() == []
 
 
-def test_an_asset_seen_at_several_occurrences_is_one_asset(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_asset_seen_at_several_occurrences_is_one_asset(world: World) -> None:
+    seen = AnalyticsService(world.fixture.workspace).resolve_selection(world.token()).items
+    with world.fixture.workspace.unit_of_work() as uow:
+        (source, *_) = uow.sources.list(world.fixture.project.id)
+        for position, asset_id in enumerate([ref.asset_id for ref in seen] * 2):
+            uow.frame_occurrences.add(
+                FrameOccurrence(
+                    source_id=source.id, position=position, timestamp=None, asset_id=asset_id
+                )
+            )
     token = world.token()
-    monkeypatch.setattr(
-        "visionset.kernel.services.analytics_service.occurrences_by_asset",
-        lambda uow, project_id, chosen: {one: (uuid4(), uuid4()) for one in chosen},
-    )
 
-    assert AnalyticsService(world.fixture.workspace).resolve_selection(token).total == 10
+    page = AnalyticsService(world.fixture.workspace).resolve_selection(token)
+    assert (page.total, page.assets) == (10, 5)
     assert world.corrections.plan(token, "fix").asset_count == 5
 
 

@@ -97,7 +97,6 @@ from visionset.kernel.services._scope_evidence import (
     ScopeEvidence,
     check_cursor,
     needs_folds,
-    occurrences_by_asset,
     read_cursor,
     refuse_reserved,
 )
@@ -447,7 +446,9 @@ class AnalyticsService:
     def resolve_selection(
         self, token: str, *, limit: int = ANALYTICS_DEFAULT_LIMIT, offset: int = 0
     ) -> OccurrencePage:
-        """The occurrences behind a selection token, ordered by asset then occurrence id.
+        """The occurrences behind a selection token, ordered by source then position.
+
+        Sources come in registration order. Assets with no occurrence follow, by asset id.
 
         An asset reached at two frame occurrences appears once per occurrence; an
         asset with none appears once with ``occurrence_id`` null.
@@ -471,27 +472,33 @@ class AnalyticsService:
                 stored vector's blob is gone or does not match its descriptor.
         """
         window = _Window(limit=limit, offset=offset)
-        refs = self.occurrences(token)
+        refs = self._resolved(token)
         return OccurrencePage(
-            items=tuple(refs[window.offset : window.offset + window.limit]), total=len(refs)
+            items=tuple(refs[window.offset : window.offset + window.limit]),
+            total=len(refs),
+            assets=len({ref.asset_id for ref in refs}),
         )
 
     def occurrences(self, token: str) -> tuple[OccurrenceRef, ...]:
-        """Every occurrence behind a selection token, in :meth:`resolve_selection`'s order.
+        """Every occurrence behind a selection token, ordered by asset then occurrence id.
 
-        One evidence read for the whole selection, where paging reads it once per page.
+        Saved views record this order in their ``result_digest``. One evidence read for the whole
+        selection, where paging reads it once per page.
 
         Raises:
             As :meth:`resolve_selection`, but for the window.
         """
-        _nesting(token)
-        scope, chosen = self._selected(token, {})
         return tuple(
             sorted(
-                self._occurrences(self._project_of(scope), chosen),
+                self._resolved(token),
                 key=lambda ref: (str(ref.asset_id), str(ref.occurrence_id or "")),
             )
         )
+
+    def _resolved(self, token: str) -> list[OccurrenceRef]:
+        _nesting(token)
+        scope, chosen = self._selected(token, {})
+        return self._occurrences(self._project_of(scope), chosen)
 
     def selected_assets(self, token: str) -> tuple[UUID, frozenset[UUID]]:
         """The dataset a selection token was made over, or its release was cut from, and its assets.
@@ -765,12 +772,24 @@ class AnalyticsService:
 
     def _occurrences(self, project_id: UUID, chosen: set[UUID]) -> list[OccurrenceRef]:
         with self._workspace.unit_of_work() as uow:
-            found = occurrences_by_asset(uow, project_id, chosen)
-        return [
-            OccurrenceRef(asset_id=asset_id, occurrence_id=occurrence_id)
-            for asset_id in chosen
-            for occurrence_id in found.get(asset_id) or (None,)
-        ]
+            sources = sorted(
+                uow.sources.list(project_id), key=lambda one: (one.registered_at, str(one.id))
+            )
+            placed = [
+                OccurrenceRef(
+                    asset_id=one.asset_id,
+                    occurrence_id=one.id,
+                    source_id=source.id,
+                    position=one.position,
+                )
+                for source in sources
+                for one in sorted(
+                    uow.frame_occurrences.list(source.id), key=lambda one: one.position
+                )
+                if one.asset_id in chosen
+            ]
+        unplaced = chosen - {ref.asset_id for ref in placed}
+        return placed + [OccurrenceRef(asset_id=one) for one in sorted(unplaced, key=str)]
 
 
 @dataclass(frozen=True)

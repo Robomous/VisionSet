@@ -313,19 +313,27 @@ class AnalyticsMetricInfo(BaseModel):
 
 
 class OccurrenceRef(BaseModel):
-    """An asset, and the frame occurrence it was seen at when it has one."""
+    """An asset, and the frame occurrence it was seen at, with its source and position there.
+
+    The last three are ``None`` together for an asset in no clip or sequence.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     asset_id: UUID
     occurrence_id: UUID | None = None
+    source_id: UUID | None = None
+    position: int | None = Field(default=None, ge=0)
 
 
 class OccurrencePage(BaseModel):
+    """``total`` counts every occurrence behind the selection, ``assets`` the assets they show."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     items: tuple[OccurrenceRef, ...]
     total: int = Field(ge=0)
+    assets: int = Field(ge=0)
 
 
 class SelectionPayload(BaseModel):

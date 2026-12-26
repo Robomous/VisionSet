@@ -109,7 +109,7 @@ async function expectGallery(page: Page, request: APIRequestContext, token: stri
   await expect
     .poll(() => tiles.evaluateAll((all) => all.map((one) => one.getAttribute("data-testid"))))
     .toEqual(answered.items.map((one) => `gallery-${one.asset_id}:${one.occurrence_id ?? "-"}`));
-  await expect(page.getByTestId("gallery-count")).toHaveText(`${answered.total} ${answered.total === 1 ? "occurrence" : "occurrences"}`);
+  await expect(page.getByTestId("gallery-count")).toHaveText(assetsText(answered.total));
 }
 
 const box = (x: number) => ({ type: "bbox", x, y: 20, width: 60, height: 50 });

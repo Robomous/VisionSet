@@ -148,12 +148,15 @@ class AnalyticsComparison(TypedDict):
 class OccurrenceRef(TypedDict):
     asset_id: str
     occurrence_id: str | None
+    source_id: str | None
+    position: int | None
 
 
 @closed
 class OccurrenceRefPage(TypedDict):
     items: list[OccurrenceRef]
     total: int
+    assets: int
 
 
 class SelectionWindow(BaseModel):
@@ -319,12 +322,18 @@ def occurrence_ref(value: domain.OccurrenceRef) -> OccurrenceRef:
     return {
         "asset_id": str(value.asset_id),
         "occurrence_id": None if value.occurrence_id is None else str(value.occurrence_id),
+        "source_id": None if value.source_id is None else str(value.source_id),
+        "position": value.position,
     }
 
 
 def occurrence_page(value: domain.OccurrencePage) -> OccurrenceRefPage:
     """One page of the occurrences behind a selection; ``total`` counts them all."""
-    return {"items": [occurrence_ref(one) for one in value.items], "total": value.total}
+    return {
+        "items": [occurrence_ref(one) for one in value.items],
+        "total": value.total,
+        "assets": value.assets,
+    }
 
 
 def left_out(values: Sequence[domain.CorrectionLeftOut]) -> list[CorrectionLeftOut]:

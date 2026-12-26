@@ -289,10 +289,14 @@ class AnalyticsComparisonOut(BaseModel):
 class OccurrenceRefOut(BaseModel):
     asset_id: UUID
     occurrence_id: UUID | None
+    source_id: UUID | None
+    position: int | None
 
 
 class OccurrenceRefPage(Page[OccurrenceRefOut]):
-    """Occurrences behind a selection, by asset then occurrence id."""
+    """Occurrences behind a selection, by source then position; `assets` counts them once each."""
+
+    assets: int
 
     @classmethod
     def of(cls, page: OccurrencePage) -> Self:

@@ -512,9 +512,11 @@ vectors, and a cursor of such a query, `ANALYTICS_SELECTION_STALE`; a cursor und
 is `ANALYTICS_TOKEN_INVALID`, checked even when the answer is `unavailable`. A token is not an
 authorization, and it is not secret: anyone holding it can read what it encodes, and the model it
 names is trusted on resolve within the project its scope belongs to.
-Resolving it lists `asset_id` and `occurrence_id` pairs ordered by asset then occurrence. An asset
-seen at two positions of a clip appears once per occurrence, and an asset outside any clip appears
-once with `occurrence_id` null.
+Resolving it lists occurrences, each with its `asset_id`, `occurrence_id`, `source_id` and `position`
+in that source, ordered by source, in registration order, then position. An asset seen at two
+positions of a clip, or in two clips, appears once per occurrence. An asset outside any clip appears
+once, after the others and by asset id, with the last three null. `total` counts the occurrences and
+`assets` the assets they show.
 
 A token can also be [sent to correction](batches.md#correcting-an-analytics-selection): the one
 thing done with a selection that writes, and it creates draft batches only.
@@ -566,7 +568,10 @@ chart as well as in the coverage, and the curation measures say that a score, a 
 group is for a person to review, never a verdict: a rare image may be the case the dataset needs.
 The browser asks `split_leakage` without an `embedding_model`, so it shows the exact-hash table
 only and says that a zero there is not a claim that the folds hold no similar images. A selected bar fills the gallery beside it with the occurrences its selection token resolves to, and
-with no bar selected the gallery holds everything the answer counted; an occurrence picked in the
+with no bar selected the gallery holds everything the answer counted. A tile names its occurrence's
+source and frame, and sources of one name are numbered in registration order (*drive.webm (2), frame
+12*). The gallery's head counts the assets and, when it differs, how often they were seen: *58 assets,
+seen 146 times*. An occurrence picked in the
 gallery marks the bars whose tokens hold its asset, read from the server, never derived. Each such
 lookup reads the whole scope, so the view asks about 50 bars at a time, those with the most assets
 first, and *Check 50 more* continues; until every bar is loaded and checked it says *in at least 2
@@ -616,7 +621,8 @@ for a whole image or for one confirmed label (`EmbeddingMap.tsx`, `EmbeddingScat
 
 - **One selection.** Selected points fill the same gallery, each occurrence once, from the
   `asset_id` and `occurrence_id` the report gives them; with none selected it holds everything on the
-  map. A whole image's vector names no occurrence, so those are counted as assets. A tile picked in
+  map. A whole image's vector names no occurrence, so those are counted as assets. An asset the map holds at
+  several occurrences has the source and frame of each on its tiles. A tile picked in
   the gallery marks every point of its asset. *Clear selection* and *Reset* work as for a bar.
 - **Pointer and keyboard.** A click selects a point and a drag selects a box. Shift+click adds or
   removes a point, and Shift+drag adds a box.

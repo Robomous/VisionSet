@@ -4,8 +4,8 @@
  * and in the drawing's own units.
  */
 
-import type { EmbeddingProjection, OccurrenceRef, ProjectionPoint } from "../../analyticsQueries";
-import { occurrenceKey } from "./analyticsState";
+import type { EmbeddingProjection, ProjectionPoint } from "../../analyticsQueries";
+import { occurrenceKey, type GalleryOccurrence } from "./analyticsState";
 
 export const MAP_WIDTH = 480;
 export const MAP_HEIGHT = 360;
@@ -125,9 +125,9 @@ export function stepSpot(spots: readonly Spot[], from: number, direction: Direct
 }
 
 /** The occurrences behind the selected points, or behind every point when none is selected, each once. */
-export function occurrencesOf(points: readonly ProjectionPoint[], selected: readonly string[]): readonly OccurrenceRef[] {
+export function occurrencesOf(points: readonly ProjectionPoint[], selected: readonly string[]): readonly GalleryOccurrence[] {
   const wanted = new Set(selected);
-  const found = new Map<string, OccurrenceRef>();
+  const found = new Map<string, GalleryOccurrence>();
   for (const point of points) {
     if (wanted.size > 0 && !wanted.has(pointId(point))) continue;
     found.set(occurrenceKey(point), { asset_id: point.asset_id, occurrence_id: point.occurrence_id });
