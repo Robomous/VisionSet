@@ -67,7 +67,7 @@ export function ConsoleEmpty({ children, "data-testid": testId }: { readonly chi
 /**
  * A thin progress meter, where a bar's length is the point — a row of them
  * compared down a column. Static: these numbers are read, not watched. The fill
- * is `progress` and the track its own hue at 15%, as a `ProgressRing`'s are; a
+ * is `partway` and the track its own hue at 15%, as a `ProgressRing`'s are; a
  * short readout beside a number is a `ProgressReadout` instead.
  */
 export function Meter({ value, total, tone = "bg-partway", className }: { readonly value: number; readonly total: number; readonly tone?: string; readonly className?: string }): JSX.Element {

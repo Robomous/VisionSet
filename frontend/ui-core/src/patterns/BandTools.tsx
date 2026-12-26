@@ -81,9 +81,9 @@ import { formatCount } from "../lib/format";
 import { DURATION, fadeIn, prefersReducedMotion, unfold, type MorphFrom, type MorphParts, type Unfolding } from "../lib/motion";
 import { lastInputWasKey, quietUnlessVisible } from "./iconFocus";
 
-/** A press scales to 0.96 in 100ms; the colours change at once. */
+/** A press scales to 0.96 in 100ms; the colours change at once. Important, because `cn` cannot drop the Button's own arbitrary `[transition:…]`. */
 export const BAND_PRESS =
-  "transition-[scale] duration-100 ease-out active:scale-[0.96] motion-reduce:transition-none";
+  "transition-[scale]! duration-100! ease-out! active:scale-[0.96]! motion-reduce:transition-none!";
 
 /** What arrives on a tool — a count, a dot — grows in from three quarters of its size. */
 const ARRIVES =

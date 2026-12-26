@@ -167,10 +167,8 @@ export function useIntegrityRun(connection: Connection): {
  * vocabularies met, which is exactly what the wire is shaped to avoid.
  *
  * A run whose total is not known gets the sentence and **no bar at all**.
- * `Progress` renders an indeterminate value as an empty track, which reads as
- * *0%* — a lie in the one case where the truth is *this is going, and nobody can
- * say how far*. Giving the primitive an indeterminate animation is a
- * design-system change and not this screen's to make.
+ * An empty track would read as *0%* — a lie in the one case where the truth is
+ * *this is going, and nobody can say how far*.
  */
 export function RunProgress({
   testId,

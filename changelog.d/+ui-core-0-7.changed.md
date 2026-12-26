@@ -1,1 +1,1 @@
-The interface moves to `@robomous/ui-core` 0.7: menus follow the page's theme, switches, sliders and focus are redrawn, and corners are tighter. **Breaking** for hosts of `@visionset/ui-core`: the `Table` parts are gone (use `DataTable`), and the `--progress` token is now `--partway`.
+**Breaking:** hosts of `@visionset/ui-core` replace the removed `Table` parts with `DataTable`, and the `--progress` token with `--partway`. The interface moves to `@robomous/ui-core` 0.7: menus follow the page's theme, switches, sliders and focus are redrawn, and corners are tighter.
