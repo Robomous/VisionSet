@@ -1,16 +1,16 @@
-# @visionset/ui-Núcleo
+# @visionset/ui-core
 
-[`frontend/ui-core/`](../../../../frontend/ui-core/) Es donde el producto  UI
-de hecho vidas: el sistema de diseño, las pantallas de ámbito, y el contrato generado
- leen dato en contra. Todo exceptúa encaminamiento y el transporte él.
+[`frontend/ui-core/`](../../../../frontend/ui-core/) es donde vive realmente la interfaz
+del producto: el sistema de diseño, las pantallas del dominio y el contrato generado
+con el que leen los datos. Todo, excepto el enrutamiento y el transporte en sí.
 
-## El interior de capas él
+## Las capas que contiene
 
 ```mermaid
 flowchart TB
     Screens["screens/ + annotator/\nthe domain surfaces"]
     Patterns["patterns/\nasync states, back link, class fields, data display,\nproject/ — the Overview's project components"]
-    Primitives["@robomous/ui-core\nthe design system: Button, Dialog, Select, Table, Tabs, Badge…"]
+    Primitives["@robomous/ui-core\nthe design system: Button, Dialog, Select, DataTable, Tabs, Badge…"]
     Data["data/\nport, VisionSetDataProvider, check, refusals"]
     Generated["generated/\napi.ts + checks.ts — from openapi.json"]
     Tokens["styles.css + tokens.ts\nthe @theme block"]
@@ -25,198 +25,202 @@ flowchart TB
 
 ## La navegación llega como callback
 
-Este envase importa no router. Una pantalla que cogió `useNavigate`
-sólo obra dentro de un `react-router` árbol, el cual es una dependencia  la empresa
-futura UI tiene ninguna razón para compartir. Así que cada destino es un prop -
-`onOpenProject`, `onOpenGallery`, `onBack` - y [el app](app.md) gira cada cual a
-un URL. (`onOpenGallery` Es el annotator  nombre para "asomarme este lote":  es la flecha
-posterior  es y Corregir el destino de este lote, el cual los puntos de aplicación en la panel del lote
-en la Visión general. El nombre es más viejo que la página una vez significó.)
+Este paquete **no importa ningún router**. Una pantalla que recurriera a `useNavigate`
+solo funcionaría dentro de un árbol de `react-router`, una dependencia que la futura
+interfaz empresarial no tiene motivo para compartir. Por eso cada destino es una prop
+(`onOpenProject`, `onOpenGallery`, `onBack`) y [la aplicación](app.md) convierte cada una en
+una URL. (`onOpenGallery` es el nombre que usa el anotador para "muéstrame este lote": es el
+destino de la flecha de regreso y de *Correct this batch*, que la aplicación dirige al panel
+del lote en Overview. El nombre es más antiguo que la página a la que se refería).
 
-La misma regla corre la otra manera y vale declarar porque  decide cuestiones
-pequeñas muchísimas: un anfitrión que no puede honrar un control pasa no callback y coge
-ningún control, más que un muerto un.
+La misma regla se aplica en sentido inverso, y vale la pena enunciarla porque resuelve muchas
+preguntas pequeñas: un host que no puede atender un control **no pasa ningún callback y no
+recibe ningún control**, en lugar de recibir uno que no hace nada.
 
-## Un segundo anfitrión-inyectó runtime, para importación de vídeo del navegador
+## Un segundo runtime inyectado por el host, para importar video en el navegador
 
-`data/port.ts` No es el sólo seam un anfitrión satisface. `media/port.ts` Declara
-`VisionSetMediaRuntime` - un `VideoMaterializer` aquello descodifica una archivo a marcos y un
-`createFrameSink` aquello dice donde aquellos marcos van - y `VisionSetMediaProvider` /
-`useMediaRuntime()` llevarlo la misma manera `VisionSetDataProvider` / `useApiClient()`
-llevar el cliente de dato. El envase depende en `@visionset/media`  raíz
-entrypoint sólo:  sabe la forma de un materializer y un fregadero, nunca qué
-concreto materializer descodifica una archivo o cuál transportan un `FrameSink` escribe a.
-Nunca importa `@visionset/media/mediabunny`, el Mediabunny-adaptador de navegador reculado -
-que elección, como el transporte detrás de `VisionSetDataClient`, pertenece a whichever
-el envase compone la aplicación (ve [aplicación.md](app.md)).
+`data/port.ts` no es el único punto de integración que satisface un host. `media/port.ts` declara
+`VisionSetMediaRuntime`, compuesto por un `VideoMaterializer` que decodifica un archivo en
+fotogramas y un `createFrameSink` que indica adónde van esos fotogramas.
+`VisionSetMediaProvider` / `useMediaRuntime()` lo transportan del mismo modo en que
+`VisionSetDataProvider` / `useApiClient()` transportan el cliente de datos. El paquete depende
+**únicamente del punto de entrada raíz** de `@visionset/media`: conoce la forma de un
+materializador y de un sink, pero nunca qué materializador concreto decodifica un archivo ni en
+qué transporte escribe un `FrameSink`. Nunca importa `@visionset/media/mediabunny`, el adaptador
+de navegador basado en Mediabunny; esa elección, como la del transporte detrás de
+`VisionSetDataClient`, corresponde al paquete que compone la aplicación (consulta [app.md](app.md)).
 
-A diferencia del cliente de dato, este runtime es opcional, y la razón es la misma regla
-ya declarado encima: un anfitrión que no puede honrar un control pasa no callback y
-coge ningún control. Importación de vídeo del navegador es una capacidad  algunos anfitriones no ofrecerán en absoluto
- - una build que corre a algún lugar `VideoDecoder` no existe, o un anfitrión con su propio
-carga ruta enteramente - tan `useMediaRuntime()` ausencia de respuestas como sencillo, renderable
-`null` más que echar. Aquello es intencionadamente diferente de `useApiClient()`,
-el cual echa en un cliente desaparecido porque cada pantalla en este envase asume un cliente
-de dato existe; ninguna pantalla aquí tiene una suposición incondicional equivalente aproximadamente importación
-de vídeo, tan  hay exactamente un gancho, nullable, y ningún segundo
-`useOptionalMediaRuntime` junto a él.
+A diferencia del cliente de datos, este runtime es opcional, por la misma regla enunciada antes:
+**un host que no puede atender un control no pasa ningún callback y no recibe ningún control.**
+Importar video en el navegador es una capacidad que algunos hosts no ofrecerán en absoluto, ya
+sea porque la compilación se ejecuta donde `VideoDecoder` no existe o porque el host tiene su
+propia vía de carga. Por eso `useMediaRuntime()` responde a la ausencia con un simple `null`,
+que se puede renderizar, en lugar de lanzar un error. Esto difiere a propósito de
+`useApiClient()`, que lanza un error si falta el cliente porque todas las pantallas de este
+paquete suponen que existe un cliente de datos. Ninguna pantalla hace aquí una suposición
+incondicional equivalente sobre la importación de video, así que hay exactamente un hook, que
+puede devolver `null`, y ningún segundo `useOptionalMediaRuntime` a su lado.
 
-`tests/scripts/ui_core_boundary.test.mjs` Controles el nunca-importar medio de esta la misma
-manera  aguanta el `fetch` frontera abajo: ahora también rechaza un `@visionset/media/mediabunny`
-importación, valor o tipo, anywhere en este envase está embarcado fuente .
+`tests/scripts/ui_core_boundary.test.mjs` hace cumplir la prohibición de importar del mismo modo
+que el límite de `fetch` descrito más abajo: ahora también rechaza cualquier importación de
+`@visionset/media/mediabunny`, sea de valor o de tipo, en todo el código fuente que distribuye
+este paquete.
 
-## Un tercer anfitrión-inyectó runtime, para sugerir en este aparato
+## Un tercer runtime inyectado por el host, para sugerir en este dispositivo
 
-`inference/browserPort.ts` Declara `VisionSetBrowserInferenceRuntime`. Su
-proveedor inyecta el anfitrión runtime y `useBrowserInferenceRuntime()` regresos
-`null` cuándo un anfitrión lo omite. El standalone la aplicación adapta
-`@visionset/browser-inference` en `data/browserInference/BrowserInferenceRuntime.ts`
-y suministros él de `OssSession.tsx`.
+`inference/browserPort.ts` declara `VisionSetBrowserInferenceRuntime`. Su provider inyecta el
+runtime del host, y `useBrowserInferenceRuntime()` devuelve `null` cuando el host lo omite. La
+aplicación independiente adapta `@visionset/browser-inference` en
+`data/browserInference/BrowserInferenceRuntime.ts` y lo suministra desde `OssSession.tsx`.
 
-El puerto es pequeño, y  es un contrato de ejecución  más que un catalogar: el dos
-requirió miembros - `listTargets` y `executorFor` - es sólo aproximadamente pidiendo un modelo que puede
-ya respuesta. Aquellos añadieron desde entonces es opcional, el cual es qué dejado les llegar sin
-romper un anfitrión implementando la interfaz más vieja: `modelCatalog?`, lo que este anfitrión puede fetch,
-inicio o sacar; `listAcquisitions?()`, el cual nombra modelos este
-aparato podría correr una vez sus bytes son fetched; `setActiveAsset?()`, el cual dice el runtime
-qué ventaja es encima pantalla así que un ejecutor  staleness los controles tienen algo para comprobar en contra; y
-`unavailableReason?()`, por qué este navegador puede correr nada, en palabras una persona lee. Aquello
-es exactamente cómo
-[inferencia de navegador es anfitriona-injected](../decisions/browser-inference-is-host-injected.md) dice
-la interfaz está crecida - la forma publicada significa un miembro requerido nuevo rompería cada
-anfitrión implementando el más viejo un, así que el crecimiento es aditivo y opcional.
+El puerto es pequeño y es un contrato de *ejecución*, no un catálogo: los dos miembros
+obligatorios, `listTargets` y `executorFor`, solo se ocupan de consultar un modelo que ya puede
+responder. Los que se agregaron después son opcionales, y eso permitió incorporarlos sin romper
+un host que implementa la interfaz anterior: `modelCatalog?`, lo que este host puede descargar,
+iniciar o eliminar; `listAcquisitions?()`, que nombra los modelos que este dispositivo podría
+ejecutar una vez descargados sus bytes; `setActiveAsset?()`, que le indica al runtime qué asset
+está en pantalla para que las comprobaciones de vigencia de un ejecutor tengan con qué comparar;
+y `unavailableReason?()`, que explica por qué este navegador no puede ejecutar nada, en palabras
+que una persona pueda leer. Así es exactamente como
+[la inferencia en el navegador la inyecta el host](../decisions/browser-inference-is-host-injected.md)
+establece que crece la interfaz: como la forma ya está publicada, un nuevo miembro **obligatorio**
+rompería todos los hosts que implementan la anterior, por lo que el crecimiento es aditivo y
+opcional.
 
-> Un `InferenceConnection` es un modelo el VisionSet el servidor tiene. Una inferencia de navegador runtime es
-> algo este navegador puede hacer. No son dos ortografías de una idea, y tampoco es
-> derivable del otro.
+> Una `InferenceConnection` es un modelo que tiene el servidor de VisionSet. Un runtime de
+> inferencia en el navegador es algo que este navegador puede hacer. No son dos formas de
+> escribir la misma idea, y ninguna se puede derivar de la otra.
 
-## La ventaja mostrada es la fuente de píxel del navegador
+## El asset mostrado es la fuente de píxeles del navegador
 
-`AssetImage` fetches Una ventaja una vez a través del credentialed cliente de dato, retiene que exacto Blob
-sólo mientras la ventaja está montada, y posee el objeto URL  da el existiendo annotator imagen.
-El URL está revocado y una petición inacabada está abortada cuándo la ventaja está reemplazado o unmounted.
-no hay ningún Javascript Blob cache: revisiting una ventaja confía en HTTP inmutable del servidor cache.
+`AssetImage` obtiene un asset una sola vez mediante el cliente de datos con credenciales, conserva
+ese Blob exacto solo mientras el asset está montado y es responsable de la URL de objeto que
+entrega a la imagen existente del anotador. Cuando el asset se reemplaza o se desmonta, la URL se
+revoca y se aborta cualquier solicitud sin terminar. No hay una caché de Blobs en JavaScript:
+volver a un asset depende de la caché HTTP inmutable del servidor.
 
-`AnnotatorCanvas` Fuegos `onImageReady` cuándo la imagen visible acaba cargar.
-El callback suministros un arrendamiento para aquella imagen. La aplicación lo pasa al runtime
-a través de `setActiveAsset()` y el ejecutor llama `readRgb(width, height)` cuándo
-unos píxeles de necesidades de la sugerencia en el marco de coordenada del descriptor de ventaja. Aquella
-llamada lee la imagen visible a través de una tela. Mostrando la imagen sólo
-requiere ninguna tela leyó. Reemplazando la fuente o unmounting la tela invalida
-el arrendamiento.
+`AnnotatorCanvas` invoca `onImageReady` cuando la imagen visible termina de cargarse. El callback
+proporciona un lease (acceso temporal) para esa imagen. La aplicación lo pasa al runtime mediante
+`setActiveAsset()`, y el ejecutor llama a `readRgb(width, height)` cuando una sugerencia necesita
+píxeles en el sistema de coordenadas del descriptor del asset. Esa llamada lee la imagen visible a
+través de un canvas. Mostrar la imagen, por sí solo, no requiere leer ningún canvas. Reemplazar la
+fuente o desmontar el canvas invalida el lease.
 
-`e2e/assetPixels.spec.ts` Confirma en Cromo que uno pide suministra la
-imagen visible y que el arrendamiento regresa su descodificó RGB en el marco de coordenada del
- descriptor.
+`e2e/assetPixels.spec.ts` confirma en Chromium que una sola solicitud suministra la imagen visible
+y que el lease devuelve su RGB decodificado en el sistema de coordenadas del descriptor.
 
-Tela de navegador y la almohada pueden descodificar la misma fuente de manera diferente. Observó
-las diferencias incluyen redondear de parcialmente píxeles transparentes, automáticos EXIF
-rotación en el navegador, y conversión de color para AdobeRGB ICC perfiles.
-Tela de uso de sugerencias de navegador RGB, mientras sugerencias de servidor utilizan el servidor es
-descodifica. Estas diferencias pueden afectar la máscara para la misma ventaja y clic.
+El canvas del navegador y Pillow pueden decodificar la misma fuente de forma distinta. Entre las
+diferencias observadas están el redondeo de píxeles parcialmente transparentes, la rotación EXIF
+automática en el navegador y la conversión de color de los perfiles ICC AdobeRGB. Las sugerencias
+del navegador usan el RGB del canvas, mientras que las del servidor usan la decodificación del
+servidor. Estas diferencias pueden afectar la máscara obtenida con el mismo asset y el mismo clic.
 
-## Pidiendo una sugerencia no está enviando un
+## Pedir una sugerencia no es enviarla
 
-`inference/suggestionExecutor.ts` Define la petición y resultar compartido por servidor
-y sugerencias de navegador. Un `SuggestionRequest` identifica la ventaja, puntos
-puntuales en placement orden, clases de geometría aceptada, y valores de ajustamiento.
-El ejecutor ata la petición a una conexión de servidor u objetivo de navegador.
+`inference/suggestionExecutor.ts` define la solicitud y el resultado que comparten las sugerencias
+del servidor y las del navegador. Una `SuggestionRequest` identifica el asset, los puntos del
+prompt en el orden en que se colocaron, los tipos de geometría aceptados y los valores de ajuste.
+El ejecutor vincula la solicitud a una conexión del servidor o a un destino del navegador.
 
-`useServerSuggestionExecutor()` Regresos una función de una conexión aclarada id a un
-ejecutor que postes a `/inference/suggest`. Cuándo ninguna conexión es utilizable, la panel
-renders el bloqueador de `usableConnection()`. Para un objetivo de navegador activo, los suministros anfitriones un ejecutor
-a través de `executorFor()`.  Lee la imagen mostrada a través del arrendamientodeventaja
-activa y adapta la salida de modelo local al mismo tipo de resultado.
+`useServerSuggestionExecutor()` devuelve una función que recibe el id de una conexión autorizada y
+produce un ejecutor que envía un POST a `/inference/suggest`. Cuando no hay ninguna conexión
+utilizable, el panel muestra el impedimento que devuelve `usableConnection()`. Para un destino
+activo del navegador, el host suministra un ejecutor mediante `executorFor()`. Ese ejecutor lee la
+imagen mostrada a través del lease del asset activo y adapta la salida del modelo local al mismo
+tipo de resultado.
 
-Cada respuestas de ejecutor en una forma, `SuggestionOut`, el cual es qué mantiene la sesión
-de sugerencia - el acumuló puntos, el serial, y la regla que una primera respuesta lenta poder no
-overwrite un segundo un rápido - escrito una vez. El editor consume que promesa con un
-dos-riña `then(success, failure)` más que un encadenado `.catch`, de modo que sólo el rechazo propio del
-ejecutor está leído como negativa y un fallo mientras leyendo una respuesta exitosa
-nunca es vestida arriba como el modelo que declina para contestar.
+Todos los ejecutores responden con una misma forma, `SuggestionOut`. Gracias a ello, la sesión de
+sugerencias (los puntos acumulados, el número de serie y la regla de que una primera respuesta
+lenta no puede sobrescribir una segunda rápida) se escribe una sola vez. El editor consume esa
+promesa con un `then(success, failure)` de dos argumentos en lugar de un `.catch` encadenado, de
+modo que solo el rechazo del propio ejecutor se interpreta como una negativa, y un fallo al *leer*
+una respuesta correcta nunca se presenta como si el modelo se hubiera negado a responder.
 
-## Escogiendo donde unas carreras de modelo
+## Elegir dónde se ejecuta un modelo
 
-`annotator/suggestTargets.ts` Resuelve la elección entre Backend y Navegador, recordado por
-proyecto en este navegador.
+`annotator/suggestTargets.ts` resuelve la elección entre Backend y Browser, que este navegador
+recuerda para cada proyecto.
 
-- No silencioso fallback. Un modelo de navegador recordado que no puede ser pedido aquí nunca es reemplazado
-  por el servidor. La barra dice tan, un clic envía nada, y las estancias de elección almacenadas hasta la
-  persona elige otra vez.
-- Discapacitado, con la razón. Estancias de navegador en la lista pero no puede ser escogido cuándo el anfitrión da
-  un `unavailableReason`, cuándo  tiene ningún modelo para ofrecer, o cuándo su lista no puede ser leída.
-- Un anfitrión sin runtime espectáculos ninguna elección en absoluto, tan antes.
-- Siguiendo y la propagación corrida en el servidor sólo. Con un runtime alambrado, ambos Navegador de
-  espectáculo de las formas inutilizado, porque ningún modelo de seguir para el navegador es disponible todavía.
+- **Sin sustitución silenciosa.** Un modelo del navegador recordado que no se puede consultar aquí
+  nunca se reemplaza por el servidor. La barra lo indica, un clic no envía nada y la elección
+  guardada se mantiene hasta que la persona vuelva a elegir.
+- **Deshabilitado, con el motivo.** Browser permanece en la lista, pero no se puede elegir cuando el
+  host proporciona un `unavailableReason`, cuando no tiene ningún modelo que ofrecer o cuando no se
+  puede leer su lista.
+- **Un host sin runtime** no muestra ninguna elección, igual que antes.
+- **El seguimiento y la propagación** se ejecutan solo en el servidor. Con un runtime conectado,
+  ambos formularios muestran Browser deshabilitado, porque todavía no hay ningún modelo de
+  seguimiento disponible para el navegador.
 
-Una sugerencia de navegador aceptada está salvada con `suggested_in_browser`, así que la label
-[récords que lo corrió there](../decisions/where-a-model-runs-is-not-where-it-came-from.md). La
-reclamación está fijada cuándo el modelo está pedido, así que cambiando el objetivo antes de aceptar no lo puede cambiar.
+Una sugerencia del navegador que se acepta se guarda con `suggested_in_browser`, de modo que la
+etiqueta [registra que se ejecutó ahí](../decisions/where-a-model-runs-is-not-where-it-came-from.md).
+Ese dato queda fijado cuando se consulta el modelo, así que cambiar el destino antes de aceptar no
+puede modificarlo.
 
-## Acordando antes de las imágenes dejan
+## Dar el consentimiento antes de que salgan las imágenes
 
-Un `http` la conexión hace el VisionSet el servidor envía imágenes a otro endpoint.
-`useRemoteConsent()` Pide una persona antes del editor primero  que a través de una conexión, nombrando
-la conexión y el endpoint  anfitrión.
+Una conexión `http` hace que el servidor de VisionSet envíe imágenes a otro endpoint.
+`useRemoteConsent()` le pregunta a la persona antes de que el editor lo haga por primera vez a
+través de una conexión, e indica el nombre de la conexión y el host del endpoint.
 
-Cada gancho de editor que envía una imagen toma un `ClearedConnectionId`, y único `clearanceOf()` marcas un, así que
-una visita que skips la cuestión no compila. Un `local` la conexión es siempre aclaró. Para cualquier
-otro, la respuesta está mantenida en este navegador con el endpoint lo estuvo dado para, así que un cambiado endpoint
-pide otra vez. Un pedir aguantado mientras la cuestión es abierta está enviado una vez, o caído si la imagen, la
-sesión, el objetivo o el endpoint ha cambiado.
+Todos los hooks del editor que envían una imagen reciben un `ClearedConnectionId`, y solo
+`clearanceOf()` crea uno, así que el código que omita la pregunta no compila. Una conexión `local`
+siempre está autorizada. Para cualquier otra, la respuesta se guarda en este navegador junto con el
+endpoint para el que se dio, de modo que si el endpoint cambia se vuelve a preguntar. Una consulta
+retenida mientras la pregunta está abierta se envía una sola vez, o se descarta si cambiaron la
+imagen, la sesión, el destino o el endpoint.
 
-Estos guardias el editor sólo. El servidor no lo aplica, y pre-marcaje un lote, el CLI, MCP
-y el REST no pide.
+Esto protege únicamente el editor. El servidor no lo impone, y el preetiquetado de un lote, la CLI,
+MCP y REST no preguntan.
 
-Los constreñimientos detrás todo de este está grabado debajo
-[Decisions](../decisions/README.md): [una conexión no es un
-browser](../decisions/a-connection-is-not-a-browser.md), [inferencia de navegador es
-anfitriona-injected](../decisions/browser-inference-is-host-injected.md), [pidiendo no es
-sending](../decisions/asking-is-not-sending.md), y [dónde unas carreras de modelo no es donde  vino
-from](../decisions/where-a-model-runs-is-not-where-it-came-from.md).
+Las restricciones que sustentan todo esto se registran en
+[Decisiones](../decisions/README.md): [una conexión no es un
+navegador](../decisions/a-connection-is-not-a-browser.md), [la inferencia en el navegador la inyecta
+el host](../decisions/browser-inference-is-host-injected.md), [pedir no es
+enviar](../decisions/asking-is-not-sending.md) y [dónde se ejecuta un modelo no es de dónde
+proviene](../decisions/where-a-model-runs-is-not-where-it-came-from.md).
 
-## Nada en este envase llama `fetch`
+## Nada en este paquete llama a `fetch`
 
-`data/port.ts` Declara `VisionSetDataClient`, el dato contrae un anfitrión satisface -
-una ruta, un init objeto, una respuesta shaped como `{ok, data}` o `{ok: false, error,
-failure}`. no hay ninguna base URL en él, ningún encabezamiento, ningún credential. *`openapi-fetch`
-Parece allí en puesto de tipo sólo, describiendo las formas de petición el
-contrato generado declara; el envase nunca construye uno, y
-`tests/scripts/ui_core_boundary.test.mjs` controles que línea por escanear la fuente
-embarcada para una importación de valor.
+`data/port.ts` declara `VisionSetDataClient`, el contrato de datos que satisface un host: una ruta,
+un objeto init y una respuesta con la forma `{ok, data}` o `{ok: false, error, failure}`. No
+contiene ninguna URL base, ningún encabezado ni ninguna credencial. `openapi-fetch` aparece ahí
+**solo en posición de tipo**, para describir las formas de solicitud que declara el contrato
+generado; el paquete nunca construye uno, y `tests/scripts/ui_core_boundary.test.mjs` lo garantiza
+buscando importaciones de valor en el código fuente distribuido.
 
-`data/VisionSetDataProvider.tsx` Es lo que las pantallas de hecho sientan interior: una consulta
-cache, VisionSet  cache póliza, y uno contesta a un rechazado credential -
-`useApiClient()` es cómo una pantalla lee el cliente el anfitrión entregado en. La regla utilizó
-para ser "ningún módulo bajo `ApiProvider` llamadas `fetch`"; es ahora más estricto y
-máquina-comprobado más que una convención de reseña: nada en el envase embarcado
-llama `fetch` en absoluto, porque  hay nada en él que podría.
+`data/VisionSetDataProvider.tsx` es lo que realmente envuelve a las pantallas: una caché de
+consultas, la política de caché de VisionSet y una única respuesta ante una credencial rechazada.
+Con `useApiClient()`, una pantalla lee el cliente que entregó el host. Antes la regla era "ningún
+módulo por debajo de `ApiProvider` llama a `fetch`"; ahora es más estricta y la verifica una
+máquina, en lugar de ser una convención de revisión: nada en el paquete distribuido llama a
+`fetch`, porque no contiene nada que pueda hacerlo.
 
-Una negativa informada a través del puerto entra dos partes, mantuvo intencionadamente
-separado. `ErrorBody.code` Es canónico para cada negativa de ámbito - VisionSet  propio
-kernel dice `SCHEMA_DRAFT_NOT_FOUND` o `DESTRUCTIVE_SCHEMA_CHANGE` y unas ramas
-de pantalla en aquella serie bajo cualquier anfitrión. `DataFailure` Normaliza sólo dos cosas un
-código de ámbito no puede expresar, porque el vocabulario para un credential la negativa
-pertenece a whichever el anfitrión autentica: `"unauthorized"` y `"unreachable"`.
-Nada más une que unión.
+Un rechazo comunicado a través del puerto consta de dos partes, separadas a propósito.
+`ErrorBody.code` es canónico para todos los rechazos del dominio: el propio kernel de VisionSet
+dice `SCHEMA_DRAFT_NOT_FOUND` o `DESTRUCTIVE_SCHEMA_CHANGE`, y una pantalla decide según esa cadena
+con cualquier host. `DataFailure` normaliza solo dos cosas que un código del dominio no puede
+expresar, porque el vocabulario para el rechazo de una *credencial* pertenece al host que
+autentica: `"unauthorized"` y `"unreachable"`. Nada más se incorpora a esa unión.
 
-No autorizado está informado al anfitrión como máximo una vez por alcance de/dato de autorización activo
-activación. Regresando a un alcance después de que otro era inicios activos  una ventana nueva; las
-respuestas tardías de su activación previa quedan ignoradas.
-Los suministros anfitriones que alcance opaco explícitamente; él tonos el cache, el descendiente
-remonta el vuelo, y negativa latch junto, así que un adaptador estable sin incidentes puede cruzar un
-principal, inquilino, workspace, o credential transición sin exponer dato
-previo. El proveedor observa resultados de negativa normalizada de cada llamada portuaria,
-incluyendo peticiones binarias e imperativas directas, mientras cache las suscripciones quedan
-un backstop para los errores criaron directamente por TanStack obra. Un token revocado mientras un
-annotator tiene un trabajo abre por tanto provoca uno respuesta anfitriona más que cada
-vista que corre para borrar el token.
+La falta de autorización se comunica al host **como máximo una vez por cada activación del ámbito
+de autorización y datos**. Volver a un ámbito después de que otro estuvo activo inicia una nueva
+ventana; las respuestas tardías de su activación anterior se siguen ignorando. El host suministra
+ese ámbito opaco de forma explícita. El ámbito sirve de clave común para la caché, el remontaje de
+los descendientes y el bloqueo que evita repetir el aviso de rechazo, de modo que un adaptador
+estable puede atravesar con seguridad un cambio de principal, tenant, workspace o credencial sin
+exponer datos anteriores. El provider observa los resultados de rechazo normalizados de todas las
+llamadas al puerto, incluidas las solicitudes binarias directas y las imperativas, mientras que las
+suscripciones a la caché quedan como respaldo para los errores que genera directamente el trabajo
+de TanStack. Por eso, un token revocado mientras un anotador tiene un trabajo abierto produce una
+sola respuesta del host, en lugar de que todas las vistas compitan por borrar el token.
 
-## El contrato generado, y el control junto a él
+## El contrato generado y la comprobación que lo acompaña
 
-`src/generated/` Está escrito del comprometido [`openapi.json`](../../../../openapi.json)
-y nunca es mano-editó.  Escribe una respuesta del contrato y verifica
-nada en runtime, tan `unwrap` toma un control generado también:
+`src/generated/` se genera a partir del archivo [`openapi.json`](../../../../openapi.json) incluido
+en el repositorio y nunca se edita a mano. Asigna tipos a una respuesta según el contrato, pero
+**no verifica nada** en tiempo de ejecución, así que `unwrap` también recibe una *comprobación*
+generada:
 
 ```mermaid
 flowchart LR
@@ -229,49 +233,49 @@ flowchart LR
     Unwrap -->|ApiError| Boundary["error boundary / refusal prose"]
 ```
 
-Sin el control, un bien-formado JSON el documento del tipo incorrecto logra una pantalla
-intacta y uno `undefined` en un formatter toma la página abajo. El control está
-requerido más que opcional porque una puerta opcional es una  cada sitio de llamada nuevo
-puede olvidar - y los que olvidaron sería los que rompieron. Aquello el
-control derecho es paired con cada llamada está aguantada por
-`tests/scripts/checks_wiring.test.mjs`, porque un predicado de tipo es assignable
-siempre que su tipo afirmado es y `tsc` no puede ver el mismatch.
+Sin la comprobación, un documento JSON bien formado pero del tipo incorrecto llega intacto a una
+pantalla, y un solo `undefined` en un formateador hace caer la página. La comprobación es
+obligatoria y no opcional porque cualquier nuevo punto de llamada podría olvidar un control
+opcional, y los que lo olvidaran serían justamente los que fallarían. De que cada llamada use la
+comprobación *correcta* se encarga `tests/scripts/checks_wiring.test.mjs`, porque un predicado de
+tipo es asignable siempre que lo sea el tipo que afirma, y `tsc` no puede ver la discrepancia.
 
 ## El sistema de diseño es una dependencia
 
-El primitives, la fundación tokens y el shadcn preset vivo en
-[Robomous/ui-core](https://github.com/Robomous/ui-core), consumido como `@robomous/ui-core`, el cual
-este envase re-totalidad de exportaciones. [`DESIGN.md`](../../../../DESIGN.md) Dice lo que estancias aquí: las
-tres funciones de prórroga `stage`, `origin-custom` y `progress` en `styles.css`, mirrored por
-`tokens.ts`, y los patrones de interacción VisionSet  acción de pantallas.  hay no
-`tailwind.config.js` en este repositorio y  no tiene que haber un - el tokens adquiriría una
-segunda casa.
+Los componentes primitivos, los tokens base y el preset de shadcn viven en
+[Robomous/ui-core](https://github.com/Robomous/ui-core), que se consume como `@robomous/ui-core` y
+que este paquete reexporta completo. [`DESIGN.md`](../../../../DESIGN.md) indica lo que permanece
+aquí: los tres roles de extensión `stage`, `origin-custom` y `partway` en `styles.css`, reflejados
+en `tokens.ts`, y los patrones de interacción que comparten las pantallas de VisionSet. No hay
+ningún `tailwind.config.js` en este repositorio, y no debe haberlo: los tokens pasarían a estar
+definidos en dos lugares.
 
-Tres puertas aguantan esto: `tokens.test.ts` afirma `styles.css` y `tokens.ts` acuerda, declaration
-para declaration; `tests/scripts/design_tokens.test.mjs` escáners cada seguidos frontend archivo para un
-color crudo en una serie de clase, rechaza un segundo `tailwind.config.js` y limita `brand` a sus
-sitios de identidad; y `tests/scripts/docs_links.test.mjs` mantiene `DESIGN.md`  cruz propia-las remisiones
-sinceras.
+Tres controles lo garantizan: `tokens.test.ts` verifica que `styles.css` y `tokens.ts` coincidan,
+declaración por declaración; `tests/scripts/design_tokens.test.mjs` busca colores sin token en las
+cadenas de clases de todos los archivos de frontend versionados, rechaza un segundo
+`tailwind.config.js` y limita `brand` a sus lugares de identidad; y
+`tests/scripts/docs_links.test.mjs` mantiene correctas las referencias cruzadas del propio
+`DESIGN.md`.
 
 ## Bibliotecas
 
-El primitivo y utilidad stack es una decisión de arquitectura grabó aquí, no una
-regladediseño visual. Las elecciones actuales:
+El conjunto de componentes primitivos y utilidades es una decisión de arquitectura que se registra
+aquí, no una regla de diseño visual. Las elecciones actuales:
 
-| Elección | de preocupación |
+| Aspecto | Elección |
 | --- | --- |
-| UI primitives | Radix (con `cva` y `cn`, en el shadcn moda de composición), suministrado por `@robomous/ui-core`; VisionSet posee no fuente primitiva de sus Iconos |
-| propios | `lucide-react`, y nada más: el primitives, las pantallas y la anotación workspace todo sorteo de él, y ningún envase declara una segunda biblioteca de icono |
-| Styling | Tailwind v4, CSS-primer `@theme`, en el shadcn preset llevado por `@robomous/ui-core` - no `tailwind.config.js`, nunca |
-| Tuesta | sonner, themed por `@robomous/ui-core` |
-| el componente prueba | vitest + jsdom + @testaje-la biblioteca/reacciona |
-| el servidor estatal | TanStack Consulta v5 |
+| Componentes primitivos de la interfaz | Radix (con `cva` y `cn`, en el estilo de composición de shadcn), suministrado por `@robomous/ui-core`; VisionSet no tiene código fuente propio de componentes primitivos |
+| Iconos | `lucide-react`, y nada más: los componentes primitivos, las pantallas y el espacio de anotación lo usan, y ningún paquete declara una segunda biblioteca de iconos |
+| Estilos | Tailwind v4, `@theme` definido en CSS, sobre el preset de shadcn que incluye `@robomous/ui-core`; sin `tailwind.config.js`, nunca |
+| Notificaciones toast | sonner, con el tema de `@robomous/ui-core` |
+| Pruebas de componentes | vitest + jsdom + @testing-library/react |
+| Estado del servidor | TanStack Query v5 |
 
-No añade una biblioteca para una preocupación cubierta sin una razón documentada.
+No agregues una biblioteca para un aspecto ya cubierto sin un motivo documentado.
 
-## Narrado
+## Contenido relacionado
 
-[`DESIGN.md`](../../../../DESIGN.md) Es el contrato este envase implementa.
-[`docs/content/ui.md`](../../ui.md) Portadas la concha de dato. El
-`ui-capabilities` la destreza rige cualquier estatal-gated control, y
-[`docs/content/ui/navigation.md`](../../ui/navigation.md) es el canónico sitemap.
+[`DESIGN.md`](../../../../DESIGN.md) es el contrato que implementa este paquete.
+[`docs/content/ui.md`](../../ui.md) describe el shell de datos. La skill `ui-capabilities` rige
+cualquier control que dependa del estado, y
+[`docs/content/ui/navigation.md`](../../ui/navigation.md) es el mapa canónico del sitio.
