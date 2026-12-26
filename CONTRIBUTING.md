@@ -163,14 +163,6 @@ commit as the dependency.
 
 ## Checks that must stay green
 
-### Documentation languages
-
-Documentation is published in English and neutral Latin American Spanish. Every Markdown page
-under `docs/content/` has a same-path counterpart under `docs/content-es/`. Keep code, commands,
-URLs, API names and technical identifiers unchanged while translating the surrounding prose.
-The Starlight site serves English at the existing paths and Spanish under `/es/`; run the docs
-build and link checks after changing either corpus.
-
 **Local and CI checks are targeted; release validation is comprehensive.** While developing,
 run only the checks pertinent to the change — the file's own suite, the module's suite, a
 named test, the touched package's lint. GitHub Actions runs the applicable path-gated jobs

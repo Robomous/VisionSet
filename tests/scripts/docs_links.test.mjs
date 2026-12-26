@@ -223,8 +223,6 @@ test("every anchor fragment resolves to a heading in the file it names", () => {
   const broken = [];
 
   for (const file of markdownFiles()) {
-    // The built-site check resolves aliases added to Spanish headings by the projection.
-    if (file.startsWith("docs/content-es/")) continue;
     const source = readFileSync(path.join(REPO, file), "utf8");
     for (const { target, line } of linksIn(source)) {
       const hash = target.indexOf("#");

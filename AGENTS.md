@@ -74,13 +74,6 @@ overrides it.
 and documentation page is published irreversibly. See the `public-communication-safety` skill
 before writing to any of them.
 
-**Documentation languages** — every documentation page authored under `docs/content/` must
-have an equivalent page under `docs/content-es/`, written in neutral Latin American Spanish.
-Keep the same relative path, heading structure, examples and technical identifiers; English
-is the canonical reference and Spanish is served by Starlight under `/es/`. A documentation
-change is incomplete until both language versions and the relevant documentation checks are
-updated.
-
 **Settled decisions are binding.** Accepted product and architecture decisions are not
 re-litigated inside an implementation task. They can be revisited — but only when revisiting
 them *is* the task. If a task appears to require violating one, stop and say so.
