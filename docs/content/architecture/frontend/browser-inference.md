@@ -228,8 +228,8 @@ The promptable models have no probe: their first `prepareImage` and `suggest` ar
 
 One worker per runtime handle, from `createInferenceRuntime()` to `dispose()`, carrying every
 loaded graph for that whole span. `media` terminates its worker after each operation; this one
-must not, because everything expensive about inference is state that lives *between* operations
-- a loaded session, and later an image embedding a second click reuses.
+must not, because everything expensive about inference is state that lives *between* operations -
+a loaded session, and later an image embedding a second click reuses.
 
 That inversion, and the three obligations it creates, are recorded in
 [the inference worker is persistent](../decisions/the-inference-worker-is-persistent.md). The

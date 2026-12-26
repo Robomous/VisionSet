@@ -1795,7 +1795,7 @@ be free to drift, which is what v1's hand-written `HelpModal.tsx` did by constru
 `classification_tag` class toggles the tag rather than making the class active - pressing it twice
 undoes it. Before turning a tag *on*, `runAction` asks the host's `InputHost.admitTag`; a refusal
 changes nothing, and the rule and its sentence stay the host's (the editor's single-label review
-uses it). Turning a tag off is never asked. On any other class it it sets the active class, emitting a tool change only when the
+uses it). Turning a tag off is never asked. On any other class it sets the active class, emitting a tool change only when the
 *derived tool* actually moved. A digit naming a class the schema no longer declares refuses and
 does nothing, which is the same posture `tagCommand` takes: a binding outlives the class it names,
 and losing a keystroke is better than losing the session.

@@ -456,8 +456,8 @@ it.
 Registration over HTTP is **upload-only**, and the bytes are staged content-addressed - see
 [sources.md](sources.md). There is no video route here - `POST
 /projects/{id}/sources/video` is gone, and a `VIDEO` source is opened by an entirely different
-router, `video-imports`, or by `POST /projects/{id}/video-ingests` for a clip the server decodes
-- see [Server-side video ingest](#server-side-video-ingest), the next section and [api.md](api.md).
+router, `video-imports`, or by `POST /projects/{id}/video-ingests` for a clip the server decodes -
+see [Server-side video ingest](#server-side-video-ingest), the next section and [api.md](api.md).
 
 `batch_id` on the launch body is how a second source joins the first one's batch, and it waited
 for batches to have endpoints. The objection was never the feature: it was that a refusal must

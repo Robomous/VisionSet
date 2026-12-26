@@ -763,7 +763,7 @@ gap and nothing is written. Interpolation is not expanded: a stored shape at `ke
 as an ordinary label, and every frame CVAT would draw between two stored shapes, or carry from a
 track's last stored shape to the task's end, is counted once in an `attribute` loss. A `<track>`
 field other than `id`, `label`, `source` and `group_id` is an `attribute` loss, the track kept. A track's
-shapes share one type, a track id or a frame within a track given twice refuses the source, as does
+shapes share one type; a track id or a frame within a track given twice refuses the source, as does
 a `frame`, `outside`, `keyframe` or `occluded` that is not what CVAT writes.
 
 **KITTI.** Each `velodyne/<id>.bin` is one scan of float32 `x, y, z, reflectance` records, kept
