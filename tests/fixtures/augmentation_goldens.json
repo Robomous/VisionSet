@@ -5517,6 +5517,224 @@
    },
    "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {\"max_degrees\": 40.0}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
+  "rotate-v2": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rotate\",\"version\":2}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "rotate",
+      "version": 2
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "degrees": -3.057628608075902,
+       "fill": 0,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 2,
+     "rotate": "-0x1.87605fcd80000p+1",
+     "seed": "9eff0ef20ef54d881f629baf36411217b768d33c52b37e5a31e45ac7ddf00f97"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "degrees": 8.583056253846735,
+       "fill": 0,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 1,
+     "rotate": "0x1.12a86596c0000p+3",
+     "seed": "2152ba90d053c8d8a784da96df4caeaf8345c82d69d6c459f202bb555e3e7c15"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "degrees": -0.9153394249733537,
+       "fill": 0,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 3,
+     "rotate": "-0x1.d4a75e7e00000p-1",
+     "seed": "f4670a474d167f2bda15e999a015040f3430769e591d9540b2cab50eaefb13fb"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "degrees": 4.64594503864646,
+       "fill": 0,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 2,
+     "rotate": "0x1.295729dc00000p+2",
+     "seed": "3922eceaddf460de1d83afac34353aab5699d9c18ff435f59adedb9c0c4bf362"
+    }
+   ],
+   "geometry": {
+    "bbox": "7f9cf3a595dfe74d6f1849c513a5ce373af6f77b6b55275d496416cbcc42b703",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "5d4817cc1afcabb89962d33c038d8093d576f5f046a7876fd41f5aae087a11d2",
+    "obb": "98aa8b9abe21b032c23523453bc88a2886a044aecda8b07f68e45a89cf12a41c",
+    "polygon": "72d79c2950157e3deb327ee16908b8ba2249fc33ef13300ed4780d33f0c6c351",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "eb553427db2434eb2525daf6dd0ef343cacd6bca88657cdf1a4445a5a603d180",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "3cfab6ddaf8ffe422267ec5fafd7b5a8b187fbb8acd32d26a12953ddd7157db0",
+    "obb": "088d5b216095c44ae4761439228e7c8487b25ba2988b9e4a1c47ac43aeb23f83",
+    "polygon": "6f2f1d44235e21f06a98b5cb1aff741ea94c6332922ef287f06f58537cb05b9d",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "068786e13b93029232a504bc81e25b6a23378a9cd91555a5ded8249524e0d5e6",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:e139e66aa67121286867a20f4c5672cf513a75fe29bd152fb94a6733216298af",
+    "2": "PNG:RGB:37x23:26394ade66fdf1c91bc079f2cf1974e82e2f346871c21ee3543a6e5a91a273be",
+    "showcase": "PNG:RGB:37x23:966a8845a593e1093dd57a838c312550d0b8d5413f445bdfdc6775c4da0db5b0"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 2}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "rotate-v2-fill": {
+   "canonical": "{\"steps\":[{\"height\":64,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"letterbox\",\"width\":48},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"rotate\",\"params\":{\"fill\":114,\"max_degrees\":40.0},\"version\":2}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "height": 64,
+      "kind": "resize",
+      "strategy": "letterbox",
+      "width": 48
+     },
+     {
+      "kind": "augment",
+      "op": "rotate",
+      "params": {
+       "fill": 114,
+       "max_degrees": 40.0
+      },
+      "version": 2
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "degrees": -23.475631400942802,
+       "fill": 114,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 3,
+     "rotate": "-0x1.779c2fac00000p+4",
+     "seed": "22f68feffefdb4b816811fc53afe8d11aaf359c55c15d2514c9b86297b36a987"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "degrees": -11.283863391727209,
+       "fill": 114,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 2,
+     "rotate": "-0x1.691568ae00000p+3",
+     "seed": "273b07ec83fec5664f6ad0bddf007044fda87545318075580211e67689077eaf"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "degrees": 34.57523135468364,
+       "fill": 114,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 2,
+     "rotate": "0x1.149a12e580000p+5",
+     "seed": "17711565756d46bae9c8e1f02d8f5699fba1779d693d7c394fdf6f2b7296bbfc"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "degrees": -5.572437439113855,
+       "fill": 114,
+       "op": "rotate",
+       "version": 2
+      }
+     ],
+     "rot90": 1,
+     "rotate": "-0x1.64a2d0a400000p+2",
+     "seed": "f6a0aaa7b215d9a5ee8e0c5da916c1b705110a4f0ef8c26b81ce49117d6120aa"
+    }
+   ],
+   "geometry": {
+    "bbox": "a9942b4e9366db2730175300f2b289509dbe73e75c66585dafdff789c5347b0a",
+    "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "74be5c64beb16a115c21b369a338046fe8de28076f26b60dfca1567f02dc9298",
+    "obb": "20d373c02248450950e9a4c5408549cff0075c2b685cc370ec117c0c9a90816e",
+    "polygon": "a76dc312a8d81edcb98c6764fd8784cd3214718265641fe47a813e1619a63a1f",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "edfbf710341fcf86b45defc0aeda312e67b8fcf194740a9852394bb08b3f4fc0",
+    "classification_tag": "ca9ba7e9f3b47e34de22c12a62777895a20cda8f01f23e576a13d9199b4bc477",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "ed0ca9ac23686059fcbca73a33feaa7a9e8e2cc60d14a1dd499b44244c2dfa57",
+    "obb": "9eb70ef4ada4c6fb2b8eb4236bf50c3a086fa65327660396dcef6c3eaa9353a1",
+    "polygon": "e905f9398a0041e97aedad300ffae7ecaaf1c4f7ab33cd53d4b32e32f6eb98e8",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'rotate' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "6a5d873e9dbddfb1e8227c108c6e459f3f99a966195554bb891f43e139822ee8",
+   "pixels": {
+    "0": "PNG:RGB:48x64:91521306af17e70e36a5636b502140785cf4618a9758336441f4c24f90ddf5ce",
+    "1": "PNG:RGB:48x64:299fd4cd1631e478198a30376326a9a6e9ff0276d44ef2100e189ccdd7f5f945",
+    "2": "PNG:RGB:48x64:9447a610ed6052d5044113ecfd8bea00f8f727382b8b2e1918cbe9c95d31fab6",
+    "showcase": "PNG:RGB:48x64:81b2f4eadc833747811933a1193fe432c754ba846963df0960c3d4a7e02baceb"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 64, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"letterbox\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {\"fill\": 114, \"max_degrees\": 40.0}, \"version\": 2}], \"target\": null, \"variants_per_asset\": 2}"
+  },
   "shadow": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"shadow\"}],\"target\":null,\"variants_per_asset\":2}",
    "document": {

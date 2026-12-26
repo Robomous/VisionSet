@@ -147,6 +147,8 @@ class RotateDraw(BaseModel):
 
     Never 0, which would be the base image, and never beyond the step's
     ``max_degrees``. The turn is about the image centre and keeps the canvas size.
+    ``fill`` is the grey the bare corners take. Version 1 has no such setting: its
+    corners are black, and its serialized draw leaves the field out.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -154,6 +156,7 @@ class RotateDraw(BaseModel):
     op: Literal[AugmentOp.ROTATE] = AugmentOp.ROTATE
     version: int = Field(default=1, ge=1)
     degrees: float = Field(allow_inf_nan=False)
+    fill: int | None = Field(default=None, ge=0, le=255, exclude_if=lambda value: value is None)
 
     @field_validator("degrees")
     @classmethod
@@ -763,7 +766,7 @@ def step_stream(seed: bytes, step: AugmentStep) -> StepStream:
     return StepStream.of(seed, step.op.value, step.version)
 
 
-#: Which words of its own stream ``rotate`` v1 reads: the magnitude, then the sign.
+#: Which words of its own stream ``rotate`` reads, in every version: the magnitude, then the sign.
 _ROTATE_MAGNITUDE_WORD: Final = 0
 _ROTATE_SIGN_WORD: Final = 1
 
@@ -1407,7 +1410,11 @@ def sample_step(
         case AugmentOp.VFLIP:
             return VflipDraw(version=step.version)
         case AugmentOp.ROTATE:
-            return RotateDraw(version=step.version, degrees=rotate_degrees(step, seed))
+            return RotateDraw(
+                version=step.version,
+                degrees=rotate_degrees(step, seed),
+                fill=None if step.version == 1 else _whole(step, PAD_FILL),
+            )
         case AugmentOp.HUE_SATURATION:
             return _hue_saturation(step, seed)
         case AugmentOp.GAMMA:

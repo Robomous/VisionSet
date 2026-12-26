@@ -129,7 +129,7 @@ def test_a_registered_version_reaches_every_surface_with_every_parameter(
     client: TestClient,
 ) -> None:
     expected = _kernel_catalog()
-    added = next(row for row in expected["items"] if row["version"] == 2)
+    added = next(row for row in expected["items"] if (row["op"], row["version"]) == ("hflip", 2))
 
     assert [one["name"] for one in added["parameters"]] == ["amount", "count", "flag", "sigma"]
     assert added["parameters"][-1] == {
@@ -209,6 +209,13 @@ def test_rest_refuses_a_spec_that_cannot_mean_anything_as_a_validation_error(
                 "must lie in [0.01, 45.0]",
             )
             for degrees in (5e-324, 0.0, 45.5)
+        ),
+        *(
+            ({**VERSIONED, "steps": [{"kind": "augment", "op": "rotate", **step}]}, reason)
+            for step, reason in (
+                ({"params": {"fill": 114}}, "rotate has no parameter 'fill'"),
+                ({"version": 2, "params": {"fill": 256}}, "must lie in [0, 255]"),
+            )
         ),
         *(
             ({**BALANCED, "balance": balance}, reason)

@@ -51,6 +51,7 @@ from visionset.kernel.domain import (
     mask_rotated_once,
     mask_transformed,
     obb_corners,
+    rasterize_polygon,
     rotate_degrees,
     rotation,
     rotation_about_centre,
@@ -181,6 +182,45 @@ def test_a_rotate_draw_is_deterministic_and_its_own() -> None:
 def test_a_rotate_draw_refuses_no_turn_or_a_turn_past_the_bound(degrees: float) -> None:
     with pytest.raises(ValueError):
         RotateDraw(degrees=degrees)
+
+
+def test_only_a_version_two_rotate_carries_a_fill_and_version_one_serializes_as_it_did() -> None:
+    seed = variant_seed("r" * 64, "c" * 64, 3)
+    first = sample_step(_rotate(30.0), seed)
+    assert set(first.model_dump(mode="json")) == {"op", "version", "degrees"}
+    for params, fill in (({}, 0), ({"fill": 114}, 114)):
+        step = AugmentStep(op=AugmentOp.ROTATE, version=2, params=params)
+        draw = sample_step(step, seed)
+        assert draw == RotateDraw(version=2, degrees=rotate_degrees(step, seed), fill=fill)
+        assert RotateDraw.model_validate_json(draw.model_dump_json()) == draw
+    with pytest.raises(ValueError, match="no parameter 'fill'"):
+        AugmentStep(op=AugmentOp.ROTATE, params={"fill": 114})
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        BboxGeometry(x=5.0, y=5.0, width=60.0, height=40.0),
+        rasterize_polygon(
+            PolygonGeometry(points=[(0.0, 0.0), (200.0, 0.0), (200.0, 100.0), (0.0, 100.0)]),
+            height=100,
+            width=200,
+        ),
+    ],
+    ids=["bbox", "mask"],
+)
+def test_a_rotate_fill_reaches_no_label(geometry: Geometry) -> None:
+    def turned(fill: int) -> object:
+        step = AugmentStep(
+            op=AugmentOp.ROTATE, version=2, params={"max_degrees": 30.0, "fill": fill}
+        )
+        return _geometry(_variant(_asset(geometry), step, showcase=True)[0])
+
+    assert turned(0) == turned(255)
+    if isinstance(geometry, MaskGeometry):
+        result = turned(255)
+        assert isinstance(result, MaskGeometry)
+        assert mask_bitmap(result)[0] == 0
 
 
 @pytest.mark.parametrize("max_degrees", [0.0, -1.0, 45.1, 5e-324, 0.009])

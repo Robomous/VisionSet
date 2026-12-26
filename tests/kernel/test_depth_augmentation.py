@@ -282,6 +282,21 @@ def test_a_letterbox_pads_with_no_measurement() -> None:
     assert len(bare) + len(measured) == 64 and bare and measured
 
 
+def test_a_turns_fill_never_reaches_the_depth_map() -> None:
+    maps = []
+    for fill in (0, 114):
+        step = AugmentStep(op=AugmentOp.ROTATE, version=2, params={"fill": fill})
+        spec = RecipeSpec(target=None, steps=(step,), variants_per_asset=1)
+        plan = sample_plan(spec, content_hash="c" * 64, variant=1, showcase=True)
+        raster = DepthRaster.of(WIDTH, HEIGHT, [4.0] * (WIDTH * HEIGHT))
+        carried = depth_carried(raster, spec, plan)
+        assert carried is not None
+        assert isnan(carried.values[0])
+        assert {value for value in carried.values if not isnan(value)} == {4.0}
+        maps.append(encode_depth(carried))
+    assert maps[0] == maps[1]
+
+
 def test_every_invalid_pixel_is_written_as_the_one_quiet_nan() -> None:
     spec, plan = _sampled(AugmentOp.ROTATE, 2)
     carried = depth_carried(_raster(), spec, plan)

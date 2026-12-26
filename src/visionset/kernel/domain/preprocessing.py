@@ -813,6 +813,7 @@ MAX_DENSITY: Final = _float(
 def _operation(
     op: AugmentOp,
     *,
+    version: int = 1,
     family: AugmentFamily,
     amount: AugmentParameter,
     tasks: frozenset[Task],
@@ -824,7 +825,7 @@ def _operation(
 ) -> AugmentOperation:
     return AugmentOperation(
         op=op,
-        version=1,
+        version=version,
         family=family,
         parameters=(amount, *parameters),
         modalities=("image",),
@@ -872,16 +873,20 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             tasks=_SPATIAL_TASKS,
             semantics=SemanticEffect.MIRRORS,
         ),
-        _operation(
-            AugmentOp.ROTATE,
-            family=AugmentFamily.SPATIAL,
-            amount=_INERT_AMOUNT,
-            tasks=_SPATIAL_TASKS,
-            semantics=SemanticEffect.REORIENTS,
-            parameters=(MAX_DEGREES,),
-            # The turned canvas no longer covers every corner of the source, so
-            # a label near an edge can be cut down or cut away.
-            loss=LossPolicy.LOSSY,
+        *(
+            _operation(
+                AugmentOp.ROTATE,
+                version=version,
+                family=AugmentFamily.SPATIAL,
+                amount=_INERT_AMOUNT,
+                tasks=_SPATIAL_TASKS,
+                semantics=SemanticEffect.REORIENTS,
+                parameters=parameters,
+                # The turned canvas no longer covers every corner of the source, so
+                # a label near an edge can be cut down or cut away.
+                loss=LossPolicy.LOSSY,
+            )
+            for version, parameters in ((1, (MAX_DEGREES,)), (2, (MAX_DEGREES, PAD_FILL)))
         ),
         *(
             _operation(

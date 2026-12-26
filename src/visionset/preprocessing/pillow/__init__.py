@@ -80,8 +80,8 @@ from visionset.kernel.errors import UnsupportedMedia
 
 JPEG_QUALITY: Final = 95
 
-#: The grey a ``rotate`` fills the corners its turned canvas no longer covers
-#: with: black, opaque where the image has alpha.
+#: The grey ``rotate`` v1, which declares no fill, gives the corners its turned
+#: canvas no longer covers: black, opaque where the image has alpha.
 ROTATE_FILL: Final = 0
 
 #: The bytes a driver returns are always in one of these, keyed by Pillow's name.
@@ -258,7 +258,8 @@ class PillowAugmentDriver:
 
     ``rotate`` resamples bilinearly through the inverse of the kernel's own
     :func:`rotation_about_centre` map — the map the labels moved by — on a
-    canvas of the source's size, the uncovered corners :data:`ROTATE_FILL`.
+    canvas of the source's size, the uncovered corners the draw's fill, or
+    :data:`ROTATE_FILL` for version 1.
     ``translate``, ``zoom``, ``shear``, ``random_crop``,
     ``random_resized_crop`` and ``perspective`` resample through the inverse of
     the kernel's :func:`spatial_map` onto the canvas it names - Pillow's
@@ -311,7 +312,7 @@ class PillowAugmentDriver:
             AugmentOp.PERSPECTIVE,
             AugmentOp.CHROMATIC_ABERRATION,
         )
-    )
+    ) | {(AugmentOp.ROTATE, 2)}
 
     def apply(
         self,
@@ -396,14 +397,14 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return source.transpose(_QUARTER_TURNS[turns])
         case VflipDraw():
             return ImageOps.flip(source)
-        case RotateDraw(degrees=degrees):
+        case RotateDraw(degrees=degrees, fill=fill):
             turn = rotation_about_centre(source.width, source.height, degrees)
             return source.transform(
                 source.size,
                 Image.Transform.AFFINE,
                 turn.inverse().coefficients(),
                 resample=Image.Resampling.BILINEAR,
-                fillcolor=_pad_colour(source.mode, ROTATE_FILL),
+                fillcolor=_pad_colour(source.mode, ROTATE_FILL if fill is None else fill),
             )
         case HueSaturationDraw(hue_degrees=hue, saturation=saturation):
             return _on_colour(source, lambda rgb: _hue_saturated(rgb, hue, saturation))

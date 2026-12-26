@@ -148,7 +148,7 @@ EVERYTHING = RecipeSpec(
         *(
             AugmentStep(op=operation.op, version=operation.version)
             for operation in sorted(
-                augment_operations(),
+                {one.op: one for one in augment_operations()}.values(),
                 key=lambda one: (not one.reads_labels, one.op is AugmentOp.COARSE_DROPOUT),
             )
             if not operation.reads_donors
@@ -926,7 +926,7 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
                 *(
                     AugmentStep(op=operation.op, version=operation.version)
                     for operation in sorted(
-                        augment_operations(),
+                        {one.op: one for one in augment_operations()}.values(),
                         key=lambda one: (not one.reads_labels, one.op is AugmentOp.COARSE_DROPOUT),
                     )
                     # Every op that can carry the manifest's boxes; perspective refuses them.
