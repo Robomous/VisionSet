@@ -29,7 +29,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from visionset.inference.compatibility import require_suggestible, schemas_in_force
+from visionset.inference.compatibility import (
+    require_detectable,
+    require_suggestible,
+    schemas_in_force,
+)
 from visionset.inference.masks import Point, Shaped, shapes_from, target_kind
 from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.domain import (
@@ -44,6 +48,7 @@ from visionset.kernel.domain import (
     require_points_on_asset,
     suggest_parameters,
 )
+from visionset.kernel.domain.already_labeled import matching_positions
 from visionset.kernel.errors import UnsupportedPrompt
 from visionset.kernel.ports import PointSegmenter
 from visionset.kernel.services import (
@@ -72,12 +77,16 @@ class Suggestion:
     that adjusted its way into nothing needs the controls to adjust its way back
     out — which is why it is read from the *requested* kinds rather than from
     what came back.
+
+    ``already_labeled`` is the positions in ``shapes`` that restate a label the asset
+    already carries, and ``None`` when no class was named to compare them as.
     """
 
     model_ref: str
     shapes: tuple[Shaped, ...] = ()
     confidence: float = 0.0
     parameters: tuple[SuggestParameter, ...] = ()
+    already_labeled: tuple[int, ...] | None = None
 
 
 def suggest(
@@ -88,6 +97,7 @@ def suggest(
     connection_id: UUID,
     prompt: PointPrompt,
     allowed: tuple[GeometryType, ...],
+    label_class: str | None = None,
     tolerance: float = DEFAULT_TOLERANCE,
     minimum_confidence: float = 0.0,
     pool: ProviderPool | None = None,
@@ -105,6 +115,10 @@ def suggest(
     expressed in the kinds this class admits, or the tolerance as set leaves
     nothing. Every one of those is "no suggestion", and none of them is an error
     somebody made.
+
+    ``label_class`` is the class an accepted shape would be written as. The model is
+    never told it: it bounds ``allowed``, and it is what the shapes are compared with
+    the asset's stored labels as.
 
     Raises:
         InferenceConnectionNotFound: no such connection in this workspace.
@@ -125,7 +139,8 @@ def suggest(
         PromptPointOutOfBounds: a point in the gesture is not on that asset.
         UnsupportedMedia: the asset is a point cloud, which has no pixels to click.
         SchemaNotFound: the project has no schema to bound the request by.
-        GeometryNotProduced: ``allowed`` names a shape no class of the schema admits.
+        GeometryNotProduced: ``allowed`` names a shape no class of the schema admits, or
+            ``label_class`` is one it does not declare or that does not admit ``allowed``.
     """
     kind = target_kind(allowed)
     # Read from what was *asked for*, not from what came back: an answer with
@@ -151,7 +166,11 @@ def suggest(
     # asset is refused whether or not the file opens, and reading an image to
     # answer that would be work nobody asked for.
     require_points_on_asset(prompt, width=asset.width, height=asset.height)
-    require_suggestible(schemas_in_force(workspace, project_id, asset_id), allowed)
+    schemas = schemas_in_force(workspace, project_id, asset_id)
+    if label_class is None:
+        require_suggestible(schemas, allowed)
+    else:
+        require_detectable(schemas, label_class, allowed)
     with ingest.open_content(asset) as handle:
         content = handle.read()
 
@@ -170,16 +189,28 @@ def suggest(
     # findings, which is what the default guards against.
     answer = next(iter(runner.segment(request)), None)
     if answer is None or not answer.segments:
-        return Suggestion(model_ref=_ref(runner), parameters=parameters)
+        return Suggestion(
+            model_ref=_ref(runner),
+            parameters=parameters,
+            already_labeled=None if label_class is None else (),
+        )
 
     segment = answer.segments[0]
     at: tuple[Point, ...] = tuple(prompt.positive)
     shapes = shapes_from(segment.mask, allowed=allowed, tolerance=tolerance, at=at)
+    already_labeled = None
+    if label_class is not None:
+        with workspace.unit_of_work() as uow:
+            stored = uow.annotations.list(asset.id)
+        already_labeled = matching_positions(
+            ((label_class, one.geometry) for one in shapes), stored
+        )
     return Suggestion(
         model_ref=answer.model_ref,
         shapes=tuple(shapes),
         confidence=segment.score,
         parameters=parameters,
+        already_labeled=already_labeled,
     )
 
 

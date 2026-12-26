@@ -116,21 +116,30 @@ def _restates_any(proposed: _Shape, stored: Sequence[_Shape]) -> bool:
     )
 
 
-def matching_stored_labels(
-    proposals: Iterable[Proposal], stored: Iterable[Annotation]
-) -> tuple[UUID, ...]:
-    """The ids of the proposals that restate one of ``stored``, in proposal order.
+def matching_positions(
+    shapes: Iterable[tuple[str, Geometry]], stored: Iterable[Annotation]
+) -> tuple[int, ...]:
+    """The positions of the ``(label_class, geometry)`` pairs that restate one of ``stored``.
 
-    ``stored`` is the labels of the proposals' own asset, whoever wrote them.
+    ``stored`` is the labels of the shapes' own asset, whoever wrote them.
     """
     labels: defaultdict[tuple[str, str], list[_Shape]] = defaultdict(list)
     for one in stored:
         labels[one.label_class, one.geometry.type].append(_Shape(one.geometry))
-    matched: list[UUID] = []
-    for proposal in proposals:
-        rivals = labels.get((proposal.label_class, proposal.geometry.type))
+    matched: list[int] = []
+    for position, (label_class, geometry) in enumerate(shapes):
+        rivals = labels.get((label_class, geometry.type))
         if rivals is None:
             continue
-        if _restates_any(_Shape(proposal.geometry), rivals):
-            matched.append(proposal.id)
+        if _restates_any(_Shape(geometry), rivals):
+            matched.append(position)
     return tuple(matched)
+
+
+def matching_stored_labels(
+    proposals: Iterable[Proposal], stored: Iterable[Annotation]
+) -> tuple[UUID, ...]:
+    """The ids of the proposals that restate one of ``stored``, in proposal order."""
+    listed = tuple(proposals)
+    matched = matching_positions(((one.label_class, one.geometry) for one in listed), stored)
+    return tuple(listed[position].id for position in matched)

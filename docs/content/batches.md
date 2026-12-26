@@ -836,8 +836,9 @@ polygons or masks light); a rotated box, polyline, pose or other shape with no s
 be equal. The bar is high so that distinct objects crowded together are still offered as new.
 Nothing is refused: acceptance stores what it is sent. What leaves the listed ones out is the
 default at each surface: the browser's *Accept all shown* and `inference accept` without `--only`
-skip them and say how many, *Detect and outline* starts with them left out, and an agent is told to. Selecting one by hand, or naming it with
-`--only`, stores it.
+skip them and say how many, *Detect all* and *Detect and outline* start with them left out, and an agent is told to. Selecting one by hand, or naming it with
+`--only`, stores it. A shape clicked in the browser is marked by the same rule but stays chosen,
+because a person pointed at that object.
 
 A `text_detect` proposal can ask a class under words of your own: `phrases` (`--phrase
 PHRASE=CLASS`) maps each phrase to a class of the pinned schema, a class with none is asked

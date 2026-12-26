@@ -4,11 +4,12 @@
  * `already_labeled`; nothing here compares shapes.
  */
 
-import { chosenCount, type SuggestionState } from "@visionset/annotator";
+import { chosenCount, isDetection, type SuggestionState } from "@visionset/annotator";
 
 export const ALREADY_LABELED = "Already labeled";
 
 const EVERY_ONE_LABELED = "Every proposal shown matches a label already on this frame. Select one to add it anyway.";
+const POINTED_LABELED = "This shape matches a label already on this frame. Accepting it adds a second one.";
 
 /** `count` restate a label and `rest` do not; `leftOut` ends the sentence. */
 export function alreadyLabeledProse(count: number, rest: number, leftOut: string): string {
@@ -25,6 +26,7 @@ export function alreadyLabeledCount(session: SuggestionState): number {
 /** The sentence for a suggest session, or `null` when none of its candidates restates a label. */
 export function sessionLabeledProse(session: SuggestionState): string | null {
   const count = alreadyLabeledCount(session);
+  if (count > 0 && !isDetection(session)) return POINTED_LABELED;
   return count === 0 ? null : alreadyLabeledProse(count, session.suggestions.length - count, "left out unless selected");
 }
 

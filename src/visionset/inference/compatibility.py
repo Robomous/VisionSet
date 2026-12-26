@@ -65,7 +65,7 @@ def require_suggestible(
 def require_detectable(
     schemas: Sequence[AnnotationSchema], label_class: str, allowed: Sequence[GeometryType]
 ) -> None:
-    """Refuse a detection for a class no schema in force declares, or in a shape it does not admit.
+    """Refuse an ask for a class no schema in force declares, or in a shape it does not admit.
 
     Raises:
         GeometryNotProduced: the class is not declared, or ``allowed`` names a
@@ -76,7 +76,7 @@ def require_detectable(
     ]
     if not declared:
         raise GeometryNotProduced(
-            f"the schema declares no class {label_class!r}; detect only for a class it declares"
+            f"the schema declares no class {label_class!r}; name a class it declares"
         )
     admitted = frozenset(geometry for member in declared for geometry in member.geometries)
     outside = frozenset(allowed) - admitted

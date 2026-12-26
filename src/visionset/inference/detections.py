@@ -55,6 +55,7 @@ from visionset.kernel.domain import (
     require_image,
     shapes_of,
 )
+from visionset.kernel.domain.already_labeled import matching_positions
 from visionset.kernel.domain.geometry import (
     MaskGeometry,
     geometry_intersects_asset,
@@ -105,6 +106,8 @@ class Detection:
     phrase: str
     candidates: tuple[DetectionCandidate, ...] = ()
     discarded: DetectionDiscards = field(default_factory=DetectionDiscards)
+    #: The ids of the candidates that restate a label the asset already carries.
+    already_labeled: tuple[str, ...] = ()
 
 
 def _anchor(geometry: Geometry) -> tuple[float, float]:
@@ -274,6 +277,13 @@ def detect(
         height=asset.height,
         minimum_confidence=minimum_confidence,
     )
+    with workspace.unit_of_work() as uow:
+        stored = uow.annotations.list(asset.id)
+    matched = matching_positions(((one.label_class, one.geometry) for one in candidates), stored)
     return Detection(
-        model_ref=answer.model_ref, phrase=asked, candidates=candidates, discarded=discarded
+        model_ref=answer.model_ref,
+        phrase=asked,
+        candidates=candidates,
+        discarded=discarded,
+        already_labeled=tuple(candidates[position].id for position in matched),
     )

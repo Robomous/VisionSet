@@ -1781,6 +1781,10 @@ export interface paths {
          *     nothing outside this answer. Overlapping candidates are not merged: overlap
          *     alone does not make two answers one object.
          *
+         *     **`already_labeled`** lists the candidates that restate a label of the class already
+         *     stored on the asset, by the rule `POST /jobs/{job_id}/assets/{asset_id}/proposals`
+         *     applies. They stay in `candidates`: leave them out unless a second label is wanted.
+         *
          *     An empty `candidates` is a successful answer. Refusals: an unknown project, asset or
          *     connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
          *     `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not set up is
@@ -1989,6 +1993,14 @@ export interface paths {
          *     is the *same* points this route reduced — simplification is not nested, so a
          *     client starting from anything else could not be held to the same answer. A
          *     box carries none, because there is nothing it was reduced from.
+         *
+         *     **`label_class` asks whether the answer is already labeled.** Optional: the class an
+         *     accepted shape would be stored as. Each region's `already_labeled` then says whether it
+         *     restates a label of that class stored on the asset, by the rule `POST
+         *     /jobs/{job_id}/assets/{asset_id}/proposals` applies; without it nothing is compared and the
+         *     field is `null`. A match is a statement, never a refusal. A class the schema does not
+         *     declare, or one that does not admit every kind in `allowed_geometries`, is 422
+         *     `GEOMETRY_NOT_PRODUCED`. It is not sent to the model.
          *
          *     **Every point must be on the asset**, positive and negative alike — `x` in
          *     `[0, width]` and `y` in `[0, height]`, both ends included, in the asset's own
@@ -8123,6 +8135,8 @@ export interface components {
          *     candidates are not merged.
          */
         DetectionOut: {
+            /** Already Labeled */
+            already_labeled: string[];
             /** Candidates */
             candidates: components["schemas"]["DetectedCandidate"][];
             discarded: components["schemas"]["DetectionDiscardsOut"];
@@ -13254,6 +13268,8 @@ export interface components {
              * Format: uuid
              */
             connection_id: string;
+            /** Label Class */
+            label_class?: string | null;
             /** Negative */
             negative?: components["schemas"]["SuggestPoint"][];
             /** Positive */
@@ -13307,6 +13323,8 @@ export interface components {
          * @description One proposed shape, and the contour it was reduced from.
          */
         SuggestedRegion: {
+            /** Already Labeled */
+            already_labeled?: boolean | null;
             /** Contour */
             contour: [
                 number,
