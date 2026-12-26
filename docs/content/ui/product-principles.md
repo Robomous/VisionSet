@@ -221,15 +221,14 @@ The project view is the face of a project, and principle 1 is the rule it exists
 with no eyebrow line above it. **A chip with no data is omitted, never rendered as a
 placeholder** — inventing a field to fill a chip, or rendering `Unknown`, is the "No
 description." mistake with a border around it; the schema version, for one, reads in the
-Overview's *Annotations* card as `schema v4` and as `no schema yet` when there is none. The
-description shows on Overview only, under its meta line, **if there is one** — if not, render *nothing*, because "No
-description." spends a line telling somebody about a field rather than about their
-project. Every section's header carries one plain sentence under its title; how much data
-the project holds is the Overview's *Assets* number and the Assets section's own total, not
-a chip.
+Classes section's bar line as `Version 4 in force`, and as `No version published yet` when there
+is none. The description shows on Overview only, as its bar line, **if there is one** — if not,
+the line says how far labelling has come, never "No description.", which tells somebody about a
+field rather than about their project. How much data the project holds is the Overview's *Assets*
+number and the Assets section's own total, not a chip.
 
 The navigation carries what the open section is about, and the overflow menu (`⋯`) for the
-rest; each section's own header carries that section's actions as `secondary`,
+rest. Sections draw no header of their own: the project bar carries the open section's actions,
 right-aligned. The Overview is the one place the actions sit in the page instead: batches
 have no section of their own, so what acts on them sits over the Batches table, beside the
 batches it acts on — the project-wide Auto-label, as a line while images are waiting and as an
@@ -243,8 +242,8 @@ batch open for annotation there is nowhere to send anybody, so the button is abs
 principle 4, rather than a disabled control that never says what would enable it. Add images
 stays reachable beside it as a quiet `ghost` icon button, before it at the band's end — one
 way to it per section: the band on the Overview (the overflow's first entry while the band
-cannot be drawn, and its first step's link while the project has no images), the bar
-on Images, the overflow on Classes and Dataset. With exactly one, it jumps straight there — into that batch's one job where it
+cannot be drawn, and its first step's link while the project has no images), the section's band
+on Assets, the overflow on Classes and Dataset. With exactly one, it jumps straight there — into that batch's one job where it
 has exactly one, and onto its panel to pick a job otherwise, since a batch cut into several is
 a second choice nobody has made yet. With two or more it
 reads `Annotate ▾` and opens a menu of those batches, each row carrying the batch name, its
@@ -321,8 +320,8 @@ here.
   extension in `@theme inline`, consumed by `ui-core`'s
   `PaddedContent`, the one declaration the padded pane and the project shell share; forms/settings
   `max-w-3xl`; centered, `px-4 md:px-6 py-6`. Inside a project the content keeps that
-  column under a 40px section toolbar that spans the pane at `lg` and above — navigation
-  and the one filled control only, since the identity is not in it.
+  column under the 48px project bar that spans the pane at `lg` and above — the section tabs,
+  one line about the open section, its actions and the overflow, since the identity is not in it.
 - **Dialog widths**: the primitive's default `max-w-lg` for a confirmation or a form of
   stacked single fields; `max-w-2xl` for a form whose fields sit side by side (its grid
   splits on a *viewport* breakpoint, so the box must be wide enough for a split it cannot

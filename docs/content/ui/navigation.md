@@ -292,7 +292,7 @@ instead, so the Overview never loses its way to it.
   the annotator — the one page of a project that stands outside its frame, because an
   editor needs the whole screen. A dialog over a section — Add images among them — leaves that
   section lit underneath. Under the toolbar a section reads
-  in the padded, capped column every page does — except **Images**, which lays its grid and the
+  in the padded, capped column every page does — except **Assets**, which lays its grid and the
   selected image across the whole pane (`ProjectShell`'s `bleed`) and fits the window, so only
   its grid scrolls.
 - **The bar is the section's header.** Sections draw no header of their own: the open tab
@@ -301,7 +301,7 @@ instead, so the Overview never loses its way to it.
   its name — then one line about the open section after a hairline divider, then the
   section's actions and the overflow. The line says what the counts do not: the project's
   description on Overview (or how far labelling has come, without one), the version in force
-  on Classes, the latest release on Dataset; Images has none, because its own band describes
+  on Classes, the latest release on Dataset; Assets has none, because its own band describes
   its sources. The counts arrive together, once every one has answered, and a tab keeps its
   width when it opens (its medium-weight label is reserved underneath), so changing section
   moves nothing in the bar.
@@ -362,7 +362,7 @@ instead, so the Overview never loses its way to it.
 - **The project's identity is the open-project tab, not a line above the content.** The tab
   across the top already names the project, so no eyebrow line carries the name or an
   active-version chip over the content. The schema version shows where it is used — in the
-  Overview's *Annotations* card (`schema v4`), in the Classes section and its bar line, and
+  Classes section and its bar line (`Version 4 in force`), on each batch that pins one, and
   in the annotator's frame information card. The description shows on Overview only, as its bar line.
 - **Below `lg` the same component becomes the tab strip.** The tab list sits on the left
   with the section's actions and the overflow on its right, the content in the panel
