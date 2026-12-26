@@ -10466,13 +10466,15 @@ export interface components {
         };
         /**
          * PreLabelRunOut
-         * @description The most recent pre-labeling run: which job, how far, and what it found.
+         * @description The pre-labeling run a job or batch shows: which job, how far, and what it found.
          *
          *     `annotation_job_id` is the job the run is over; `job_id` is the queue row to
          *     poll.
          *
          *     Present whenever pre-labeling has ever been asked for, and describing the
-         *     most recent run — including one this session did not launch. A dialog
+         *     most recent run — including one this session did not launch. A most recent
+         *     run that succeeded with nothing to process gives way to the newest run that
+         *     processed at least one asset, where there is one. A dialog
          *     reopened after a reload, in a second tab, or after a run started from the
          *     terminal reads the same state from here rather than from a job id a
          *     component happened to keep.

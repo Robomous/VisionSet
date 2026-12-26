@@ -180,7 +180,7 @@ wants the steps apart.
 
 | | |
 | --- | --- |
-| `get_job` | State, counts, the batch and schema it answers to, and its own most recent pre-label run. |
+| `get_job` | State, counts, the batch and schema it answers to, and the pre-label run it shows ([which one](batches.md#pre-labeling)). |
 | `next_pending_assets` | The loop primitive: what is left to annotate. |
 | `pre_label_job` | Ask a model to label every untouched asset of the one job you hold. Blocks until it is done, sending progress notifications. |
 | `cancel_pre_label` | Stop the pre-labeling run under way on a job, whichever surface started it; answers `get_job`'s shape. Cancelling a `pre_label_*` request stops its own run the same way, between whole frames. |

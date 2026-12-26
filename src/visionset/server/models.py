@@ -1790,13 +1790,15 @@ class ProgressCounts(BaseModel):
 
 
 class PreLabelRunOut(BaseModel):
-    """The most recent pre-labeling run: which job, how far, and what it found.
+    """The pre-labeling run a job or batch shows: which job, how far, and what it found.
 
     `annotation_job_id` is the job the run is over; `job_id` is the queue row to
     poll.
 
     Present whenever pre-labeling has ever been asked for, and describing the
-    most recent run — including one this session did not launch. A dialog
+    most recent run — including one this session did not launch. A most recent
+    run that succeeded with nothing to process gives way to the newest run that
+    processed at least one asset, where there is one. A dialog
     reopened after a reload, in a second tab, or after a run started from the
     terminal reads the same state from here rather than from a job id a
     component happened to keep.
@@ -2020,7 +2022,7 @@ class BatchOut(BaseModel):
     # means *not a correction of anything*, which is complete rather than
     # unknown — every batch that exists today answers null.
     parent_batch_id: UUID | None
-    #: The most recent pre-labeling run against this batch, or `null` where none
+    #: The pre-labeling run to show for this batch, or `null` where none
     #: ever was. `ConnectionOut.download`'s reason, one resource over: a run
     #: outlives the request that launched it and the page that asked, so a
     #: dialog reopened after a cancelled or failed run can only tell that apart

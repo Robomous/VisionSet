@@ -1851,7 +1851,7 @@ labels on any run.
 weight-download routes' contract, and the dialog polls it exactly as `ExportDialog` polls an
 export: nothing here waits for the run to finish, but nothing closes over an outcome unseen
 either. A dialog reopened after a reload, in a second tab, or over a run launched from a
-terminal reads `JobOut.pre_label_run` - the job's own memory of its most recent run - rather
+terminal reads `JobOut.pre_label_run` - the run the job itself remembers - rather
 than an id a component happened to keep. Every refusal the route can produce reaches the dialog
 as prose - a job whose batch stopped being `in_annotation` under the press, a job somebody
 completed under it, a connection whose model answers places rather than words, a pinned schema

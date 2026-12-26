@@ -45,7 +45,6 @@ from visionset.kernel.adapters.process_owner import describe_owner, liveness
 from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
     ASSET_MOVES,
-    BATCH_JOB_KEY,
     JOB_TRANSITIONS,
     LIVE_JOB_STATES,
     MARK_TRANSITIONS,
@@ -93,6 +92,7 @@ from visionset.kernel.services.batch_service import (
     BatchService,
     jobs_of,
     pre_label_run_of,
+    shown_pre_label_runs,
     tally,
 )
 from visionset.kernel.services.workspace_service import WorkspaceService
@@ -179,25 +179,16 @@ class JobService:
         return None
 
     def latest_pre_label_run(self, job_id: UUID) -> PreLabelRun | None:
-        """This job's most recent pre-labeling run, live or settled, if it has one."""
+        """The pre-labeling run this job shows, live or settled, if it has one."""
         return self.pre_label_runs().get(job_id)
 
     def pre_label_runs(self) -> Mapping[UUID, PreLabelRun]:
-        """Every job's most recent pre-labeling run, read from the queue at once.
+        """The pre-labeling run each job shows, read from the queue at once.
 
         ``BatchService.pre_label_runs`` keyed by the annotation job instead of
-        the batch; the same one read for a whole listing. The queue answers
-        newest-first, so the first row seen for a job is that job's latest.
+        the batch: the same one read and the same choice of run.
         """
-        latest: dict[UUID, PreLabelRun] = {}
-        for row in self._workspace.job_queue.list(types={PRE_LABEL_JOB_TYPE}):
-            named = row.payload.get(ANNOTATION_JOB_KEY)
-            if not isinstance(named, str) or not isinstance(row.payload.get(BATCH_JOB_KEY), str):
-                continue
-            job_id = UUID(named)
-            if job_id not in latest:
-                latest[job_id] = pre_label_run_of(row)
-        return latest
+        return shown_pre_label_runs(self._workspace.job_queue, ANNOTATION_JOB_KEY)
 
     def interrupted_pre_label_run(self, job_id: UUID) -> tuple[UUID, PreLabelFingerprint] | None:
         """The run this job's next run resumes, and the inputs it recorded; ``None`` when none.
@@ -241,15 +232,15 @@ class JobService:
         return latest
 
     def cancel_pre_label(self, job_id: UUID) -> PreLabelRun | None:
-        """Ask this job's live pre-labeling run to stop, and answer its latest run.
+        """Ask this job's live pre-labeling run to stop, and answer the run it shows.
 
         The queue's own ``request_cancel``, addressed by annotation job rather
         than by row, so a surface holding only a job id can reach a run started
         anywhere — the dispatcher, the CLI or MCP. A ``queued`` run settles
         ``cancelled`` outright; a ``running`` one is flagged and stops at its
         next asset boundary, after the frame in flight commits or rolls back
-        whole. With no live run this changes nothing and answers the latest
-        settled one, or ``None``: cancelling twice is not an error.
+        whole. With no live run this changes nothing and answers
+        :meth:`latest_pre_label_run`, or ``None``: cancelling twice is not an error.
 
         The store holds at most one live run per job (``uq_job_live_pre_label``);
         every live row found is asked all the same, so a row the index never saw

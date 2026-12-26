@@ -850,7 +850,7 @@ def progress_counts(counts: Mapping[AssetProgress, int]) -> shapes.ProgressCount
 
 
 def pre_label_run(value: PreLabelRun) -> shapes.PreLabelRun:
-    """An annotation job's most recent pre-labeling run: how far it got, and what it found.
+    """An annotation job's pre-labeling run: how far it got, and what it found.
 
     Assets, on ``weight_download``'s and ``integrity_check``'s terms: the
     handler's own unit, named where its job type is known. ``stopped_early``,
@@ -954,7 +954,7 @@ def batch(
     with no default, because a default would report zero promoted for a batch
     nobody checked — a number that looks like an answer and is not one.
 
-    ``pre_labeled`` is that batch's most recent pre-labeling run, on the same
+    ``pre_labeled`` is the pre-labeling run that batch shows, on the same
     terms ``connection`` reads ``download`` and ``check``: a caller with no view
     of the queue passes nothing and ``pre_label_run`` is null, which is also
     what a batch never pre-labeled publishes.
@@ -992,7 +992,7 @@ def job(
     batch open. The per-asset map stays unpublished and is still *read*, because
     ``complete`` is refined by whether every asset has settled.
 
-    ``pre_labeled`` is this job's own most recent pre-labeling run, on the same
+    ``pre_labeled`` is the pre-labeling run this job shows, on the same
     terms ``batch``'s own field reads the batch's: a caller with no view of the
     queue passes nothing and ``pre_label_run`` is null.
     """

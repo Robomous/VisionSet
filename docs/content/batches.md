@@ -667,8 +667,8 @@ averaged per job, and counts the jobs that have none as `statistics_unavailable`
 part of the launch report and the recorded run result; `pre_label_run` on `JobOut` and `BatchOut`
 does not carry them.
 
-**The job remembers its own run.** `JobService.latest_pre_label_run` reads the queue for the most
-recent `annotation.pre_label` row naming this job - live or settled - and projects it as
+**The job remembers its own run.** `JobService.latest_pre_label_run` reads the queue for the
+`annotation.pre_label` row to show for this job - live or settled - and projects it as
 `PreLabelRun`, on `ConnectionJob`'s reasoning: a run outlives the request that launched it, so a
 reload, a second tab or a run started at a terminal can only be shown by the job itself saying
 so. Counted in assets, the unit this handler works in, and carrying the outcome
@@ -676,9 +676,15 @@ so. Counted in assets, the unit this handler works in, and carrying the outcome
 `annotations_replaced`, `assets_protected`, `regions_discarded`, `regions_out_of_bounds` - so a client can tell a
 cancelled run from an untouched job. Derived, never stored, and published on `JobOut` as
 `pre_label_run`, `null` where none ever ran; the row names both ids, `annotation_job_id` for the
-job it is over and `job_id` for the queue row to poll. `BatchOut.pre_label_run` is the newest run
-across the batch's jobs, read from the same queue in one pass by
+job it is over and `job_id` for the queue row to poll. `BatchOut.pre_label_run` is chosen
+the same way across the batch's jobs, read from the same queue in one pass by
 `BatchService.pre_label_runs`, and it is what a batch listing shows a `pre-labeling…` mark from.
+
+The run shown is the most recent one, with one exception: when that run succeeded without
+processing a frame, because nothing was left to label, the newest run that did process at least
+one frame is shown instead, whatever state it ended in. The labels then keep the summary of the
+run that wrote them. If no run ever processed a frame, the empty one is shown. The row of a run
+that was passed over is still in the queue, so polling it by its own id answers as before.
 
 **Cancelling a run.** A pre-labeling run is the one model operation with something to cancel,
 and every surface reaches the same queue row. `JobService.cancel_pre_label(job_id)` finds every
@@ -979,7 +985,7 @@ The [API](api.md) is this service with the curation half left off.
 ```
 GET  /projects/{id}/batches                          → 200 BatchPage
 GET  /batches/{id}                                   → 200 BatchOut, with per-state counts
-                                                        and the newest pre_label_run of its jobs
+                                                        and the pre_label_run to show
 POST /batches/{id}/approve   { "partition": … }      → 200 BatchOut
 POST /batches/{id}/start                             → 200 BatchOut
 POST /batches/{id}/repin?allow_destructive=          → 200 BatchOut
