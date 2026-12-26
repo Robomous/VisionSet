@@ -826,6 +826,10 @@ class SuggestRequest(BaseModel):
     #: point of the traced outline lies within this distance of the polygon.
     #: Omitted means `1.0`. Refused outside `[0.25, 16]`, never clamped.
     tolerance: float = Field(default=DEFAULT_TOLERANCE, ge=MINIMUM_TOLERANCE, le=MAXIMUM_TOLERANCE)
+    #: The schema class an accepted shape would be written as. Never sent to the model:
+    #: it is what each region is compared with the asset's stored labels as. Omitted
+    #: compares nothing. `allowed_geometries` must then be kinds this class admits.
+    label_class: str | None = Field(default=None, min_length=1)
 
 
 class SuggestedRegion(BaseModel):
@@ -843,6 +847,10 @@ class SuggestedRegion(BaseModel):
     #: Required rather than defaulted: it is on every answer, and a field a
     #: client has to check for is one it will eventually forget to check for.
     contour: list[tuple[float, float]]
+    #: Whether this shape restates a label of `label_class` already stored on the
+    #: asset, by the rule a proposal set's `already_labeled` follows. A statement and
+    #: not a refusal: it can still be stored. `null` when no `label_class` was sent.
+    already_labeled: bool | None = None
 
 
 class AppliedParameters(BaseModel):
@@ -954,6 +962,9 @@ class DetectionOut(BaseModel):
     discarded: DetectionDiscardsOut
     #: The most candidates one answer carries.
     limit: int
+    #: The ids of the candidates that restate a label of the class already stored on
+    #: the asset. They stay in `candidates`, and storing one adds a second label.
+    already_labeled: list[str]
 
     @classmethod
     def of(cls, detection: Detection) -> DetectionOut:
@@ -979,6 +990,7 @@ class DetectionOut(BaseModel):
                 over_limit=discarded.over_limit,
             ),
             limit=MAXIMUM_CANDIDATES,
+            already_labeled=list(detection.already_labeled),
         )
 
 

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from tests.fixtures.media import write_image
 from tests.fixtures.runtime_profiles import profile
 from tests.server._api import api_client
-from tests.server._flow import project_with_schema
+from tests.server._flow import a_box, asset_ids, open_job, project_with_schema
 from tests.server._jobs import InlineDispatcher
 
 import visionset.inference.readiness as readiness_module
@@ -207,6 +207,42 @@ def test_candidates_carry_their_own_scores_in_order(
     assert client.get(f"/projects/{project}/assets/{asset}").json() == before
 
 
+def test_only_the_candidate_that_restates_a_stored_label_is_listed(
+    client: TestClient,
+    runner: InlineDispatcher,
+    tmp_path: Path,
+    provider: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    batch, job = open_job(
+        client, runner, tmp_path, images=1, classes=[{"name": "car", "geometries": ["bbox"]}]
+    )
+    asset = asset_ids(client, batch)[0]
+    connection = a_connection(client, monkeypatch)
+    request = {
+        "project_id": client.get(f"/batches/{batch}").json()["project_id"],
+        "asset_id": asset,
+        "connection_id": connection,
+        "allowed_geometries": ["bbox"],
+    }
+    assert ask(client, **request).json()["already_labeled"] == []
+    label = a_box(
+        asset,
+        label_class="car",
+        attributes={},
+        geometry={"type": "bbox", "x": 1, "y": 1, "width": 4, "height": 4},
+    )
+    labels = f"/jobs/{job}/assets/{asset}/annotations"
+    assert client.post(f"/jobs/{job}/annotations", json=[label]).status_code == 201
+    before = client.get(labels).json()
+
+    body = ask(client, **request).json()
+
+    assert [one["id"] for one in body["candidates"]] == ["c0", "c1"]
+    assert body["already_labeled"] == ["c1"]
+    assert client.get(labels).json() == before
+
+
 def test_a_connection_not_set_up_is_refused_before_the_model(
     client: TestClient, project: str, provider: Provider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -289,7 +325,7 @@ def test_suggest_takes_none_of_the_detect_fields(client: TestClient, project: st
             "connection_id": str(uuid4()),
             "positive": [{"x": 1, "y": 1}],
             "allowed_geometries": ["bbox"],
-            "label_class": "car",
+            "phrase": "car",
         },
     )
 

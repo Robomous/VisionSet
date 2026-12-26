@@ -1339,7 +1339,7 @@ fila:
   en un menú pequeño sobre su nombre.
 - **El estado en pocas palabras**: `Click the thing you want`, `Proposed shape`,
   `Nothing to suggest there`, `Suggestion refused`, `No model connection`,
-  `“lane” cannot hold a suggestion` y, en una detección, `Nothing detected` o `N of M chosen` (un
+  `“lane” cannot hold a suggestion`, `Already labeled · accept to add it anyway` y, en una detección, `Nothing detected` o `N of M chosen` (un
   botón que abre la lista de candidatos). Al consultar un modelo, la barra muestra solo un pequeño
   spinner junto al nombre del modelo que responde, y la frase (`Looking at that…`,
   `Detecting…`) permanece en el `status` vivo para el lector de pantalla; la imagen muestra la
@@ -1353,7 +1353,9 @@ fila:
 - ***Detect all*** en Backend mientras no hay nada pendiente, con el detector elegido en la lista de
   modelos. Se deshabilita cuando ninguna conexión de detección por texto lista dibuja una
   forma que admita la clase, con el motivo en pocas palabras al lado (`No detector for this shape`)
-  y completo como descripción; no existe en el navegador.
+  y completo como descripción; no existe en el navegador. Un candidato que repite una etiqueta que ya
+  está en el fotograma muestra *Already labeled* y empieza fuera de la selección, como se explica
+  abajo.
 - ***Detect and outline*** a su lado, solo cuando hay un par listo: una conexión que ofrece
   (`detect`, `text_detect`, `bbox`) y otra distinta que ofrece (`segment`, `box_suggest`,
   `polygon`), y la clase actual admite un polígono. Con más de un modelo de contorno se añade una
@@ -1378,6 +1380,23 @@ fila:
 Con algo pendiente sin nada que decidir en el canvas (aún consultando, sin
 resultados, rechazado), *Clear* `Esc` queda en el extremo de la barra (por debajo de 48rem conserva
 solo su `X`).
+
+**Un resultado que repite una etiqueta que ya está en la imagen lo indica.** Lo decide el servidor
+con [una sola regla](../batches.md#proposing-before-writing); el editor no compara nada. Un candidato
+detectado empieza fuera de la selección. Una forma obtenida con un clic también se marca, pero sigue
+elegida y `↵` la agrega: una persona señaló ese objeto. Antes de que un clic, *Detect all* o
+*Detect and outline* llegue al servidor, se guardan los cambios pendientes para que la comparación
+los tenga en cuenta; si no hay ninguno, no se envía ningún guardado. Si el guardado se rechaza, la
+barra muestra el rechazo y no se consulta al modelo. Escape, otro clic, un cambio de clase o salir de
+la imagen descartan una solicitud que todavía espera su guardado.
+
+La marca se refiere a una forma, una clase y las etiquetas del momento de la solicitud, así que
+desaparece cuando cambia cualquiera de ellas: un paso de *Detail* que cambia la forma, o editar,
+eliminar o agregar una etiqueta de esa clase. Deshacer ese cambio la recupera; después de un paso de
+*Detail* hace falta otro clic. Lo que quedó fuera de la selección sigue fuera. Cambiar de clase
+descarta la propuesta junto con su marca. **Un modelo que se ejecuta en el navegador nunca llega al
+servidor, así que sus sugerencias nunca se marcan**: comprueba si ya existe una etiqueta antes de
+aceptar una.
 
 **Las decisiones sobre una propuesta viajan con ella** (`CanvasSuggestionBars`) y no
 en la barra. Corresponden a lo que la sesión puede hacer y nada más (elegir o soltar un

@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { AnnotatorStore } from "../state/store";
 import { annotationsInDrawOrder, createDocument } from "../state/document";
 import type { AnnotationDocument } from "../state/document";
-import { addAnnotationCommand } from "../state/commands";
+import { addAnnotationCommand, removeAnnotationsCommand, replaceAnnotationCommand } from "../state/commands";
 import type { AnnotationSchema, AssetDescriptor, Geometry, LabelClass, Point } from "../types";
 import type { Answer } from "./suggestion";
 import {
@@ -44,6 +44,7 @@ import {
   suggestibleClassIn,
   withClass,
   withPoint,
+  withStandingMarks,
 } from "./suggestion";
 import type { Suggestion, SuggestionState } from "./suggestion";
 
@@ -703,6 +704,71 @@ describe("detecting every instance", () => {
     });
     expect(state.chosen).toEqual([true, false, true, true, true]);
     expect(chosenCount(withChoice(state, 1, true))).toBe(5);
+  });
+});
+
+describe("a mark that says already labeled", () => {
+  const label = (id: string, geometry: Geometry, label_class = "car") => ({
+    id,
+    asset_id: ASSET.id,
+    label_class,
+    schema_version: 4,
+    geometry,
+    attributes: {},
+    provenance: "human" as const,
+    model_ref: null,
+    confidence: null,
+    job_id: null,
+    inference: null,
+  });
+  const MATCHED = label("a1", A_BOX);
+  const labels = (): AnnotatorStore =>
+    new AnnotatorStore(createDocument(ASSET, schemaOf(CAR, ROAD), [MATCHED, label("a2", A_POLYGON, "road")]));
+  const marked = (state: SuggestionState): boolean => state.suggestions.some((one) => one.alreadyLabeled === true);
+
+  function pointed(store: AnnotatorStore, one: Suggestion = proposal()): SuggestionState {
+    const asked = withPoint(armed("car"), [100, 120], "positive");
+    return answered(asked, asked.serial, { ...answerOf({ ...one, alreadyLabeled: true }), comparedWith: store.document });
+  }
+
+  it("keeps a point answer chosen, so accepting it writes it", () => {
+    const store = labels();
+    const state = pointed(store);
+    expect(state.chosen).toEqual([true]);
+    expect(acceptedAnnotations(store.document, state, byCount())).toHaveLength(1);
+  });
+
+  it("stands while the class's labels do, and falls when one is changed, removed or added", () => {
+    const store = labels();
+    const state = pointed(store);
+    expect(withStandingMarks(state, store.document)).toBe(state);
+    store.execute(removeAnnotationsCommand(["a2"]));
+    expect(withStandingMarks(state, store.document)).toBe(state);
+    store.undo();
+
+    for (const edit of [
+      replaceAnnotationCommand({ ...MATCHED, geometry: { ...A_BOX, x: 200 } as Geometry }),
+      replaceAnnotationCommand({ ...MATCHED, label_class: "road" }),
+      removeAnnotationsCommand(["a1"]),
+      addAnnotationCommand(label("a3", BOXES[4]!)),
+    ]) {
+      store.execute(edit);
+      const after = withStandingMarks(state, store.document);
+      expect(marked(after)).toBe(false);
+      expect(after.chosen).toEqual(state.chosen);
+      store.undo();
+      expect(marked(withStandingMarks(state, store.document))).toBe(true);
+    }
+  });
+
+  it("falls when the tolerance changes the shape, and not when it leaves it as it was", () => {
+    const ring: readonly Point[] = Array.from({ length: 48 }, (_, at) => [
+      200 + 80 * Math.cos((at / 48) * 2 * Math.PI),
+      200 + 80 * Math.sin((at / 48) * 2 * Math.PI),
+    ]);
+    const state = pointed(labels(), proposal({ type: "polygon", points: ring }, 0.9, ring));
+    expect(marked(withTolerance(state, 8))).toBe(false);
+    expect(marked(withTolerance(pointed(labels()), 8))).toBe(true);
   });
 });
 

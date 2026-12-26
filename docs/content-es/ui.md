@@ -1469,7 +1469,7 @@ conexión de detección lista que dibuje una forma que la clase admita, el botó
 dice por qué en pocas palabras a su lado, y su descripción dice cuál falta. Un modelo que solo da
 cajas responde cajas, incluso para una clase que también admite polígonos.
 
-Cada candidato empieza elegido, cada uno con su propia confianza, y el estado de la barra se lee
+Cada candidato que no esté ya etiquetado empieza elegido, cada uno con su propia confianza, y el estado de la barra se lee
 como un solo conteo, `N of M chosen`, un botón que abre la lista de candidatos. Mientras hay varios,
 una pequeña barra de cola en la parte superior de la imagen muestra ✦ y el conteo de elegidos sobre
 encontrados, con **Accept the chosen** (`↵`) y **Discard all** (`Esc`); una barra de revisión

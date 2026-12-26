@@ -899,8 +899,9 @@ u otra forma sin esa medida debe ser idéntica. El listón es alto para que obje
 juntos se sigan ofreciendo como nuevos. No se rechaza nada: la aceptación guarda lo que se le
 envía. Lo que deja fuera las listadas es el valor predeterminado de cada interfaz:
 *Accept all shown* en el navegador e `inference accept` sin `--only` las omiten e indican cuántas,
-*Detect and outline* empieza con ellas excluidas, y a un agente se le indica que lo haga.
-Seleccionar una a mano, o nombrarla con `--only`, la guarda.
+*Detect all* y *Detect and outline* empiezan con ellas excluidas, y a un agente se le indica que lo haga.
+Seleccionar una a mano, o nombrarla con `--only`, la guarda. Una forma obtenida con un clic en el
+navegador se marca con la misma regla, pero sigue elegida, porque una persona señaló ese objeto.
 
 Una propuesta `text_detect` puede pedir una clase con tus propias palabras: `phrases` (`--phrase
 PHRASE=CLASS`) asigna cada frase a una clase del esquema fijado, una clase sin frase se pide con su

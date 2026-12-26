@@ -84,7 +84,7 @@
  * a shape the class holds, with that reason in a few words beside it (principle
  * 9) and in full as its description.
  *
- * Each candidate starts chosen, but one already labeled; the bar's phrase becomes the count, `N of M
+ * Each candidate starts chosen, but one already labeled — a clicked shape stays chosen; the bar's phrase becomes the count, `N of M
  * chosen`, and opens the list that — like a click on the candidate itself, or
  * its review bar's toggle — lets one go or takes it back. With none chosen
  * there is nothing to accept, so the canvas's Accept refuses its press and the
@@ -532,9 +532,13 @@ function readStatus(facts: Facts): Status | null {
   if (answer !== undefined) return answer;
   if (isProposed(session)) {
     const total = session.suggestions.length;
-    if (!detection) return { testId: "suggest-shown", tone: "calm", phrase: "Proposed shape" };
-    const count = chosenCount(session);
     const labeled = alreadyLabeledCount(session);
+    if (!detection) {
+      return labeled === 0
+        ? { testId: "suggest-shown", tone: "calm", phrase: "Proposed shape" }
+        : { testId: "suggest-shown", tone: "calm", phrase: `${ALREADY_LABELED} · accept to add it anyway`, short: ALREADY_LABELED };
+    }
+    const count = chosenCount(session);
     if (count === 0 && labeled === total) {
       return {
         testId: "suggest-shown",
@@ -619,12 +623,17 @@ function readTip(facts: Facts, status: Status | null, failure: Failure | null): 
   if (isDetection(session)) return detectionTip(session);
   if (session.status === "asking") return askingTip(facts.props.pendingEscalated === true);
   if (session.status === "none") return [["none", noneTip(session, facts.props.onTolerance !== undefined)]];
-  if (isProposed(session)) return [["shown", REFINEMENT_GUIDANCE]];
+  if (isProposed(session)) return [...labeledTip(session), ["shown", REFINEMENT_GUIDANCE]];
   return [
     ...idleTip(facts, status),
     ...(facts.choosing && facts.target === "browser" && facts.blocker !== "choose-target" ? localTip(facts, failure) : []),
     ...detectTip(facts),
   ];
+}
+
+function labeledTip(session: SuggestionState): readonly TipLine[] {
+  const labeled = sessionLabeledProse(session);
+  return labeled === null ? [] : [["labeled", labeled]];
 }
 
 function detectionTip(session: SuggestionState): readonly TipLine[] {
@@ -633,9 +642,8 @@ function detectionTip(session: SuggestionState): readonly TipLine[] {
     return [["none", `The model found no “${name}” here above its confidence floor. Nothing was written. Detect all again, or click the thing you want.`]];
   }
   if (isProposed(session)) {
-    const labeled = sessionLabeledProse(session);
     return [
-      ...(labeled === null ? [] : [["labeled", labeled] as const]),
+      ...labeledTip(session),
       ["choose", "Click a candidate, or use the list, to leave it out — only the chosen ones are accepted."],
       ["discard", "Esc discards every candidate. Nothing is written until you accept."],
     ];

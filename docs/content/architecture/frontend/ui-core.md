@@ -119,7 +119,9 @@ decode. These differences can affect the mask for the same asset and click.
 
 `inference/suggestionExecutor.ts` defines the request and result shared by server
 and browser suggestions. A `SuggestionRequest` identifies the asset, prompt
-points in placement order, accepted geometry kinds, and adjustment values.
+points in placement order, accepted geometry kinds, adjustment values, and the class an
+accepted shape would carry. The server uses the class to mark a region already labeled; a browser
+executor ignores it and marks nothing.
 The executor binds the request to a server connection or browser target.
 
 `useServerSuggestionExecutor()` returns a function from a cleared connection id to an

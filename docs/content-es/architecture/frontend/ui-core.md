@@ -119,8 +119,9 @@ servidor. Estas diferencias pueden afectar la máscara obtenida con el mismo act
 
 `inference/suggestionExecutor.ts` define la solicitud y el resultado que comparten las sugerencias
 del servidor y las del navegador. Una `SuggestionRequest` identifica el activo, los puntos del
-prompt en el orden en que se colocaron, los tipos de geometría aceptados y los valores de ajuste.
-El ejecutor vincula la solicitud a una conexión del servidor o a un destino del navegador.
+prompt en el orden en que se colocaron, los tipos de geometría aceptados, los valores de ajuste y la
+clase que llevaría una forma aceptada. El servidor usa la clase para marcar una región ya etiquetada;
+un ejecutor del navegador la ignora y no marca nada. El ejecutor vincula la solicitud a una conexión del servidor o a un destino del navegador.
 
 `useServerSuggestionExecutor()` devuelve una función que recibe el id de una conexión autorizada y
 produce un ejecutor que envía un POST a `/inference/suggest`. Cuando no hay ninguna conexión

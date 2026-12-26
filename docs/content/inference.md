@@ -1375,6 +1375,16 @@ answers past the tool they are holding, with nothing on their screen to say so. 
 own client does exactly this (`suggestGeometriesFor`, narrowed through the same resolution the
 tool strip reads).
 
+**`label_class` asks whether the answer is already labeled.** It is optional: the class an accepted
+shape would be stored as. Each region then carries `already_labeled`, `true` when it
+[restates a label](batches.md#proposing-before-writing) of that class already stored on the asset
+and `false` when it does not. Without `label_class` nothing is compared and `already_labeled` is
+`null`, because the rule is per class. A match refuses nothing: the shape can still be stored. The
+class is never sent to the model. One the schema does not declare, or one that does not admit every
+kind in `allowed_geometries`, is 422 `GEOMETRY_NOT_PRODUCED`. Only labels stored when you ask are
+compared, and `already_labeled` describes the shape as returned: simplify it again from `contour`,
+or store it as another class, and it no longer applies.
+
 **An empty `regions` is a successful answer with nothing to propose** - a click on empty
 background, a model less sure than you asked for, or a shape too thin to be a polygon. `model_ref` is still there, because it is what an accepted suggestion has to
 carry, and so is `parameters`, because a caller that adjusted its way into an empty answer needs
@@ -1530,7 +1540,8 @@ POST /inference/detect
   ],
   "discarded": {"unmapped_label": 0, "incompatible_geometry": 0, "out_of_bounds": 0,
                 "below_minimum_confidence": 1, "over_limit": 0},
-  "limit": 100
+  "limit": 100,
+  "already_labeled": ["c1"]
 }
 ```
 
@@ -1556,6 +1567,11 @@ outline, so a candidate has no `contour` and there is no tolerance to apply to i
 their geometry. At most `limit` - 100 - come back; the least confident past it are counted as
 `over_limit`. `id` is the candidate's position in that order, `c0` first, and means nothing outside
 this answer. An empty `candidates` is a successful answer.
+
+**`already_labeled` lists the candidates that match a stored label.** It holds the `id` of each one
+that [restates a label](batches.md#proposing-before-writing) of `label_class` already on the asset.
+They stay in `candidates`, and storing one adds a second label, so leave them out unless that is
+what you want.
 
 **Overlapping candidates are not merged.** Overlap alone does not make two answers one object,
 and the model already applied its own suppression; SDK

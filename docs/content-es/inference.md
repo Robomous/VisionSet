@@ -1441,6 +1441,16 @@ enviar ambos responde pasando por encima de la herramienta que sostiene, sin nad
 que lo diga. El cliente del propio editor de anotaciones hace exactamente esto
 (`suggestGeometriesFor`, acotado mediante la misma resolución que lee la barra de herramientas).
 
+**`label_class` pregunta si la respuesta ya está etiquetada.** Es opcional: la clase con la que se
+guardaría una forma aceptada. Cada región incluye entonces `already_labeled`: `true` cuando
+[repite una etiqueta](batches.md#proposing-before-writing) de esa clase ya guardada en la imagen y
+`false` cuando no. Sin `label_class` no se compara nada y `already_labeled` es `null`, porque la
+regla se aplica por clase. Una coincidencia no rechaza nada: la forma todavía se puede guardar. La
+clase nunca se envía al modelo. Una clase que el esquema no declara, o que no admite todos los tipos
+de `allowed_geometries`, responde 422 `GEOMETRY_NOT_PRODUCED`. Solo se comparan las etiquetas
+guardadas en el momento de la solicitud, y `already_labeled` describe la forma tal como se devolvió:
+si la simplificas de nuevo desde `contour`, o la guardas con otra clase, deja de ser válido.
+
 **Un `regions` vacío es una respuesta exitosa sin nada que proponer**: un clic en un fondo vacío,
 un modelo menos seguro de lo que pediste o una forma demasiado delgada para ser un polígono.
 `model_ref` sigue ahí, porque es lo que una sugerencia aceptada tiene que llevar, y también
@@ -1598,7 +1608,8 @@ POST /inference/detect
   ],
   "discarded": {"unmapped_label": 0, "incompatible_geometry": 0, "out_of_bounds": 0,
                 "below_minimum_confidence": 1, "over_limit": 0},
-  "limit": 100
+  "limit": 100,
+  "already_labeled": ["c1"]
 }
 ```
 
@@ -1628,6 +1639,11 @@ y después por el izquierdo de su geometría. Vuelven como máximo `limit` (100)
 confianza que excedan ese número se cuentan como `over_limit`. `id` es la posición del candidato
 en ese orden, empezando por `c0`, y no significa nada fuera de esta respuesta. Un `candidates`
 vacío es una respuesta exitosa.
+
+**`already_labeled` enumera los candidatos que coinciden con una etiqueta guardada.** Contiene el
+`id` de cada candidato que [repite una etiqueta](batches.md#proposing-before-writing) de
+`label_class` que ya está en la imagen. Siguen en `candidates`, y guardar uno agrega una segunda
+etiqueta, así que déjalos fuera salvo que eso sea lo que quieres.
 
 **Los candidatos superpuestos no se fusionan.** La superposición por sí sola no convierte dos
 respuestas en un objeto, y el modelo ya aplicó su propia supresión; la

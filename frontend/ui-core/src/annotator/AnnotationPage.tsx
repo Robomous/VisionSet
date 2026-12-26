@@ -123,7 +123,6 @@ import {
   acceptedAnnotations,
   chosenSuggestions,
   addAnnotationsCommand,
-  answered,
   armed,
   atZoomCeiling,
   atZoomFloor,
@@ -138,7 +137,6 @@ import {
   isTaggableClass,
   isDrawnAnnotation,
   parseAnnotations,
-  parseGeometry,
   promptOf,
   randomUuid,
   refused,
@@ -154,8 +152,8 @@ import {
   toolFor,
   withClass,
   withPoint,
+  withStandingMarks,
   withTolerance,
-  type Answer,
   type AnnotationDocument,
   type AnnotatorStore,
   type Clipboard,
@@ -163,7 +161,6 @@ import {
   type Point,
   type Polarity,
   type ScanDocument,
-  type Suggestion,
   type SuggestionState,
   type SuggestionClaim,
   type InferenceProvenance,
@@ -305,7 +302,9 @@ import { runAddClass } from "./addClassRules";
 import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
 import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
 import { outlinePipeline, suggestModels } from "./suggestModels";
+import { readAnswer, readDetection } from "./suggestAnswers";
 import { useOutlineAsk } from "./useOutlineAsk";
+import { useSuggestAsk } from "./useSuggestAsk";
 import {
   defaultModel,
   useConnections,
@@ -314,9 +313,9 @@ import {
   usableDetectConnection,
 } from "../data/inferenceQueries";
 import { entriesOf } from "../screens/inferenceCatalog";
-import type { DetectionOut, ProposalSet, SuggestionOut } from "../data/inferenceQueries";
+import type { ProposalSet } from "../data/inferenceQueries";
 import { useServerDetectionExecutor, useServerSuggestionExecutor } from "../inference/suggestionExecutor";
-import type { DetectionExecutor, SuggestionExecutor } from "../inference/suggestionExecutor";
+import type { DetectionExecutor, SuggestionExecutor, SuggestionRequest } from "../inference/suggestionExecutor";
 import { useBrowserInferenceRuntime } from "../inference/VisionSetBrowserInferenceProvider.js";
 import type {
   ActiveSuggestionTarget,
@@ -342,7 +341,7 @@ import {
 } from "./reviewQueue";
 import { DEFAULT_LABEL_POLICY } from "../screens/preLabelModels";
 import { readStoredSuggestTarget, useBrowserTargets, writeStoredSuggestTarget, type StoredSuggestTarget } from "./suggestTargets";
-import { connectionClaim, pointClaim, type Asked, type AskedConnection } from "./suggestClaim";
+import type { Asked, AskedConnection } from "./suggestClaim";
 import { useRemoteConsent } from "../inference/useRemoteConsent";
 import { KEEP_DRAWING_TOOL_PREF, PRECISE_DEVICE_HINT_PREF, readFlagPref, readPref, writePref } from "../data/prefs";
 import { assetNoun } from "../lib/assetNoun";
@@ -423,99 +422,6 @@ import {
 import { toast } from "sonner";
 
 
-
-/**
- * The wire's suggestion as the engine's, or `null` for an answer with nothing in
- * it.
- *
- * `parseGeometry` rather than a cast: it is the annotator's own *"unknown in,
- * typed out"* door, and a suggestion arrives on the same wire an annotation does.
- * A shape this build cannot read is treated as no suggestion rather than crashing
- * a render — the same call `paintAnnotation` makes when the document moves under
- * it — because the alternative is a `WireFormatError` thrown out of a mutation
- * callback, where nothing is listening.
- *
- * A region whose geometry will not parse is **dropped rather than fatal**: the
- * others are still perfectly good proposals, and an answer that lost one shape
- * is a better outcome than an answer that lost all of them.
- */
-function readAnswer(answer: SuggestionOut, asked: Asked): Answer {
-  const suggestions: Suggestion[] = [];
-  for (const region of answer.regions) {
-    try {
-      const geometry = parseGeometry(region.geometry);
-      const suggestedBy = pointClaim(asked, answer.model_ref, geometry.type);
-      suggestions.push({
-        geometry,
-        confidence: answer.confidence,
-        modelRef: answer.model_ref,
-        contour: region.contour.map(
-          (point: readonly number[]) => [point[0] ?? 0, point[1] ?? 0] as Point,
-        ),
-        ...(suggestedBy === undefined ? {} : { suggestedBy }),
-      });
-    } catch {
-      continue;
-    }
-  }
-  return {
-    modelRef: answer.model_ref,
-    confidence: answer.confidence,
-    suggestions,
-    parameters: answer.parameters,
-  };
-}
-
-/**
- * A detect-and-outline answer as the engine's: each proposal keeps the detector's
- * score as its confidence and the segmenter's beside it, and its id, which accepting sends back.
- */
-function readProposals(set: ProposalSet): Answer {
-  const suggestions: Suggestion[] = [];
-  const labeled = new Set(set.already_labeled);
-  for (const proposal of set.proposals) {
-    try {
-      suggestions.push({
-        geometry: parseGeometry(proposal.geometry),
-        confidence: proposal.confidence,
-        modelRef: set.origin.model_ref,
-        contour: [],
-        labelClass: proposal.label_class,
-        id: proposal.id,
-        ...(proposal.mask_confidence == null ? {} : { maskConfidence: proposal.mask_confidence }),
-        ...(labeled.has(proposal.id) ? { alreadyLabeled: true } : {}),
-      });
-    } catch {
-      continue;
-    }
-  }
-  return { modelRef: set.origin.model_ref, confidence: null, suggestions, parameters: [] };
-}
-
-/**
- * A detection as the engine's answer: each candidate keeps its own score, class
- * and model, and none carries a contour, so no Detail applies to it.
- */
-function readDetection(answer: DetectionOut, by: AskedConnection): Answer {
-  const suggestedBy = connectionClaim(by, answer.model_ref, "text_detect");
-  const suggestions: Suggestion[] = [];
-  for (const candidate of answer.candidates) {
-    try {
-      suggestions.push({
-        geometry: parseGeometry(candidate.geometry),
-        confidence: candidate.confidence,
-        modelRef: answer.model_ref,
-        contour: [],
-        labelClass: candidate.label_class,
-        id: candidate.id,
-        ...(suggestedBy === undefined ? {} : { suggestedBy }),
-      });
-    } catch {
-      continue;
-    }
-  }
-  return { modelRef: answer.model_ref, confidence: null, suggestions, parameters: [] };
-}
 
 /**
  * A class the dialog is holding, in the looser shape the draft accepts.
@@ -1500,14 +1406,8 @@ function Workspace({
     readPref(preferredOutlinerKey(projectId)),
   );
   const pipeline = outlinePipeline(connections.data?.items, sessionKinds, preferredDetector, preferredOutliner);
-  const outlines = useOutlineAsk({
-    jobId,
-    assetId: asset.id,
-    session,
-    setSession,
-    commit: commitLatest,
-    read: readProposals,
-  });
+  const asks = useSuggestAsk({ session, setSession, commit: commitLatest, labels: () => store.document });
+  const outlines = useOutlineAsk(jobId, asset.id, asks);
   const outlineAsk = outlines.ask;
   const acceptProposals = useAcceptProposals(jobId, asset.id);
   const acceptingOutlines = useRef(false);
@@ -1637,7 +1537,7 @@ function Workspace({
     activateClass(labelClass);
     // The tolerance the job is already working at, so arming the tool on the
     // next frame does not quietly go back to the default.
-    setSession(armed(labelClass, { ...DEFAULT_ADJUSTMENTS, tolerance }));
+    asks.arm(armed(labelClass, { ...DEFAULT_ADJUSTMENTS, tolerance }));
   }
 
   /**
@@ -1676,31 +1576,23 @@ function Workspace({
     );
     if (declared === undefined) return;
 
-    setSession(next);
-    const asked = next.serial;
     const prompt = promptOf(next);
-    void executor
-      .suggest({
-        projectId,
-        assetId: asset.id,
-        positive: prompt.positive,
-        negative: prompt.negative,
-        // The shape the strip is showing, not every shape the class admits —
-        // sending the set would ignore the held tool. See `suggestGeometriesFor`.
-        allowedGeometries: suggestGeometriesFor(declared, activeTool),
-        adjustments: next.adjustments,
-      })
-      // Two handlers on one promise, never `.then(...).catch(...)`: a `.catch` chained
-      // after would also swallow a failure in the fold above and report our own bug as
-      // the model's refusal. `onSuccess`/`onError` never did that.
-      .then(
-        (answer) => {
-          setSession((live) => (live === null ? live : answered(live, asked, readAnswer(answer, by))));
-        },
-        (error: unknown) => {
-          setSession((live) => (live === null ? live : refused(live, asked, refusalProse(error))));
-        },
-      );
+    const request: SuggestionRequest = {
+      projectId,
+      assetId: asset.id,
+      positive: prompt.positive,
+      negative: prompt.negative,
+      // The shape the strip is showing, not every shape the class admits —
+      // sending the set would ignore the held tool. See `suggestGeometriesFor`.
+      allowedGeometries: suggestGeometriesFor(declared, activeTool),
+      adjustments: next.adjustments,
+      labelClass: declared.name,
+    };
+    asks.send(next, {
+      request: () => executor.suggest(request),
+      read: (answer) => readAnswer(answer, by),
+      saveFirst: by.kind === "server",
+    });
   }
 
   /**
@@ -1723,23 +1615,17 @@ function Workspace({
   }
 
   function sendDetection(next: SuggestionState, executor: DetectionExecutor, declared: LabelClass, by: AskedConnection): void {
-    setSession(next);
-    const asked = next.serial;
-    void executor
-      .detect({
-        projectId,
-        assetId: asset.id,
-        labelClass: declared.name,
-        allowedGeometries: allowedGeometriesFor(declared),
-      })
-      .then(
-        (answer) => {
-          setSession((live) => (live === null ? live : answered(live, asked, readDetection(answer, by))));
-        },
-        (error: unknown) => {
-          setSession((live) => (live === null ? live : refused(live, asked, refusalProse(error))));
-        },
-      );
+    asks.send(next, {
+      request: () =>
+        executor.detect({
+          projectId,
+          assetId: asset.id,
+          labelClass: declared.name,
+          allowedGeometries: allowedGeometriesFor(declared),
+        }),
+      read: (answer) => readDetection(answer, by),
+      saveFirst: true,
+    });
   }
 
   /**
@@ -2395,7 +2281,7 @@ function Workspace({
 
   function dropUnsentAsks(): void {
     proposalReview.dropUnsent();
-    outlines.dropUnsent();
+    asks.dropUnsent();
   }
 
   /**
@@ -2853,9 +2739,12 @@ function Workspace({
    * is a transition, not only an entry state"* — must not keep a preview offering
    * a write that is now refused. Deriving it here rather than clearing the state
    * means the mode arrives in place, on the same render, with no `setState`
-   * mirror of the rule to keep in step.
+   * mirror of the rule to keep in step. A mark the labels have moved under goes the same way.
    */
-  const suggesting = readOnly ? null : session;
+  const suggesting = useMemo(
+    () => (readOnly || session === null ? null : withStandingMarks(session, snapshot.document)),
+    [readOnly, session, snapshot.document],
+  );
 
   /**
    * The session as the **canvas** sees it — which is `null` while parked.
@@ -2869,7 +2758,7 @@ function Workspace({
    */
   const diverting = suggesting !== null && !isParked(suggesting) ? suggesting : null;
   /** The candidate in focus: the one set on this answer, else its first. */
-  const focusIndex = suggesting !== null && reviewFocus.answer === suggesting.suggestions ? reviewFocus.index : 0;
+  const focusIndex = session !== null && reviewFocus.answer === session.suggestions ? reviewFocus.index : 0;
   const reviewing = queueShown(suggesting);
 
   /**
