@@ -506,7 +506,7 @@ It also carries **`pre_label_run`**, this job's most recent pre-labeling run - l
 off the job rather than off an id some component happened to keep. `PreLabelRunOut` names both
 ids: `annotation_job_id` is the job the run is over, `job_id` the queue row to poll.
 
-`ProgressCounts` is five named integers plus a total rather than an open map, so a generated
+`ProgressCounts` is six named integers plus a total rather than an open map, so a generated
 client gets a real type instead of a `Record<string, number>`. Every state is a field, including
 the ones nobody is in.
 

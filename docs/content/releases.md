@@ -103,7 +103,7 @@ an observation whose timing is unknown, **10** for one that holds a `mask`, **11
 that holds an asset of a point-cloud sequence or a track observing a scan, and **12** for one
 that holds a `keypoints` label or whose classes carry a keypoint spec, **13** for one
 published with a split recipe, **14** for one whose publish consented to unreviewed work,
-**15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart),
+**15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-together),
 **16** for one that held an asset carrying a depth map before origins were recorded, **17**
 for one that holds a depth map now, or left an estimated one out, and **18** for one whose classes
 designate a [text region's attributes](schemas.md#text-regions).
@@ -432,7 +432,7 @@ today it is reached through the SDK or `POST /projects/{project_id}/video-import
 frames to a directory and ingesting them under one. A frame whose bytes the project already held
 keeps the label it arrived with.
 
-### Keeping a sequence's neighbours apart
+### Keeping a sequence's neighbours together
 
 A group label keeps a whole clip in one fold, which is the right cut for many clips and no cut at
 all for one: a single clip under one label lands whole in train. Frames of one clip are also not
@@ -466,7 +466,7 @@ occurrences the manifest lists in `sources`. With `group_by: "sequence"`:
 - Identical bytes join the blocks they appear in, as they join groups - a static shot can put two
   blocks of one clip in one fold. An asset in no sequence is cut on its own.
 - `block_size` is required with `group_by: "sequence"` and refused without it. It has no default,
-  because the block that keeps neighbours apart depends on the extraction rate and on how fast the
+  because the block that keeps neighbours together depends on the extraction rate and on how fast the
   scene changes. Larger blocks leave fewer boundaries and coarser fractions.
 - Deterministic: the result depends only on the seed, the block size and the set. A clip's source
   is a per-project id, so a re-import into a fresh workspace is a different sequence and can cut
@@ -544,7 +544,7 @@ however many frames that scene has.
 **What this does not guarantee.** Only exact duplicates and declared groups are kept together.
 Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have different bytes and
 are not detected, and correlated assets nobody gave a group label are cut apart. Frames of one video
-source are kept apart only under a [sequence split](#keeping-a-sequences-neighbours-apart) or a
+source are kept together only under a [sequence split](#keeping-a-sequences-neighbours-together) or a
 declared group label. A clean report means no exact duplicate straddles a fold, not that no leakage exists.
 The [split-leakage report](quality.md#split-leakage) lists the pairs across folds that one
 sequence, one group label or stored image vectors tie together, for a person to review.

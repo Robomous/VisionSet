@@ -276,7 +276,7 @@ a client showing a project page reads the first and a client shaping a release r
 The dataset's stats also count what a split needs to know: `sequenced_asset_count`, the members
 sharing a video clip or an imported sequence with another member, which a random split can put in a
 different fold from a neighbour, and `group_labelled_asset_count`, the members carrying a
-`group_label`. See [splits by sequence](releases.md#keeping-a-sequences-neighbours-apart).
+`group_label`. See [splits by sequence](releases.md#keeping-a-sequences-neighbours-together).
 
 Three smaller rules the project's stats carry: `class_count` is what the **active schema version
 declares**, so a project that has authored an ontology and labeled nothing still reports its
@@ -969,8 +969,8 @@ the right shape but with a status-derived code nothing can branch on.
 
 **Do not commit a unit of work inside a `Depends(...)` teardown.** FastAPI gives yield-dependencies
 their own exit stack, and an exception raised there after the response has started produces
-`RuntimeError: Caught handled exception, but response already started` rather than an `ErrorBody`
- - which is precisely when `WorkspaceBusy` fires. Yield the *service*; the kernel already commits
+`RuntimeError: Caught handled exception, but response already started` rather than an `ErrorBody`,
+which is precisely when `WorkspaceBusy` fires. Yield the *service*; the kernel already commits
 inside its own `unit_of_work()`.
 
 **422 is declared at app level, and that is load-bearing.** It displaces FastAPI's generated

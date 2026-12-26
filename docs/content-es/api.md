@@ -276,7 +276,7 @@ un cliente que muestra la página de un proyecto lee la primera y un cliente que
 Las estadísticas del conjunto de datos también cuentan lo que una división necesita saber: `sequenced_asset_count`, los miembros
 compartir un videoclip o una secuencia importada con otro miembro, que una división aleatoria puede poner en un
 pliegue diferente de un vecino, y `group_labelled_asset_count`, los miembros que llevan un
-`group_label`. Consulte [divisiones por secuencia](releases.md#keeping-a-sequences-neighbours-apart).
+`group_label`. Consulte [divisiones por secuencia](releases.md#keeping-a-sequences-neighbours-together).
 
 Tres reglas más pequeñas que llevan las estadísticas del proyecto: `class_count` es lo que  versión de esquema activo
 declara, por lo que un proyecto que ha creado una ontología y no ha etiquetado nada todavía informa su

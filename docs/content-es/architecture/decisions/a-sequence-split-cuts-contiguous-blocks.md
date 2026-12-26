@@ -71,5 +71,5 @@ Pares vecinos en fronteras de bloque pliegues de cruz quieta; el informe les cue
 caer marcos para abrir un vacío. La fuente de un clip es un por-proyectar id, así que un re-importación a un fresco
 workspace es una secuencia nueva y puede ser cortado de manera diferente.
 
-Ve [Releases](../../releases.md#keeping-a-sequences-neighbours-apart) para el comportamiento y el
+Ve [Releases](../../releases.md#keeping-a-sequences-neighbours-together) para el comportamiento y el
 informe.

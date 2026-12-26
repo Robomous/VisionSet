@@ -542,7 +542,7 @@ ejecución lanzada en la terminal se leen desde la tarea y no desde un ID que al
 conservado. `PreLabelRunOut` nombra ambos ID: `annotation_job_id` es la tarea sobre la que corre la
 ejecución, `job_id` es la fila de la cola que consultar.
 
-`ProgressCounts` son cinco enteros con nombre más un total en vez de un mapa abierto, así que un
+`ProgressCounts` son seis enteros con nombre más un total en vez de un mapa abierto, así que un
 cliente generado obtiene un tipo real en vez de un `Record<string, number>`. Cada estado es un
 campo, incluidos aquellos en los que no hay nadie.
 

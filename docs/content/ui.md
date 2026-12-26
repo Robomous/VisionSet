@@ -627,8 +627,8 @@ There is no activity card: no per-project feed exists on the wire.
 ### The dataset, its releases, and getting the data out
 
 A release is the only truly immutable artifact, and the screen reflects that: a
-release offers no edit and no delete, because there is no `ReleaseService.delete`
- - only a project's own cascade removes one, and the manifest blob survives even
+release offers no edit and no delete, because there is no `ReleaseService.delete`:
+only a project's own cascade removes one, and the manifest blob survives even
 that.
 
 **The section is a line of versions, in two columns.** The left column holds the open
@@ -1167,8 +1167,8 @@ excludes `skipped`.
 
 **The kernel now refuses that write outright**, so the silent loss is unreachable
 rather than merely un-offered: `WRITABLE_PROGRESS` gates all three annotation
-writes and a skipped asset answers `AssetNotWritable` (409 `ASSET_NOT_WRITABLE`)
- - see [jobs.md](jobs.md). Everything below still stands and is now the *good*
+writes and a skipped asset answers `AssetNotWritable` (409 `ASSET_NOT_WRITABLE`);
+see [jobs.md](jobs.md). Everything below still stands and is now the *good*
 path rather than the only guard: Include again first, then label. The batch asset's
 `allowed_actions` declares `annotate` exactly when the write will be accepted, so
 the page reads that rather than deriving it.
@@ -1179,8 +1179,8 @@ carries **Include again**, which sends `unannotated` and stays on the asset - re
 not advance, because you have just come back to it. Excluding happens in the job's review,
 where it does not advance either: a frame is excluded while its neighbours are in view. Automatic-on-save was rejected: it would overwrite a recorded decision without
 asking, and a decision is somebody's action here the same way `confirm=`,
-`allow_destructive=` and `allow_lossy` are one layer down. A prompt was rejected too
- - a modal in the middle of the annotation loop interrupts the one gesture the page
+`allow_destructive=` and `allow_lossy` are one layer down. A prompt was rejected too:
+a modal in the middle of the annotation loop interrupts the one gesture the page
 exists for, and it leaves a user who only wants to include the frame again with nothing to press.
 What the automatic reading was right about is that `Save` must never look inert; it
 does not, because a notice beside the canvas says why the counter stayed put.

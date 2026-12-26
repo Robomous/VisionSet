@@ -312,8 +312,8 @@ parameters and `--reload` runs the application in a separate process.
 **The MCP server is the same story with a different reason.** `visionset mcp` resolves through all
 four branches and states the answer, so the child it spawns reaches only 2; the child takes no
 arguments because stdin and stdout are the transport and there is nowhere else to put one. An MCP
-client that spawns `visionset` directly sets `VISIONSET_WORKSPACE` in the server entry's own `env`
- - see [mcp.md](mcp.md).
+client that spawns `visionset` directly sets `VISIONSET_WORKSPACE` in the server entry's own `env`;
+see [mcp.md](mcp.md).
 
 **How long a workspace stays open differs by surface, deliberately.** The HTTP server builds one
 handle in `create_app()` and keeps it for the process's life, because it is one long-lived reader
