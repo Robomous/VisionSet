@@ -84,8 +84,8 @@ single snapshot. The connection is read-write with `PRAGMA query_only = ON`, as 
 snapshot connection is today - never `mode=ro`, which leaves `-wal` and `-shm` behind on a WAL
 database, and never `immutable=1`, which skips the write-ahead log's content. Classification
 issues no DDL, no stamp and no journal-mode change. What SQLite itself does - replaying or
-checkpointing an existing `-wal` file, and removing the sidecars when the last connection closes
-- is not a VisionSet write.
+checkpointing an existing `-wal` file, and removing the sidecars when the last connection closes -
+is not a VisionSet write.
 
 Before the database, the opener meets what `WorkspaceService.open` already checks, in this order
 (all today): no directory, or not a directory, is `NOT_A_WORKSPACE`; a directory holding a backup
@@ -336,8 +336,8 @@ An open at the head takes no exclusion, as today.
 
 - **A legacy file enters the chain through the bridge, and only there.** The bridge (#1862)
   validates first with the checks the legacy chain already has - the pre-baseline conversion and
-  its census, the missing legacy steps, then a comparison against the frozen generation-L schema
-  - and then writes `alembic_version` at the baseline revision and `format_version = L + 1` in the
+  its census, the missing legacy steps, then a comparison against the frozen generation-L schema -
+  and then writes `alembic_version` at the baseline revision and `format_version = L + 1` in the
   same transaction as everything before it. It transforms no data and issues no DDL of its own:
   everything it vouches for was done by the legacy steps or was already there. Migration 26 rebuilds
   `frame_occurrence` and `track_observation` from their declared columns, so on a file stamped

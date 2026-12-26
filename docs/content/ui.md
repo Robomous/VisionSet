@@ -215,8 +215,8 @@ inset, the status bar's, so the page has one left edge.
 `/projects` is that table, one 44px row per project: the project (cover thumbnail, its name
 with a link's hairline under it and an arrow that appears when the row is pointed at, and one
 truncated line of description beside it), **Assets**, **Annotated**, **Classes**, **Status**,
-**Release** (the latest release's tag, its asset count and date in the tooltip; a dash without one
-- the Status column already says *Not released*) and **Activity**.
+**Release** (the latest release's tag, its asset count and date in the tooltip; a dash without one -
+the Status column already says *Not released*) and **Activity**.
 
 **Annotated says the work left, not the work done** - *248 to annotate* beside a 14px ring for the
 glance, *All annotated* with a check once nothing is, and a dash for a project with no images (its
@@ -237,10 +237,10 @@ first, is the default, the icon carries a dot while the order is another, and a 
 workspace never dated goes last in both directions. The toolbar's search - an icon that unfolds
 into a field on a press or ⌘K / Ctrl K - filters by name or description as you type; when it matches nothing the grid gives way to an
 empty state that says so and offers **Clear search**, on the spot where *No projects yet* stands -
-a view's empty states share one place, 4rem under its toolbar. The status bar counts the projects (*1 of 2 projects* while a
-search narrows them), their images and how much of them is left to annotate - the same count the
-rows say, summed - and how many are in review
-- the one stage waiting on a person. The whole
+a view's empty states share one place, 4rem under its toolbar. The footer counts the projects (*1 of 2 projects* while a
+search narrows them). The status bar counts their images and how much of them is left to annotate - the same count the
+rows say, summed - and how many are in review -
+the one stage waiting on a person. The whole
 row opens the project; the name is the row's one real control for a keyboard; Rename and Delete
 sit behind the row's `⋯`, so neither can be an accidental open. A right-click anywhere on the row
 opens the same menu (*Open*, *Rename…*, *Delete…*; [`DESIGN.md`](../../DESIGN.md#context-menus)).
@@ -1585,7 +1585,7 @@ catching every click over it, which is worse than not hiding it at all. Only the
 canvas owns that document, so `AnnotatorCanvas` grew a `hiddenIds` prop and the
 panel drives it. **The annotator gained an ability; `ui-core` gained the UI.**
 
-Three rules the panel inherits:
+Four rules the panel inherits:
 
 - **One `Selection`, two views of it.** The panel reads and writes the same store
   the canvas does, so the round trip is a property rather than a synchronisation.

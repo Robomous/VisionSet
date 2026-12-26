@@ -1326,7 +1326,7 @@ each class its proportional share (largest remainders, ties by class name). Each
   depend on the model.
 - **K-center is outlier-sensitive.** Farthest-first reaches the most isolated vectors first, so
   rare scenes, and anything that is an artefact of the model or the data, are picked early: in the
-  evaluation, half of the injected outliers (6 of 12) were among a budget of five picks. It protects coverage,
+  evaluation, 5 of the 12 injected outliers were among a budget of five picks. It protects coverage,
   not typicality. Pair it with the [outliers](#embedding-outliers) report and review the picks.
 - **Facility location trades diversity for typicality.** It goes where the data is, so it has lower
   mean distances and, on the evaluation, picks neighbours of what it already holds (higher
@@ -1595,7 +1595,7 @@ committed, and no such run is recorded here.
 
 The near-duplicate report lists, for one scope, the images that are **exact duplicates** (one
 content digest) and the groups of images or regions that are **near duplicates** (stored vectors
-at least a cosine threshold apart). It is read-only, a separate report beside the quality report:
+whose cosine similarity is at least a threshold). It is read-only, a separate report beside the quality report:
 it runs no model, reads no weights, adds no quality issue and deletes, merges or re-splits
 nothing. A group is evidence for a person to review, never a verdict. The rule is
 [a near-duplicate group is an anchored clique](architecture/decisions/a-near-duplicate-group-is-an-anchored-clique.md).

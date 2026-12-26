@@ -633,8 +633,8 @@ says what that costs:
   centred on the first object.
 - **What it promises.** The held object is inside the window to the pixel, so the crop never cuts
   it; every other label is judged as `random_crop` judges it, cut, dropped and counted as any crop's
-  loss and consented to with `allow_lossy`. A step after it - a later cut, a turn, `coarse_dropout`
-  - can still cut or hide the held object, counted as that step's loss. No label is dropped
+  loss and consented to with `allow_lossy`. A step after it - a later cut, a turn, `coarse_dropout` -
+  can still cut or hide the held object, counted as that step's loss. No label is dropped
   silently and no new truncation rule comes with it.
 - **Identity.** The variant seed is `sha256(f"{recipe_hash}:{content_hash}:{digest}:{k}")`, the
   digest the sha256 of the snapshot's canonical bytes under its own domain tag, and the variant's
