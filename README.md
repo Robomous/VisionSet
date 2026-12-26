@@ -30,7 +30,7 @@ VisionSet is built by [Robomous](https://robomous.ai) and installs as a single `
 
 ## Demo
 
-In this video, an AI agent takes raw street footage through VisionSet 0.3.0. A model
+This video takes raw street footage through VisionSet 0.3.0, from import to export. A model
 pre-labels the frames, the labels are corrected with click suggestions, and the dataset is published
 as a release. The example ends with a YOLO26 export; [other formats](#dataset-formats) work the same
 way.
