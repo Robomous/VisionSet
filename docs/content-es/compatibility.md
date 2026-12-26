@@ -52,7 +52,8 @@ los envases llevan el equivalentes semver (ve Contributing.md).
 
 Un nombre rebautizado o retirado mantiene obrar para uno libera después de la release que lo rebautiza,
 y dice tan: las CLI huellas un deprecation línea en stderr nombrando el nombre actual. El
-`yolo` nombre de formato, ahora `ultralytics`, es el ejemplo obrado ([cli.md](cli.md), [releases.md](releases.md)).
+nombre de formato `yolo`, ahora `ultralytics`, sirve como ejemplo: ya se eliminó, y todas las
+superficies lo rechazan indicando el reemplazo ([cli.md](cli.md), [releases.md](releases.md)).
 Resto y MCP las respuestas llevan ningún deprecation texto, porque una respuesta no tiene ningún campo para uno; su
 alias está documentado en la página que posee la ruta ([api.md](api.md)) Y en un `deprecated`
 release-fragmento de nota. La release siguiente saca el alias, anunciado en un `removed` fragmento.

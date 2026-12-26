@@ -93,7 +93,7 @@ y `INTERNAL_ERROR` - no es criado por el kernel y está descrito en [api.md](api
 | `EXPORT_REPORT_VERSION_UNSUPPORTED` | 422 | El informe de exportación nombra una versión de informe más nueva que esta build lee. |  |  |
 | `EXPORT_SOURCE_UNREADABLE` | 409 | Unos bytes de nombres de la release una exportación no puede utilizar: ido, o no decodable. |  |  |
 | `EXPORT_TARGET_CONFLICT` | 500 | Dos exportadores instalados declaran un objetivo debajo uno nombra. |  |  |
-| `EXPORT_TARGET_NOT_FOUND` | 404 | Ningún exportador instalado declara un objetivo con aquel nombre. | Un objetivo nombra un entrenador (ve `visionset target list`); un diseño de archivo como `yolo` es un formato - uso --formato yolo. |  |
+| `EXPORT_TARGET_NOT_FOUND` | 404 | Ningún exportador instalado declara un objetivo con aquel nombre. | Un objetivo nombra un entrenador (ve `visionset target list`); una disposición de archivos como `ultralytics` es un formato: usa --format ultralytics. |  |
 | `FRAME_CONTENT_CONFLICT` | 409 | Dos marcos diferentes estuvieron ofrecidos en una puesto de verja. |  |  |
 | `FRAME_OCCURRENCE_NOT_FOUND` | 404 | Ninguna ocurrencia de marco con aquel id vidas en este workspace. |  |  |
 | `FRAME_ORDINAL_OUT_OF_RANGE` | 422 | Un marco estuvo ofrecido en una verja coloca la sesión no tiene. |  |  |

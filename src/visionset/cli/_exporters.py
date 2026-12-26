@@ -8,8 +8,8 @@ name belongs to. That sentence names flags, so it is built here in the delivery
 layer and never in the registry or the kernel, which REST and MCP share.
 
 The correction is derived from what is installed and only after the normal
-resolution — installed format, then deprecated alias — has failed, so a valid
-``--format`` is never second-guessed by a target of the same name.
+resolution has failed, so a valid ``--format`` is never second-guessed by a
+target of the same name.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from visionset.kernel.errors import (
 from visionset.kernel.ports import Exporter, resolve_target
 
 
-def pick_format(installed: Mapping[str, Exporter], name: str) -> tuple[Exporter, str | None]:
+def pick_format(installed: Mapping[str, Exporter], name: str) -> Exporter:
     """:func:`registry.pick`, whose refusal also says when ``name`` is an installed target."""
     try:
         return registry.pick(installed, name)
@@ -50,7 +50,7 @@ def pick_target(installed: Mapping[str, Exporter], name: str) -> tuple[Exporter,
         return resolve_target(installed, name)
     except ExportTargetNotFound as refusal:
         try:
-            exporter, _ = registry.pick(installed, name)
+            exporter = registry.pick(installed, name)
         except ExportFormatNotFound:
             raise refusal from None
         raise ExportTargetNotFound(
@@ -62,14 +62,12 @@ def pick_target(installed: Mapping[str, Exporter], name: str) -> tuple[Exporter,
 
 def pick_addressed(
     installed: Mapping[str, Exporter], target: str | None, format_name: str | None
-) -> tuple[Exporter, ExportTarget | None, str | None]:
-    """The exporter a flag names, the target when that flag was ``--target``, and the alias used."""
+) -> tuple[Exporter, ExportTarget | None]:
+    """The exporter a flag names, and the target when that flag was ``--target``."""
     if target is not None:
-        exporter, resolved = pick_target(installed, target)
-        return exporter, resolved, None
+        return pick_target(installed, target)
     assert format_name is not None
-    exporter, alias = pick_format(installed, format_name)
-    return exporter, None, alias
+    return pick_format(installed, format_name), None
 
 
 IncludeClassOption = Annotated[

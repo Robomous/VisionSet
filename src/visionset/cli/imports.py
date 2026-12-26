@@ -3,7 +3,7 @@
 
 The kernel takes an ``Importer`` instance, as ``ReleaseService.export`` takes an
 exporter, so the name on the command line is resolved here through
-``registry.pick_importer``.
+``registry.importer``.
 
 **Consent is per loss kind.** Whether an import loses anything depends on the
 file in hand, so ``--consent-lossy`` names the kinds the caller accepts, one
@@ -32,7 +32,6 @@ from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
 from visionset.kernel.domain import ImportConsent, ImportLossKind, ImportPlan, ImportRun
-from visionset.kernel.ports import Importer
 from visionset.kernel.services import ImportService, ProjectService
 
 
@@ -78,7 +77,7 @@ def import_dataset(
     consent = ImportConsent(kinds=frozenset(consent_lossy or ()))
     src = source.expanduser().absolute()
     with opened_workspace(workspace) as service:
-        plugin = _resolve(format_name)
+        plugin = registry.importer(format_name)
         resolved = ProjectService(service).resolve(project)
         imports = ImportService(service)
         if dry_run:
@@ -95,16 +94,6 @@ def import_dataset(
     _summary(run)
     if run.batch_id is not None:
         typer.echo(str(run.batch_id))
-
-
-def _resolve(format_name: str) -> Importer:
-    plugin, alias = registry.pick_importer(registry.importers(), format_name)
-    if alias is not None:
-        note(
-            f"{alias} is deprecated and will be removed in the next release; "
-            f"use {plugin.format_name}."
-        )
-    return plugin
 
 
 def _summary(run: ImportRun) -> None:

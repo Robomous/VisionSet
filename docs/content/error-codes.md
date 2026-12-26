@@ -93,7 +93,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `EXPORT_REPORT_VERSION_UNSUPPORTED` | 422 | The export report names a report version newer than this build reads. |  |  |
 | `EXPORT_SOURCE_UNREADABLE` | 409 | A release names bytes an export cannot use: gone, or not decodable. |  |  |
 | `EXPORT_TARGET_CONFLICT` | 500 | Two installed exporters declare a target under one name. |  |  |
-| `EXPORT_TARGET_NOT_FOUND` | 404 | No installed exporter declares a target with that name. | A target names a trainer (see `visionset target list`); a file layout such as `yolo` is a format - use --format yolo. |  |
+| `EXPORT_TARGET_NOT_FOUND` | 404 | No installed exporter declares a target with that name. | A target names a trainer (see `visionset target list`); a file layout such as `ultralytics` is a format - use --format ultralytics. |  |
 | `FRAME_CONTENT_CONFLICT` | 409 | Two different frames were offered at one grid position. |  |  |
 | `FRAME_OCCURRENCE_NOT_FOUND` | 404 | No frame occurrence with that id lives in this workspace. |  |  |
 | `FRAME_ORDINAL_OUT_OF_RANGE` | 422 | A frame was offered at a grid position the session does not have. |  |  |

@@ -1166,12 +1166,9 @@ fourth YOLO layout, Ultralytics OBB, is written by [`yolo-obb`](#the-rotated-box
 *dialect*: the wire identifier `format_name` names the descriptor grammar, and the model a person
 will train - the *target* - resolves to exactly one dialect. `ultralytics` is what every trainer
 from YOLOv3 to YOLO26 in the Ultralytics line reads; `yolov5-yaml` is the older grammar YOLOv7
-reads; `darknet` is the Darknet-framework layout YOLOv4 reads. `yolo`, the former name of `ultralytics`, is accepted as an alias until the release after
-next, and then removed. Every surface resolves it to the same plugin and reports `format_name` as
-`ultralytics`; only the CLI warns, because `visionset export --format yolo` has a stderr to say
-so on. `POST /releases/{id}/export?format=yolo` and `export_release(format="yolo")` accept it
-silently, the response carrying no deprecation text at all - a warning has no field to land in
-on a 202 or in a tool result.
+reads; `darknet` is the Darknet-framework layout YOLOv4 reads. `yolo`, the former name of
+`ultralytics`, is no longer accepted: every surface refuses it as an unknown format and names
+`ultralytics`.
 
 The layout both share:
 
@@ -2346,8 +2343,7 @@ format (see the [verification matrix](architecture/backend/formats.md#verificati
 **`--target` and `--format` are one choice.** A target is the model the release will train and
 resolves to the format that writes for it; a format addresses no trainer. Giving both, or neither,
 is a usage error at exit 2, because the mistake is on the command line and nothing has been opened
-yet. `--format yolo`, the former name of `ultralytics`, still works for one release and prints a
-deprecation line on stderr naming the current name.
+yet.
 
 `--allow-lossy` is the third gate word, never folded into `--yes` or `--allow-destructive`. The
 formats are [the YOLO dialects](#the-yolo-dialects), [COCO](#the-coco-format) and
