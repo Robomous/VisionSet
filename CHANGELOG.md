@@ -14,6 +14,70 @@ file only when a release is prepared; `node scripts/changelog.mjs preview` shows
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-25
+
+0.3.1 is a patch release. It fixes stale or missing state in the browser, adds safeguards against
+duplicate labels and against splits that scatter video frames, and corrects unclear wording, layout and
+agent answers. It also adds `visionset workspace check` and `visionset workspace recover`.
+
+Upgrading from 0.3.0 migrates nothing: both write workspace format 45. Before going back to 0.3.0,
+delete the recipes made in 0.3.1 with Tilt or the Classification preset, which 0.3.0 cannot read, as
+[recovery](docs/content/recovery.md#from-030) describes. An older workspace is migrated the first time
+it is opened, after a pre-migration backup; stop the server first. Platform support is unchanged, as
+the [support matrix](docs/content/support-matrix.md) states.
+
+### Added
+
+- The Publish dialog can keep blocks of a sequence, or images with the same group label, in one fold, and warns before a random split would scatter neighbouring video frames across folds. Dataset stats now count both kinds of image. ([#2127](https://github.com/Robomous/VisionSet/issues/2127))
+- The annotation editor's side panel can be resized by dragging its left edge or with the keyboard, from 256 to 640 pixels, less on small windows. The width is remembered, and *Reset layout* clears it. ([#2222](https://github.com/Robomous/VisionSet/issues/2222))
+- Tilt (the `rotate` operation) can now fill the corners it leaves bare with a chosen grey, and the Classification preset uses the padding grey. Black stays the default, and saved recipes export the same images as before. ([#2233](https://github.com/Robomous/VisionSet/issues/2233))
+- `visionset workspace check` reports whether this version can open a workspace and why not, and `visionset workspace recover` writes a repaired copy of one whose database schema drifted into a new directory, leaving the original untouched. ([#2247](https://github.com/Robomous/VisionSet/issues/2247))
+
+### Changed
+
+- Recipe presets now fill the area that translate and zoom open with the letterbox padding grey instead of black. Saved recipes and operation defaults are unchanged. ([#2153](https://github.com/Robomous/VisionSet/issues/2153))
+- Selecting a model-made label in the annotator no longer opens five lines of model details in the list. The label's sparkles button, or *Model details* in its menu, shows them in a popover where the model and the revision can be copied in full. ([#2223](https://github.com/Robomous/VisionSet/issues/2223))
+
+### Fixed
+
+- Accepting proposed tracks or sequence proposals through MCP now starts a pending job, and the answer reports it in `job_started`. ([#2119](https://github.com/Robomous/VisionSet/issues/2119))
+- Publishing a release now removes the "not released yet" mark from the images it includes, without reloading the page. ([#2121](https://github.com/Robomous/VisionSet/issues/2121))
+- Analytics can now compare a release that has a train, validation and test split with the working copy. The comparison is refused only when the measure, grouping or filters use the split. ([#2122](https://github.com/Robomous/VisionSet/issues/2122))
+- The Projects page now shows the assets and classes of a project as soon as New project has made them, without reloading the page. ([#2123](https://github.com/Robomous/VisionSet/issues/2123))
+- Running a model again on a frame it already labeled no longer adds duplicates by default: proposals matching a label on the frame are marked "Already labeled" and left out of Accept all shown and of `visionset inference accept` without `--only`. ([#2124](https://github.com/Robomous/VisionSet/issues/2124))
+- Review job now draws each frame's labels over its whole picture and shows the lowest model score, so labels are seen before they are confirmed. It says when some labels are not drawn or could not be loaded. ([#2126](https://github.com/Robomous/VisionSet/issues/2126))
+- When an export needs your consent, the question is now brought into view and focused, with the checkbox above the list of losses; augmentations are summed up and long lists are folded. ([#2128](https://github.com/Robomous/VisionSet/issues/2128))
+- Propagating from keyframes now opens with the keyframe, direction and range filled in, and cannot start when no frame can take a proposal: it says what blocks those frames, such as unreviewed model labels. An empty result no longer offers an accept button. ([#2129](https://github.com/Robomous/VisionSet/issues/2129))
+- The refusal for completing a job over MCP now says how to find pre-labeled frames, which `next_pending_assets` never lists. ([#2130](https://github.com/Robomous/VisionSet/issues/2130))
+- The annotator's Precision fields now leave room for whole coordinates: box labels take less width, and rotated-box fields each have their own row. ([#2131](https://github.com/Robomous/VisionSet/issues/2131))
+- Running auto-label again with nothing left to label no longer hides the summary of the run that wrote the labels. Batches and jobs keep showing the last run that processed images. ([#2133](https://github.com/Robomous/VisionSet/issues/2133))
+- The refusal for pre-labeling with a model that cannot do it now names every kind of model that can, including class-list detectors, not only text-prompt ones. ([#2134](https://github.com/Robomous/VisionSet/issues/2134))
+- The `update_annotations` description now says not to send `asset_id`, which is refused, instead of implying that the stored asset is kept. ([#2135](https://github.com/Robomous/VisionSet/issues/2135))
+- Video frame times no longer drop a second when the tenths round up, and the image browser now shows the same time, to the tenth, as the annotator. ([#2136](https://github.com/Robomous/VisionSet/issues/2136))
+- A release's split now shows the share of assets each fold really holds, and adds the requested share where the two differ. ([#2137](https://github.com/Robomous/VisionSet/issues/2137))
+- Relative times such as "just now" or "5m ago" now keep advancing while a page stays open, and catch up as soon as a hidden tab becomes visible again. ([#2138](https://github.com/Robomous/VisionSet/issues/2138))
+- The Dataset page no longer shows 0 assets or 0 releases while they are still loading or could not be read; it shows a dash until the number is known, and a failed image wall says so. ([#2139](https://github.com/Robomous/VisionSet/issues/2139))
+- Analytics no longer shows the previous measure's numbers under the new measure's name: it shows a loading state until the new answer arrives. While a filter or grouping change is being measured, the kept answer is marked Updating. ([#2140](https://github.com/Robomous/VisionSet/issues/2140))
+- The Analytics gallery names the source and frame of each picture from a clip, in frame order, and says how often its assets were seen, for example "58 assets, seen 146 times". The API, command line and agent tools return the source and position too. ([#2141](https://github.com/Robomous/VisionSet/issues/2141))
+- Pressing `G` again in the annotator now closes the frame gallery and returns the keyboard focus to the view. ([#2142](https://github.com/Robomous/VisionSet/issues/2142))
+- Each page now has its own browser title, naming the section and, where there is one, the project and batch, so tabs, history and bookmarks can be told apart. ([#2143](https://github.com/Robomous/VisionSet/issues/2143))
+- A job that has not been started but holds model-labeled frames now shows how many wait for review on its row in the batch panel, instead of reading as a job with no labels. ([#2144](https://github.com/Robomous/VisionSet/issues/2144))
+- Batch progress that counts skipped images is now headed Done instead of Labeled, on the project Overview, in the batch table and in the batch panel. The numbers are unchanged. ([#2145](https://github.com/Robomous/VisionSet/issues/2145))
+- A finished job no longer offers Review job as a button on its last frame, where there is nothing left to decide. The review stays reachable with R and from the frames panel. ([#2146](https://github.com/Robomous/VisionSet/issues/2146))
+- An export through a preprocessing recipe now downloads with the recipe name in the file name, and every archive is named for the export that made it, even if you change the pickers while it runs. ([#2147](https://github.com/Robomous/VisionSet/issues/2147))
+- Long release tags now stay on one line in the dataset history and release list, shortened with an ellipsis, with the full tag shown on hover. ([#2148](https://github.com/Robomous/VisionSet/issues/2148))
+- The annotator's shortcuts dialog keeps each key combination on one line, shows arrow keys as arrows with readable names, and keeps its round corners when it scrolls. ([#2149](https://github.com/Robomous/VisionSet/issues/2149))
+- The annotator's Tracks open in a full-height column beside the picture instead of over it, with many more tracks in view, and the followed track is scrolled to. Sources that share a name now say when each was imported. ([#2150](https://github.com/Robomous/VisionSet/issues/2150))
+- Toasts now use the app's font. In the annotator they appear beside the side panel, at any panel width, and above the bottom dock instead of covering them. ([#2151](https://github.com/Robomous/VisionSet/issues/2151))
+- The new-project step list, the items of a saved analytics view and the recipe's square size choices now wrap instead of cutting text off or spilling out of their pills. ([#2152](https://github.com/Robomous/VisionSet/issues/2152))
+- The auto-label confidence help now says what higher and lower values do. Augmentation loss messages read correctly for one copy, and the export consent names augmentations as the recipe editor does. ([#2154](https://github.com/Robomous/VisionSet/issues/2154))
+- Closing the annotator's shortcuts dialog now returns the keyboard focus to the image or scan view, so the shortcuts keep working without a click. ([#2158](https://github.com/Robomous/VisionSet/issues/2158))
+- `G` now shows and hides the job's scans in the scan editor, and the previous and next buttons there no longer name arrow keys that only orbit the view. ([#2220](https://github.com/Robomous/VisionSet/issues/2220))
+- Opening a workspace below format 26 no longer silently drops undeclared columns, triggers or indexes on `frame_occurrence` and `track_observation`: it is refused unchanged. No released version was affected, because only unreleased builds wrote those tables below format 26. ([#2250](https://github.com/Robomous/VisionSet/issues/2250))
+- Opening a workspace whose own row holds a value that cannot be read is refused with `WorkspaceCorrupt`, which names the database and the cause, before anything is written. ([#2253](https://github.com/Robomous/VisionSet/issues/2253))
+- Detect and outline no longer adds duplicates by default: an outline matching a label already on the frame is marked "Already labeled" and left out unless you choose it. Unsaved edits are saved before the model is asked. ([#2254](https://github.com/Robomous/VisionSet/issues/2254))
+- `workspace check` lists the schema differences of a workspace whose name is not valid UTF-8 text, and reports the name as what blocks recovery, instead of reporting only the name. ([#2259](https://github.com/Robomous/VisionSet/issues/2259))
+
 ## [0.3.0] — 2026-12-23
 
 A breaking change may still land in any 0.x release; it is announced here. 0.3.0 adds keyframe
@@ -698,7 +762,8 @@ them and the numbers say what each one cost.
 | **M6** — the beta | `v0.0.1-beta.1` | 2026-07-31 | Exporters, the wheel, and the thirty-minute flow as a gate, 11 issues |
 | **beta.2** — the correction | `v0.0.1-beta.2` | 2026-07-31 | Five defects a manual pass over the wheel found, each with the guard that would have caught it, 6 issues |
 
-[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Robomous/VisionSet/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.1.0

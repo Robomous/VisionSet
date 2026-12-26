@@ -109,7 +109,9 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: This is a re-base to 5% headroom: 178455 bytes.
 #: Raised from 3646 to 3696 KiB in the 0.3.0 release preparation (#2112): the wheel measured
 #: 3604011 bytes. This is a re-base to 5% headroom: 180693 bytes.
-MAX_WHEEL_BYTES = 3696 * 1024
+#: Raised from 3696 to 3729 KiB in the 0.3.1 release preparation: the wheel measured
+#: 3636564 bytes. This is a re-base to 5% headroom: 181932 bytes.
+MAX_WHEEL_BYTES = 3729 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

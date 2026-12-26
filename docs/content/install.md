@@ -227,7 +227,7 @@ time a newer VisionSet opens a workspace written by an older one, it checks on a
 that the workspace can be upgraded, backs it up into
 `backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/`, and then migrates it in place; the older
 VisionSet can no longer open the migrated workspace, but it can open that backup once restored.
-Workspaces written by 0.0.1b1 to 0.0.1b6, 0.1.0 and 0.2.0 are tested to upgrade.
+Workspaces written by 0.0.1b1 to 0.0.1b6, 0.1.0, 0.2.0 and 0.3.0 are tested to upgrade.
 
 To keep a copy on another disk as well, run `visionset workspace backup DEST` after installing the
 new version and before anything opens the workspace: `workspace backup` does not open or migrate

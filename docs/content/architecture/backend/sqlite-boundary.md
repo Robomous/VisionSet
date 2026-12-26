@@ -1,6 +1,6 @@
 # SQLite boundary
 
-SQLite is the only database engine VisionSet supports in 0.3.0. This page inventories what the
+SQLite is the only database engine VisionSet supports in 0.3.1. This page inventories what the
 persistence layer takes from SQLite, so that a later engine has a list to answer instead of a
 codebase to read. It adds no engine, no driver and no connection option; the selection and
 admission rules are the [dialect boundary](../../persistence.md#dialect-boundary).

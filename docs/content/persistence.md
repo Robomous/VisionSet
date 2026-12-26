@@ -198,7 +198,7 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported
-runtime in 0.3.0; see [Dialect boundary](#dialect-boundary) and the
+runtime in 0.3.1; see [Dialect boundary](#dialect-boundary) and the
 [SQLite boundary](architecture/backend/sqlite-boundary.md). The contract is the decision record
 [A workspace database has one revision and one format](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md).
 
@@ -694,7 +694,7 @@ its revision files are checked against the manifest and its schema against `_tab
 
 ### Verifying released workspaces and recovery
 
-The v0.1.0 and v0.2.0 fixtures are populated workspaces: assets, annotations, a published
+The v0.1.0, v0.2.0 and v0.3.0 fixtures are populated workspaces: assets, annotations, a published
 release and its blobs. Each is upgraded to the head and judged by what is left on disk, read with
 the standard library: both version markers (the Alembic stamp and `format_version`), every row the
 upgrade was not meant to change, every blob's hash, and the schema's constraints (DDL, foreign
@@ -751,7 +751,7 @@ therefore leaves no directory, no file and no imported driver behind. Selection 
 string alone. The refusal is an adapter-level `NotImplementedError` that no surface reaches,
 because the only URL the store builds is a SQLite one.
 
-SQLite is the only supported runtime in 0.3.0. PostgreSQL and MySQL support, their drivers, and
+SQLite is the only supported runtime in 0.3.1. PostgreSQL and MySQL support, their drivers, and
 moving data between engines are out of scope; the boundary only says where a second engine would
 plug in and what it would have to provide:
 
