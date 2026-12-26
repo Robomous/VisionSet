@@ -497,12 +497,12 @@ class _Analytics:
         if "body" not in answer:
             return _validation(answer)
         page = self._scrub(answer["body"])
-        # Order is by asset id, which each workspace draws afresh: a page past the first
-        # names a different asset per run, so only its shape is comparable here.
+        # Images in no clip come by asset id, which each workspace draws afresh: a page past the
+        # first names a different asset per run, so only its shape is comparable here.
         items = sorted(page["items"], key=json.dumps)
         if offset:
             items = [{**one, "asset_id": "<asset>"} for one in items]
-        return ok(items=items, total=page["total"])
+        return ok(items=items, total=page["total"], assets=page["assets"])
 
     def analytics_correction_plan(
         self: Any, token: str = "all", scope: str = "dataset", name: str = "fix"
@@ -1132,7 +1132,18 @@ SCENARIOS: tuple[Scenario, ...] = (
         "analytics_occurrences",
         {"token": "bucket", "limit": 1, "offset": 1},
         ALL,
-        expected={"total": 3, "items": [{"asset_id": "<asset>", "occurrence_id": None}]},
+        expected={
+            "total": 3,
+            "assets": 3,
+            "items": [
+                {
+                    "asset_id": "<asset>",
+                    "occurrence_id": None,
+                    "source_id": None,
+                    "position": None,
+                }
+            ],
+        },
         prepare=seeded,
     ),
     Scenario(

@@ -679,10 +679,10 @@ export const checkNearDuplicatesOut: Check<Schemas["NearDuplicatesOut"]> =
   /*#__PURE__*/ object({ "bridges": [true, arrayOf(checkNearDuplicatePairOut)], "bridges_total": [true, isInteger], "candidates": [true, isInteger], "evidence_revision": [true, isString], "exact": [true, arrayOf(checkExactDuplicateGroupOut)], "exact_total": [true, isInteger], "extraction": [true, either([checkRegionExtractionOut, isNull] as const)], "groups": [true, arrayOf(checkNearDuplicateGroupOut)], "groups_total": [true, isInteger], "identity": [true, isString], "index_version": [true, isInteger], "metric": [true, isString], "model": [true, checkEmbeddingModelOut], "saturated": [true, isInteger], "scope": [true, checkSimilarityScopeOut], "score": [true, isString], "subject_kind": [true, isString], "threshold": [true, isNumber], "truncated": [true, isBoolean], "unembedded": [true, isInteger], "vectors": [true, isInteger], "version": [true, isInteger] } as const);
 
 export const checkOccurrenceRefOut: Check<Schemas["OccurrenceRefOut"]> =
-  /*#__PURE__*/ object({ "asset_id": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "position": [true, either([isInteger, isNull] as const)], "source_id": [true, either([isString, isNull] as const)] } as const);
 
 export const checkOccurrenceRefPage: Check<Schemas["OccurrenceRefPage"]> =
-  /*#__PURE__*/ object({ "items": [true, arrayOf(checkOccurrenceRefOut)], "total": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "items": [true, arrayOf(checkOccurrenceRefOut)], "total": [true, isInteger] } as const);
 
 export const checkComponentRole: Check<Schemas["ComponentRole"]> =
   /*#__PURE__*/ oneOf(["detector", "segmenter", "pose_estimator"] as const);

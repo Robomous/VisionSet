@@ -10139,18 +10139,47 @@
               }
             ],
             "title": "Occurrence Id"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
           }
         },
         "required": [
           "asset_id",
-          "occurrence_id"
+          "occurrence_id",
+          "source_id",
+          "position"
         ],
         "title": "OccurrenceRefOut",
         "type": "object"
       },
       "OccurrenceRefPage": {
-        "description": "Occurrences behind a selection, by asset then occurrence id.",
+        "description": "Occurrences behind a selection, by source then position; `assets` counts them once each.",
         "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/OccurrenceRefOut"
@@ -10165,7 +10194,8 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "assets"
         ],
         "title": "OccurrenceRefPage",
         "type": "object"
@@ -19882,7 +19912,7 @@
     },
     "/analytics/selections/{token}/occurrences": {
       "get": {
-        "description": "The occurrences behind a selection token, by asset then occurrence id. Read-only.\n\nA token minted before its scope's evidence changed is refused as stale. Refusals:\n`docs/content/analytics.md`.",
+        "description": "The occurrences behind a selection token, by source then position. Read-only.\n\nSources come in registration order, then the assets in no clip or sequence.\nA token minted before its scope's evidence changed is refused as stale. Refusals:\n`docs/content/analytics.md`.",
         "operationId": "list_selection_occurrences",
         "parameters": [
           {

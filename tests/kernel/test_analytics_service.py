@@ -401,15 +401,14 @@ def test_a_selection_keeps_each_frame_occurrence_of_a_deduplicated_asset(tmp_pat
     DatasetService(world.workspace).promote(clip.batch_id)
     dataset_id = ProjectService(world.workspace).get_dataset(world.project.id).id
     service = AnalyticsService(world.workspace)
-    expected = sorted(
-        ((o.asset_id, o.id) for o in clip.occurrences),
-        key=lambda pair: (str(pair[0]), str(pair[1])),
-    )
+    expected = [(clip.at(position).asset_id, clip.at(position).id) for position in range(3)]
 
     (car,) = service.query(_query(AnalyticsScopeKind.DATASET, dataset_id)).buckets
     assert (car.key, car.value, car.assets) == ("car", 2, 2)
     page = service.resolve_selection(car.selection.token)
     assert [(ref.asset_id, ref.occurrence_id) for ref in page.items] == expected
+    assert [ref.position for ref in page.items] == [0, 1, 2]
+    assert (page.total, page.assets) == (3, 2)
 
     release = ReleaseService(world.workspace).publish(dataset_id, "v1")
     (frozen,) = service.query(_query(AnalyticsScopeKind.RELEASE, release.id)).buckets
@@ -422,6 +421,21 @@ def _rows(service: AnalyticsService, query: AnalyticsQuery) -> list[tuple[UUID, 
     (car,) = service.query(query).buckets
     page = service.resolve_selection(car.selection.token)
     return [(ref.asset_id, ref.occurrence_id) for ref in page.items]
+
+
+def _add_still(world: World, directory: Path) -> UUID:
+    """Promote one labeled image that sits in no clip."""
+    write_image(directory / "still.png", seed=99)
+    source = SourceService(world.workspace).register_images(world.project.id, directory)
+    run = IngestService(world.workspace).ingest(source.id, batch_name="stills")
+    assert run.batch_id is not None
+    (job,) = world.working(run.batch_id)
+    (asset_id,) = (asset.id for asset in world.batches.assets(run.batch_id))
+    world.box(job, asset_id)
+    world.jobs.complete(job.id)
+    world.batches.complete(run.batch_id)
+    DatasetService(world.workspace).promote(run.batch_id)
+    return asset_id
 
 
 def test_a_frame_two_clips_share_keeps_every_occurrence_whatever_else_is_selected(
@@ -448,8 +462,26 @@ def test_a_frame_two_clips_share_keeps_every_occurrence_whatever_else_is_selecte
     world.jobs.complete(job.id)
     world.batches.complete(second.batch_id)
     DatasetService(world.workspace).promote(second.batch_id)
-    together = _rows(service, query)
-    assert len(together) == 3 and set(together) == both | {(own, second.at(1).id)}
+    still = _add_still(world, tmp_path / "stills")
+    in_order = [
+        (shared, first.at(0).id),
+        (shared, second.at(0).id),
+        (own, second.at(1).id),
+        (still, None),
+    ]
+    assert _rows(service, query) == in_order
+    (car,) = service.query(query).buckets
+    pages = [service.resolve_selection(car.selection.token, limit=1, offset=at) for at in range(4)]
+    assert [(p.items[0].asset_id, p.items[0].occurrence_id) for p in pages] == in_order
+    assert [p.items[0].source_id for p in pages] == [
+        first.at(0).source_id,
+        second.at(0).source_id,
+        second.at(0).source_id,
+        None,
+    ]
+    assert {(p.total, p.assets) for p in pages} == {(4, 3)}
+    kept = [(ref.asset_id, ref.occurrence_id) for ref in service.occurrences(car.selection.token)]
+    assert kept == sorted(in_order, key=lambda pair: (str(pair[0]), str(pair[1] or "")))
     world.workspace.close()
 
 

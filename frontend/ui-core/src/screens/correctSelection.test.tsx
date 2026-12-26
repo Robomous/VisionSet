@@ -90,7 +90,7 @@ function served(method: string, path: string): Answer | undefined {
   if (path.endsWith("/stats")) return { status: 200, body: { dataset_id: DATASET, asset_count: 2, annotated_asset_count: 2, annotation_count: 4, sequenced_asset_count: 0, group_labelled_asset_count: 0, classes: [{ label_class: "vehicle", annotations: 2, assets: 1 }] } };
   if (path.endsWith("/releases")) return { status: 200, body: { items: releases, total: releases.length } };
   if (path.endsWith("/analytics/metrics")) return { status: 200, body: { items: [{ name: "class_counts", unit: "annotations", group_by: ["class"], available: true, reason: null }], total: 1 } };
-  if (path.endsWith("/occurrences")) return { status: 200, body: { items: [], total: 0 } };
+  if (path.endsWith("/occurrences")) return { status: 200, body: { items: [], total: 0, assets: 0 } };
   return undefined;
 }
 

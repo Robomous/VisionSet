@@ -265,10 +265,11 @@ def list_selection_occurrences(
     limit: Limit = ANALYTICS_DEFAULT_LIMIT,
     offset: Annotated[int, Field(description="How many to skip.")] = 0,
 ) -> shapes.OccurrenceRefPage | Refusal:
-    """List the asset and frame-occurrence ids behind a selection, by asset then occurrence.
+    """List the asset and frame-occurrence ids behind a selection, by source then position.
 
-    `total` counts them all; page with `limit` and `offset`. An asset outside any clip
-    has `occurrence_id` null. A token whose scope changed since the query is
+    `total` counts the occurrences and `assets` the distinct assets; page with `limit` and
+    `offset`. An asset outside any clip comes last, with `occurrence_id`, `source_id` and
+    `position` null. A token whose scope changed since the query is
     `ANALYTICS_SELECTION_STALE`: query again; an altered one is `ANALYTICS_TOKEN_INVALID`.
     Reads only.
     """

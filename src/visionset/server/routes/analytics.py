@@ -114,8 +114,9 @@ def list_selection_occurrences(
     limit: SelectionLimitQuery = ANALYTICS_DEFAULT_LIMIT,
     offset: OffsetQuery = 0,
 ) -> OccurrenceRefPage:
-    """The occurrences behind a selection token, by asset then occurrence id. Read-only.
+    """The occurrences behind a selection token, by source then position. Read-only.
 
+    Sources come in registration order, then the assets in no clip or sequence.
     A token minted before its scope's evidence changed is refused as stale. Refusals:
     `docs/content/analytics.md`.
     """

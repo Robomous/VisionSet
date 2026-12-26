@@ -143,7 +143,7 @@ async function selectionPage(client: ReturnType<typeof useApiClient>, token: str
   );
 }
 
-/** One page of the occurrences behind a selection token, by asset then occurrence id. */
+/** One page of the occurrences behind a selection token, by source then position. */
 export function useSelectionOccurrences(token: string | null, limit: number, offset: number): UseQueryResult<OccurrenceRefPage, Error> {
   const client = useApiClient();
   return useQuery({

@@ -170,7 +170,7 @@ function served(method: string, path: string, body: Json | null): Answer | undef
   if (path.endsWith("/analytics/metrics")) {
     return { status: 200, body: { items: [{ name: "class_counts", unit: "annotations", group_by: ["class", "geometry_kind"], available: true, reason: null }], total: 1 } };
   }
-  if (path.endsWith("/occurrences")) return { status: 200, body: { items: [{ asset_id: CAR, occurrence_id: null }], total: 1 } };
+  if (path.endsWith("/occurrences")) return { status: 200, body: { items: [{ asset_id: CAR, occurrence_id: null, source_id: null, position: null }], total: 1, assets: 1 } };
   const asset = /\/projects\/[^/]+\/assets\/([^/]+)$/.exec(path)?.[1];
   if (asset === undefined) return undefined;
   return {

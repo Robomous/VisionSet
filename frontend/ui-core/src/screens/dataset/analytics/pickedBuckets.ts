@@ -7,7 +7,8 @@
 import { useState } from "react";
 
 import { formatCount } from "../../../lib/format";
-import { useBucketMembers, type AnalyticsBucket, type AnalyticsResult, type OccurrenceRef } from "../../analyticsQueries";
+import { useBucketMembers, type AnalyticsBucket, type AnalyticsResult } from "../../analyticsQueries";
+import type { GalleryOccurrence } from "./analyticsState";
 import { bucketId } from "./analyticsWords";
 import type { ChartNoun } from "./spatialCells";
 
@@ -45,7 +46,7 @@ interface Plan {
  * the count allowed. One already asked about keeps its place when a page loaded
  * later ranks above it, so its mark never goes away.
  */
-export function usePickedBuckets(result: AnalyticsResult | undefined, picked: OccurrenceRef | null, selectedId: string | undefined, measuredKey: string): PickedBuckets {
+export function usePickedBuckets(result: AnalyticsResult | undefined, picked: GalleryOccurrence | null, selectedId: string | undefined, measuredKey: string): PickedBuckets {
   const key = `${measuredKey}\u0000${picked?.asset_id ?? ""}\u0000${picked?.occurrence_id ?? ""}`;
   const [held, setPlan] = useState<Plan>({ key, count: CHECK_BATCH, ids: new Set() });
   const plan: Plan = held.key === key ? held : { key, count: CHECK_BATCH, ids: new Set() };

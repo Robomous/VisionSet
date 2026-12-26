@@ -313,10 +313,11 @@ ANALYTICS_COMPARISON = AnalyticsComparison(
 )
 OCCURRENCES = OccurrencePage(
     items=(
-        OccurrenceRef(asset_id=uuid4(), occurrence_id=uuid4()),
+        OccurrenceRef(asset_id=uuid4(), occurrence_id=uuid4(), source_id=uuid4(), position=3),
         OccurrenceRef(asset_id=uuid4()),
     ),
     total=5,
+    assets=4,
 )
 
 CORRECTION_PLAN = CorrectionPlan(

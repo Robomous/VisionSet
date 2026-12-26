@@ -49,7 +49,7 @@ export const trackKeys = {
   status: (trackId: string, batchId: string) => ["tracks", "status", trackId, batchId] as const,
 };
 
-function assetOccurrencesQuery(client: VisionSetDataClient, projectId: string, assetId: string) {
+export function assetOccurrencesQuery(client: VisionSetDataClient, projectId: string, assetId: string) {
   return {
     queryKey: trackKeys.occurrencesOf(assetId),
     queryFn: async (): Promise<readonly FrameOccurrence[]> =>

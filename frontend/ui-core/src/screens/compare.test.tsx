@@ -108,7 +108,7 @@ function served(method: string, path: string): Answer {
   }
   if (path.endsWith("/occurrences")) {
     resolved.push(decodeURIComponent(path.split("/").at(-2) ?? ""));
-    return ok({ items: [{ asset_id: CAR, occurrence_id: null }], total: 1 });
+    return ok({ items: [{ asset_id: CAR, occurrence_id: null, source_id: null, position: null }], total: 1, assets: 1 });
   }
   if (/\/projects\/[^/]+\/assets\/[^/]+$/.test(path)) {
     return ok({

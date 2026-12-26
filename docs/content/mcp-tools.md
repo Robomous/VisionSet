@@ -118,7 +118,7 @@ error envelope, and the three gate words.
 | `list_analytics_metrics` | `project`, `tag`? | List every analytics metric: its unit, its groupings, and whether this build computes it. |
 | `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Measure one metric over a project's dataset trunk, or over a release with `tag`. |
 | `compare_analytics` | `project`, `metric`, `baseline_tag`?, `baseline_selection`?, `proposed_tag`?, `proposed_selection`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `mode`?, `embedding_model`? | Compare one metric over two sides of a project: its trunk, a release, or a selection. |
-| `list_selection_occurrences` | `token`, `limit`?, `offset`? | List the asset and frame-occurrence ids behind a selection, by asset then occurrence. |
+| `list_selection_occurrences` | `token`, `limit`?, `offset`? | List the asset and frame-occurrence ids behind a selection, by source then position. |
 | `get_selection_correction_plan` | `token`, `name` | Show what `create_selection_corrections` would create for a selection, and leave out. |
 | `create_selection_corrections` | `token`, `name` | Send a selection to correction: create a draft batch per batch its assets came from. |
 | `list_curation_views` | `project` | List a project's saved curation views, oldest first, each with its revision count. |

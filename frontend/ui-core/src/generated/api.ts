@@ -90,8 +90,9 @@ export interface paths {
         };
         /**
          * List Selection Occurrences
-         * @description The occurrences behind a selection token, by asset then occurrence id. Read-only.
+         * @description The occurrences behind a selection token, by source then position. Read-only.
          *
+         *     Sources come in registration order, then the assets in no clip or sequence.
          *     A token minted before its scope's evidence changed is refused as stale. Refusals:
          *     `docs/content/analytics.md`.
          */
@@ -9928,12 +9929,18 @@ export interface components {
             asset_id: string;
             /** Occurrence Id */
             occurrence_id: string | null;
+            /** Position */
+            position: number | null;
+            /** Source Id */
+            source_id: string | null;
         };
         /**
          * OccurrenceRefPage
-         * @description Occurrences behind a selection, by asset then occurrence id.
+         * @description Occurrences behind a selection, by source then position; `assets` counts them once each.
          */
         OccurrenceRefPage: {
+            /** Assets */
+            assets: number;
             /** Items */
             items: components["schemas"]["OccurrenceRefOut"][];
             /** Total */

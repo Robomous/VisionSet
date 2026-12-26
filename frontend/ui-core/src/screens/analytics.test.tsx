@@ -12,6 +12,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DatasetScreen } from "./DatasetScreen";
+import { sourceNames } from "./dataset/analytics/occurrenceWords";
 import { analyticsReducer, INITIAL_ANALYTICS, occurrenceKey, queryBody } from "./dataset/analytics/analyticsState";
 import { coverageNoun } from "./dataset/analytics/analyticsWords";
 import { spotsOf, stepSpot } from "./dataset/analytics/mapPoints";
@@ -24,6 +25,7 @@ const CAR = "aaaaaaaa-0000-4000-8000-000000000001";
 const VAN = "aaaaaaaa-0000-4000-8000-000000000002";
 const BIKE = "aaaaaaaa-0000-4000-8000-000000000003";
 const FRAME = "bbbbbbbb-0000-4000-8000-000000000001";
+const CLIP = "dddddddd-0000-4000-8000-000000000001";
 const RELEASE = "33333333-3333-4333-8333-333333333333";
 const RELEASE_ROW = {
   id: RELEASE,
@@ -103,21 +105,32 @@ function asset(id: string, frame: number): Record<string, unknown> {
 }
 
 /** Which assets each token resolves to: the server's answer, nothing derived. */
-const TOKENS: Record<string, readonly { asset_id: string; occurrence_id: string | null }[]> = {
+interface Ref {
+  readonly asset_id: string;
+  readonly occurrence_id: string | null;
+  readonly source_id: string | null;
+  readonly position: number | null;
+}
+
+const still = (asset_id: string): Ref => ({ asset_id, occurrence_id: null, source_id: null, position: null });
+const seen = (asset_id: string, occurrence_id: string, source_id: string, position: number): Ref => ({ asset_id, occurrence_id, source_id, position });
+const occurrences = (items: readonly Ref[]): Record<string, unknown> => ({ items, total: items.length, assets: new Set(items.map((one) => one.asset_id)).size });
+
+const TOKENS: Record<string, readonly Ref[]> = {
   "tok-all": [
-    { asset_id: CAR, occurrence_id: FRAME },
-    { asset_id: VAN, occurrence_id: null },
-    { asset_id: BIKE, occurrence_id: null },
+    seen(CAR, FRAME, CLIP, 1),
+    still(VAN),
+    still(BIKE),
   ],
   "tok-vehicle": [
-    { asset_id: CAR, occurrence_id: FRAME },
-    { asset_id: VAN, occurrence_id: null },
+    seen(CAR, FRAME, CLIP, 1),
+    still(VAN),
   ],
   "tok-lane": [
-    { asset_id: CAR, occurrence_id: FRAME },
-    { asset_id: BIKE, occurrence_id: null },
+    seen(CAR, FRAME, CLIP, 1),
+    still(BIKE),
   ],
-  "tok-sign": [{ asset_id: BIKE, occurrence_id: null }],
+  "tok-sign": [still(BIKE)],
   "tok-none": [],
 };
 
@@ -185,8 +198,13 @@ function dataset(assets = 3): void {
     const token = decodeURIComponent(url.pathname.split("/")[url.pathname.split("/").length - 2] ?? "");
     const items = TOKENS[token];
     if (items === undefined) return { status: 409, body: { code: "ANALYTICS_SELECTION_STALE", message: "stale token" } };
-    return { status: 200, body: { items, total: items.length } };
+    return { status: 200, body: occurrences(items) };
   });
+  on("GET", /\/projects\/[^/]+\/sources$/, { status: 200, body: { items: [source(CLIP, "drive.webm")], total: 1 } });
+}
+
+function source(id: string, name: string): Record<string, unknown> {
+  return { id, project_id: PROJECT, kind: "image_sequence", name, registered_at: "2026-12-01T09:00:00Z", frame: null, video: null };
 }
 
 function answers(answer: Record<string, unknown> | ((body: Record<string, unknown>) => Record<string, unknown>)): void {
@@ -298,7 +316,7 @@ describe("the answer's states", () => {
     renderWithData(<DatasetScreen projectId={PROJECT} />);
     await openAnalytics();
     await screen.findByTestId("analytics-chart");
-    await waitFor(() => expect(screen.getByTestId("gallery-count").textContent).toBe("3 occurrences"));
+    await waitFor(() => expect(screen.getByTestId("gallery-count").textContent).toBe("3 assets"));
     await chooseMetric("review_status_breakdown");
     expect(screen.queryByTestId("analytics-chart")).toBeNull();
     expect(screen.queryByTestId("analytics-status")).toBeNull();
@@ -437,8 +455,48 @@ describe("linked selection", () => {
     await waitFor(() => expect(within(screen.getByTestId("analytics-gallery")).getAllByRole("option")).toHaveLength(1));
     expect(screen.getByTestId(`gallery-${occurrenceKey({ asset_id: BIKE, occurrence_id: null })}`)).toBeTruthy();
     expect(screen.getByTestId("gallery-title").textContent).toBe("sign");
-    expect(screen.getByTestId("gallery-count").textContent).toBe("1 occurrence");
+    expect(screen.getByTestId("gallery-count").textContent).toBe("1 asset");
     expect(status()).toBe("sign: 1 asset selected");
+  });
+
+  it("tells the occurrences of one asset apart by source and frame, and says how often the assets were seen", async () => {
+    const at = (n: number): string => `bbbbbbbb-0000-4000-8000-00000000001${n}`;
+    const from = (n: number): string => `dddddddd-0000-4000-8000-00000000001${n}`;
+    const shown = [seen(CAR, at(1), from(1), 4), seen(CAR, at(2), from(1), 7), seen(CAR, at(3), from(2), 4), seen(CAR, at(4), from(3), 4), still(VAN)];
+    let named = 0;
+    on("GET", /\/tok-all\/occurrences$/, { status: 200, body: occurrences(shown) });
+    on("GET", /\/tok-sign\/occurrences$/, { status: 200, body: occurrences(shown.slice(0, 4)) });
+    on("GET", /\/projects\/[^/]+\/sources$/, () => {
+      named += 1;
+      return { status: 200, body: { items: [source(from(1), "drive.webm"), source(from(2), "night.webm"), source(from(3), "drive.webm")], total: 3 } };
+    });
+    dataset();
+    answers(result());
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openAnalytics();
+    const names = (): (string | null)[] =>
+      within(screen.getByTestId("analytics-gallery"))
+        .getAllByRole("option")
+        .map((one) => one.getAttribute("aria-label"));
+    await screen.findByTestId("analytics-gallery");
+    await waitFor(() => expect(names()).toEqual(["drive.webm (1), frame 4", "drive.webm (1), frame 7", "night.webm, frame 4", "drive.webm (2), frame 4", "frame 2"]));
+    expect(screen.getByTestId("gallery-count").textContent).toBe("2 assets, seen 5 times");
+    expect(named).toBe(1);
+
+    await userEvent.click(screen.getByTestId(`gallery-${occurrenceKey({ asset_id: CAR, occurrence_id: at(4) })}`));
+    expect(screen.getByTestId("analytics-picked").textContent).toContain("Picked drive.webm (2), frame 4");
+
+    await userEvent.click(screen.getByTestId("analytics-bucket-2"));
+    await waitFor(() => expect(screen.getByTestId("gallery-count").textContent).toBe("1 asset, seen 4 times"));
+  });
+
+  it("numbers sources of one name without taking a name another source has", () => {
+    const named = sourceNames([
+      { id: "a", name: "drive" },
+      { id: "b", name: "drive (1)" },
+      { id: "c", name: "drive" },
+    ]);
+    expect([...named.values()].map(({ name, mark }) => (mark === null ? name : `${name} ${mark}`))).toEqual(["drive (2)", "drive (1)", "drive (3)"]);
   });
 
   it("selects a bar from the keyboard and clears it with Escape", async () => {
@@ -867,7 +925,7 @@ describe("answers longer than one page", () => {
       const key = /\/selections\/many-([^/]+)\/occurrences$/.exec(decodeURIComponent(url.pathname))?.[1];
       if (key === undefined) return undefined;
       asked.push(key);
-      return { status: 200, body: { items: [{ asset_id: holders.includes(key) ? CAR : VAN, occurrence_id: null }], total: 1 } };
+      return { status: 200, body: occurrences([still(holders.includes(key) ? CAR : VAN)]) };
     });
     return asked;
   }
@@ -1232,6 +1290,26 @@ describe("the embedding map", () => {
     await drag([400, 100], [475, 200], true);
     expect(selectedPoints()).toEqual([0, 1, 3, 4]);
     expect(tiles()).toEqual([CAR_FRAME, ALONE(BIKE)]);
+  });
+
+  it("names the source and frame of an asset the map holds at two occurrences, asking about that asset only", async () => {
+    const second = "bbbbbbbb-0000-4000-8000-000000000002";
+    const places: string[] = [];
+    on("GET", /\/assets\/[^/]+\/occurrences$/, (url) => {
+      places.push(url.pathname);
+      const place = (id: string, position: number) => ({ id, source_id: CLIP, position, timestamp: null, asset_id: CAR });
+      return { status: 200, body: { items: [place(FRAME, 1), place(second, 8)], total: 2 } };
+    });
+    const points = [...LABELS, label(6, CAR, second, "vehicle", 300, 162)];
+    maps((kind) => ({ status: 200, body: projection(kind, kind === "asset" ? {} : { points, current: 6, sampled: 6, compared: 6 }) }));
+    await openMap();
+    await plane(6);
+    const names = (): (string | null)[] =>
+      within(screen.getByTestId("analytics-gallery"))
+        .getAllByRole("option")
+        .map((one) => one.getAttribute("aria-label"));
+    await waitFor(() => expect(names()).toEqual(["drive.webm, frame 1", "frame 2", "frame 3", "drive.webm, frame 8"]));
+    expect(places).toHaveLength(1);
   });
 
   it("reaches a point under another by pressing again, and names how many overlap", async () => {

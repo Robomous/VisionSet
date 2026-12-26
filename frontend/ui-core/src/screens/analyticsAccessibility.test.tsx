@@ -110,8 +110,8 @@ function served(method: string, url: URL, body: Json): Answer {
   if (path.endsWith("/occurrences")) {
     if (staleTokens.has(path.split("/").at(-2) ?? "")) return { status: 409, body: { code: "ANALYTICS_SELECTION_STALE", message: "stale" } };
     const offset = Number(url.searchParams.get("offset") ?? 0);
-    const all = Array.from({ length: HELD }, (_, at) => ({ asset_id: assetId(at + 1), occurrence_id: null }));
-    return ok({ items: all.slice(offset, offset + Number(url.searchParams.get("limit") ?? 50)), total: HELD });
+    const all = Array.from({ length: HELD }, (_, at) => ({ asset_id: assetId(at + 1), occurrence_id: null, source_id: null, position: null }));
+    return ok({ items: all.slice(offset, offset + Number(url.searchParams.get("limit") ?? 50)), total: HELD, assets: HELD });
   }
   const one = /\/projects\/[^/]+\/assets\/([^/]+)$/.exec(path)?.[1];
   if (one !== undefined) return ok(asset(one));
