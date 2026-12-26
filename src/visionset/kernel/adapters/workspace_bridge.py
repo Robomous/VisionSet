@@ -39,6 +39,8 @@ _REBUILT_AT = 26
 _CONTENT_CODES = frozenset(
     {sqlite3.SQLITE_ERROR, sqlite3.SQLITE_CONSTRAINT, sqlite3.SQLITE_MISMATCH}
 )
+#: How ``sqlite3`` words text it cannot decode, an ``OperationalError`` it gives no code.
+_UNDECODABLE = "Could not decode to UTF-8"
 #: What content no build of ours wrote raises out of a legacy step or a read. A
 #: ``RuntimeError`` is not here: it is how the bridge reports a misuse by its caller.
 UNUSABLE = (
@@ -523,7 +525,9 @@ def is_content_failure(exc: BaseException) -> bool:
         if isinstance(error, sqlite3.Error):
             code = getattr(error, "sqlite_errorcode", None)
             if code is None:
-                return not isinstance(error, sqlite3.OperationalError)
+                return not isinstance(error, sqlite3.OperationalError) or str(error).startswith(
+                    _UNDECODABLE
+                )
             return code & 0xFF in _CONTENT_CODES
         cause = cause.__cause__
     return True
