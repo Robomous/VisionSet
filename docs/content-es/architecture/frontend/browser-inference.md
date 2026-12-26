@@ -5,10 +5,10 @@ el navegador.  Posee un trabajador persistente, *ONNX *Runtime Web, y una capa d
 visita-suministró *graph para cada modelo  tiene una definición para - *EfficientSAM-*Ti, *MobileSAM y
 *EfficientViT-SAM-*L0, listado con el registro es otros modelos  en
 [la inferencia *page](../../inference.md#browser-models-and-their-status). Ningún barco de pesos con el envase,  ofrece
-no *UI, y no tiene ningún conocimiento que *VisionSet existe.
+no *UI, y no tiene ningún conocimiento que VisionSet existe.
 
 El envase depende en *ONNX *Runtime Web. Su raíz *entrypoint puede ser importado
-independientemente del *VisionSet *workspace y cualquier *UI marco.
+independientemente del VisionSet *workspace y cualquier *UI marco.
 
  Es *`private` y no publicado a *npm. Los fardos de aplicación él, y el fardo, con el *ONNX *Runtime
 *WebAssembly limas y sus avisos, barcos en la rueda; su *API lleva ninguna promesa de compatibilidad
@@ -26,7 +26,7 @@ qué [anfitrión *composition](../decisions/browser-inference-is-host-injected.m
 El *OSS la aplicación compone que adaptador en su frontera anfitriona. **Un envase que existe es todavía no el
 producto que ofrece un objetivo de navegador:** los suministros de aplicación verificaron *graph bytes de un modelo su catalogar listas (un veredicto de admisión de pendiente está asomado, no escondido) y adapta
 el resultante *runtime a *`ui-core`; este envase tampoco descubre modelos ni decide cuál
-unos *VisionSet confianzas. Otro anfitrión puede omitir inferencia de navegador o proporcionar una implementación
+unos VisionSet confianzas. Otro anfitrión puede omitir inferencia de navegador o proporcionar una implementación
 diferente del mismo puerto opcional.
 
 ## El núcleo y el adaptador son dos *entrypoints, para la misma razón como medios de comunicación
@@ -126,7 +126,7 @@ llevando un está rechazado más que contestado con algo aquello no es qué estu
 clase de fondo real lee de.
 
 Aquella negativa es un límite real  encima lo que este modelo puede estar en para, y  vale declarar *plainly
-más que dejar para ser descubierto. *VisionSet  servidor-lado *`point_suggest` la interacción está
+más que dejar para ser descubierto. VisionSet  servidor-lado *`point_suggest` la interacción está
 definida en plazos de puntos *positivos* y negativos; *EfficientSAM-*Ti apoyos puntos positivos y
 *multi-refinamiento positivo sólo. El objetivo de navegador por tanto apoya añadir *foreground puntos sólo. Su ejecutor
 informa *unsupported apunta a través de la misma ruta de error como otro rechazó peticiones.
@@ -288,7 +288,7 @@ y falla con *`webgpu-unavailable` cuándo  hay ninguno, más que culpar el *grap
 
 *WASM Obras sin cruz-aislamiento de origen. Cuándo *`crossOriginIsolated` es falso el *runtime usos
 un solos *WASM hilo - más lento, y correcto. Ningún GALLINERO/*COEP los encabezamientos son añadió *anywhere en
-*VisionSet para este.
+VisionSet para este.
 
  hay no *WebGL ruta. *WebNN Es fuera de alcance.
 

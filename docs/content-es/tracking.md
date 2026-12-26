@@ -1,6 +1,6 @@
 # El experimento que sigue
 
-*VisionSet Puede grabar operaciones como carreras en un [*MLflow](https://mlflow.org/) siguiendo servidor.
+VisionSet Puede grabar operaciones como carreras en un [*MLflow](https://mlflow.org/) siguiendo servidor.
 Siguiendo es opcional y fuera por *default. La entrega al servidor de seguir es más-esfuerzo.
 
 Cuándo habilitado, siguiendo portadas cada ejecución de un [de fondo *job](background-jobs.md) y cada
@@ -21,16 +21,16 @@ export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
 | *`MLFLOW_TRACKING_URI` | Ninguno | Donde las carreras van. Requerido cuándo siguiendo es encima, y leído sólo entonces. |
 
 **Un siguiendo *URI sólo nunca gira seguir encima.** *`MLFLOW_TRACKING_URI` Es a menudo puesto para otras
-herramientas en la misma máquina, tan *VisionSet lo lee sólo después de *`VISIONSET_MLFLOW_ENABLED` dice a.
-Con seguir fuera, *VisionSet no importa el *MLflow cliente, crea ningún cliente y abre ninguna
+herramientas en la misma máquina, tan VisionSet lo lee sólo después de *`VISIONSET_MLFLOW_ENABLED` dice a.
+Con seguir fuera, VisionSet no importa el *MLflow cliente, crea ningún cliente y abre ninguna
 conexión.
 
 El *`mlflow` el extra instala *`mlflow-skinny`, el cual lleva el cliente y la tienda de RESTO. El
 extra requiere *`mlflow-skinny` 3.18.0 o más nuevo; el lleno *`mlflow` envase en la misma versión u
-obras más nuevas en su sitio. *VisionSet  la cerradura y el desarrollo Componen la imagen del servidor es ambos en
+obras más nuevas en su sitio. VisionSet  la cerradura y el desarrollo Componen la imagen del servidor es ambos en
 3.18.2, y #CI carreras el adaptador contra aquella versión encima Pitón 3.11 y 3.14. Un cliente más nuevo o
 el servidor no es corridos en CI. Un servidor de seguir es un *`http://` o *`https://` *URI. El cliente flaco no puede abrir un *`sqlite://` u otra
-tienda de base de datos; instalar el lleno *`mlflow` envase si  señalas *VisionSet en uno. Un *`file://` tienda
+tienda de base de datos; instalar el lleno *`mlflow` envase si  señalas VisionSet en uno. Un *`file://` tienda
 (un directorio local) está rechazado por *MLflow él a no ser que *`MLFLOW_ALLOW_FILE_STORE=true` está puesto.
 
 Los encuadres están leídos una vez, cuándo unos inicios de proceso: puesto les antes *`visionset server` (o cualquiera otra
@@ -40,10 +40,10 @@ servidor.
 ### Girándolo fuera
 
 *Unset *`VISIONSET_MLFLOW_ENABLED`, o puesto lo a *`false`, y retomar el proceso. Nada más está
-necesitado: con seguir fuera, *VisionSet ignora *`MLFLOW_TRACKING_URI` y cada otro *`MLFLOW_*`
+necesitado: con seguir fuera, VisionSet ignora *`MLFLOW_TRACKING_URI` y cada otro *`MLFLOW_*`
 variable, nunca importa el cliente, y abre ninguna conexión, así que las variables se pueden quedar puestas para otras
 herramientas. *Uninstalling El cliente (*`pip uninstall mlflow-skinny`) es opcional. Qué un servidor ya
-aguanta estancias allí: *VisionSet nunca elimina carreras.
+aguanta estancias allí: VisionSet nunca elimina carreras.
 
 ### Autentificación y *TLS
 
@@ -51,11 +51,11 @@ Un servidor remoto es un *`https://` *URI. Cuándo cualquiera de *`MLFLOW_TRACKI
 *`MLFLOW_TRACKING_USERNAME` o *`MLFLOW_TRACKING_PASSWORD` está puesto, un *cleartext *`http://` *URI está
 rechazado a no ser que su anfitrión es local: *loopback (ortografías numéricas como *`127.1` incluidos),
 *`localhost`, *`*.localhost`, *`host.docker.internal` o un nombrede#sello sola, como el *`mlflow`
-el servicio del desarrollo Compone *stack. Un anfitrión numérico nunca es solo-#sello. *VisionSet No puede
+el servicio del desarrollo Compone *stack. Un anfitrión numérico nunca es solo-#sello. VisionSet No puede
 decir un nombredeuna #sello en una red de envase de uno en una red hostil. Sin *credential
-conjunto, *`http://` a cualquier anfitrión está aceptado. *VisionSet Autentificación de manos y certificados al *MLflow
+conjunto, *`http://` a cualquier anfitrión está aceptado. VisionSet Autentificación de manos y certificados al *MLflow
 cliente y pasa sus variables propias a través de *untouched; puesto les en el entorno del proceso
-que carreras *VisionSet:
+que carreras VisionSet:
 
 | Uso | variable |
 | --- | --- |
@@ -88,7 +88,7 @@ certificado tanto dejar la carrera *unrecorded, como describió debajo [cuándo 
 ## Un servidor de seguir para desarrollo
 
 Cualquier *MLflow siguiendo obras de servidor. Dos maneras para correr uno localmente; tampoco está empezado por cualquier cosa en
-*VisionSet.
+VisionSet.
 
 ### *Standalone
 
@@ -97,9 +97,9 @@ pip install mlflow   # the full package: the skinny client has no server
 mlflow server --host 127.0.0.1 --port 5000 --backend-store-uri sqlite:///mlflow.db
 ```
 
-Entonces señalar *VisionSet en *`http://127.0.0.1:5000`, como en [girándolo *on](#turning-it-on). Corrido el
+Entonces señalar VisionSet en *`http://127.0.0.1:5000`, como en [girándolo *on](#turning-it-on). Corrido el
 servidor en su entorno virtual propio si  puedes: el envase lleno trae una dependencia grande puesta
-que *VisionSet  el entorno no necesita. En *macOS, puerto 5000 es a menudo aguantado por *AirPlay Auricular;
+que VisionSet  el entorno no necesita. En *macOS, puerto 5000 es a menudo aguantado por *AirPlay Auricular;
 elige otro con *`--port`.
 
 ### El Componer perfil
@@ -120,17 +120,17 @@ docker compose -f docker/compose.yaml -f docker/compose.mlflow.yaml --profile ml
 
 | | |
 | --- | --- |
-| Imagen | *`ghcr.io/mlflow/mlflow`, clavado a la versión de cliente *VisionSet cerraduras, y actualizados por *Dependabot bajo el repositorio  tres-el día fresco-abajo; una prueba falla cuándo la imagen y la cerradura discrepan. |
+| Imagen | *`ghcr.io/mlflow/mlflow`, clavado a la versión de cliente VisionSet cerraduras, y actualizados por *Dependabot bajo el repositorio  tres-el día fresco-abajo; una prueba falla cuándo la imagen y la cerradura discrepan. |
 | Portuario | *`127.0.0.1:5050` en el anfitrión — *loopback sólo, y no 5000. Movimiento él con *`VISIONSET_MLFLOW_PORT` en *`docker/.env`. El *UI es en la misma alocución. |
-| Almacenamiento | El *`mlflow-data` volumen nombrado: un *SQLite base de datos y un directorio de artefacto, aparte del *VisionSet *workspace.  Sobrevive *`down`; *`docker volume rm visionset_mlflow-data` lo elimina. *`down -v` Lo elimina demasiado, junto con los otros perfiles' volúmenes. |
+| Almacenamiento | El *`mlflow-data` volumen nombrado: un *SQLite base de datos y un directorio de artefacto, aparte del VisionSet *workspace.  Sobrevive *`down`; *`docker volume rm visionset_mlflow-data` lo elimina. *`down -v` Lo elimina demasiado, junto con los otros perfiles' volúmenes. |
 | Autentificación | Ninguno.  Es para un desarrollador encima una máquina: no publica su puerto allende *loopback. |
 | *`docker/compose.mlflow.yaml` | Instala el *`mlflow` extra al *api imagen (de ahí *`--build`, en cada cambio en o fuera), y pone *`VISIONSET_MLFLOW_ENABLED=true`, *`MLFLOW_TRACKING_URI=http://mlflow:5000` y *`VISIONSET_MLFLOW_EXPERIMENT` (*default *`visionset-dev`) para el *api. Sin él el *api carreras *untracked incluso mientras el servidor es arriba. |
 
-## Conectando de donde *VisionSet carreras
+## Conectando de donde VisionSet carreras
 
-El *URI está resuelto por el proceso que carreras *VisionSet, así que  depende encima dónde aquel proceso es:
+El *URI está resuelto por el proceso que carreras VisionSet, así que  depende encima dónde aquel proceso es:
 
-| *VisionSet Servidor | de carreras corre | *`MLFLOW_TRACKING_URI` |
+| VisionSet Servidor | de carreras corre | *`MLFLOW_TRACKING_URI` |
 | --- | --- | --- |
 | En el anfitrión | En el anfitrión, o el Componer perfil | *`http://127.0.0.1:<port>` (5050 para el perfil) |
 | En el Componer *stack | El Componer perfil | *`http://mlflow:5000` — el nombre de servicio en el Componer red, tan *`docker/compose.mlflow.yaml` lo pone. *`127.0.0.1` Dentro de un envase es el envase  él. |
@@ -139,12 +139,12 @@ El *URI está resuelto por el proceso que carreras *VisionSet, así que  depende
 
 Un servidor logrado por un nombre otro que *`localhost` o una alocución privada tiene que dejar aquel nombre: *MLflow
 residuos otro *`Host` encabezamientos a no ser que su *`--allowed-hosts` les incluye, y el perfil deja
-*`mlflow`. Para *VisionSet en un envase y un servidor remoto, pase el *credentials a aquel envase
+*`mlflow`. Para VisionSet en un envase y un servidor remoto, pase el *credentials a aquel envase
 de una lima de entorno  mantienes fuera de control de versión.
 
 ## Cuándo  es *misconfigured
 
-Una configuración *VisionSet no puede utilizar está rechazado con *`TRACKING_UNAVAILABLE`
+Una configuración VisionSet no puede utilizar está rechazado con *`TRACKING_UNAVAILABLE`
 ([error *codes](error-codes.md)), y el mensaje nombra el remedio:
 
 - *`VISIONSET_MLFLOW_ENABLED` Está puesto a algo aquello es tampoco espacio ni cierto o falso;
@@ -201,17 +201,17 @@ un (*`RESOURCE_DOES_NOT_EXIST`, para caso). Nunca lleva el texto de la excepció
 contener el *URI o una ruta local.
 
 **Ninguna línea de registro nombra el servidor.** *urllib3, El cual *MLflow envía sus peticiones a través de, nombra el anfitrión
-y puerto cuándo  conecta y cuándo él *retries. Mientras siguiendo está habilitado, *VisionSet adosa un filtro
+y puerto cuándo  conecta y cuándo él *retries. Mientras siguiendo está habilitado, VisionSet adosa un filtro
 a *urllib3  conexión, grupo y *retry *loggers, y al *handler *MLflow instala en su propio
 *`mlflow` *logger, aquello reescribe el siguiendo *URI, su anfitrión, su portuario y su ruta a
 *`<tracking server>` en cualquier récord aquello les lleva.  Toca no otro *logger y ninguno de vuestro
 *handlers. Un *handler  adosas al *`mlflow` *logger tú es exterior lo; así que es
 *`MLFLOW_CONFIGURE_LOGGING=false`, el cual entrega *MLflow  récords a vuestra raíz *logger.
 
-*MLflow  propio *defaults *retry una petición fallada para varios minutos. *VisionSet Los conjuntos más cortos unos antes de que
+*MLflow  propio *defaults *retry una petición fallada para varios minutos. VisionSet Los conjuntos más cortos unos antes de que
  importa el cliente, y sólo dónde la variable no es ya puesto, así que vuestro valor siempre gana:
 
-| Variable | *VisionSet  *default | *MLflow  *default |
+| Variable | VisionSet  *default | *MLflow  *default |
 | --- | --- | --- |
 | *`MLFLOW_HTTP_REQUEST_TIMEOUT` | *`5` segundos | *`120` |
 | *`MLFLOW_HTTP_REQUEST_MAX_RETRIES` | *`1` | *`7` |
@@ -226,11 +226,11 @@ cargado**, nunca: ninguna imagen, anotaciones, limas de #sello, archivos de expo
 nada está registrado en *MLflow  registro de modelo. Aquello aguanta incluso en un servidor que acepta
 artefactos, como el Componer el perfil es.
 
-Una carrera está abierta a través de *`MlflowClient` con una carrera explícita *id. *VisionSet Utiliza no *autologging y no
+Una carrera está abierta a través de *`MlflowClient` con una carrera explícita *id. VisionSet Utiliza no *autologging y no
 carrera activa, y nunca llama *`mlflow.set_tracking_uri`, así que no cambia lo que otro *MLflow el código
 en el mismo proceso hace.
 
-Cada carrera lleva el nombre, parámetros, *metrics y etiquetas *VisionSet pases a él, y nada *MLflow
+Cada carrera lleva el nombre, parámetros, *metrics y etiquetas VisionSet pases a él, y nada *MLflow
 añade en su propio allende su encabezamiento de versión del cliente y un tiempo de inicio. Las peticiones son un *lookup del
 experimento por nombre (y su creación, el primer tiempo), la creación de la carrera, un lote por llamar que
 parámetros de récords, *metrics o etiquetas, uno pide aquello graba la carrera  *dataset entradas cuándo
@@ -238,8 +238,8 @@ parámetros de récords, *metrics o etiquetas, uno pide aquello graba la carrera
 su actualización:
 *MLflow  el cliente lee un corrido atrás antes de marcarlo acabó. Cerrando un corrido su trabajador dejó abierto
 ([las carreras dejaron *open](#runs-left-open)) añade uno busca del experimento para correr las carreras que llevan un
-dados *VisionSet *id; los nombres de búsqueda sólo que *id, *`visionset.execution_source`, y el *`RUNNING`
-estado. *VisionSet Crea cada cual corrido con
+dados VisionSet *id; los nombres de búsqueda sólo que *id, *`visionset.execution_source`, y el *`RUNNING`
+estado. VisionSet Crea cada cual corrido con
 el usuario *`unknown` y no envía el nombredeusuario de sistema operativo, el nombre anfitrión o el directorio
 laborable; una prueba afirma el crear-petición corrida y que nada identificando la máquina está enviada.
 
@@ -247,7 +247,7 @@ Qué el siguió las operaciones puestas en aquellos campos está listado debajo
 [de fondo *jobs](#background-jobs), y sigue estas reglas: ninguna imagen, anotaciones, pesos de modelo,
 archivos de exportación, *credentials o rutas absolutas, y ningún artefacto carga.
 
-**Telemetría e imprenta.** *VisionSet Conjuntos *`MLFLOW_DISABLE_TELEMETRY=true`,
+**Telemetría e imprenta.** VisionSet Conjuntos *`MLFLOW_DISABLE_TELEMETRY=true`,
 *`MLFLOW_DISABLE_AGENT_HINT=true` y *`MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT=true` antes de que  importa
 el cliente, así que el *MLflow *SDK envía ninguna telemetría de uso de su propio y no imprime un enlace a cada cual
 acabó corrido, con la alocución del servidor en él, a salida estándar. Una telemetría o valor de pista te pusiste
@@ -300,7 +300,7 @@ en: no hay ningún cero cuenta estar en para *unknowns.
 | Etiqueta | *`visionset.execution_id` | Siempre. Un fresco *id para cada intento las manos de expedidor a un trabajador. |
 | Etiqueta | *`visionset.attempt` | Siempre. Cuánto tiempo la fila del trabajo ha sido alegada. |
 | Etiqueta | *`visionset.execution_source` | Siempre *`background_job`. |
-| Etiqueta | *`visionset.version` | El instalado *VisionSet versión. Ninguna complexión comete está grabado: el envase no lleva uno. |
+| Etiqueta | *`visionset.version` | El instalado VisionSet versión. Ninguna complexión comete está grabado: el envase no lleva uno. |
 | Etiqueta | *`visionset.batch_id`, *`visionset.connection_id`, *`visionset.annotation_job_id`, *`visionset.release_id`, *`visionset.ingest_job_id` | Cuándo el trabajo les nombra, y sólo tan *ids. |
 | Etiqueta | *`visionset.job_state` | Cuándo los fines de intento. |
 | Etiqueta | *`visionset.error_class`, *`visionset.error_code` | Cuándo  falla: el nombre de clase de la excepción y su [error *code](error-codes.md) si  tiene uno. Nunca el mensaje. |
@@ -416,7 +416,7 @@ importa *MLflow y envía nada.  Pasa antes de los inicios de reloj del trabajo, 
 
 ### Las carreras dejaron abiertas
 
-Una carrera está cerrada por el trabajador que lo abrió. Cuándo el trabajador no lo puede cerrar, *VisionSet prueba una vez
+Una carrera está cerrada por el trabajador que lo abrió. Cuándo el trabajador no lo puede cerrar, VisionSet prueba una vez
 para cerrar él de en otro lugar, con estado *`FAILED` y un *`visionset.reconciled` la etiqueta que nombra por qué:
 
 | *`visionset.reconciled` | Qué pasado |
@@ -442,8 +442,8 @@ aquel cercano está esperando: hasta el hilo de entrega lo envía, o el proceso 
 10 segundos). Un proceso matado antes de que entonces nunca lo envía.
 
 Tratar un *`RUNNING` carrera sin trabajo vivo detrás lo tan abandonado, y leer el estado del trabajo de
-*VisionSet, cuya base de datos de trabajo se queda autoritaria. [Recuperando un
-*workspace](recovery.md#interrupted-work) listas lo que unas hojas de accidente en el *VisionSet lado.
+VisionSet, cuya base de datos de trabajo se queda autoritaria. [Recuperando un
+*workspace](recovery.md#interrupted-work) listas lo que unas hojas de accidente en el VisionSet lado.
 
 ## Línea de orden y *MCP
 

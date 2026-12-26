@@ -117,9 +117,9 @@ modelo puede *skip el *runtime con *`uv sync --locked` plus *`--no-install-packa
 repositorio  *`sync-without-runtime` listas de acción.
 
 Windows *CUDA es un documentado dos-el paso instala, linterna y *torchvision de un *PyTorch índice y
-entonces *VisionSet ([*install](../../install.md#cuda-on-windows)), resolución-comprobado y *unverified encima
+entonces VisionSet ([*install](../../install.md#cuda-on-windows)), resolución-comprobado y *unverified encima
 hardware. Encima Linux el *CUDA las bibliotecas son *NVIDIA  envases propietarios, instalados por el usuario
-propio *pip y nunca *bundled por *VisionSet; un *maintainer tener que *re-leer sus licencias cuándo la
+propio *pip y nunca *bundled por VisionSet; un *maintainer tener que *re-leer sus licencias cuándo la
 excepción grabada en *`security/exceptions.toml` está renovado
 ([*licences](../../install.md#licences-of-the-cuda-libraries)).
 

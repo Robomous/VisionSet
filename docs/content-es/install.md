@@ -1,6 +1,6 @@
-# Instalando *VisionSet
+# Instalando VisionSet
 
-Un *VisionSet la rueda incluye la Pitón *SDK, RESTO *API, CLI, *MCP servidor, y aplicación de navegador compilado. La
+Un VisionSet la rueda incluye la Pitón *SDK, RESTO *API, CLI, *MCP servidor, y aplicación de navegador compilado. La
 base instala Pitón de necesidades 3.11 o más nuevo y espacio de disco para el *workspace base de datos y almacenó copias
 de vuestras ventajas. Uso un navegador para abrir la aplicación o vídeo de importación. El envase *classifiers Pitón
 de lista 3.11 a 3.15. Pitón 3.15 está construido e instalado por CI  trabajo de rueda sólo. La prueba llena *suite carreras encima
@@ -47,12 +47,12 @@ Para ver los objetivos de formación disponibles, corridos *`visionset target li
 
 ## Vídeo, y donde  está descodificado
 
-Importación de vídeo en el navegador utiliza *WebCodecs. *VisionSet Envía el seleccionó marcos y su
+Importación de vídeo en el navegador utiliza *WebCodecs. VisionSet Envía el seleccionó marcos y su
 *provenance al servidor, mientras las estancias de clip originales en el navegador. Soportado *codecs depender
 en el navegador y #programa. Ve [*ingest](ingest.md#in-the-browser).
 
 El CLI, *MCP y el RESTO puede también *ingest un clip en el servidor, descodificando con un *FFmpeg 6.1 o más nuevo
-que te instalas. *VisionSet Nunca fardos o lo instala, y la importación de navegador necesita
+que te instalas. VisionSet Nunca fardos o lo instala, y la importación de navegador necesita
 ninguno de él. Ve [servidor-vídeo de lado *ingest](ingest.md#server-side-video-ingest).
 
 ## Corriendo un modelo en esta máquina
@@ -102,9 +102,9 @@ estas #programa. Ve
 ### *CUDA En Ventanas
 
 *PyPI  linterna de Windows y *torchvision es *CPU-único, así que un sencillo *`pip install visionset` modelos de carreras
-en el *CPU. Para utilizar un *NVIDIA *GPU, mantiene uno *VisionSet distribución e instalar linterna y
+en el *CPU. Para utilizar un *NVIDIA *GPU, mantiene uno VisionSet distribución e instalar linterna y
 *torchvision de un *PyTorch *CUDA índice primero, en el mismo entorno virtual, entonces instalar
-*VisionSet, el cual reutilizaciones les: su *`torch>=2.10` el requisito acepta una versión local como
+VisionSet, el cual reutilizaciones les: su *`torch>=2.10` el requisito acepta una versión local como
 *`2.15.0+cu132`.
 
 ```powershell
@@ -152,9 +152,9 @@ el *upgrade.
 
 Encima Linux, *`pip install visionset` también instala *PyTorch  *CUDA *runtime ruedas
 (*`nvidia-*`, *`cuda-toolkit`) de *PyPI.  Son *NVIDIA software propietario bajo *NVIDIA  plazos
-de licencia propia, embarcados dentro de cada rueda, el cual  aceptas por instalarles. *VisionSet  No
+de licencia propia, embarcados dentro de cada rueda, el cual  aceptas por instalarles. VisionSet  No
 fardo o redistribuirles: su rueda y distribución de fuente contienen ninguno, y *pip *fetches les
-de *PyPI recto a vuestra máquina. *VisionSet Publica no *Docker imagen; el *Docker las limas en
+de *PyPI recto a vuestra máquina. VisionSet Publica no *Docker imagen; el *Docker las limas en
 el repositorio son para desarrollo y complexión localmente. El campo de licencia de un envase es su reclamación propia,
 y el *metadata y la lima dentro de una rueda  no siempre acuerda, así que leído la lima de licencia en la
 rueda  instalas. Esto no es asesoría jurídica.
@@ -163,12 +163,12 @@ rueda  instalas. Esto no es asesoría jurídica.
 alias vacío. Para restaurar un averiado *runtime, corrido *`python -m pip install --upgrade visionset`.
 
 Uso *`visionset inference download CONNECTION` a *fetch los pesos para una conexión configurada. Los pesos van al
- estándares *Hugging Cara *cache del usuario que corre *VisionSet (*`HF_HUB_CACHE`, *`HF_HOME`, o
+ estándares *Hugging Cara *cache del usuario que corre VisionSet (*`HF_HUB_CACHE`, *`HF_HOME`, o
 *`~/.cache/huggingface`), nunca al *workspace, así que cada *workspace en la máquina comparte una copia
 y un segundo *workspace clavado a los mismos conjuntos de modelo arriba sin descargarlo otra vez. Ve
 [*inference](inference.md) para configuración de modelo, inferencia de navegador, y conexiones de HTTP.
 
-Antes de cualquier descarga, carga o trabajo, *VisionSet controles esta máquina  *runtime y residuos con un error
+Antes de cualquier descarga, carga o trabajo, VisionSet controles esta máquina  *runtime y residuos con un error
 escrito si no puede correr el modelo ([qué es *checked](inference.md#checked-before-anything-costs));
 *`visionset inference providers` espectáculos el veredicto para cada modelo comisariado. Todo exterior
 sugiriendo, *pre-marcaje y descargando los pesos obra a toda costa, incluyendo marcaje a mano.
@@ -187,7 +187,7 @@ no extra ([*limits](limitations.md#models)).
 ## Grabando carreras en *MLflow
 
 Siguiendo es opcional y fuera por *default. Para  utilizarlo, instalar el *`mlflow` extra en el mismo
-entorno como *VisionSet, entonces girarlo encima; la base instala nunca importa el cliente:
+entorno como VisionSet, entonces girarlo encima; la base instala nunca importa el cliente:
 
 ```bash
 python -m pip install 'visionset[mlflow]'
@@ -216,17 +216,17 @@ visionset server
 ```
 
 Abierto *`http://127.0.0.1:8000/app`. El *workspace controles *`visionset.db` para *metadata y *`blobs/` para
-contenido-medios de comunicación dirigidos. *VisionSet Crea directorios adicionales para carga y exportaciones como
-necesitó; pesos de modelo están mantenidos exteriores lo, en vuestro *Hugging Cara *cache. Ve [*workspaces](workspaces.md) para el diseño lleno y qué *VisionSet resuelve
+contenido-medios de comunicación dirigidos. VisionSet Crea directorios adicionales para carga y exportaciones como
+necesitó; pesos de modelo están mantenidos exteriores lo, en vuestro *Hugging Cara *cache. Ve [*workspaces](workspaces.md) para el diseño lleno y qué VisionSet resuelve
 *`--workspace`, *`VISIONSET_WORKSPACE`, y el directorio laborable.
 
 ## *Upgrading
 
 Parón el servidor, entonces *upgrade con *`python -m pip install --upgrade visionset`. El primer
-tiempo un más nuevo *VisionSet abre un *workspace escrito por un más viejo un,  comprueba en una copia provisional
+tiempo un más nuevo VisionSet abre un *workspace escrito por un más viejo un,  comprueba en una copia provisional
 que el *workspace puede ser *upgraded, lo recula arriba a
 *`backups/pre-migration-v<old>-to-v<new>-<time>-<suffix>/`, y entonces emigra él en sitio; el más viejo
-*VisionSet ya no puede abrir el emigrado *workspace, pero  puede abrir aquella copia de seguridad una vez restauró.
+VisionSet ya no puede abrir el emigrado *workspace, pero  puede abrir aquella copia de seguridad una vez restauró.
 *Workspaces Escrito por 0.0.1*b1 a 0.0.1*b6, 0.1.0, 0.2.0 y 0.3.0 está probado a *upgrade.
 
 Para mantener una copia en otro disco también, corrido *`visionset workspace backup DEST` después de instalar la

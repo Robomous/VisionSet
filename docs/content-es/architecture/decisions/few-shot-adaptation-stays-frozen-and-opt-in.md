@@ -55,7 +55,7 @@ cuentas de ruptura del grupo. El adaptador nunca batió el prototipo congelado, 
   en los vectores propios de un equipo con *`--features` (variedades *`vectors`, *`labels`, *`groups`) antes de que cualquiera
   lo ofrece.
 - **Afinando: no-ir.** No fue medido:  necesita *backbone pesos y un entrenando *runtime
-  *VisionSet no tiene, y  entrenaría los parámetros del modelo entero en contra unas cuantas #sello. Su
+  VisionSet no tiene, y  entrenaría los parámetros del modelo entero en contra unas cuantas #sello. Su
   eje de licencia necesitaría un *permitted veredicto antes de cualquier carrera.
 - **No formación automática y ningún despliegue**, ahora o como consecuencia de esta página.
 

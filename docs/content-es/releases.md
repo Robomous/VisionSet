@@ -496,7 +496,7 @@ una secuencia con otro miembro, y *`group_labelled_asset_count`.
 
 **Qué estas hojas.** Los pares en fronteras de bloque son vecinos quietos en dos pliegues;
 *`sequence_boundaries` les cuenta. Los bloques no eliminan *temporal escape, y densamente *sampled
-vecinos de marca de cuentas exactos más cercanos. Los marcos extrajeron de un clip fuera de *VisionSet y *ingested como
+vecinos de marca de cuentas exactos más cercanos. Los marcos extrajeron de un clip fuera de VisionSet y *ingested como
 *stills llevar ninguna #puesto, así que no son una secuencia: *ingest cada tramo del clip bajo su propio
 [captura *group](sources.md#declaring-a-capture-group) (*`visionset ingest DIR --group-label
 stretch-1`, una llamada por tramo) y partido con *`--group-by group_label` en cambio. La regla y qué  gobierna fuera consta en
@@ -1535,13 +1535,13 @@ Decisiones más pequeñas, cada cual del cual un lector puede ver:
   no qué forma  es, y escribiendo el rectángulo alegaría el objeto llena él - cuál un consumidor
   de máscara toma literalmente.
 - ***`iscrowd` Es siempre 0**, una máscara  incluido. Un *`1` marcas una región que cubre muchos casos,
-  el cual *`COCOeval` ignora más que partidos; *VisionSet tiene ninguna bandera de multitud, una máscara es un objeto ,
+  el cual *`COCOeval` ignora más que partidos; VisionSet tiene ninguna bandera de multitud, una máscara es un objeto ,
   y *`pycocotools` descodifica un *RLE *`segmentation` cualquier *`iscrowd` dice. Una región de multitud importada
   de COCO por eso exportaciones como una máscara normal, la bandera ya informó perdida encima importación.
 - ***`info` Lleva la emisión**: etiqueta, momento de publicación, y el manifestar *hash - así que unos rastros
   de exportación atrás a una emisión que puede ser *re-verificó. Nada lee el reloj, el cual es por qué dos
   exportaciones de uno libera es byte-idéntico.
-- ***`licenses` Tiene una entrada nombró *`unspecified`.** *VisionSet Récords ninguna información de autorizar
+- ***`licenses` Tiene una entrada nombró *`unspecified`.** VisionSet Récords ninguna información de autorizar
   sobre una ventaja *anywhere, así que inventando un sería una reclamación nadie hizo.
 
 ### La segmentación-*png formato
@@ -1636,8 +1636,8 @@ licencia, *`images` (*ids *`1` arriba por pliegue, en manifestar orden, con *`fi
 *`height`), *`categories` y *`annotations`, uno por cuadro con su *`image_id`, su *PNG
 *`file_name` y *`segments_info`. Cada clase de quién declaró las geometrías incluyen *`mask` o *`polygon`
 es una categoría, *ids *`1` arriba en el congelado *schema  orden, tan *`segmentation-png` les numera;
-*`supercategory` es el nombre propio de la clase, desde *VisionSet tiene ninguna jerarquía de clase, y *`isthing` es
-*`1`, desde *VisionSet tiene ninguna bandera/de material de la cosa y una máscara es uno objeta. Ningún *`color` está escrito.
+*`supercategory` es el nombre propio de la clase, desde VisionSet tiene ninguna jerarquía de clase, y *`isthing` es
+*`1`, desde VisionSet tiene ninguna bandera/de material de la cosa y una máscara es uno objeta. Ningún *`color` está escrito.
 
 Cada máscara o el polígono en un cuadro es un segmento, su *id *`1` arriba en el manifestar es orden de las anotaciones del
 cuadro, así que dos exportaciones de una liberan acuerda byte para byte. El *PNG controles el segmento de cada
@@ -1692,7 +1692,7 @@ atributo, una confianza o un *provenance - donde COCO puede llevar todo tres pre
 los lectores ignoran tonos no saben.
 
 Dos valores son constantes  más que medidas, y ambos están dichos fuera de fuertes más que vistió
-arriba: *`<depth>3</depth>`, porque *VisionSet récords el ancho y la cota de una ventaja y no su cuenta
+arriba: *`<depth>3</depth>`, porque VisionSet récords el ancho y la cota de una ventaja y no su cuenta
 de canal mientras *VOC los lectores esperan el elemento; y *`<difficult>0</difficult>` en cada objeto, el cual
 importa más de  mira - *VOC  la evaluación *excluye* los objetos marcaron *`1` de ambas la verdad
 de tierra y el falso *positives, así que escribiendo un *anywhere silenciosamente cambiaría lo que un marcador significa.
@@ -1744,7 +1744,7 @@ La lima es un *JSON variedad con una entrada por cuadro, etiquetado o no:
 ```
 
 *`x` Y *`y` es el centro de **la caja**, en píxeles del cuadro como almacenado, *`y` creciendo abajo;
-*`width` y *`height` es su alcance, escrito como almacenó. *VisionSet Tiendas una caja por su superior-esquina
+*`width` y *`height` es su alcance, escrito como almacenó. VisionSet Tiendas una caja por su superior-esquina
 izquierda, así que el centro es *`x + width / 2` y *`y + height / 2`, redondeado a diez sitios decimales así que
 la lima aguanta ningún ruido de flotador como *`12.350000000000001`; el *importer resta a medias el alcance
 y redondea la misma manera, así que una caja almacenada con como máximo diez decimales lee atrás exactamente. Una caja que
@@ -1775,7 +1775,7 @@ ImageID,Source,LabelName,Confidence,XMin,XMax,YMin,YMax,IsOccluded,IsTruncated,I
 <hash>,,sign,1,0.25,0.75,0.25,0.75,1,-1,0,-1,-1
 ```
 
-*VisionSet Aguanta no Imágenes Abiertas MID, tan *`LabelName` y *`DisplayName` es ambos el nombre de la clase.
+VisionSet Aguanta no Imágenes Abiertas MID, tan *`LabelName` y *`DisplayName` es ambos el nombre de la clase.
 *`XMin` Y *`XMax` es la caja queda y los bordes derechos dividieron por el cuadro está grabado ancho , *`YMin`
 y *`YMax` su superior e inferior dividido por su cota, *`y` creciendo abajo; el borde lejano es primero
 redondeado a diez sitios decimales de un píxel y cada fracción escrita como el más corto decimal aquello
@@ -1917,7 +1917,7 @@ como un directorio.
 ### Los formatos de camino
 
 Cinco *plugins - *`tusimple`, *`curvelanes`, *`bdd100k-lane`, *`culane`, *`openlane-2d` - sobre el
-*`polyline` geometría #223 añadió.  Son el puerto  del *workload *VisionSet  el predecesor
+*`polyline` geometría #223 añadió.  Son el puerto  del *workload VisionSet  el predecesor
 de hecho corrió, y  son lo que  marcas un camino *dataset un primer-producto de clase de esta herramienta más que
  una cosa  escribes un guión para.
 
@@ -1956,7 +1956,7 @@ enterononegativo , *otherwise el próximo libre uno en su segmento. Un camino ni
 o dos marcos de uno *timestamp, está escrito como marcos solos en cambio, cada *`track_id` *`null`, y
 sus pistas no sobreviven la exportación; el informe nombra *`tracks` y *`sequences` en *`uncarried`
 para tal emisión, como  nombra *`sequences` para una secuencia que aguanta ningún camino. Cada otra imagen es *`labels/<fold>/<hash>.json`. Ningún *`xyz` está escrito, y *`intrinsic`
-y *`extrinsic` es *`null` porque *VisionSet récords ninguna calibración.
+y *`extrinsic` es *`null` porque VisionSet récords ninguna calibración.
 
 El vocabulario de camino es una convención  encima nombres de atributo - *`style`, *`color`, *`position_role`, cada cual
 un *`select` - definido en *`visionset/formats/lanes/_core.py` y no en el *kernel, porque el
@@ -2488,7 +2488,7 @@ más que un interior de lima él, así que un *re-la exportación no puede barre
 
 **Nada lo expira, y aquello es la póliza  más que un vacío.** Unas estancias de exportación en
 *`<workspace>/exports/` hasta que alguien lo elimina:  hay ningún *TTL, ningún tapón de medida, ningún *sweeper, y
-no *`DELETE` ruta. *VisionSet Es local-primer y el disco es el usuario  es - una herramienta que tranquilamente
+no *`DELETE` ruta. VisionSet Es local-primer y el disco es el usuario  es - una herramienta que tranquilamente
 sacó una formación puesta alguien había exportado, en un horario no escogieron,  sería
 solucionar un problema no informaron por tomar una acción no pueden deshacer.  Es la misma
 postura  *blobs y escenificado carga ya tener, y  está declarado aquí más que izquierdo implícito

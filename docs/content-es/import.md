@@ -1,6 +1,6 @@
 # Importación
 
-Importación de uso para traer un existiendo *labeled *dataset a *VisionSet. Una importación lee un formato como
+Importación de uso para traer un existiendo *labeled *dataset a VisionSet. Una importación lee un formato como
  COCO, *KITTI, o *nuScenes, crea ventajas para los medios de comunicación, y almacena las anotaciones con
 *`import` *provenance.  Crea un *schema si el proyecto tiene ninguno y abre la obra como un
 lote aprobado. Inicio el lote para revisar o corregir las #sello antes de promoverlo. Ve
@@ -188,12 +188,12 @@ otra medida, o cuenta aquello no cubre exactamente que muchos píxeles, es un *`
 sin medida *defers el control al cuadro él, antes de que comete. Una lista de una red es un polígono,
 tan antes, y así que es una lista cuyas otras redes tienen menos que tres puntos o ninguna área. Una lista de
 varias redes es una objeta dibujado en partes, el cual necesita la entrada de imagen  *`width` y *`height` (un
-*`label` pérdida sin ellos), y *VisionSet  el polígono tiene una
+*`label` pérdida sin ellos), y VisionSet  el polígono tiene una
 red, así que cada parte es *rasterized en su propio en centros de píxel (un píxel está encendido cuándo su centro es
 interior) y las partes son *unioned a uno enmascara - una parte dentro de otro no es un agujero - informado como
 *`geometry` pérdida. *Rasterization Pierde qué es más fino que un píxel, y *`pycocotools` *rasterizes
 polígonos por su regla propia, así que la máscara puede diferir de *`annToMask` a lo largo de los bordes; *RLE las máscaras están leídas
-exactamente. *VisionSet Tiene ninguna bandera de multitud: una fila con *`iscrowd` *`1` mantiene su forma - una multitud *RLE acaece
+exactamente. VisionSet Tiene ninguna bandera de multitud: una fila con *`iscrowd` *`1` mantiene su forma - una multitud *RLE acaece
 una máscara normal, un polígono de multitud un polígono normal - y la bandera es un *`attribute` pérdida. Agujeros,
 *disconnected regiones y un todo-la máscara de fondo es píxeles  como cualquier otro y leído como  son.
 
@@ -235,7 +235,7 @@ de índice.
 
 Cada segmento acaece uno  *`mask` #sello de su categoría, exactamente los píxeles que aguantan su *id, así que un
 segmento envuelto alrededor de otro mantiene su agujero y dos segmentos nunca comparten un píxel. Cada categoría
-declarada está importada como clase de máscara, utilizado o no. *VisionSet Tiene ningún material/de cosa o bandera de multitud y
+declarada está importada como clase de máscara, utilizado o no. VisionSet Tiene ningún material/de cosa o bandera de multitud y
 mantiene ningún segmento o imagen *ids: una categoría con *`isthing` *`0` es una clase normal, un *`attribute`
 pérdida una vez por categoría, como es un *`supercategory` otro que su nombre propio, un *`color` y cualquiera otro
 campo de categoría; un segmento con *`iscrowd` *`1` está mantenido como una máscara normal, un *`attribute` pérdida, como
@@ -283,7 +283,7 @@ cuadro #ninguno nombres de documento está importado *unlabelled. Un documento e
 *`imageData`, cuándo presente, está descodificado antes de que cualquier cosa lo confía en: encima 64 *MiB de *base64 texto  está
 rechazado *undecoded, y *otherwise lo tiene que ser estricto *base64 (ningún *whitespace, ningún *`data:` prefijo) de una
 Almohada de cuadro puede leer y verificar, de exactamente *`imageWidth` por *`imageHeight` cuándo aquellos están dados;
-cualquier cosa más rechaza la importación. Sus píxeles no son importados: *VisionSet *ingests la lima enlazada,
+cualquier cosa más rechaza la importación. Sus píxeles no son importados: VisionSet *ingests la lima enlazada,
 el cual *LabelMe escribe junto al documento. Un cuadro aguantó sólo tan *`imageData` es un *`image` pérdida,
 sus #sello con él; extracto él junto al documento bajo su *`imagePath` para  importarlo.
 
@@ -621,7 +621,7 @@ visible y *`0` como *occluded, así que un camino exportado con *occluded los v�
 *`visibility`. *OpenLane Tiene no "desconocido", así que una importación nunca produce un *unlabeled vértice, y un
 camino exportado sin visibilidad, o con *unlabeled vértices, vuelve todo-visible allí; el
 informe de exportación dice tan antes escribiendo. Un camino  *`uv` está leído en río arriba
-*OpenLane  diseño, *`[[u...], [v...]]`, el cual el exportador escribe. Más temprano *VisionSet las exportaciones escribieron
+*OpenLane  diseño, *`[[u...], [v...]]`, el cual el exportador escribe. Más temprano VisionSet las exportaciones escribieron
 *`[[u, v], ...]` puntos con un *`track_id` de *`lane_<n>` en la #puesto propia del camino *`n`, y un camino
 que lleva que el marcador está leído la manera vieja : sus puntos como puntos, su categoría *`13` o *`14` como la
 clase *`road_edge`, y un *`attribute` igual a su categoría como el eco del exportador viejo, tampoco
@@ -847,7 +847,7 @@ escribe al *workspace espera para él. Su tiempo crece con el número de #sello.
 ha sido importado, y ningún tiempo está alegado para él.
 
 *nuScenes Está autorizado CC POR-*NC-*SA 4.0 y descargó sólo después de registrar en nuscenes.org;
-*VisionSet embarca ninguno de él, y sus pruebas construyen una raíz sintética en cambio.
+VisionSet embarca ninguno de él, y sus pruebas construyen una raíz sintética en cambio.
 
 *TuSimple, *CurveLanes, *BDD100K y *CULane tiene no *importer: ninguno de ellos lleva cualquier cosa un
 *polyline la importación  no ya coge de *OpenLane, y ninguno tiene un por-#hueco de vértice.

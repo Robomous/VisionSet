@@ -8,7 +8,7 @@ Ve [*Navigation](ui/navigation.md) para el *sitemap y [DISEÑO.*md](../../DESIGN
 contrato visual.
 
 ## Qué *M5 embarcado
-el fin del navegador-a-prueba de fin construye el fardo y lo corre en contra un *VisionSet servidor. Carrera
+el fin del navegador-a-prueba de fin construye el fardo y lo corre en contra un VisionSet servidor. Carrera
 *`pnpm --filter @visionset/app cycle` para ejercitar signo-en, proyecto y *schema *setup, ingestión,
 anotación, ascenso, publicación, verificación, y exportación.
 
@@ -661,7 +661,7 @@ a qué emisión, y la píldora lo abre. Traslados uno tras otro por la misma sup
 encima cerca), y nada está pintado: una ventaja tomada fuera es una decisión, no un error. La banda dice cuántas entradas allí son. El registro es el *kernel  propio y nunca editó;
 el actor es la superficie  que lo escribió (*`rest`, *`cli`, *`mcp`), no una persona, y una operación
 esta complexión no sabe está asomado tan escrito. Sólo el más nuevo diez espectáculo de filas hasta que *Espectáculo todo*. Los números de una emisión son qué  congeló: *Ventajas* contra la emisión antes,
-*Anotaciones*, su *Ruptura* (las acciones y la semilla) y su **Schema* con el *VisionSet aquello
+*Anotaciones*, su *Ruptura* (las acciones y la semilla) y su **Schema* con el VisionSet aquello
 lo construyó. Su Prueba de *controles del raíl* — el control de integridad de esta sesión, *No verificado*, *Verificando*,
 *Intacto*, *los problemas encontrados*, con **Verificar** junto a él, y el manifestar *hash con dos botones
 de icono, copia y descarga — entonces *Calidad*, y *Exportación*, abierto por *default desde entonces  es lo que  una emisión está abierta
@@ -2564,7 +2564,7 @@ este producto tiene - y  es por tabulador, así que dos *workspaces en dos tabul
 cada cual otro.
 
 *`localStorage` Estuvo rehusado:  escribe un largo-portador vivido *credential a disco sin
-*expiry, y *VisionSet *tokens es válido hasta que alguien corre *`visionset token revoke`.
+*expiry, y VisionSet *tokens es válido hasta que alguien corre *`visionset token revoke`.
 En-memoria-único estuvo rehusado para el *reload. Una galleta necesitaría un *login *endpoint el
 *API no tiene.
 

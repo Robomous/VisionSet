@@ -61,7 +61,7 @@ bajo una póliza más nueva en vez de ser silenciosamente *reinterpreted.
 de módulo real embarcado en el *tarball, dirigido por *URL, nunca construido de un
 *`blob:` o *`data:` *URL. Un anfitrión que conjuntos un estrictos *`worker-src` en su
 contenido-póliza de seguridad puede dejar esto la misma manera  deja cualquiera otro guióndeorigen
-mismo; un *blob-*URL el trabajador forzaría que anfitrión de relajar su *CSP justo de correr *VisionSet
+mismo; un *blob-*URL el trabajador forzaría que anfitrión de relajar su *CSP justo de correr VisionSet
 importación de vídeo, el cual es exactamente la clase de requisito estos residuos de envase para
 imponer. El trabajador posee el *`Input`, el descodificador y las telas para la lima  está
 materializando, y  desgarra todo tres abajo antes de que  informa *`done` - incluyendo encima

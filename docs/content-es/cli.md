@@ -406,7 +406,7 @@ Press Ctrl+C to stop.
 
 | Bandera | *Default | |
 | --- | --- | --- |
-| *`--host` | *`127.0.0.1` | *Loopback, no *`0.0.0.0`. *VisionSet Es local-primer y *tokens es *minted a mano, así que un *default que expuesto un recientemente creado - y por tanto *un-*tokened - *workspace a la red local sería una decisión  nadie hizo. Ensanchando  se queda seguro: un navegador está firmado en automáticamente sólo cuándo  es *en esta máquina*, así que un *LAN el cliente todavía necesita un *token. Ve [*auth.*md](auth.md#the-browser-session). |
+| *`--host` | *`127.0.0.1` | *Loopback, no *`0.0.0.0`. VisionSet Es local-primer y *tokens es *minted a mano, así que un *default que expuesto un recientemente creado - y por tanto *un-*tokened - *workspace a la red local sería una decisión  nadie hizo. Ensanchando  se queda seguro: un navegador está firmado en automáticamente sólo cuándo  es *en esta máquina*, así que un *LAN el cliente todavía necesita un *token. Ve [*auth.*md](auth.md#the-browser-session). |
 | *`--port` | *`8000` | Partidos *`docker/compose.yaml`. |
 | *`--reload` | Fuera | Desarrollo. Retoma cuándo el instalado *`visionset` cambios de envase - **no** el directorio laborable, el cual es *uvicorn  propio *default y cuál aquí aguanta *`node_modules/`, *`.venv/`, y a menudo el *workspace él. |
 | *`--workspace` | Ve encima | |
@@ -1230,7 +1230,7 @@ y comparado, entonces el *codec y #motor que escribió la exportación está com
 unos. El resultado es *`match`, *`environment_differs` (los mismos sorteos, bajo otra Almohada o
 #motor, listado), *`mismatch` (los planes o la receta *hash discrepa, listado) o *`unrecorded` (un
 informe de antes de que los planes estuvieron grabados, o una exportación sin una receta).  Sale 1 en
-*`mismatch` sólo. Un informe de un más nuevo *VisionSet está rechazado con
+*`mismatch` sólo. Un informe de un más nuevo VisionSet está rechazado con
 *`EXPORT_REPORT_VERSION_UNSUPPORTED` y una lima que no es un informe con
 *`EXPORT_REPORT_UNREADABLE`, ambos en salida 1. *`--json` Huellas *`visionset.wire.export_replay`, el
 documento el *`replay_export_report` regresos de herramienta.
@@ -1349,7 +1349,7 @@ póliza necesita un acelerador.
 
 ## *`visionset settings`
 
-Qué este proceso está configurado con: el *VisionSet versión, el *MLflow siguiendo estado y los valores del ejecutor
+Qué este proceso está configurado con: el VisionSet versión, el *MLflow siguiendo estado y los valores del ejecutor
 de trabajo junto a su *defaults. Leído-único,  abre no *workspace, y *`--json` huellas el mismo
  documento como *`GET /settings` y el *`get_workspace_settings` *MCP herramienta.  Informa el
 entorno las carreras de orden en: siguiendo es lo que las carreras propias de esta orden utilizarían, y los

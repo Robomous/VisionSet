@@ -7,7 +7,7 @@ qué aguantado entonces, algunos del cual quieto hace; [*persistence](../../pers
 y [Recuperando un *workspace](../../recovery.md#upgrading) describir el comportamiento ahora en vigor.
 
 Dos marcadores viven en uno *SQLite lima: *`_visionset_meta.format_version`, el cual cada
-*VisionSet la complexión lee, y *`alembic_version.version_num`, el cual sólo construye aquello lleva *Alembic
+VisionSet la complexión lee, y *`alembic_version.version_num`, el cual sólo construye aquello lleva *Alembic
 leído. Esta página fija cómo  narran, de modo que ninguna complexión - más viejo o más nuevo - cambios el *schema o
 dato de una lima cuyos marcadores  puede no cuenta para.
 
@@ -85,7 +85,7 @@ solo *snapshot. La conexión está leída-escribir con *`PRAGMA query_only = ON`
 base de datos, y nunca *`immutable=1`, el cual *skips el escribir-adelante el contenido del registro. La clasificación
 emite ningún DDL, ningún sello y ninguna revista-cambio de modo. Qué *SQLite él  - *replaying o
 *checkpointing un existiendo *`-wal` lima, y sacando los sidecares cuándo la última conexión cierra
-- no es un *VisionSet escribe.
+- no es un VisionSet escribe.
 
 Antes de la base de datos, el abridor cumple lo que *`WorkspaceService.open` ya controles, en este orden
 (todo hoy): ningún directorio, o no un directorio, es *`NOT_A_WORKSPACE`; un directorio que aguanta una copia de seguridad
@@ -102,7 +102,7 @@ manifiesta es *`NOT_A_WORKSPACE`, porque abriendo lo cambiaría; ningún *`visio
 | # | Evidencia | Negativa | Estatal |
 | --- | --- | --- | --- |
 | una | ninguna mesa en absoluto | **vacía** | *`open`: *`WORKSPACE_CORRUPT`, abre nunca crea (hoy) |
-| *b | *`_visionset_meta` ausente, otro presente de mesas (con o sin *`alembic_version`) | ***inconsistent** | *`WORKSPACE_CORRUPT`, ningún *VisionSet *schema (hoy) |
+| *b | *`_visionset_meta` ausente, otro presente de mesas (con o sin *`alembic_version`) | ***inconsistent** | *`WORKSPACE_CORRUPT`, ningún VisionSet *schema (hoy) |
 | *c | *`_visionset_meta` controles otro que exactamente una fila, *`id = 1`, con un entero *`format_version` | ***inconsistent** | *`WORKSPACE_CORRUPT` |
 | *c2 | *`workspace` controles otro que exactamente uno rema | ***inconsistent** | *`WORKSPACE_CORRUPT` |
 | *d | formato por encima de *Fh, cualquier cosa más la lima aguanta | **futura** | *`WORKSPACE_FORMAT_TOO_NEW` (hoy, contra *`FORMAT_VERSION`) |
@@ -225,7 +225,7 @@ paso 7 es qué mantiene una revisión de correr dos veces.
   rodaron atrás, por leer la base de datos, no una bandera.
 - **Las revisiones son *packaged recursos del adaptador de persistencia**, resuelto del envase
   instalado.  hay no *`alembic.ini`, ningún *`env.py` un usuario descubre o edita, ningún *Alembic orden
-  en cualquier *VisionSet superficie, y ninguna configuración de usuario de cualquier clase. *Authoring El utillaje para
+  en cualquier VisionSet superficie, y ninguna configuración de usuario de cualquier clase. *Authoring El utillaje para
   colaboradores es #1866 es y nunca carreras dentro de un *workspace abiertos.
 - ***Alembic Y *SQLAlchemy la estancia privada al adaptador.** Tampoco parece en un puerto, un servicio, una
   superficie o el *SDK, y el adaptador crece no conexión pública, *URL u opción de motor.
@@ -421,8 +421,8 @@ implementación allende el contrato encima; cada asunto puede cumplir una cláus
     de persistencia; hoy sólo el compartió las bibliotecas están mantenidas fuera de *`sqlalchemy`;
   - un control que ninguna revisión importa *`_tables`, el *mappers o el ámbito;
   - la rueda instala *Alembic  propio *`alembic` orden de consola al entorno del usuario.
-    No puede lograr un *workspace sin un *`alembic.ini` o *`env.py`, el cual *VisionSet nunca proporciona;
-    "ningún *Alembic la orden" significa no *VisionSet la superficie expone o documenta uno;
+    No puede lograr un *workspace sin un *`alembic.ini` o *`env.py`, el cual VisionSet nunca proporciona;
+    "ningún *Alembic la orden" significa no VisionSet la superficie expone o documenta uno;
   - una revisión que intenta acabar o huir la transacción de la visita (*`COMMIT`, *`ROLLBACK`, *`BEGIN`,
     o *`RELEASE` de la visita  *savepoint), o para cambiar *`journal_mode`, *`foreign_keys` o
     *`locking_mode`, está rechazado en tiempo corrido por un *authorizer en la conexión de la visita. Después de un

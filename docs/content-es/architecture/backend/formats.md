@@ -3,7 +3,7 @@
 [*`src/visionset/formats/`](../../../../src/visionset/formats/) Controles los exportadores.
  Es el  coloca en la distribución construida como ***plugin sistema**: un formato está
 descubierto en *runtime a través de una entrada-grupo de punto, así que un tercer-distribución de fiesta
-puede embarcar uno y *VisionSet encuentra él sin conocer  existe.
+puede embarcar uno y VisionSet encuentra él sin conocer  existe.
 
 ## Descubrimiento
 
@@ -310,10 +310,10 @@ Cada pieza de evidencia nombra una prueba y su clase:
   el contenido exacto.
 - ***schema** - La salida está validada contra un publicado formal *schema. Ningún construido-en el formato
   tiene uno todavía, y las pruebas rechazan un descriptor que lo alega.
-- **Viaje redondo** - *VisionSet  propio *importer lee atrás lo que su exportador escribió, y el resultado está
+- **Viaje redondo** - VisionSet  propio *importer lee atrás lo que su exportador escribió, y el resultado está
   comparado con qué entró.  Asoma las dos mitades están de acuerdo con cada cual otro, no que una tercera
   herramienta está de acuerdo con tampoco.
-- **Lector independiente** - código que no es *VisionSet  *plugin lee las mismas limas y acuerda.
+- **Lector independiente** - código que no es VisionSet  *plugin lee las mismas limas y acuerda.
   Cualquiera una biblioteca externa como *`pycocotools` o *`ultralytics`, mantenido en un grupo
   de dependencia opcional y corrido por CI  *`format smoke` trabajo, o una prueba-local *parser escrito del
   diseño publicado.

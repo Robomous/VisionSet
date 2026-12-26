@@ -136,7 +136,7 @@ error *envelope, y las tres palabras de puerta.
 | *`get_split_report` | *`project`, *`tag` | Decir lo que el corte de receta de la ruptura de una emisión: ventajas, unidades y cuentas de clase por pliegue. |
 | *`preview_split` | *`project`, *`split`, *`allow_unreviewed`? | Decir lo que una ruptura cortaría si el *dataset estuvo publicado ahora, almacenando nada. |
 | *`get_quality_report` | *`project`, *`tag`?, *`target`?, *`format`? | Informe qué es mal con un *dataset, o con una emisión para una exporta objetivo. |
-| *`list_formats` | — | Lista los formatos de exportación instalados en este *VisionSet, y si cada cual es disipado. |
+| *`list_formats` | — | Lista los formatos de exportación instalados en este VisionSet, y si cada cual es disipado. |
 | *`list_export_targets` | — | Lista los modelos una emisión puede ser exportada para, cada cual con el formato que escribe para él. |
 | *`format_matrix` | — | Lista cada formato instalado una vez por dirección, con las pruebas que atrás lo. |
 | *`check_export` | *`project`, *`tag`, *`target`?, *`format`?, *`recipe`?, *`include_classes`?, *`exclude_classes`? | Decir lo que un objetivo o un formato caerían de una emisión, sin escritura cualquier cosa. |
@@ -162,7 +162,7 @@ error *envelope, y las tres palabras de puerta.
 | *`backup_workspace` | *`destination` | Escribir una copia de seguridad verificable de este *workspace a un directorio local. |
 | *`verify_workspace` | *`path`? | Control una copia de seguridad, o un *workspace, para desaparecido, limas cambiadas e inesperadas. |
 | *`restore_workspace` | *`backup`, *`destination` | Restaurar una copia de seguridad a un directorio fresco, como *workspace de su propio. |
-| *`init_workspace` | *`name`? | Crear el *VisionSet *workspace este servidor está señalado en, cuándo  tiene ninguno. |
+| *`init_workspace` | *`name`? | Crear el VisionSet *workspace este servidor está señalado en, cuándo  tiene ninguno. |
 
 ## Ofrecido sólo con *`--allow-destructive`
 

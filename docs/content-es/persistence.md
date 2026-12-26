@@ -131,7 +131,7 @@ sólo nunca necesita poner una vez - pero girándolo encima *crece una lima vac�
 *`WorkspaceService.open` lee *`format_version` antes de que ha decidido que la lima es un *workspace
 en absoluto. Un conectar-cronometrar *pragma por tanto dejaría un 4 *KB marca en la lima de cualquier desconocido meramente
 inspeccionado, rompiendo el invariable que ***`open` crea nada cuando  rechaza**. Para la misma
-razón *`initialize()` lee el sello de versión y rechaza una lima de un más tardío *VisionSet *antes de que*
+razón *`initialize()` lee el sello de versión y rechaza una lima de un más tardío VisionSet *antes de que*
  toca el modo de revista: la lectura cambia nada, así que un demasiado-lima nueva todavía en
 *rollback-modo de revista está rechazado sin cambios. Un demasiado-lima nueva ya en *WAL el modo puede llevar
 sobra *`-wal` contenido, el cual el leído él puntos de asistencia. Poniendo él
@@ -178,7 +178,7 @@ lo tiene que aclarar a mano.
 ## Migraciones y *`format_version`
 
 Un *workspace la base de datos lleva dos marcadores, escritos en la misma transacción: *`format_version` en
-*`_visionset_meta`, el cual cada *VisionSet la complexión lee, y *`alembic_version`, el cual sólo construye aquello
+*`_visionset_meta`, el cual cada VisionSet la complexión lee, y *`alembic_version`, el cual sólo construye aquello
 lleva *Alembic leído. Abriendo un *workspace *upgrades lo adelante, en sitio, después de una copia de seguridad verificada; ve
 [el *upgrade, inicio a *finish](#the-upgrade-start-to-finish). El *schema tiene dos historias:
 
@@ -197,7 +197,7 @@ lleva *Alembic leído. Abriendo un *workspace *upgrades lo adelante, en sitio, d
   [deshecho *acceptance](annotations.md#undoing-an-acceptance-returns-the-frame-to-review) está leído en contra.
 
 *Alembic Es una biblioteca dentro del adaptador de persistencia.  hay no *`alembic.ini` y no *`env.py`,
-y no *VisionSet la superficie expone o documenta un *Alembic orden. *SQLite Es el único soportado
+y no VisionSet la superficie expone o documenta un *Alembic orden. *SQLite Es el único soportado
 *runtime en 0.3.1; ve [Dialecto *boundary](#dialect-boundary) y el
 [*SQLite *boundary](architecture/backend/sqlite-boundary.md). El contrato es el récord de decisión
 [Un *workspace la base de datos tiene una revisión y uno *format](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md).
@@ -791,7 +791,7 @@ nada tendría que ser eliminado de *`blobs/`, el cual es el dato .
 
 ***`WORKSPACE_NOT_WRITABLE`** - El sistema operativo rechazó un escribir: un error de permiso, o un
 leído-sistema de lima única. El mensaje nombra la parte del *workspace aquello rechazado (base de datos, *blob
-tienda, exportaciones o carga) y nunca una ruta. Marca seguro el usuario que corre *VisionSet posee el
+tienda, exportaciones o carga) y nunca una ruta. Marca seguro el usuario que corre VisionSet posee el
 *workspace directorio y todo debajo lo, y que su volumen no es montó leído-único, entonces
 repetir la operación.
 

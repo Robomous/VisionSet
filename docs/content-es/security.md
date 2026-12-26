@@ -1,6 +1,6 @@
 # Seguridad
 
-Esta página es *VisionSet  modelo de amenaza: qué  protege, donde  confía en una visita o una entrada,
+Esta página es VisionSet  modelo de amenaza: qué  protege, donde  confía en una visita o una entrada,
 lo que cada frontera ya hace aproximadamente lo, y lo que restos.  Describe comportamiento embarcado. La
 reseña detrás  era un *self-reseña de la fuente y pruebas por el *maintainers, seguidos en
 [#1320*](https://github.com/Robomous/VisionSet/issues/1320). No fue **** una prueba de penetración,
@@ -16,7 +16,7 @@ y nada aquí es una certificación. Para informar una vulnerabilidad, sigue
 | *API *tokens | *SHA-256 digiere en el *workspace tienda; el secreto está asomado una vez |
 | El secreto de sesión del navegador | *`<workspace>/.ui-session`, modo *`0600` |
 | Conexión *credentials (modelo *endpoints, siguiendo servidor) | el entorno del operador, nunca el *workspace |
-| El anfitrión corriendo *VisionSet | su *filesystem y la red logra |
+| El anfitrión corriendo VisionSet | su *filesystem y la red logra |
 
 ## Fronteras de Trust
 
@@ -189,7 +189,7 @@ de una variable de entorno, leído en tiempo de petición y nunca almacenado
   (*`src/visionset/inference/snapshot_guard.py`). Mientras el veredicto está no *workspace cargas que
   *snapshot. Reemplazando las limas toma una reparación explícita (*`download --repair`, *`?repair=true`), el cual
   *re-*fetches sólo el averió limas de aquel repositorio y revisión a través de
-  *`huggingface_hub`  *`force_download` y les verifica otra vez. *VisionSet Operaciones encima uno
+  *`huggingface_hub`  *`force_download` y les verifica otra vez. VisionSet Operaciones encima uno
   *snapshot *serialise en una cerradura de lima en *`visionset-meta/`; otras aplicaciones que utilizan el *cache no
   es coordinado con. Eliminando una conexión, proyecto o *workspace nunca saca pesos.
 - **Donde Pesos y *tokens no es.** Los pesos nunca son escritos dentro de un *workspace, así que un
@@ -229,7 +229,7 @@ Nada está enviado a él pero la petición él.
 
 *Datasets Y los medios de comunicación llegan de exteriores la frontera de confianza a través de *ingest, importación y cargar.
 
-- **Ninguna extracción de archivo existe.** *VisionSet Nunca desempaqueta una cremallera o alquitrán, tan no hay ninguna
+- **Ninguna extracción de archivo existe.** VisionSet Nunca desempaqueta una cremallera o alquitrán, tan no hay ninguna
   cremallera-resbalón o archivo-ruta de bomba. Carga las partes están escritas a *`uploads/<digest>/<index>`; el
   cliente  *filename está reducido a un nombre seguro y nunca utilizado como ruta.
 - **Contención de ruta.** Lectores de formato resuelven cada *referenced ruta y rechazar uno fuera de la
@@ -259,7 +259,7 @@ Nada está enviado a él pero la petición él.
 Lectoresdelima entera leídos a través de *`read_capped`, el cual para después del tapón más que confiar en
 *`stat`, así que un *FIFO o una lima de crecer no lo puede superar. *Starlette *spools Un *multipart ente a una
 lima provisional antes de un *handler carreras; en la fuente-cargar rutas el tapón de petición está aplicado
-mientras aquel ente está leído, así que él *bounds el *spool así como la copia *VisionSet fases. El tapón es
+mientras aquel ente está leído, así que él *bounds el *spool así como la copia VisionSet fases. El tapón es
 por petición y aplica antes de que autentificación, porque dependencias de ruta, el control de portador
 entre ellos, corridos después del ente está leído: él *bounds qué una petición puede hacer el servidor *spool,
 no qué varios concurrente unos pueden. *`POST /video-imports/{id}/frames` No es uno de estas
@@ -301,7 +301,7 @@ rutas; ver los límites sabidos abajo.
 
 ## Telemetría
 
-*VisionSet Envía ninguno. El único *outbound el tráfico es lo que  un operador configura: un modelo *endpoint,
+VisionSet Envía ninguno. El único *outbound el tráfico es lo que  un operador configura: un modelo *endpoint,
 descargas de modelo, un *MLflow servidor, y el modelo del navegador *fetch.
 
 ## Descargas de modelo
@@ -357,10 +357,10 @@ una garantía que no vulnerable, *mislicensed o la cosa filtrada existe. Qué no
   lo cierra.
 - **Alcance.** Desarrollo-dependencias únicas, el sitio de documentación, imágenes de envase y las
   versiones de *GitHub Acciones ellos no es escaneado por estos trabajos.
-- ***Reachability.** Un aconsejable está informado si o no *VisionSet llama el código afectado.
+- ***Reachability.** Un aconsejable está informado si o no VisionSet llama el código afectado.
 - **Las licencias son *self-declaró.**  Provienen *PyPI y envase *metadata, no de leer los
   textos de licencia; un envase que declara nada falla a no ser que exceptuado, y uno aquello declara erróneamente
-  pases. Compatibilidad de una licencia con *VisionSet  propio no es evaluado. Nueve envases de Pitón que
+  pases. Compatibilidad de una licencia con VisionSet  propio no es evaluado. Nueve envases de Pitón que
   declara sólo el genérico *classifier "*BSD la licencia" está disculpada uno por uno, cada cual contra el río arriba
   lima de licencia o *GitHub  licencia *API.
 - **Límites de escáner de la historia.** *`gitleaks` Los partidos sabidos *token formas y entropía *heuristics, así que  puede
@@ -395,8 +395,8 @@ con un dueño; *S3 los hallazgos están seguidos.
 | Tiempo-de-comprobar para cronometrar-de-vacíos de uso quedan: un lector de formato resuelve una ruta y lo comprueba en contra la fuente, y el lector o la importación más tarde abre él por nombre, así que un enlace *swapped en entre por un escritor local al directorio de fuente no es cogido. Cerrando  necesita descriptor-basado abre a través de cada lector, el *importer contrato y la copia de medios de comunicación, más un por-control de #programa de qué los nombres de descriptor, así que no es hecho | *S3 | *maintainers, [#1320*](https://github.com/Robomous/VisionSet/issues/1320) |
 | Un directorio de fuente que cambios durante una importación o *ingest está leído como  es en cada momento: una lima añadió, sacado o reemplazado *mid-corrido está visto o perdido, y nada toma un *snapshot primero. Cada lima es todavía comprobada contra la fuente cuándo  está logrado | *S3 | *maintainers, [#1320*](https://github.com/Robomous/VisionSet/issues/1320) |
 | Escenificado carga bajo *`uploads/<digest>/` nunca es eliminado, por la decisión en [*workspaces.*md](workspaces.md); Sólo el *`.staging-` y *`.parts-` directorios unas hojas de petición asesinadas están sacadas, en el inicio de servidor próximo una vez 24 horas viejas | *S3 | *maintainers, [#1320*](https://github.com/Robomous/VisionSet/issues/1320) |
-| las exportaciones a un directorio están aisladas por una cerradura aconsejable (*`flock`) en el directorio, aguantado de su creación hasta los regresos de exportación, con compartió cerraduras en los directorios encima lo tan *nested los destinos chocan también ([emisiones.*md](releases.md#the-destination-is-the-callers), [#1420*](https://github.com/Robomous/VisionSet/issues/1420)): una exportación de competir está rechazada antes de que  escribe, y un fallado o anuló uno saca sólo qué  escribió. Dónde la #programa o sistema de lima no pueden cerrar un directorio (Windows, sistemas de lima de la red como *NFS), los registros de exportación un aviso y corre *unreserved, y una exportación fallada allí todavía puede sacar la salida de otra exportación concurrente en la misma carpeta nueva. Un escritor que no es un *VisionSet la exportación ignora la cerradura. La visita es la misma usuaria local , nunca el *workspace: una exportación dentro del *workspace está rechazado. *`VISIONSET_EXPORT_MAX_FILES` Y *`VISIONSET_EXPORT_MAX_BYTES` exportaciones de receta atada sólo | *S3 | *maintainers, [#1420*](https://github.com/Robomous/VisionSet/issues/1420) |
-| El cerrados *`pillow` 13.0.0 tiene un publicado aconsejable, *`GHSA-rr9w-vmjp-9cg9` (*CVE-2026-137940): el entero divide y *modulo en *`ImageMath` puede chocar el proceso. El fijar barcos en Almohada 13.1.0, planificado para 2027-01-02, y *VisionSet nunca llama *`ImageMath`, tan *`security/exceptions.toml` se lo disculpa hasta que 2027-01-09; sacar la entrada una vez 13.1.0 está cerrado | *S3 | *maintainers, [#1993*](https://github.com/Robomous/VisionSet/issues/1993) |
+| las exportaciones a un directorio están aisladas por una cerradura aconsejable (*`flock`) en el directorio, aguantado de su creación hasta los regresos de exportación, con compartió cerraduras en los directorios encima lo tan *nested los destinos chocan también ([emisiones.*md](releases.md#the-destination-is-the-callers), [#1420*](https://github.com/Robomous/VisionSet/issues/1420)): una exportación de competir está rechazada antes de que  escribe, y un fallado o anuló uno saca sólo qué  escribió. Dónde la #programa o sistema de lima no pueden cerrar un directorio (Windows, sistemas de lima de la red como *NFS), los registros de exportación un aviso y corre *unreserved, y una exportación fallada allí todavía puede sacar la salida de otra exportación concurrente en la misma carpeta nueva. Un escritor que no es un VisionSet la exportación ignora la cerradura. La visita es la misma usuaria local , nunca el *workspace: una exportación dentro del *workspace está rechazado. *`VISIONSET_EXPORT_MAX_FILES` Y *`VISIONSET_EXPORT_MAX_BYTES` exportaciones de receta atada sólo | *S3 | *maintainers, [#1420*](https://github.com/Robomous/VisionSet/issues/1420) |
+| El cerrados *`pillow` 13.0.0 tiene un publicado aconsejable, *`GHSA-rr9w-vmjp-9cg9` (*CVE-2026-137940): el entero divide y *modulo en *`ImageMath` puede chocar el proceso. El fijar barcos en Almohada 13.1.0, planificado para 2027-01-02, y VisionSet nunca llama *`ImageMath`, tan *`security/exceptions.toml` se lo disculpa hasta que 2027-01-09; sacar la entrada una vez 13.1.0 está cerrado | *S3 | *maintainers, [#1993*](https://github.com/Robomous/VisionSet/issues/1993) |
 | *`VISIONSET_UI_SESSION=always` y no-*loopback ata confiar en la puerta de frente del operador | *S3 | operador |
 
 ## Récord de auditoría de la emisión

@@ -56,7 +56,7 @@ La conexión se queda el registro de qué puede ser corrido - una fila que nombr
 modelo y donde  corre - y el descubrimiento sólo suministra la resolución de mesa de la #motor
 consulta. Instalando una #motor *fetches nada y carga nada, así que un *workspace
 no puede adquirir la capacidad de pronosticar a través de un no relacionado *`pip install`, el cual es
-lo que  "*VisionSet nunca descarga un modelo en su propio" existe para impedir.
+lo que  "VisionSet nunca descarga un modelo en su propio" existe para impedir.
 
 La clase de la conexión dice *dónde*; el modelo  propio *config dice *qué familia*.
 Un familiar esta complexión no sirve está rechazado más que adivinado en - un *fallback
@@ -242,7 +242,7 @@ uno.
 ## Compartió pesos: controles, reparación y coordinación
 
 Los pesos viven en el *runtime usuario  *Hugging Cara *cache (*`hub_cache.py`), compartido con
-cada *workspace y con otras aplicaciones. *VisionSet Escribe nada dentro
+cada *workspace y con otras aplicaciones. VisionSet Escribe nada dentro
  exceptúa a través de *`huggingface_hub` él, y mantiene sus récords propios en
 *`visionset-meta/<cache key>/` junto a él: el publicado digiere (*`digests.py`), una
 cerradura por *snapshot y el veredicto de daño (*`snapshot_guard.py`), cada cual *keyed por el
@@ -276,7 +276,7 @@ flowchart LR
   repositorio y revisión a través de la biblioteca  *`force_download` y les verifica
   antes de que el veredicto está aclarado.
 - **Coordinación.** *`fetch_weights` Y *`check_integrity` aguantar el *snapshot  cerradura
-  (*`flock`, o *`msvcrt` en Ventanas) para su enteros leídos o escribir, tan *VisionSet
+  (*`flock`, o *`msvcrt` en Ventanas) para su enteros leídos o escribir, tan VisionSet
   procesos *serialise por *snapshot; las cerraduras propias de la biblioteca cubren cada traslado.
   Otras aplicaciones en el *cache no es coordinado con, y el *docs decir tan.
 - ***Residency Sigue el veredicto.** *`ProviderPool` Tonos un proveedor cargado en la identidad del
@@ -295,7 +295,7 @@ sin el *workspace. Aquella respuesta está computada en *`availability.py`, bajo
 superficie, de evidencia local sólo: el artefacto de una revisión comisariada manifiesta
 ([*backend punto de asistencia *manifests](model-admission.md#backend-checkpoint-manifests)),
 más la biblioteca  *cached listado del cometer (*`get_cached_repo_tree`, el
-*`trees/<commit>.json` un *snapshot la descarga escribe), más el digiere *VisionSet
+*`trees/<commit>.json` un *snapshot la descarga escribe), más el digiere VisionSet
 grabado, entonces la presencia de cada lima listada, con
 un daño de estar veredicto *outranking ambos. Ninguna red, ningún escribir, ninguna cerradura.
 

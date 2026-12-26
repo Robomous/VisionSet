@@ -333,7 +333,7 @@ que el trucodecampo fijo es inutilizable aquí porque las clases provienen un *s
 hecho sobre el *schema, y *`GET /projects/{id}/schema` es dónde para  leerlo.
 
 *`DatasetChangeOut.operation` Estancias un abiertos *`str` en el cable así como en el ámbito. Una entrada
-escrita por un más tardío *VisionSet, nombrando una operación esta complexión nunca ha oído de, mosto todavía ser
+escrita por un más tardío VisionSet, nombrando una operación esta complexión nunca ha oído de, mosto todavía ser
 legible; escribiéndolo como un *enum aquí pondría el estrechamiento atrás una capa arriba.
 
 ## Errores

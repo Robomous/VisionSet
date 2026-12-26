@@ -102,7 +102,7 @@ puntual. Nada está añadido y nada perdió, tan *`{bbox, polygon}` acaece uno *
 *`segment` oferta. Una forma #ninguno respuestas de tarea en (*`polyline`, *`cuboid_3d`, *`polyline_3d`) falla el
 *declaration más que ser caído, así que el adaptador es *lossless sólo para las formas algunas respuestas
 de tarea en. Un *plugin cuyo *declaration falla mientras  carga es *skipped por descubrimiento con la
-razón, como un *plugin clavado a otro *VisionSet; cada otra #motor cargas quietas.  Hay ningún golpe de versión del contrato: el cambio es aditivo
+razón, como un *plugin clavado a otro VisionSet; cada otra #motor cargas quietas.  Hay ningún golpe de versión del contrato: el cambio es aditivo
 y vuestro *`visionset` alfiler de requisito queda el mecanismo de compatibilidad.
 
 Qué barcos hoy, como ofertas:
@@ -247,7 +247,7 @@ Todo un proveedor dice aproximadamente él está leído directamente después de
 responsable antes de cualquier conexión existe y sin la inferencia *runtime instalado. Importación vuestra
 biblioteca de modelo dentro de una función, nunca en alcance de módulo.
 
-**El *prerelease el piso es obligatorio mientras *VisionSet es *pre-1.0, y cogiéndolo mal parece un
+**El *prerelease el piso es obligatorio mientras VisionSet es *pre-1.0, y cogiéndolo mal parece un
 bug en descubrimiento.** La compatibilidad es vuestro propio *`dependencies` alfiler y nada más -  hay ningún
 miembro de versión en el contrato - y  está comprobado *antes de* el punto de entrada está cargado, así que una
 #motor construida contra un contrato esto construye ya no habla residuos en descubrimiento en vez de

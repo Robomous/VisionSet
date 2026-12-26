@@ -11,7 +11,7 @@ anotación, verificación de emisión, y exportación a través del *SDK, RESTO 
 | [*`cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) | Crear una emisión de una concha y control CLI salida y códigos de salida. |
 | [*`mcp_end_to_end.py`](../../examples/mcp_end_to_end.py) | Inicio *`visionset mcp` y correr el *workflow sobre *stdio. |
 | [*`thirty_minute_flow.py`](../../examples/thirty_minute_flow.py) | Tiempo el *workflow de fotografías a un *YOLO exportación y cargar la salida con un entrenador. |
-| [*`task_workflows.py`](../../examples/task_workflows.py) | Tomar cada cual de nueve tareas de marcaje de medios de comunicación generados a una exportación que una herramienta otro que *VisionSet lee. Ve [cada tarea, fin a *end](#every-task-end-to-end). |
+| [*`task_workflows.py`](../../examples/task_workflows.py) | Tomar cada cual de nueve tareas de marcaje de medios de comunicación generados a una exportación que una herramienta otro que VisionSet lee. Ve [cada tarea, fin a *end](#every-task-end-to-end). |
 
 ```bash
 uv run python examples/sdk_end_to_end.py
@@ -585,7 +585,7 @@ generó los cuadros aprende nada; los números dicen que el diseño sobrevive ca
 ## Qué  es
 
 El [apoyo *matrix](support-matrix.md) nombres, para cada tarea, si un lector que no es
-*VisionSet  propio *plugin ha consumido una exportación. El *`format-smoke` CI trabajo es donde aquello pasa.
+VisionSet  propio *plugin ha consumido una exportación. El *`format-smoke` CI trabajo es donde aquello pasa.
  Es un CI trabajo  y un conjunto de limas de prueba, no una orden: *`visionset format` ha sólo *`list` y
 *`matrix`.
 
@@ -646,7 +646,7 @@ Las muestras utilizaron para el grabó las carreras son:
 
 - Un generado *fallback no es real-validación de campo mundial. Un minúsculo sintético *dataset prueba que un
   diseño *parses y unas carreras de paso, no que  aguanta arriba encima dato alguien recogió.
-- *VisionSet Barcos ningún entrenador. El-carreras de época utilizan *`ultralytics` de un modelo construido de su
+- VisionSet Barcos ningún entrenador. El-carreras de época utilizan *`ultralytics` de un modelo construido de su
   *yaml, off-line (*`YOLO_OFFLINE=true`), y afirmar pérdidas finitas. Ninguna exactitud y ninguna actuación está
   prometida.
 - Algunos formatos tienen no lector independiente en absoluto, entre ellos *`coco-panoptic`. El

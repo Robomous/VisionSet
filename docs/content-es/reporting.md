@@ -1,6 +1,6 @@
 # Informando asuntos y peticiones de atracción
 
-Esta página es el  informando póliza para *VisionSet.  Aplica a cada informe, si una
+Esta página es el  informando póliza para VisionSet.  Aplica a cada informe, si una
 persona lo escribe sólo o prepara él con un agente de codificación, y *whichever el cliente o el agente está
 utilizado. Las formas de asunto, la atracción-plantilla de petición, el [contribuyendo *guide](../../CONTRIBUTING.md)
 y el guiaje de informar embarcado con el agente *plugin seguirlo.
@@ -31,7 +31,7 @@ escoger #sello, *assignees o un hito.
 | Informe | Donde | Uso él para |
 | --- | --- | --- |
 | Bug | la *forma de* asunto de informe de Bug | Comportamiento que contradice la documentación, o aquello pierde, corrompe o erróneamente rechaza obra |
-| *Workflow o vacío de característica | el **Workflow o asunto de* vacío de la característica forma | Algo un real *dataset *workflow necesidades que *VisionSet puede no , o puede hacer sólo con un *unreasonable *workaround |
+| *Workflow o vacío de característica | el **Workflow o asunto de* vacío de la característica forma | Algo un real *dataset *workflow necesidades que VisionSet puede no , o puede hacer sólo con un *unreasonable *workaround |
 | Seguridad | el [seguridad *policy](../../SECURITY.md), en privado | Cualquier cosa aquello podría exponer dato, *credentials o el anfitrión |
 
 Las formas de asunto añaden el *`bug` o *`enhancement` #sello ellos. *Maintainers *triage, y añadir
@@ -41,7 +41,7 @@ Las formas de asunto añaden el *`bug` o *`enhancement` #sello ellos. *Maintaine
 
 - **Un título descriptivo** que nombres el comportamiento observado y donde  pasa, no una suposición en
   su causa.
-- **El *VisionSet versión o cometer**, tan *`visionset --version` lo imprime, y qué *VisionSet
+- **El VisionSet versión o cometer**, tan *`visionset --version` lo imprime, y qué VisionSet
   estuvo instalado: una emisión de *PyPI, el agente *plugin, o una fuente *checkout.
 - **El entorno pertinente**: el sistema operativo y versión de Pitón, y la superficie utilizada
   (navegador, CLI, RESTO, *MCP, *SDK). Nombre un cliente, agente o *runtime y su versión sólo cuándo el
@@ -116,7 +116,7 @@ texto, y no reemplaza la regla.
 
 ## Los informes prepararon con un agente
 
-Un agente que obra con *VisionSet puede ofrecer para ayudar informar un problema significativo  ha observado.
+Un agente que obra con VisionSet puede ofrecer para ayudar informar un problema significativo  ha observado.
 La persona  obra para estancias en control de cada paso.
 
 - **Oferta, nunca requerir.** Sugerir un informe sólo para un defecto reproducible o un material
@@ -144,7 +144,7 @@ La persona  obra para estancias en control de cada paso.
 Estos son el únicos *GitHub #CLI llamadas unas necesidades de informe, todo corrido en la máquina propia de la persona, con
 cada valor pasado como una riña y nunca reunido a una serie de concha. El agente *plugin
 *`report` la destreza les corre a través de un *helper que también *redacts el borrador y texto de residuos que
-cambiado después de que  estuvo preparado para aprobación. El *VisionSet servidor y su *MCP las herramientas nunca llaman
+cambiado después de que  estuvo preparado para aprobación. El VisionSet servidor y su *MCP las herramientas nunca llaman
 *GitHub.
 
 1. **Disponibilidad**: *`gh auth status --hostname github.com`. Un no-cero salida, o no *`gh` en absoluto,

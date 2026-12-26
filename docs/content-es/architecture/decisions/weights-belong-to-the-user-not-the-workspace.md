@@ -24,14 +24,14 @@ usuario.
   revisión clavada, su configuración y si este *workspace puesto lo arriba (*`setup_state`);
   las anotaciones mantienen el modelo *id y revisión  estuvieron hechos con. Ningún peso y no enlaces
   simbólicos al *cache está escrito dentro de un *workspace.
-- ***VisionSet  los récords propios sientan junto al *cache, no en él.** Publicado digiere, una cerradura por
+- VisionSet  los récords propios sientan junto al *cache, no en él.** Publicado digiere, una cerradura por
   *snapshot y veredictos de daño viven en *`visionset-meta/<cache key>/`, el *sibling del *Hub
   *cache directorio, *keyed por el *cache  ruta absoluta, el repositorio y la revisión.
    Comparten el *cache  *lifetime, así que cualquier cosa hace el *cache persistente - un directorio de casa, un
   volumen de envase - tiene que aguantar ambos.
 - **Utilizable ahora está leído del *cache, cada vez.** *`weights_cache` Está computado de evidencia
   local y nunca almacenó; *`setup_state` dice lo que este *workspace , no qué los controles de disco.
-- **El *cache está compartido, tan *VisionSet es un inquilino prudente.** Un control de integridad está leído-único;
+- **El *cache está compartido, tan VisionSet es un inquilino prudente.** Un control de integridad está leído-único;
   la reparación es explícita y reemplaza sólo las limas de fallar de uno *snapshot; eliminando una conexión,
   un proyecto o un *workspace nunca elimina pesos.
 
@@ -66,7 +66,7 @@ Una copia de seguridad, un restaurar o un directorio copiado lleva las remisione
 máquina  aterriza encima, cada conexión local está puesta arriba otra vez. Aquel conjunto-arriba transfiere nada cuando el
 *cache allí ya aguanta la revisión clavada, y  puede correr off-line (*`HF_HUB_OFFLINE=1`) sólo
 cuándo el *cache controles el completos *snapshot y la evidencia local lista cada lima de él - la
-biblioteca  *cached listado del cometer, o digiere *VisionSet grabó. *Otherwise  Necesita el *hub,
+biblioteca  *cached listado del cometer, o digiere VisionSet grabó. *Otherwise  Necesita el *hub,
 y para un *gated modelo, acceso y un *token en aquella máquina. Nada aquí promete que un
 *workspace  viaje de pesos con él.
 
@@ -81,7 +81,7 @@ contienen pesos o *credentials; *`HF_TOKEN` está leído del entorno en tiempo c
 ## Qué esto prohíbe
 
 - Escribiendo pesos, un *cache, o un enlace al *cache *anywhere bajo un *workspace;
-- un segundo *cache, un *VisionSet *cache modo, o un *fallback a *`<workspace>/models/`;
+- un segundo *cache, un VisionSet *cache modo, o un *fallback a *`<workspace>/models/`;
 - importador, emigrando o eliminando el obsoleto *`models/` directorio de un *pre-liberar *workspace -
   sacando  es el usuario   paso explícito;
 - eliminando o la reescritura compartió *cache contenidos de un control, un *lifecycle eliminar o un *cleanup;
@@ -101,7 +101,7 @@ más que recordó.
 
 ## Enmienda (#1506): una conversión clavada que no es un *Hub *snapshot
 
-*RTMPose  el punto de asistencia está publicado como *PyTorch *`.pth`, el cual *VisionSet no carga, así que su entrada
+*RTMPose  el punto de asistencia está publicado como *PyTorch *`.pth`, el cual VisionSet no carga, así que su entrada
 comisariada es un *ONNX lima esto proyecta convertido y publica en *`models.robomous.ai`. No es un *Hub
 *snapshot y no puede vivir en el *Hub *cache. Tal lima está almacenada en *`visionset-meta/<cache key>/artifacts/<model>/<revision>/`,
 junto a los récords que ya sentar allí. La regla por encima de *otherwise estands:

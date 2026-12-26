@@ -1,7 +1,7 @@
 # Las estancias de memoria de la secuencia en el trabajador
 
 Estado: **aceptado** ([#1744*](https://github.com/Robomous/VisionSet/issues/1744)). Implementado en
-*`@visionset/browser-inference`; ningún *VisionSet la superficie lo ofrece todavía.
+*`@visionset/browser-inference`; ningún VisionSet la superficie lo ofrece todavía.
 
 Un SAM 2.1 sesión de secuencia complexiones arriba de una memoria de cada objeto  sigue: un mapa de característica (1 *MiB) y un
 puntero (1 *KiB) para cada marco todavía puede mirar atrás en. Aquellas vidas estatales en el trabajador de inferencia, nunca

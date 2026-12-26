@@ -1,6 +1,6 @@
 # *kernel
 
-[*`src/visionset/kernel/`](../../../../src/visionset/kernel/) Es la parte de *VisionSet
+[*`src/visionset/kernel/`](../../../../src/visionset/kernel/) Es la parte de VisionSet
 aquello define proyectos, lotes, y emisiones y corre su *workflows. Reglas
 de ámbito de coordenada de servicios y depender en puertos para operaciones como almacenamiento,
 tramitación de imagen, y exportación.

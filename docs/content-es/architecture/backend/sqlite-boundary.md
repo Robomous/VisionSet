@@ -1,6 +1,6 @@
 # *SQLite Frontera
 
-*SQLite Es el motor de base de datos único *VisionSet apoyos en 0.3.1. Esta página inventaría lo que la
+*SQLite Es el motor de base de datos único VisionSet apoyos en 0.3.1. Esta página inventaría lo que la
 capa de persistencia toma de *SQLite, de modo que un motor más tardío tiene una lista para contestar en vez de un
 *codebase para leer. No añade ningún motor, ninguna #motor y ninguna opción de conexión; la selección y
 reglas de admisión son el [dialecto *boundary](../../persistence.md#dialect-boundary).

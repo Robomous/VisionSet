@@ -525,7 +525,7 @@ Un conjuntos de ruta progreso más que cinco *intent-nombró unos, porque
 Un trabajo puede llevar un ***assignee** — un nombre sencillo, conjunto o aclarado sobre
 *`PUT /jobs/{job_id}/assignee` con *`{"assignee": "Dana Reyes"}` o
 *`{"assignee": null}`.  Es coordinación  *metadata, no acceder control:
-*VisionSet tiene ningún modelo de identidad, así que nada comprueba que la persona que escribe
+VisionSet tiene ningún modelo de identidad, así que nada comprueba que la persona que escribe
 las anotaciones es la persona  nombró, y el campo es legal de poner en cualquier trabajo o
 el lote declaran — nombrar quién  un trabajo completado es atribución , no una reapertura.
 El nombre está normalizado como cada otro nombre (*NFC, exterior *whitespace desnudado,

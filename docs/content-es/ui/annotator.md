@@ -1688,7 +1688,7 @@ tema (*La vista de escáner* en [*`DESIGN.md`](../../../DESIGN.md)).
  se tiene que quedar *distinguishable del fondo de página así como de la imagen: una ventaja
 con bordes blancos tiene que asomar donde  acaba. El *e2e *suite afirma el vacío de contraste en la
 página ligera más que el *hex; la página oscura está aguantada por el visual *baselines. *`stage` Es un
-*VisionSet-concreto semántico *token y está grabado como tal en [*`DESIGN.md`](../../../DESIGN.md).
+VisionSet-concreto semántico *token y está grabado como tal en [*`DESIGN.md`](../../../DESIGN.md).
 
 ## La capa de profundidad
 

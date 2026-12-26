@@ -16,11 +16,11 @@ sin uno.
 
 - **Una copia de seguridad es un directorio , no un archivo.**  Aguanta *`visionset.db`, *`blobs/`, *`exports/` y
   *`backup-manifest.json`, en las mismas rutas relativas el *workspace usos. Nada en él necesita
-  *VisionSet para leer: *`sha256sum` lo comprueba, *`cp` lo restaura.
+  VisionSet para leer: *`sha256sum` lo comprueba, *`cp` lo restaura.
 - **La base de datos es un *snapshot, nunca una copia de lima.**  Está tomado con *SQLite  copia de seguridad on-line *API
   en un leído-conexión única, así que  es compatible e incluye el escribir-adelante registro de un *workspace
   aquello es abierto en otro proceso, y  está escrito sin *`-wal` o *`-shm`.
-- **El manifestar es el cometer punto.**  Nombra *`manifest_version`, el *VisionSet versión, el
+- **El manifestar es el cometer punto.**  Nombra *`manifest_version`, el VisionSet versión, el
   *workspace  *`format_version`, *`created_at` y cada lima;  está escrito último, y el
   directorio está rebautizado a colocar después de que lo. Un directorio sin un manifestar nunca fue una copia de seguridad
   acabada.
@@ -37,7 +37,7 @@ sin uno.
 - **Una copia de seguridad y un restaurar escribir sólo a un directorio fresco.** Tampoco fusiona a, ni
   *overwrites, cualquier cosa; una copia de seguridad nunca es escrita dentro del *workspace  copia.
 - **Un restaurar está verificado antes de que  escribe.** Cualquier *mismatch lo rechaza, y una copia de seguridad de un más tardío
-  *VisionSet está rechazado. Un más viejo uno está restaurado como  es y emigra en su próximo abierto.
+  VisionSet está rechazado. Un más viejo uno está restaurado como  es y emigra en su próximo abierto.
 - ***`open` Espaldas arriba antes de que  emigra, y no emigra sin la copia de seguridad.** La copia de seguridad va
   a *`backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` con *blobs y publicado
   exporta duro-enlazado, y nunca es
@@ -47,7 +47,7 @@ La negativa nunca llena *`backups/`.
 
 ## Qué esto prohíbe
 
-- Un formato de copia de seguridad que único *VisionSet puede leer, como un vertedero de base de datos o un archivo hecho de encargo;
+- Un formato de copia de seguridad que único VisionSet puede leer, como un vertedero de base de datos o un archivo hecho de encargo;
 - copiando *`visionset.db` como archivar mientras el *workspace puede ser abierto;
 - restaurando sobre un existiendo *workspace, o "reparando" un en sitio de una copia de seguridad;
 - una migración que carreras después de su *pre-copia de seguridad de migración falló;

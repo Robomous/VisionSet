@@ -153,7 +153,7 @@ contendido *datum *es* el estado.
 **Ningún arrendamiento, ningún *heartbeat.** Un *`running` la fila observada en *startup - antes de que este
 proceso ha empezado cualquier cosa - pertenece a un proceso que está ido, tan
 *`sweep_orphans()` es exacto más que heurístico. Aquello está autorizado enteramente por
-cómo *VisionSet está desplegado: un proceso de servidor posee cada trabajador. Un *queue compartido
+cómo VisionSet está desplegado: un proceso de servidor posee cada trabajador. Un *queue compartido
 por varios servidores necesita ambos, y les necesita en *su* adaptador. Nada aplica
 el despliegue: un segundo servidor empezado en el mismo *workspace porras el primer un
 vivo *`running` filas como falló. Ve

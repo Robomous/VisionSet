@@ -1,17 +1,17 @@
-# *VisionSet Documentación
+# VisionSet Documentación
 
-*VisionSet Ayudas  creas, comisaría, y ordenador de versión-visión *datasets en un local *workspace.
+VisionSet Ayudas  creas, comisaría, y ordenador de versión-visión *datasets en un local *workspace.
 Trae en imágenes, marcos de vídeo, punto-escáners de nube, o un existiendo *labeled *dataset. Organiza
 obra de anotación a lotes, promueve revisado etiqueta al *dataset, y publicar una emisión
 inmutable que te puede exportar para entrenar.
 
-[Instala *VisionSet](install.md) y seguir el [primero *dataset *tutorial](tutorial.md) para probar el
+[Instala VisionSet](install.md) y seguir el [primero *dataset *tutorial](tutorial.md) para probar el
 *workflow. El [*examples](examples.md) espectáculo cómo para correr él a través de la Pitón *SDK, RESTO *API, CLI,
 y *MCP. Estas páginas describen el repositorio  *`main` rama. Ver el
 [instalación *guide](install.md#install) para la diferencia entre el envase publicado y una complexión
 de fuente.
 
-## *VisionSet En una mirada
+## VisionSet En una mirada
 
 Estos *screenshots espectáculo un local *workspace con *labeled marcos de tráfico y punto-escáners de nube.
 
@@ -47,7 +47,7 @@ El [superficie *comparison](surfaces.md) espectáculos qué operaciones son disp
 | CLI | [CLI *guide](cli.md) |
 | *MCP | [Servidor *setup](mcp.md), [*walkthrough](mcp-walkthrough.md), [vídeo-a-*YOLO puntual *examples](prompt-examples.md), y [herramienta generada *reference](mcp-tools.md) |
 
-## Contribuye a *VisionSet
+## Contribuye a VisionSet
 
 Inicio con el repositorio [*README](../../README.md) y [contribuyendo *guide](../../CONTRIBUTING.md).
 Para informar un bug o un *workflow vacío, o para abrir una petición de atracción, seguir el

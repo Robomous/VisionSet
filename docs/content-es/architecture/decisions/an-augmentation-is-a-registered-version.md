@@ -280,7 +280,7 @@ operación cuya salida necesitaría cualquier cosa más está rechazada, nunca a
   *`-mos` (*`variant_content_hash`), nunca ambos, así que una elección de donante que lee #sello - un donante
   elegido para su clase - necesidades su decisión propia en el clave y la semilla.
 
-*VisionSet Escribe entrenar limas y corre ningún entrenador. Mezclando que un entrenador aplica por lote, con
+VisionSet Escribe entrenar limas y corre ningún entrenador. Mezclando que un entrenador aplica por lote, con
 pesos  pone a la pérdida, se queda el entrenador es, y una exportación no lo imita. La emisión
 está leída y nunca escrito, y cada pérdida está consentida a con *`allow_lossy` antes de que cualquier cosa está
 escrita.

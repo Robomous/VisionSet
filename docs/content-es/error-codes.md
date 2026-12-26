@@ -153,7 +153,7 @@ y *`INTERNAL_ERROR` - no es criado por el *kernel y está descrito en [*api.*md]
 | *`MODEL_NOT_FOUND` | 422 | El *hub tiene ningún modelo bajo aquel *id y revisión. | Control el modelo *id y revisión con *`model_download_size` antes de crear o descargando una conexión; unas necesidades de repositorio privadas *HF_*TOKEN en el servidor. |  |
 | *`NEGATIVE_EXAMPLE_CONTRADICTED` | 409 | Un ejemplo negativo nombra un marco, o una región de él, que una #sello de sus portadas de clase. |  |  |
 | *`NOTHING_TO_CORRECT` | 409 | Cada ventaja de una selección envió a la corrección queda fuera, así que ningún lote sería creado. |  |  |
-| *`NOT_A_WORKSPACE` | 500 |  hay no *VisionSet *workspace en aquella ruta. | Este *MCP el servidor no es señalado en un *VisionSet *workspace (el directorio en el mensaje es el lo probado). Llamada *`init_workspace` para crear uno allí cuándo aquel directorio es el sitio derecho  y es vacío. *Otherwise Quienquiera corre el servidor tiene que poner *VISIONSET_*WORKSPACE en su entorno a un existiendo *workspace, o inicio él con *`visionset mcp --workspace <path>`; *`visionset init` crea uno. |  |
+| *`NOT_A_WORKSPACE` | 500 |  hay no VisionSet *workspace en aquella ruta. | Este *MCP el servidor no es señalado en un VisionSet *workspace (el directorio en el mensaje es el lo probado). Llamada *`init_workspace` para crear uno allí cuándo aquel directorio es el sitio derecho  y es vacío. *Otherwise Quienquiera corre el servidor tiene que poner *VISIONSET_*WORKSPACE en su entorno a un existiendo *workspace, o inicio él con *`visionset mcp --workspace <path>`; *`visionset init` crea uno. |  |
 | *`NO_SPLIT_RECIPE` | 404 | Una ruptura estuvo pedida de una emisión que estuvo publicado sin una receta. |  |  |
 | *`OBSERVATION_NOT_FOUND` | 404 | La pista no observa ninguna anotación en aquella ocurrencia. |  |  |
 | *`OCCURRENCE_ALREADY_OBSERVED` | 409 | La pista ya observa que ocurrencia. |  |  |
@@ -216,10 +216,10 @@ y *`INTERNAL_ERROR` - no es criado por el *kernel y está descrito en [*api.*md]
 | *`UNKNOWN_JOB_TYPE` | 422 | Nada está registrado para correr obra de aquel tipo. |  |  |
 | *`UNSERIALIZABLE_MANIFEST` | 409 | Un manifestar controles un valor canónico *JSON no puede expresar. |  |  |
 | *`UNSUPPORTED_GEOMETRY` | 422 | Una clase estuvo atada a un *``GeometryType`` aquello no tiene ninguna implementación. |  |  |
-| *`UNSUPPORTED_MEDIA` | 422 | Los bytes no son algo *VisionSet acepta, y nunca será tan  son. |  |  |
+| *`UNSUPPORTED_MEDIA` | 422 | Los bytes no son algo VisionSet acepta, y nunca será tan  son. |  |  |
 | *`UNSUPPORTED_PLATFORM` | 500 | la #programa de Esta máquina tiene no inferencia local soportada *runtime. |  |  |
 | *`UNSUPPORTED_PROMPT` | 422 | El proveedor estuvo pedido en una manera este modelo no contesta. |  |  |
-| *`UNSUPPORTED_RUNTIME_VERSION` | 500 | La inferencia instalada *runtime es una combinación *VisionSet no apoya. |  |  |
+| *`UNSUPPORTED_RUNTIME_VERSION` | 500 | La inferencia instalada *runtime es una combinación VisionSet no apoya. |  |  |
 | *`UNSUPPORTED_TASK` | 422 | La petición nombra una tarea este modelo no contesta, o ningún modelo puede ser pedido. |  |  |
 | *`UPLOAD_TOO_LARGE` | 413 | Un cargar controles más bytes que una parte o uno piden poder. |  |  |
 | *`VIDEO_DECODER_UNAVAILABLE` | 500 | Un servidor-vídeo de lado *ingest necesidades un descodificador de vídeo del sistema, y ninguno es utilizable aquí. |  |  |
@@ -236,7 +236,7 @@ y *`INTERNAL_ERROR` - no es criado por el *kernel y está descrito en [*api.*md]
 | *`WORKSPACE_BUSY` | 503 | Otra conexión aguanta el *workspace y la espera corrió fuera. |  |  |
 | *`WORKSPACE_CORRUPT` | 500 | El *workspace el diseño es presente pero *unusable, cualquier cosa la causa. |  |  |
 | *`WORKSPACE_DISK_FULL` | 500 | El disco que aguanta el *workspace tiene no espacial dejado para este escribir. |  |  |
-| *`WORKSPACE_FORMAT_TOO_NEW` | 500 | El almacenado *``format_version`` es más nuevo que este *VisionSet entiende. |  |  |
+| *`WORKSPACE_FORMAT_TOO_NEW` | 500 | El almacenado *``format_version`` es más nuevo que este VisionSet entiende. |  |  |
 | *`WORKSPACE_NOT_EMPTY` | 409 | *``init`` rechazado para crear un *workspace encima existiendo contenido. |  |  |
 | *`WORKSPACE_NOT_WRITABLE` | 500 | El sistema operativo rechazó un escribir al *workspace. |  |  |
 | *`WORKSPACE_RECOVERY_NOT_NEEDED` | 409 | Una recuperación estuvo pedida un *workspace esta complexión abre tan  es. |  |  |

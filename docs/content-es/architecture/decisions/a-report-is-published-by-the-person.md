@@ -2,7 +2,7 @@
 
 Estado: **aceptado** ([#1459*](https://github.com/Robomous/VisionSet/issues/1459)). Implementado y en vigor.
 
-Un agente puede ofrecer para ayudar informar un *VisionSet defecto, pero estancias editoriales la ley de la persona,
+Un agente puede ofrecer para ayudar informar un VisionSet defecto, pero estancias editoriales la ley de la persona,
 actuado con sus herramientas propias en su máquina propia. Tampoco la distribución de Pitón ni el
 *MCP el servidor sabe *GitHub existe.
 

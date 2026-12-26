@@ -12,7 +12,7 @@ origin      where the artifact came from
 execution   what machine runs it
 ```
 
- Son independientes. Un artefacto de cualquier origen en principio podría ser corrido por el *VisionSet
+ Son independientes. Un artefacto de cualquier origen en principio podría ser corrido por el VisionSet
 servidor o por un navegador, y el mismo artefacto puede ser ambos  en dos despliegues diferentes.
 Colapsándoles produce una regla que es bien para hoy  filas e incorrectos para el próximos un - la
 clase peor, porque nada falla hasta que alguien añade un modelo que lo rompe.

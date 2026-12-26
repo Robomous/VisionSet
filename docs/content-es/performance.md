@@ -1,6 +1,6 @@
 # Actuación
 
-Esta página graba lo que *VisionSet  *SDK los servicios costados en *datasets de una medida sabida, encima uno
+Esta página graba lo que VisionSet  *SDK los servicios costados en *datasets de una medida sabida, encima uno
 máquina nombrada, y los umbrales derivaron de aquellas medidas. Cada número aquí estuvo
 medido por *`scripts/bench_baseline.py`, el [grande-*scan](#large-scans) números por
 *`scripts/bench_point_clouds.py`, y el [vector *index](#vector-index) números por
@@ -643,7 +643,7 @@ describen memoria.
 *`scripts/measure_correction_effort.py` Turnos sesiones de reseña grabada a un informe que compara un
 ***baseline** brazo (el *reviewer #sello sin sugerencias) con un **brazo** asistido (el *reviewer
 corrige sugerencias), y *summarises inferencia *runtime junto a él.  Lee las sesiones  está
-dado; nada en *VisionSet les graba todavía. **Ninguna mejora está alegada** hasta las sesiones reales
+dado; nada en VisionSet les graba todavía. **Ninguna mejora está alegada** hasta las sesiones reales
 han sido medidas con él: las pruebas corridas en sesiones sintéticas sólo. Telemetría de editor que grabaría
  las sesiones automáticamente pertenece al editor de anotación
 ([#1721*](https://github.com/Robomous/VisionSet/issues/1721)) e inferencia de navegador
@@ -762,7 +762,7 @@ uv run python scripts/measure_correction_effort.py report new.json --out new --c
 
 ## *Benchmarking Coche de secuencia-marcaje
 
-*`scripts/benchmark_sequence_labeling.py` Marcadores las maneras *VisionSet puede etiquetar una secuencia en contra
+*`scripts/benchmark_sequence_labeling.py` Marcadores las maneras VisionSet puede etiquetar una secuencia en contra
 aguantada-fuera verdad de tierra y escribe un *JSON informe y un *Markdown mesa.  Es un guión , no una
 superficie:  hay sin descanso, CLI, *MCP o punto de entrada del navegador. El puntuando es *kernel código
 (*`visionset.kernel.domain.sequence_benchmark`) y reutilizaciones la comparación de predicción está emparejando;

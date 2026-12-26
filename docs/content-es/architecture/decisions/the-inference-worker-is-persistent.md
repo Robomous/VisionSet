@@ -78,7 +78,7 @@ sienta detrás.
 
 ## El marco de estancias del envase-libre
 
-*`@visionset/browser-inference` Depende en ningún *VisionSet envase - no
+*`@visionset/browser-inference` Depende en ningún VisionSet envase - no
 [*`ui-core`](../frontend/ui-core.md), no *`annotator`, no *`media` - y en ningún marco. No implementa
 ****  *`VisionSetBrowserInferenceRuntime`, el puerto
 [*`ui-core` *declares](browser-inference-is-host-injected.md), y la omisión es el punto :

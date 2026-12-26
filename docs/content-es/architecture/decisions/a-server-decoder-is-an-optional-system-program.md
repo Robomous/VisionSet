@@ -2,13 +2,13 @@
 
 Estado: **aceptado** ([#1456*](https://github.com/Robomous/VisionSet/issues/1456),
 [#1469*](https://github.com/Robomous/VisionSet/issues/1469), enmendado por
-[#1471*](https://github.com/Robomous/VisionSet/issues/1471) encima 2026-12-02).  Reemplaza la regla que *VisionSet
+[#1471*](https://github.com/Robomous/VisionSet/issues/1471) encima 2026-12-02).  Reemplaza la regla que VisionSet
 descodifica vídeo en el navegador y en ninguna parte más
 ([#967*](https://github.com/Robomous/VisionSet/issues/967)).
 
-Un clip ahora puede ser *ingested en la máquina que carreras *VisionSet, así como en el navegador. El servidor
+Un clip ahora puede ser *ingested en la máquina que carreras VisionSet, así como en el navegador. El servidor
 descodifica él con el sistema  propio *FFmpeg, corrido como programa separado detrás uno portuario. *FFmpeg Es
-opcional, nunca *bundled y nunca instalado por *VisionSet, y la importación de navegador se queda un completo
+opcional, nunca *bundled y nunca instalado por VisionSet, y la importación de navegador se queda un completo
 *workflow de su propio.
 
 ## La regla
@@ -24,7 +24,7 @@ opcional, nunca *bundled y nunca instalado por *VisionSet, y la importación de 
   *`VISIONSET_FFMPEG` y *`VISIONSET_FFPROBE`. *FFmpeg 6.1 o más nuevo está requerido. Cuándo  faltan
    el *ingest está rechazado con *`VIDEO_DECODER_UNAVAILABLE` antes de que cualquier cosa está escrita, y el
   mensaje nombra qué falta, cómo para  instalarlo y el *override variables.
-- **Empezó sólo cuándo pedido.** Importador *VisionSet, construyendo el servidor, y construyendo un inicio
+- **Empezó sólo cuándo pedido.** Importador VisionSet, construyendo el servidor, y construyendo un inicio
   descodificador ningún programa. Unos inicios de programa cuándo una persona pide un vídeo *ingest.
 - **La misma sesión como el navegador.** Un servidor *ingest es otro cliente del vídeo-sesión
   de importación: *`start` con el *probed *metadata y la identidad del descodificador, *`append_frames`, entonces
@@ -43,7 +43,7 @@ una dependencia de la distribución.
 
 - **Una encuadernación de Pitón (*PyAV o similar).** Una biblioteca de descodificación nativa en la dependencia *graph, con
   ruedas que fardo su propio *codec complexiones, y cada actualización aguantada por la dependencia fresca-abajo.
-  También haría descodificando una afección de instalar *VisionSet.
+  También haría descodificando una afección de instalar VisionSet.
 - ***Bundling *FFmpeg.** #Programa grande-artefactos concretos, y obligaciones de licencia que depende encima cómo
   la complexión estuvo configurada. El programa de sistema instalado lleva su propio.
 - **Un descodificador *plugin interfaz.** El puerto es que *seam. Un segundo descodificador es un segundo adaptador  detrás de

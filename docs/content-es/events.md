@@ -123,7 +123,7 @@ el *API el proceso puede observar el resultadodetrabajo de fondo en el autobús 
 ### *`name`, y por qué  es dos tipos
 
 *`name` Es un sencillo *`str` en *`DomainEvent` y un angostado *`Literal` *default en cada subclase. Un
-*escritor* por tanto puede no *misspell uno, mientras un *lector* que aguanta un *payload algún más tardío *VisionSet
+*escritor* por tanto puede no *misspell uno, mientras un *lector* que aguanta un *payload algún más tardío VisionSet
 *emitted todavía puede cargar él como *`DomainEvent` y ver qué  se apellidó.  Es la misma ruptura  como
 [*`DatasetChange.operation` *vs *`DatasetOperation`](datasets.md), para la misma razón: un récord
 *outlives la complexión que lo escribió.

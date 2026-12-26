@@ -1,7 +1,7 @@
 # Vuestro primer *dataset
 
 Inicio con una carpeta de fotografías, les etiqueta en el navegador, y exportar un *YOLO *dataset de un
-*versioned emisión. Estos usos preceptorales la versión de repositorio actual de *VisionSet. Las
+*versioned emisión. Estos usos preceptorales la versión de repositorio actual de VisionSet. Las
 emisiones más tempranas pueden tener un signo de navegador diferente-en flujo o menos órdenes. Ver el
 [instalación *guide](install.md).
 
@@ -54,7 +54,7 @@ a vuestro directorio de imagen:
 BATCH=$(visionset ingest ./photos --project road-signs)
 ```
 
-*VisionSet Registros la carpeta como fuente y escanea su nivel superior.  Informa entradas
+VisionSet Registros la carpeta como fuente y escanea su nivel superior.  Informa entradas
 ilegibles y crea un lote de borrador para el exitosamente *ingested imágenes. Dentro de un proyecto,
 los bytes idénticos identifican la misma ventaja. Corriendo la orden otra vez en una carpeta sin cambios sin
  ventajas nuevas imprime ningún lote ID.
@@ -127,7 +127,7 @@ visionset release publish --tag v1.0 --project road-signs \
 ```
 
 El manifestar congelaciones los medios de comunicación *hashes y #sello en el tronco. La receta de ruptura especifica
-tren, validación, y proporciones de prueba y una semilla. *VisionSet Computa la tarea del
+tren, validación, y proporciones de prueba y una semilla. VisionSet Computa la tarea del
 manifestar, así que una imagen con el mismo contenido *hash siempre va al mismo pliegue para aquella semilla,
 y dos copias de una imagen siempre comparte un pliegue. *`visionset release split-report` Espectáculos lo que el
 corte vino a.

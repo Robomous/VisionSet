@@ -1,6 +1,6 @@
 # Cross-tajante
 
-Estas reglas aplican a través de *VisionSet  Pitón *SDK y sus clientes.
+Estas reglas aplican a través de VisionSet  Pitón *SDK y sus clientes.
 
 ## La dos máquina-aplicó fronteras
 
@@ -41,7 +41,7 @@ El mismo contrato de importación prohíbe *`fastapi`, *`typer`, *`mcp`, *`uvico
 Dos reglas corridas a través de cada sitio un envase reutilizable cumple cualquier cosa *embeds él - el
 *standalone aplicación, u otro anfitrión enteramente.
 
-> *VisionSet *OSS Tiene que proporcionar un adaptador local completo para cada núcleo *VisionSet
+> VisionSet *OSS Tiene que proporcionar un adaptador local completo para cada núcleo VisionSet
 > capacidad y no tiene que requerir un *Robomous servicio, cuenta de nube, *hosted proveedor
 > de identidad, o servicio de almacenamiento dirigido.
 
@@ -49,7 +49,7 @@ Importación de vídeo es el caso más claro  de él. La descodificación pasa e
 ([*`frontend/media`](frontend/media.md)), el cual necesita nada corriendo *anywhere: ningún externo
 *transcoding servicio, ninguna cuenta para aguantar. Un servidor-lado *ingest es un segundo, puerta opcional: el
 sistema  propio *FFmpeg, corrido como *subprocess por un adaptador detrás del *`VideoDecoder` puerto, nunca
-*bundled y nunca instalado por *VisionSet ([el
+*bundled y nunca instalado por VisionSet ([el
 *decision](decisions/a-server-decoder-is-an-optional-system-program.md)). Sin él la importación
 de navegador es todavía completa. *`tests/scripts/no_server_video_decode.test.mjs` Controles el lado negativo
 de este - ningún código, imagen, *workflow o la dependencia puede nombrar un descodificador fuera de aquel un módulo
@@ -66,7 +66,7 @@ y rechazado con un error escrito antes de cualquier descarga, carga o *enqueue
 ([el *decision](decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md),
 [el *flow](backend/inference.md#the-runtime-compatibility-gate)).
 
-> Reutilizable *VisionSet los envases declaran puertos; el *standalone aplicación y otros
+> Reutilizable VisionSet los envases declaran puertos; el *standalone aplicación y otros
 > adaptadores de suministro de los anfitriones.
 
 *`@visionset/ui-core` Declara un requerido *`VisionSetDataClient` y opcional

@@ -58,7 +58,7 @@ pnpm -r lint      # eslint, plus the annotator's two typecheck passes
 ```
 
 El *default pruebas de envase utilizan *Vitest. Separado *Playwright *suites portada la
-aplicación contra un *stubbed *API, la aplicación contra un real *VisionSet servidor, descodificación
+aplicación contra un *stubbed *API, la aplicación contra un real VisionSet servidor, descodificación
 de vídeo del navegador, e inferencia de navegador. Los medios de comunicación y envases de inferencia cada
 exponer un *`test:browser` guión. El
 [control local *runner](../../../../scripts/check.sh) y

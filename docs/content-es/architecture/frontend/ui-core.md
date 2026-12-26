@@ -86,7 +86,7 @@ es exactamente cómo
 la interfaz está crecida - la forma publicada significa un miembro **requerido** nuevo rompería cada
 anfitrión implementando el más viejo un, así que el crecimiento es aditivo y opcional.
 
-> Un *`InferenceConnection` es un modelo el *VisionSet el servidor tiene. Una inferencia de navegador *runtime es
+> Un *`InferenceConnection` es un modelo el VisionSet el servidor tiene. Una inferencia de navegador *runtime es
 > algo este navegador puede hacer. No son dos ortografías de una idea, y tampoco es
 > derivable del otro.
 
@@ -155,7 +155,7 @@ reclamación está fijada cuándo el modelo está pedido, así que cambiando el 
 
 ## Acordando antes de las imágenes dejan
 
-Un *`http` la conexión hace el *VisionSet el servidor envía imágenes a otro *endpoint.
+Un *`http` la conexión hace el VisionSet el servidor envía imágenes a otro *endpoint.
 *`useRemoteConsent()` Pide una persona antes del editor primero  que a través de una conexión, nombrando
 la conexión y el *endpoint  anfitrión.
 
@@ -186,14 +186,14 @@ contrato generado declara; el envase nunca construye uno, y
 embarcada para una importación de valor.
 
 *`data/VisionSetDataProvider.tsx` Es lo que las pantallas de hecho sientan interior: una consulta
-*cache, *VisionSet  *cache póliza, y uno contesta a un rechazado *credential -
+*cache, VisionSet  *cache póliza, y uno contesta a un rechazado *credential -
 *`useApiClient()` es cómo una pantalla lee el cliente el anfitrión entregado en. La regla utilizó
 para ser "ningún módulo bajo *`ApiProvider` llamadas *`fetch`"; es ahora más estricto y
 máquina-comprobado más que una convención de reseña: nada en el envase embarcado
 llama *`fetch` en absoluto, porque  hay nada en él que podría.
 
 Una negativa informada a través del puerto entra dos partes, mantuvo intencionadamente
-separado. *`ErrorBody.code` Es canónico para cada negativa de ámbito - *VisionSet  propio
+separado. *`ErrorBody.code` Es canónico para cada negativa de ámbito - VisionSet  propio
 *kernel dice *`SCHEMA_DRAFT_NOT_FOUND` o *`DESTRUCTIVE_SCHEMA_CHANGE` y unas ramas
 de pantalla en aquella serie bajo cualquier anfitrión. *`DataFailure` Normaliza sólo dos cosas un
 código de ámbito no puede expresar, porque el vocabulario para un **credential* la negativa
@@ -243,7 +243,7 @@ El *primitives, la fundación *tokens y el *shadcn *preset vivo en
 [*Robomous/*ui-*core](https://github.com/Robomous/ui-core), consumido como *`@robomous/ui-core`, el cual
 este envase *re-totalidad de exportaciones. [*`DESIGN.md`](../../../../DESIGN.md) Dice lo que estancias aquí: las
 tres funciones de prórroga *`stage`, *`origin-custom` y *`progress` en *`styles.css`, *mirrored por
-*`tokens.ts`, y los patrones de interacción *VisionSet  acción de pantallas.  hay no
+*`tokens.ts`, y los patrones de interacción VisionSet  acción de pantallas.  hay no
 *`tailwind.config.js` en este repositorio y  no tiene que haber un - el *tokens adquiriría una
 segunda casa.
 
@@ -260,7 +260,7 @@ regladediseño visual. Las elecciones actuales:
 
 | Elección | de preocupación |
 | --- | --- |
-| *UI *primitives | *Radix (con *`cva` y *`cn`, en el *shadcn moda de composición), suministrado por *`@robomous/ui-core`; *VisionSet posee no fuente primitiva de sus Iconos |
+| *UI *primitives | *Radix (con *`cva` y *`cn`, en el *shadcn moda de composición), suministrado por *`@robomous/ui-core`; VisionSet posee no fuente primitiva de sus Iconos |
 | propios | *`lucide-react`, y nada más: el *primitives, las pantallas y la anotación *workspace todo sorteo de él, y ningún envase declara una segunda biblioteca de icono |
 | *Styling | *Tailwind *v4, *CSS-primer *`@theme`, en el *shadcn *preset llevado por *`@robomous/ui-core` - no *`tailwind.config.js`, nunca |
 | Tuesta | *sonner, *themed por *`@robomous/ui-core` |

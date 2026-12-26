@@ -1,6 +1,6 @@
 # Limitaciones y obra futura posible
 
-Qué *VisionSet  no ,  sólo en parte, o no ha sido comprobado encima. La página para leer primero
+Qué VisionSet  no ,  sólo en parte, o no ha sido comprobado encima. La página para leer primero
 es el [apoyo *matrix](support-matrix.md):  valora cada tarea de marcaje, superficie y #programa y
 nombra la evidencia detrás de cada índice, y  es la lista sola  de qué se mantiene. Esta página
 recoge los límites que atajados aquellas filas, de modo que una ausencia lee como frontera declarada
@@ -16,9 +16,9 @@ aquí aquello reafirma uno lleva el mismo estado. Nada en esta página es una pr
   apoyado. Ve [*security](security.md#authentication-bind-address-and-cors) y
   [*workspaces](workspaces.md).
 - **Dos servidores encima uno *workspace es *unsupported.** Ve [*workspaces](workspaces.md).
-- ***VisionSet Prepara dato para entrenar; no entrena.** Un objetivo de formación nombra las tareas
+- VisionSet Prepara dato para entrenar; no entrena.** Un objetivo de formación nombra las tareas
   un entrenador sabe y el diseño  lee. Aquello es un vocabulario , no una capacidad: una exportación
-  lleva sólo las geometrías su formato escribe. *VisionSet Marcas ninguna reclamación sobre la exactitud de un
+  lleva sólo las geometrías su formato escribe. VisionSet Marcas ninguna reclamación sobre la exactitud de un
   modelo entrenado en una exportación, y no controla robots u otro hardware.
 
 ## Superficies
@@ -202,7 +202,7 @@ Exportación. *`yolo-depth` Es el diseño de entrenador: *Ultralytics lo carga y
   *`visionset export --check`, o llamar *`check_export`, para leer qué sería caído o degradó.
   Escribiendo entonces necesita un deliberado *`--allow-lossy` o *`allow_lossy`. Ve
   [*releases](releases.md#exporting).
-- **Un formato no es un control independiente.** Un viaje de ronda a través de *VisionSet  propio *importer espectáculos
+- **Un formato no es un control independiente.** Un viaje de ronda a través de VisionSet  propio *importer espectáculos
   que las dos mitades acuerdan. El [verificación *matrix](architecture/backend/formats.md#verification-matrix)
   récords qué formatos un tercer-lector de fiesta ha cargado.
 
@@ -374,7 +374,7 @@ Cada cual es ausente hoy, y la aprobación no pone ninguna cita o emisión.
 
 - *MixUp, *CutMix y Copia-Paté *augmentation (#1251): ninguno está implementado. La puerta de diseño caja aprobada
   *CutMix y caja-local fotométrico transforma tan diseños a la espera de sus asuntos propios, y *deferred
-  *MixUp, Copia-Paté y *CutMix allende cajas, porque ningún formato *VisionSet escribe aguanta una #sello blanda
+  *MixUp, Copia-Paté y *CutMix allende cajas, porque ningún formato VisionSet escribe aguanta una #sello blanda
   y ninguna #sello graba su alcance visible; ve [el *decision](architecture/decisions/an-augmentation-is-a-registered-version.md#amendment-mixup-cutmix-and-copy-paste)
 - Adelantado geométrico *augmentation bandas (#1252)
 - *Plugin sumisiones de directorio (#1269): los materiales de listado y las rutas de proveedor están

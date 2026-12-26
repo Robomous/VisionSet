@@ -136,8 +136,8 @@ y alternativas), es:
 | --- | --- | --- |
 | *`LOCAL_INFERENCE_UNAVAILABLE` | Una #programa soportada sin *runtime instalado | *`pip install --upgrade visionset` |
 | *`UNSUPPORTED_PLATFORM` | Ningún *runtime está publicado para este *OS, la arquitectura o La Pitón | Utilizan una máquina soportada, una conexión de http, el en-modelo de navegador o #sello a mano |
-| *`UNSUPPORTED_RUNTIME_VERSION` | la linterna y los transformadores no son un par soportado | *Reinstall *VisionSet |
-| *`BROKEN_RUNTIME_DEPENDENCY` | Un *runtime el envase falta, no importará o tiene una versión incompatible | *Reinstall *VisionSet |
+| *`UNSUPPORTED_RUNTIME_VERSION` | la linterna y los transformadores no son un par soportado | *Reinstall VisionSet |
+| *`BROKEN_RUNTIME_DEPENDENCY` | Un *runtime el envase falta, no importará o tiene una versión incompatible | *Reinstall VisionSet |
 | *`INFERENCE_SECURITY_RESTRICTED` | la linterna o los transformadores más viejos que el piso de seguridad, o una revisión de modelo sin *safetensors pesos (*`details.reason` es *`safetensors_required`) | #Ninguno carreras de modelo locales en un viejos *runtime: uso otra máquina, una conexión de http o el modelo de navegador. Para una revisión sin *safetensors, escoger otro modelo o revisión |
 | *`INFERENCE_DEVICE_UNAVAILABLE` | La conexión nombra un aparato estas carencias de máquina | Escogen un aparato de *`available_devices`, o corrido en otro lugar |
 
@@ -161,19 +161,19 @@ Cada cual ató respuestas un publicados aconsejables:
 | transformadores 5.10 | *CVE-2026-9856 (abajo 5.10), la lima arbitraria escribe a través de *`save_pretrained` |
 | transformadores 5.17 | *CVE-2026-80047, la primera emisión que lleva su fijar |
 
-Acelera ha *CVE-2026-69112, el cual tiene no emisión fija; no es *reachable, porque *VisionSet
+Acelera ha *CVE-2026-69112, el cual tiene no emisión fija; no es *reachable, porque VisionSet
 nunca llama *`load_checkpoint_in_model`.
 
 ***Safetensors Pesos sólo.** Los transformadores cae atrás a *`torch.load` para un repositorio que
 publica pepinillo único-basó pesos, y el modelo *id es cualquier cosa los nombres de conexión, tan
-*VisionSet cierra que ruta: una descarga excluye *`*.bin`, *`*.pt`, *`*.pth`, *`*.pkl`, *`*.ckpt`,
+VisionSet cierra que ruta: una descarga excluye *`*.bin`, *`*.pt`, *`*.pth`, *`*.pkl`, *`*.ckpt`,
 *`*.onnx` y el otro no-*safetensors los formatos listaron en *`src/visionset/inference/checkpoints.py`,
 cada carga pasa *`use_safetensors=True`, y una revisión cuyo listado tiene no *`model.safetensors`
 o *`model.safetensors.index.json` está rechazado con *`INFERENCE_SECURITY_RESTRICTED`
 (*`details.reason` *`safetensors_required`) antes de que cualquier cosa está descargada. Ningún *`torch.load` restos
 de ruta en una carga de modelo.
 
-**Silicio de manzana.** *VisionSet Conjuntos *`PYTORCH_ENABLE_MPS_FALLBACK=1` cuándo  está importado, sólo si
+**Silicio de manzana.** VisionSet Conjuntos *`PYTORCH_ENABLE_MPS_FALLBACK=1` cuándo  está importado, sólo si
  es *unset. La linterna lo lee una vez, en *`import torch`. Con él, un Metal de operador ha no implementó
 carreras en el *CPU dentro de un corridos que estancias en *`mps`, y la linterna advierte una vez por operador. Exportación
 *`PYTORCH_ENABLE_MPS_FALLBACK=0` antes de empezar para hacer tal un operador cria en cambio. Nombrando un
@@ -210,7 +210,7 @@ desarrollo y cambia nada sobre la rueda encima.
 
 Los pesos descargaron en el *stack tierra en el *api  estándar *Hugging Cara *cache, *`HF_HOME` en
 *`/home/visionset/.cache/huggingface`, el cual es el *`hf-cache` volumen más que *`workspace-data/`.
-*`hub/` Y *VisionSet  *`visionset-meta/` acción que un volumen, los trabajadoresdetrabajo de fondo el *api
+*`hub/` Y VisionSet  *`visionset-meta/` acción que un volumen, los trabajadoresdetrabajo de fondo el *api
 los inicios loheredan, y él *outlives *`down`, retoma y reconstruye; *`down -v` lo elimina, y los
 pesos son *fetched otra vez en el conjunto próximo-arriba. Para utilizar un directorio anfitrión en cambio - vuestro propio *Hugging
 Cara *cache, dice, así que el *stack y un indígena instala acción una copia - nombrarlo antes *`up`:
@@ -305,7 +305,7 @@ error, porque tranquilamente *fetching algo más produciría pesos cuya identida
 listas en las #motor' *`*_provider.py` módulos bajo *`src/visionset/inference/`. La licencia
 y el acceso son lo que  cada *Hugging página de modelo de la Cara declarada cuándo esto estuvo escrito; el campo de licencia es
 el editor   *declaration, no una reseña legal, y la página propia de cada modelo es la potestad.
-**La admisión** es *VisionSet  veredicto propio encima si un punto de asistencia puede ser ofrecido, derivado de
+**La admisión** es VisionSet  veredicto propio encima si un punto de asistencia puede ser ofrecido, derivado de
 la evidencia grabó por separado para el código, los pesos, el modelo de base, el dato de formación, el
 *runtime bibliotecas, redistribución, *provenance e integridad; ve
 [modelo *admission](architecture/backend/model-admission.md).  Decide qué está ofrecido, nunca
@@ -344,7 +344,7 @@ qué puede correr: una conexión a cualquiera de estos mantiene obrar cualquier 
 | Abierto 3 | *`facebook/sam3` | *`3c879f39` | *Meta | *`other` (el SAM Licencia, por la nota de acceso) | *Gated: acceso de petición, entonces puesto *`HF_TOKEN` | Negó: licencia de pesos |
 
 Las revisiones están acortadas a ocho caracteres; la conexión lleva el lleno cometer *hash. Una
-licencia en el *hub portadas los pesos; el adaptador que les corre es *VisionSet  propio. La
+licencia en el *hub portadas los pesos; el adaptador que les corre es VisionSet  propio. La
 columna de admisión no es todavía asomado en la forma de conexión, el cual lista cada entrada encima. Una
 conexión declara el veredicto para sus pesos exactos en palabras - **reseña** **Admitida , Pendiente**,
 **No admitido** o ***Unreviewed**, con la razón - en la página de Modelos (una placa tranquila en la fila
@@ -392,7 +392,7 @@ es el paso único  que logra el *Hugging Cara *Hub, sin espejo, y  lo logra sól
 el compartido *cache carencias. Un *snapshot el *cache ya aguanta completamente pone una conexión arriba sin
 traslado, y con *`HF_HUB_OFFLINE=1` en el entorno del servidor también, proporcionado la evidencia en
 estos espectáculos de disco  es completo: la biblioteca  *cached listado de aquel cometer, o el digiere
-*VisionSet grabado cuándo  estuvo descargado. El progreso del trabajo entonces lee *nada para transferir*.
+VisionSet grabado cuándo  estuvo descargado. El progreso del trabajo entonces lee *nada para transferir*.
 
 Off-line, o cuándo el *hub no puede ser logrado, un conjunto-arriba de la evidencia local no puede completar está rechazado
 antes de que cualquier cosa corre y las estancias de conexión como  era:
@@ -483,7 +483,7 @@ Una conexión creó después en aquella revisión, en cualquier *workspace, nace
 **Pesos de descarga** *fetches nada ya allí, y con *`HF_HUB_OFFLINE=1`  pone arriba de un
 completo, listó *snapshot sólo.
 
-Más temprano *pre-complexiones de emisión mantuvieron pesos en cada *workspace bajo *`models/`. *VisionSet Ya no
+Más temprano *pre-complexiones de emisión mantuvieron pesos en cada *workspace bajo *`models/`. VisionSet Ya no
 lee, emigra o elimina que directorio.  Aguanta nada un *workspace necesidades - las copias de seguridad ya
 lodejan fuera - tan una vez las conexiones que utilizó  está puesto arriba otra vez, te lo puedes sacar.
 Saca sólo que directorio, nunca el *workspace es otros contenidos:
@@ -493,16 +493,16 @@ rm -rf /path/to/workspace/models
 ```
 
 El compartido *Hugging Cara *cache es el vuestro y otro
-*workspaces y las aplicaciones lo leyeron; *VisionSet nunca *prunes lo, y  necesita no *cleanup para
-*VisionSet  sake.
+*workspaces y las aplicaciones lo leyeron; VisionSet nunca *prunes lo, y  necesita no *cleanup para
+VisionSet  sake.
 
 ### Un *cached modelo las listas no ofrecen
 
-***VisionSet No busca el *cache para modelos para ofrecer**
+VisionSet No busca el *cache para modelos para ofrecer**
 ([#1834*](https://github.com/Robomous/VisionSet/issues/1834)). La página de Modelos, *`inference providers` y *`list_providers`
 lista sólo lo que unas ofertas de #motor instaladas por nombre. Cada cual el modelo listado tiene una revisión clavada, una #motor y un
 [*admission](architecture/backend/model-admission.md) veredicto. Un repositorio otra aplicación *cached
-tiene ninguno de estos, no puede ser un modelo *VisionSet puede correr, y puede ser *cached en varios comete, con nada para decir cuál  significas.
+tiene ninguno de estos, no puede ser un modelo VisionSet puede correr, y puede ser *cached en varios comete, con nada para decir cuál  significas.
 
 Para utilizar uno, te lo nombra. Encontrar su *id y lleno comete, entonces crear la conexión:
 
@@ -604,7 +604,7 @@ Eliminando una conexión, un proyecto o un entero *workspace nunca saca comparti
 *`visionset-meta/` récords (*`tests/inference/test_snapshot_guard.py`). Sacando *cached los modelos está
 hecho con el *Hugging herramientas de Cara, por ejemplo *`hf cache delete`.
 
-**Un modelo comisariado es digiere barco con *VisionSet.** Cada cual el punto de asistencia comisariado tiene un artefacto manifiesta
+**Un modelo comisariado es digiere barco con VisionSet.** Cada cual el punto de asistencia comisariado tiene un artefacto manifiesta
 aquello clava cada lima  está cargado de por medida y *SHA-256. Una descarga *fetches exactamente aquellas limas,
 después de comprobar que el *hub les lista como el manifiesta hace, y un control compara contra el
 manifestar sin la red o un récord. Los párrafos abajo son sobre cada otro modelo.
@@ -655,12 +655,12 @@ el fallo *`sweep_orphans` existe para aclarar arriba más que uno para diseñar 
 En una terminal, y a través de un *MCP herramienta, cada bloques de llamada hasta que  está hecho, así que uno pela o un
 agente *serialises él.
 
-**Encima uno *snapshot, *VisionSet  operaciones propias *serialise.** Una descarga, un control y una reparación toman
+**Encima uno *snapshot, VisionSet  operaciones propias *serialise.** Una descarga, un control y una reparación toman
 una cerradura de lima en *`visionset-meta/`, *keyed por el *cache, el repositorio y la revisión clavada, de
 cualquier proceso - el servidor, un trabajador, una terminal, un agente, otro *workspace. Las segundas una esperas,
 y dice tan en su progreso, más que leer limas el primero está reemplazando. Diferente *snapshots
 nunca espera para cada otro, y *`huggingface_hub` todavía toma su propio por-cerraduras de lima para cada
-traslado. Otras aplicaciones que comparten el *cache toma sólo las cerraduras de la biblioteca: *VisionSet no les
+traslado. Otras aplicaciones que comparten el *cache toma sólo las cerraduras de la biblioteca: VisionSet no les
 controla, y un control que corre uno de sus descargas puede informar daño que era un escribir en
 vuelo. Comprobando otra vez lo resuelve. En un sistema de lima que no puede cerrar, la operación corre *unlocked y
 registros un aviso. Las ventanas utiliza *`msvcrt` byte-cerraduras de gama y es *untested.
@@ -889,7 +889,7 @@ Ningún polígono está localizado de una máscara, porque localizando pierde ag
 querido, es la máscara está encerrando caja, el cual COCO exporta ya escribe como cada máscara  *`bbox`.
 La clase que empareja es los detectores': la misma 80 COCO categorías, la misma regla de ortografía, el mismo
 *`UNSUPPORTED_PROMPT` cuándo nada empareja. Cada máscara es un caso , en la medida propia del cuadro en
-la orientación el cuadro estuvo medido en, carrera-la #periodo codificada como *VisionSet anotación
+la orientación el cuadro estuvo medido en, carrera-la #periodo codificada como VisionSet anotación
 de máscara. Agujeros y piezas separadas de una estancia de caso como el modelo les dibujó, y dos
 casos que *overlap tanto mantener los píxeles  comparten: nada está fusionado, *flattened a un
 mapa de clase o suprimió. Las máscaras son corte  donde el *upsampled máscara *logit es encima 0, como el río arriba
@@ -1030,7 +1030,7 @@ con *`UNSUPPORTED_TASK`, *`GEOMETRY_NOT_PRODUCED` o *`UNSUPPORTED_PROMPT` antes 
   como cualquier otra máscara. El *provenance tarea de récords *`semantic` y apuntar *`class_list`. *`segmentation-png`
   Escribe el mapa de clase con *ids 1 arriba en *schema orden y 0 para de fondo. Un *unlabeled el píxel
   está escrito como 0, así que  es *indistinguishable de de fondo, y el descriptor  *`ignore` lista
-Es siempre vacío: *VisionSet tiene ningún ignorar #sello para escribir. El editor y ruta de actualización de la anotación no
+Es siempre vacío: VisionSet tiene ningún ignorar #sello para escribir. El editor y ruta de actualización de la anotación no
   aplican propiedad exclusiva. Una máscara corregida que *overlaps otra clase es está mantenido tan dibujado.
   Encima exportar el más bajo *id toma el disputó píxeles, y el descriptor les cuenta debajo
   *`visionset.overlaps`.
@@ -1197,7 +1197,7 @@ libremente porque no es un secreto, y obra la misma manera para el servidor, el 
  desova para un *pre-etiquetar corrido, el CLI y el *MCP servidor, el cual todo leído el entorno  estuvieron
 empezados en.
 
-**Poniéndolo.** Exportación la variable donde *VisionSet carreras, antes de empezarlo:
+**Poniéndolo.** Exportación la variable donde VisionSet carreras, antes de empezarlo:
 
 ```bash
 export ACME_TOKEN=…            # the secret, in the shell that starts the server
@@ -1255,7 +1255,7 @@ respectivamente, comparados sin considerar a caso:
   *`SHELL`, *`PWD`, *`OLDPWD`, *`LANG`, *`LANGUAGE`, *`LC_ALL`, *`TERM`, *`TMPDIR`, *`TMP`, *`TEMP`,
   *`HOSTNAME`, *`DISPLAY`, *`SSH_AUTH_SOCK`, *`SSH_AGENT_PID`, *`XDG_RUNTIME_DIR`, *`LD_PRELOAD`,
   *`LD_LIBRARY_PATH`, *`PYTHONPATH` y *`VIRTUAL_ENV` (*`NON_CREDENTIAL_ENV_NAMES`);
-- cada nombre que empieza *`VISIONSET_`, *`MLFLOW_` o *`AWS_` - *VisionSet  encuadres propios, el servidor
+- cada nombre que empieza *`VISIONSET_`, *`MLFLOW_` o *`AWS_` - VisionSet  encuadres propios, el servidor
   de seguir  *credentials y la cuenta de nube es (*`NON_CREDENTIAL_ENV_PREFIXES`, ambos en
   *`src/visionset/kernel/domain/inference.py`).
 
@@ -1268,7 +1268,7 @@ los nombres  lista está aceptado.
 
 ## Qué anfitriones un *endpoint puede ser
 
-El *endpoint es el coloca *VisionSet envía una petición a una alocución una visita escogió, y el
+El *endpoint es el coloca VisionSet envía una petición a una alocución una visita escogió, y el
 *credential va con él, así que el anfitrión está comprobado **cuándo el *endpoint o el *credential la variable está
 almacenada, y otra vez antes de cada petición**. El *default es local-primer y necesita no *setup:
 
@@ -1315,7 +1315,7 @@ está aguantada a la regla.
 
 Ambos están leídos del entorno del proceso que hace la obra, cada vez  está necesitado - el
 servidor, el trabajador un *pre-huevas de carrera de la #sello, el CLI y el *MCP servidor - tan puesto les dónde
-*VisionSet inicios, como con el *credential él.
+VisionSet inicios, como con el *credential él.
 
 ## Sugiriendo una forma de un clic
 
@@ -1753,7 +1753,7 @@ contado en *`instances_unsegmented`, como es una pose cuyos puntos no son númer
 detector encuentra nada, el modelo de pose no es pedido.
 
 **Una fotografía cuyo *EXIF turnos de orientación o espejos  está rechazado** con *`UNSUPPORTED_MEDIA`
-antes de cualesquier carreras de modelo. *VisionSet Mide un cuadro después de aplicar que orientación, y tan hace
+antes de cualesquier carreras de modelo. VisionSet Mide un cuadro después de aplicar que orientación, y tan hace
 *RTMPose, pero el *RF-*DETR, D-FINO y *Grounding DINO detectores leído el almacenó píxeles como  son,
 así que sus cajas y *RTMPose  las juntas serían en
 marcos diferentes. Salvar el cuadro con el turno aplicó a sus píxeles y la etiqueta sacaron, y
@@ -1797,7 +1797,7 @@ Nunca cae atrás al *CPU tranquilamente. *`local` Las conexiones también compru
 tan *RTMPose necesidades él también, incluso aunque no lo utiliza.
 
 **Dónde la lima proviene.** *OpenMMLab Publica *RTMPose como *PyTorch punto de asistencia, el cual
-*VisionSet no carga. La entrada comisariada es este proyecto   *ONNX conversión del *RTMPose-*m
+VisionSet no carga. La entrada comisariada es este proyecto   *ONNX conversión del *RTMPose-*m
 COCO 256 *x 192 punto de asistencia en *mmpose cometer *`759b39c1`.  Está clavado por medida y *SHA-256, y la
 descarga *fetches él de *`https://models.robomous.ai/models/rtmpose-m-coco-256x192/1a921cb472a6/`
 al por-directorio de usuario junto al *Hugging Cara *cache
@@ -2416,7 +2416,7 @@ Un *workspace con ninguno dice así que (un *cached el modelo está listado una 
 el *toolbar  **Nuevo** (modelo *Nuevo nombrado*), el cual abre el diálogo.  Abre en los modelos esta
 instalación puede correr, porque el modelo es la decisión . El navegador crea **conexiones** locales sólo - pesos estas
 descargas de máquina y carreras - tan no hay ningún cambio a dónde  corre. Una **conexión** remota (el
-*`http` clase, un *endpoint que respuestas *VisionSet  contrato de inferencia) es todavía hecho a través del
+*`http` clase, un *endpoint que respuestas VisionSet  contrato de inferencia) es todavía hecho a través del
 *API y el CLI, y uno aquello existe es todavía editado en este diálogo, en su *endpoint forma. La clase
 no es editable, así que #ninguno ofertas de forma para  cambiarlo. Qué un campo significa allende su #sello es en un *info carta
 junto a la #sello más que en una línea bajo el campo, y donde el significado depende en el
@@ -2626,7 +2626,7 @@ Una conexión está dirigida por **nombre o *id** *wherever uno está tomado - l
 | *`UNSUPPORTED_PLATFORM` *· *`UNSUPPORTED_RUNTIME_VERSION` *· *`BROKEN_RUNTIME_DEPENDENCY` *· *`INFERENCE_SECURITY_RESTRICTED` *· *`INFERENCE_DEVICE_UNAVAILABLE` | 500 | El *runtime la evaluación rechazada antes de cualquier descarga, carga o trabajo; ve [Corriendo un modelo *here](#checked-before-anything-costs). Cada cual lleva estructuró detalles |
 | *`INFERENCE_CONNECTION_NOT_RUNNABLE` | 500 | Nada instalado aquí corre que conexión - una familia de modelo ninguna #motor instalada sirve; un proveedor grabado que no es instalado aquí; o uno aquello no sirve el familiar el descargado *config declara. El mensaje nombra qué está servido o instalado en cambio |
 | *`INFERENCE_OUT_OF_MEMORY` | 500 | El aparato corrió fuera de la memoria que carga o corriendo el modelo; el mensaje nombra el aparato y qué para hacer aproximadamente él |
-| *`INFERENCE_ENDPOINT_UNAVAILABLE` | 502 | El *endpoint nombrado por un *`http` la conexión no podría ser lograda, no contestó en tiempo, o contestado fuera del contrato - o la variable de entorno los nombres de conexión para su *credential no es poner donde *VisionSet carreras, o el [anfitriones *policy](#which-hosts-an-endpoint-may-be) residuos el *endpoint o la variable, cada rechazado antes de que cualquier cosa está enviada; el mensaje lo nombra y qué pasado |
+| *`INFERENCE_ENDPOINT_UNAVAILABLE` | 502 | El *endpoint nombrado por un *`http` la conexión no podría ser lograda, no contestó en tiempo, o contestado fuera del contrato - o la variable de entorno los nombres de conexión para su *credential no es poner donde VisionSet carreras, o el [anfitriones *policy](#which-hosts-an-endpoint-may-be) residuos el *endpoint o la variable, cada rechazado antes de que cualquier cosa está enviada; el mensaje lo nombra y qué pasado |
 
 El 5*xx las filas son afecciones  de la *máquina* o del *otro fin* más que de la petición.
 El *runtime negativas y *`INFERENCE_CONNECTION_NOT_RUNNABLE` nunca tener éxito hasta que

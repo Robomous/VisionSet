@@ -1,6 +1,6 @@
 # *Workspaces
 
-Un *workspace es un directorio que contiene *VisionSet  *metadata y medios de comunicación. El CLI, aplicación de navegador,
+Un *workspace es un directorio que contiene VisionSet  *metadata y medios de comunicación. El CLI, aplicación de navegador,
 y *API operar en el *workspace te abierto. *SDK Las visitas utilizan *`WorkspaceService` para  abrirlo y
 conectar a su base de datos y *blob tienda.
 
@@ -21,7 +21,7 @@ El otros dos pertenecen a alguien más: *`uploads/` y *`exports/` pertenece al [
 razón subyacente: HTTP tiene bytes donde el *kernel tiene rutas.
 
 Pesos de modelo no son en un *workspace en absoluto.  Viven en el estándares *Hugging Cara *cache del
-usuario que corre *VisionSet, compartido por cada *workspace en la máquina, y un *workspace récords sólo
+usuario que corre VisionSet, compartido por cada *workspace en la máquina, y un *workspace récords sólo
 qué modelo y revisión clavada cada usos de conexión - ver
 [*fetching *weights](inference.md#fetching-weights) y la decisión
 [los pesos pertenecen al usuario, no el *workspace](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md).
@@ -151,7 +151,7 @@ diferente.
 | *`visionset.db` presente | *`WorkspaceAlreadyExists` |
 | el directorio no es vacío | *`WorkspaceNotEmpty`, nombrando hasta tres entradas  funda |
 | ruta perdiendo | creado, con padres |
-| otro *VisionSet controles el directorio, como un segundo *`init` de él | *`WorkspaceBusy`, y nada está escrito; el directorio está cerrado exclusivamente de ahí hasta *`init` regresos o ha deshecho su obra |
+| otro VisionSet controles el directorio, como un segundo *`init` de él | *`WorkspaceBusy`, y nada está escrito; el directorio está cerrado exclusivamente de ahí hasta *`init` regresos o ha deshecho su obra |
 | todo base de datos | clara → *`initialize()` → *`blobs/` → uno *`workspace` fila |
 | la base de datos tiene mesas cuándo *`initialize()` lo clasifica, o les obtuvo antes de que  tomó el escribir cerradura | *`WorkspaceAlreadyExists`, y nada está sacado: la lima es la otra creadora  es |
 
@@ -187,14 +187,14 @@ jefa  *`format_version` - y el mismo *schema un *upgraded uno acaba con.
 | controles *`backup-manifest.json` -  es una copia de seguridad  | *`NotAWorkspace` - "restaurarlo primero"; abriendo lo cambiaría y romper su manifestar |
 | *`blobs` existe pero no es un directorio | *`WorkspaceCorrupt` |
 | la base de datos no es legible como *SQLite | *`WorkspaceCorrupt` |
-| *`format_version` es *`UNINITIALIZED` | *`WorkspaceCorrupt` - "lleva no *VisionSet *schema" |
+| *`format_version` es *`UNINITIALIZED` | *`WorkspaceCorrupt` - "lleva no VisionSet *schema" |
 | los marcadores rechazan él - ver [el *states](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md#the-states) | *`WorkspaceCorrupt` (varias filas de marcador, o *`workspace` filas ≠ 1 - "esperó exactamente un"), *`WorkspaceFormatTooNew` (un formato o la revisión más nueva que esta complexión), o *`WorkspaceSchemaMismatch` (marcadores que discrepa); nada está escrito, y ninguna copia de seguridad está tomada |
 | en la jefa, sus mesas difieren de la jefa  | *`WorkspaceSchemaMismatch`, antes del modo de revista está puesto, así que la lima no es escrita |
 | en la jefa, su *`workspace` la fila aguanta un valor que no puede ser leído | *`WorkspaceCorrupt`, nombrando la base de datos y la causa; la lima no es escrita |
 | en la jefa | abrió; el sólo escribir es el modo de revista, y ninguna cerradura allende *SQLite  propio está tomado |
 | detrás de la jefa | ensayada en una copia, entonces la exclusión de escritor, una copia de seguridad a *`backups/`, y el *upgrade en una transacción; abierto |
 | el ensayo rechaza | lo que el *upgrade habría criado, antes de cualquier copia de seguridad está escrita: *`WorkspaceSchemaMismatch` (el *schema no es el los nombres de sello, incluyendo un 0.0.1*b1 o 0.0.1*b2 lima cuyas mesas difieren de qué aquellas complexiones escribieron), *`WorkspaceCorrupt` (tal lima falla su control rápido o un tono extranjero, o el *upgraded copia  *`workspace` la fila aguanta un valor que no puede ser leído), *`WorkspaceBusy` (la copia esperada fuera del ocupado *timeout), o *`WorkspaceDiskFull` / *`WorkspaceNotWritable` nombrando el directorio provisional |
-| otro *VisionSet controles el *workspace directorio, otra conexión tiene la base de datos abierta, o los marcadores cambiaron desde entonces  estuvieron clasificados | *`WorkspaceBusy`, antes de la copia de seguridad y antes de que cualesquiera escriben: un *upgrade carreras sólo mientras nada más tiene el *workspace abierto |
+| otro VisionSet controles el *workspace directorio, otra conexión tiene la base de datos abierta, o los marcadores cambiaron desde entonces  estuvieron clasificados | *`WorkspaceBusy`, antes de la copia de seguridad y antes de que cualesquiera escriben: un *upgrade carreras sólo mientras nada más tiene el *workspace abierto |
 | Aquella copia de seguridad falla | su error propio, diciendo la copia de seguridad antes de la migración falló, y nada está emigrado: *`WorkspaceDiskFull`, *`WorkspaceNotWritable`, *`WorkspaceBusy`, *`WorkspaceCorrupt` (una base de datos ilegible, o un enlace simbólico bajo *`blobs/` o *`exports/`), *`BackupVerificationFailed` (el *snapshot falla su control rápido) o *`BackupDestinationRefused` |
 | *`blobs/` perdiendo | recreó; no un error |
 
@@ -205,7 +205,7 @@ diferencia y si el *workspace puede ser
 Dos *orderings en aquella mesa es queaguantacarga:
 
 - **El *`UNINITIALIZED` el control precede *`initialize()`.** *SQLite Trata una limadecero #periodo como
-   base de datos vacía válida, tan sin este control *`open` afortunadamente crearía un *VisionSet
+   base de datos vacía válida, tan sin este control *`open` afortunadamente crearía un VisionSet
   *schema dentro de cualquier lima no relacionada que pasa para ser nombrado *`visionset.db`. *`open` Crea,
   emigra, y reparaciones - pero nunca inicializa **.
 - ***`open` Crea nada cuando  rechaza.** Cada control que decide "es esto un *workspace"
@@ -455,7 +455,7 @@ comportamiento visible se queda correcto - o uno de ellos esperas fuera del *tim
 son respuestas sinceras , y ambos son ahora errores de ámbito.
 
 Abriendo la misma ruta dos veces cede dos motores independientes sin compartidos *cache y no
-en-cerradura de proceso: ***VisionSet es solo-escritor por convención, no por aplicación.** Un mucho tiempo
+en-cerradura de proceso: VisionSet es solo-escritor por convención, no por aplicación.** Un mucho tiempo
 escribir la transacción es por tanto todavía una cosa para evitar más que una cosa la tienda defiende
 en contra - cuál es por qué, por ejemplo, *`IngestService` lee, *hashes y sondas cada lima
 *fuera de* la transacción que lo graba, cometiendo entre elementos más que a través de ellos.
@@ -475,7 +475,7 @@ aplicación, es todavía abierto.
 cosas dicen tan:
 
 - El *workspace el directorio está cerrado exclusivamente, sin esperar, para el entero *upgrade, así que un
-  segundo *VisionSet *upgrading el mismo *workspace, o uno aguantando un interior de reserva de la exportación él,
+  segundo VisionSet *upgrading el mismo *workspace, o uno aguantando un interior de reserva de la exportación él,
   está rechazado. La cerradura No crea ninguna lima y está liberado por el sistema operativo cuándo los fines
   de proceso, aun así  acaba;
 - *SQLite él está pedido si cualquiera otra conexión tiene la base de datos abierta: cada conexión a
@@ -489,7 +489,7 @@ cosas dicen tan:
 
 Los límites son *SQLite es y la #programa es. Una base de datos todavía en *rollback-modo de revista no mantiene ninguna
 cerradura mientras *idle, así que un holding de complexión más viejo un abierto entre las declaraciones no es vistas - cada
-*VisionSet la complexión cambia un *workspace a *WAL cuándo  lo abre. En las ventanas allí es ninguna cerradura
+VisionSet la complexión cambia un *workspace a *WAL cuándo  lo abre. En las ventanas allí es ninguna cerradura
 de directorio, y en un sistema de lima de la red la cerradura no puede ser concedida; ambos son *logged y el *upgrade
 confía en *SQLite está cerrando sólo, el cual un sistema de lima de la red no hace fiable tampoco. Un
 *workspace pertenece en un disco local.
@@ -589,7 +589,7 @@ no puede ser leído en absoluto residuos: una ruta que es tampoco (*`NOT_A_WORKS
 es uno (*`BACKUP_VERIFICATION_FAILED`).
 
 **Restaura.** La copia de seguridad está verificada primero, y cualquier hallazgo rechaza el restaurar con
-*`BACKUP_VERIFICATION_FAILED` antes de que cualquier cosa está escrita. Una copia de seguridad tomada por un más tardío *VisionSet es
+*`BACKUP_VERIFICATION_FAILED` antes de que cualquier cosa está escrita. Una copia de seguridad tomada por un más tardío VisionSet es
 *`WORKSPACE_FORMAT_TOO_NEW`. El destino no tiene que existir o tiene que ser vacío
 (*`RESTORE_DESTINATION_REFUSED`): un restaurar nunca *overwrites un *workspace, incluyendo el la
 copia de seguridad provino - restaurar junto a él, entonces intercambio los directorios tú. Cada lima es

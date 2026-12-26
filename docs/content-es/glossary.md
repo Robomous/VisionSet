@@ -4,7 +4,7 @@ Estos plazos describen cómo los medios de comunicación acaece un comisariados 
 
 | El plazo | Significa |
 | --- | --- |
-| ***Workspace** | El holding de directorio todo *VisionSet sabe: el *metadata base de datos (*`visionset.db`) y el contenido-dirigió *blobs. Un servidor o #CLI obras de invocación encima uno *workspace. Creado por *`visionset init`. Ve [*workspaces.*md](workspaces.md). |
+| ***Workspace** | El holding de directorio todo VisionSet sabe: el *metadata base de datos (*`visionset.db`) y el contenido-dirigió *blobs. Un servidor o #CLI obras de invocación encima uno *workspace. Creado por *`visionset init`. Ve [*workspaces.*md](workspaces.md). |
 | **Proyecto** | Un *dataset esfuerzo dentro de un *workspace, como *`road-signs`. Tiene un nombre único, un *schema, fuentes, lotes, un tronco y emisiones. Las órdenes toman su nombre o su *id. Ve [proyectos.*md](projects.md). |
 | **Fuente** | Donde las ventajas provinieron: un directorio de imágenes quietas registró con el proyecto, un directorio de punto-escáners de nube registraron con su marco, un vídeo importado a través del navegador, o una imagen o punto-secuencia de nube grabada por una importación. Ve [fuentes.*md](sources.md). |
 | **Ventaja** | Una imagen o un punto-escáner de nube. Los bytes idénticos identifican la misma ventaja dentro de un proyecto. El *workspace puede compartir el almacenó bytes a través de proyectos. Ve [*ingest.*md](ingest.md). |
@@ -37,4 +37,4 @@ Estos plazos describen cómo los medios de comunicación acaece un comisariados 
 | **Receta *preset** | Un listo-receta hecha *spec para una tarea común, copiado a un borrador y salvado como una receta normal. Ve [*presets](preprocessing.md#presets). |
 | **La clase equilibra** | Un campo de receta que planes cuántos aumentó variantes cada imagen de formación coge, hacia por-cuentas de #sello de la clase, del congelados manifiesta sólo. Ve [*balancing](preprocessing.md#balancing-classes). |
 | ***Token** | Un nombrado *API *credential para clientes de HTTP, asomados una vez cuándo creados. La aplicación de navegador normalmente signos en con una galleta de sesión. El *workspace-reculado *MCP el servidor utiliza acceso local. Ve [*auth.*md](auth.md). |
-| **Superficie** | Una manera para conducir *VisionSet: el RESTO *API, el CLI, *MCP (para agentes) o la aplicación de navegador. Todo cuatro es clientes del mismo *SDK. Ve [superficies.*md](surfaces.md). |
+| **Superficie** | Una manera para conducir VisionSet: el RESTO *API, el CLI, *MCP (para agentes) o la aplicación de navegador. Todo cuatro es clientes del mismo *SDK. Ve [superficies.*md](surfaces.md). |

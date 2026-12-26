@@ -1,6 +1,6 @@
 # Arquitectura
 
-La Pitón *SDK posee *VisionSet  *dataset modelo y *workflows. El RESTO *API,
+La Pitón *SDK posee VisionSet  *dataset modelo y *workflows. El RESTO *API,
 CLI, y *MCP el servidor lo llama directamente. El navegador logra él a través del RESTO
 *API y navegador de mangos-obra concreta como descodificación de vídeo local y encima-inferencia
 de aparato. Un servidor-vídeo de lado *ingest descodifica con el sistema *FFmpeg cuándo uno está instalado.

@@ -1,6 +1,6 @@
 # Autentificación
 
-Cada *VisionSet el servidor sirve uno *workspace. Un válido *API *token acceso de becas al entero *workspace.
+Cada VisionSet el servidor sirve uno *workspace. Un válido *API *token acceso de becas al entero *workspace.
 Para clientes de HTTP, crear un nombró *token con el CLI y enviar él en el encabezamiento de portador:
 
 ```http
@@ -12,7 +12,7 @@ La aplicación de navegador también puede utilizar una galleta de sesión emiti
 
 ## El *token
 
-*VisionSet Genera un aleatorio 256-mordió secreto. El *workspace tiendas su *SHA-256 digiere junto al
+VisionSet Genera un aleatorio 256-mordió secreto. El *workspace tiendas su *SHA-256 digiere junto al
  *token  nombre, tiempo de creación, y opcional *revocation tiempo. El secreto está regresado sólo cuándo
  lo creas. Si  está perdido, crear una sustitución.
 

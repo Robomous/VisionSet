@@ -1,6 +1,6 @@
 # El *MCP servidor
 
-*VisionSet Usos [Contexto de Modelo *Protocol](https://modelcontextprotocol.io) sobre *stdio. Un agente puede
+VisionSet Usos [Contexto de Modelo *Protocol](https://modelcontextprotocol.io) sobre *stdio. Un agente puede
 correr el entero *workflow - crear un proyecto, declarar un *schema, *ingest y **inspeccionar** imágenes,
 escribir anotaciones, promueve, publica, verifica, y exportación - sin un navegador, cliente de HTTP, o
 código de Pitón.
@@ -34,7 +34,7 @@ no puede correr un guión de consola.
 
 ### Como un agente *plugin
 
-Claude Código, Códice y *Gemini CLI puede instalar *VisionSet como *plugin en cambio:  empieza *`visionset mcp`
+Claude Código, Códice y *Gemini CLI puede instalar VisionSet como *plugin en cambio:  empieza *`visionset mcp`
 y añade ocho *workflow destrezas. *Gemini Instala de un archivo adosó al *GitHub Emisión. Claude Código y el códice instalan de *`main`, el cual clava
 el *`VERSION` en *`main`, así que un instalar entre un golpe de versión y el *PyPI carga puede no *bootstrap.
 *Copilot #Cli instala el Claude Código *plugin, pero que sus inicios de servidor es *unverified. El *plugin
@@ -495,7 +495,7 @@ de descripción con un *`Details:` puntero al  confía encima, y una prueba afir
 descripción menciona está servido.
 
 **Informando un problema.** *`visionset://reporting` Es el [informando *policy](reporting.md), y el
-punto de instrucciones en él: cuándo un agente cumple un reproducible *VisionSet defecto o un material
+punto de instrucciones en él: cuándo un agente cumple un reproducible VisionSet defecto o un material
 *workflow vacío,  puede ofrecer la persona un asunto voluntario, reclutado y *sanitized, entregado con la
 persona  propio *GitHub CLI sólo después de que  aprueban el texto exacto, o entregó encima con el asunto-enlace
 de forma. El servidor sólo sirve el texto; no tiene ninguna herramienta que logra *GitHub. Con el agente *plugin,

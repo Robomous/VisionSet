@@ -19,7 +19,7 @@ reafirma comportamiento, y donde un tema tiene una página autoritaria en otro l
 
 ## Sugerencias interactivas
 
-Cuatro constreñimientos aguantan la frontera entre un modelo el *VisionSet carreras de servidor y un modelo unas
+Cuatro constreñimientos aguantan la frontera entre un modelo el VisionSet carreras de servidor y un modelo unas
 carreras de navegador.  Estuvieron escritos juntos, y  son más fáciles de leer en este orden.
 
 | Página | La regla |

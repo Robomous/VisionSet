@@ -57,7 +57,7 @@ deliberada.
 ## Por qué no un índice aproximado
 
 Una ANN índice (*HNSW, *IVF, *LSH) los comercios retiran para tiempo de consulta, y necesita una biblioteca, parámetros, una
-semilla y normalmente una lima que tiene que ser mantenido en paso con la tienda. Ninguno es un *VisionSet dependencia,
+semilla y normalmente una lima que tiene que ser mantenido en paso con la tienda. Ninguno es un VisionSet dependencia,
 y ninguno era *importable en el entorno de desarrollo, así que ninguno estuvo medido: la evaluación es
 los números exactos  abajo y este razonamiento, no un retirar comparación. En las medidas midieron unas
 respuestas de escáner exactas en segundos en peores, su respuesta es el oráculo  cualquier ANN sería juzgada en contra,

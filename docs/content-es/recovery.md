@@ -2,11 +2,11 @@
 
 Qué para hacer cuando algo ha ido mal con un *workspace, o antes de que algo puede: atrás él arriba,
 lo comprueba, restaurarlo, *upgrade lo y rodar el *upgrade atrás, y recuperar de un disco lleno, un rechazado
-escribe, una lima averiada o un proceso que fue asesinado *mid-operación. Cada sección dice lo que *VisionSet
+escribe, una lima averiada o un proceso que fue asesinado *mid-operación. Cada sección dice lo que VisionSet
 hace en su propio y qué queda a ti. Cómo cada obras de mecanismo es en las páginas enlazaron de él;
 esta página es el procedimiento .
 
-*VisionSet Es local-primer: uno *workspace directorio encima una máquina, servido por un proceso de servidor.
+VisionSet Es local-primer: uno *workspace directorio encima una máquina, servido por un proceso de servidor.
 Nada aquí ofrece replicación, *failover o disponibilidad alta.
 
 ## Antes de que  tocas un averiado *workspace
@@ -73,7 +73,7 @@ visionset workspace restore /mnt/backups/road-signs-2026-11-30 ~/datasets/road-s
 *MCP: *`restore_workspace`. La copia de seguridad está verificada primero y cualquier hallazgo rechaza el restaurar con
 *`BACKUP_VERIFICATION_FAILED`, antes de que cualquier cosa está escrita. El destino no tiene que existir o tiene que ser
 vacío (*`RESTORE_DESTINATION_REFUSED`), así que un restaura puede nunca *overwrite un *workspace: restaura junto a
-él, parón el servidor, entonces intercambio los dos directorios tú. Una copia de seguridad tomada por un más tardío *VisionSet
+él, parón el servidor, entonces intercambio los dos directorios tú. Una copia de seguridad tomada por un más tardío VisionSet
 es *`WORKSPACE_FORMAT_TOO_NEW`. Una copia de seguridad de un más viejo uno está restaurado como  es y emigra, después de
 su propio *pre-copia de seguridad de migración, el primer tiempo  está abierto.
 
@@ -93,7 +93,7 @@ más viejo un, él:
 
 Si cualquiera de estos falla, el *workspace queda en su generación vieja, sin cambios. Una migración fallada
 deja su copia de seguridad detrás, y el próximo abierto toma otro antes de que  prueba otra vez. Un más viejo
-*VisionSet [rechaza un emigrado *workspace](#opening-a-migrated-workspace-with-an-older-visionset).
+VisionSet [rechaza un emigrado *workspace](#opening-a-migrated-workspace-with-an-older-visionset).
 *Pre-Copias de seguridad de migración nunca son eliminadas
 automáticamente; elimina uno tú una vez ya no necesitas volver. Porque su *blobs es enlaces
 duros,  comparte el *workspace  disco: para una copia en otro lugar, corrido *`visionset workspace backup` después de
@@ -205,7 +205,7 @@ de la mesa encima, no de aquel campo.
 Mantener el emigró *workspace hasta el restaurado uno está confirmado para obrar. Abriendo el directorio
 restaurado con la versión nueva otra vez lo emigra otra vez, después de otra copia de seguridad.
 
-### Abriendo un emigró *workspace con un más viejo *VisionSet
+### Abriendo un emigró *workspace con un más viejo VisionSet
 
  hay no *downgrade, y una complexión más vieja no prueba uno.  Lee *`format_version`, lo encuentra
 más nuevo que  entiende, y residuos con *`WORKSPACE_FORMAT_TOO_NEW` antes de que escritura cualquier cosa:
@@ -220,7 +220,7 @@ La negativa escribe nada y toma ninguna copia de seguridad; una lima dejó en *W
 puede tener su registro leído y *checkpointed, el cual es *SQLite está haciendo, no un *upgrade. Una complexión nueva
 rechaza un *workspace que nombres una revisión no embarca, en un formato  sabe, con
 *`WORKSPACE_SCHEMA_MISMATCH`; el mismo código cubre un sello por encima de la gama de legado sin revisión
-grabó, y una revisión cuyo formato no es el almacenado un (los dos marcadores discrepan). Cualquier manera el remedio es para abrir él con el *VisionSet aquello
+grabó, y una revisión cuyo formato no es el almacenado un (los dos marcadores discrepan). Cualquier manera el remedio es para abrir él con el VisionSet aquello
 lo escribió o un más tardío un, o para restaurar una copia de seguridad tomada antes de la migración, tan encima.
 
 ## Cuándo residuos abiertos
@@ -233,9 +233,9 @@ lleva ([*api.*md](api.md#the-5xx-contract)).
 
 | Código | Qué  significa | Qué para hacer |
 | --- | --- | --- |
-| *`WORKSPACE_FORMAT_TOO_NEW` | Un más tardío *VisionSet lo escribió, o uno aquello numeró sus generaciones de manera diferente. La lima es sin cambios y ninguna copia de seguridad está tomada. | Instalar la versión que lo escribió, o un más tardío un; una complexión más vieja rechaza un emigrado *workspace de este modo ([*details](#opening-a-migrated-workspace-with-an-older-visionset)). Si el mensaje dice que la numeración difiere, ninguna complexión lo abrirá. |
-| *`WORKSPACE_SCHEMA_MISMATCH` | El *schema no es el sus nombres de sello: una migración encontrada una mesa o la columna que pierde, en un *workspace abajo formato 26, *`frame_occurrence` o *`track_observation` tiene una definición alterada, o una columna, índice o provocar *VisionSet no declara, un 0.0.1*b1 o 0.0.1*b2 *workspace mesas de controles o columnas aquellas complexiones no escribieron (o carece de unos ellos ), la conversión no lo podría llevar intacta, la revisión almacenada es una  esta complexión no embarca, un sello por encima de la gama de legado tiene ninguna revisión grabó, o la revisión y el sello discrepan. Rechazado durante el ensayo, antes de cualquier copia de seguridad. | Mantiene utilizar la complexión que lo escribió, o crear un nuevo *workspace e importar el dato otra vez. El mensaje nombra la primera diferencia, y *`visionset workspace check` todo de ellos; si  informa el *workspace recuperable, [recupera *it](#a-workspace-whose-schema-drifted) en cambio. |
-| *`WORKSPACE_CORRUPT` | La base de datos no es legible, lleva no *VisionSet *schema (ninguna mesa, o mesas pero no *`_visionset_meta`), *`_visionset_meta` no es exactamente uno rema con un entero *`format_version`, más de una revisión está grabada, no aguanta exactamente uno *workspace fila, falla su control rápido o un tono extranjero (un 0.0.1*b1 o 0.0.1*b2 lima), o *`blobs/` o *`exports/` controles un enlace simbólico la copia de seguridad no seguirá. | Ve [Un averiado *workspace](#a-damaged-workspace). Para un enlace simbólico, reemplaza él con las limas  señala en. |
+| *`WORKSPACE_FORMAT_TOO_NEW` | Un más tardío VisionSet lo escribió, o uno aquello numeró sus generaciones de manera diferente. La lima es sin cambios y ninguna copia de seguridad está tomada. | Instalar la versión que lo escribió, o un más tardío un; una complexión más vieja rechaza un emigrado *workspace de este modo ([*details](#opening-a-migrated-workspace-with-an-older-visionset)). Si el mensaje dice que la numeración difiere, ninguna complexión lo abrirá. |
+| *`WORKSPACE_SCHEMA_MISMATCH` | El *schema no es el sus nombres de sello: una migración encontrada una mesa o la columna que pierde, en un *workspace abajo formato 26, *`frame_occurrence` o *`track_observation` tiene una definición alterada, o una columna, índice o provocar VisionSet no declara, un 0.0.1*b1 o 0.0.1*b2 *workspace mesas de controles o columnas aquellas complexiones no escribieron (o carece de unos ellos ), la conversión no lo podría llevar intacta, la revisión almacenada es una  esta complexión no embarca, un sello por encima de la gama de legado tiene ninguna revisión grabó, o la revisión y el sello discrepan. Rechazado durante el ensayo, antes de cualquier copia de seguridad. | Mantiene utilizar la complexión que lo escribió, o crear un nuevo *workspace e importar el dato otra vez. El mensaje nombra la primera diferencia, y *`visionset workspace check` todo de ellos; si  informa el *workspace recuperable, [recupera *it](#a-workspace-whose-schema-drifted) en cambio. |
+| *`WORKSPACE_CORRUPT` | La base de datos no es legible, lleva no VisionSet *schema (ninguna mesa, o mesas pero no *`_visionset_meta`), *`_visionset_meta` no es exactamente uno rema con un entero *`format_version`, más de una revisión está grabada, no aguanta exactamente uno *workspace fila, falla su control rápido o un tono extranjero (un 0.0.1*b1 o 0.0.1*b2 lima), o *`blobs/` o *`exports/` controles un enlace simbólico la copia de seguridad no seguirá. | Ve [Un averiado *workspace](#a-damaged-workspace). Para un enlace simbólico, reemplaza él con las limas  señala en. |
 | *`WORKSPACE_BUSY` | Otro proceso aguantó el pasado de base de datos el 5 *s ocupado *timeout mientras  era copiado para el ensayo o la copia de seguridad; o, para un *workspace que necesidades *upgrading, cualquier cosa más lo tuvo abierta, o  cambió mientras  era abrió. Nada estuvo escrito. | Parón el otro proceso - un servidor, un largo CLI orden, otro programa que aguanta la lima - y abrir otra vez. |
 | *`WORKSPACE_DISK_FULL`, *`WORKSPACE_NOT_WRITABLE` | el directorio provisional del ensayo, o *`backups/`, tiene ninguna sala o los residuos escribe. El mensaje nombra qué. | Ve [Un lleno *disk](#a-full-disk) y [Un rechazado *write](#a-refused-write). |
 | *`BACKUP_DESTINATION_REFUSED` | *`backups/` Es una lima, o el directorio de la copia de seguridad ya existe. | Movimiento la lima nombró *`backups` aparte y abrir otra vez. |
@@ -304,14 +304,14 @@ primero. Detalles: [persistencia.*md](persistence.md#when-a-write-fails-disk-ful
 
 *`WORKSPACE_NOT_WRITABLE`: Un error de permiso o un leído-sistema de lima única. El mensaje nombra la
 parte que rechazado - base de datos, *blob tienda, exportaciones, carga, una copia de seguridad o restaurar destino, o el
-directorio provisional - y nunca una ruta. Marca seguro el usuario que corre *VisionSet posee el *workspace
+directorio provisional - y nunca una ruta. Marca seguro el usuario que corre VisionSet posee el *workspace
 y todo debajo él (*`chown -R`), y que el volumen no es montó leído-único, entonces repetir
 la operación. Nada sufre menoscabo.
 
 ## Un averiado *workspace
 
 *`WORKSPACE_CORRUPT` Es el error para un *workspace que no puede ser utilizado para una razón que espera no fijará
-: una base de datos ilegible, un disco I/*O error, un *schema aquello no es *VisionSet es.
+: una base de datos ilegible, un disco I/*O error, un *schema aquello no es VisionSet es.
 
 1. Hacer los tres pasos en [Antes de que  tocas un averiado *workspace](#before-you-touch-a-damaged-workspace).
 2. Carrera *`visionset workspace verify` encima lo. Él nunca residuos para daño;  informa qué *blobs falta
@@ -325,14 +325,14 @@ manera.
 ## Obra interrumpida
 
 Un proceso asesinado *mid-la operación nunca deja un medio-transacción aplicada, y nunca deja una lima
-en parte escrita en una ruta dentro del *workspace que *VisionSet lee o sirve. Qué  puede dejar, y el remedio:
+en parte escrita en una ruta dentro del *workspace que VisionSet lee o sirve. Qué  puede dejar, y el remedio:
 
 | Interrumpido | Qué queda | Qué para hacer |
 | --- | --- | --- |
 | Un trabajo de fondo, por un servidor retoma | La fila de trabajo *`failed` con "el servidor parado mientras este trabajo corría". Un trabajo idempotente - exportación, descarga de peso, control de integridad, *thumbnail *backfill, *pre-marcaje - es *queued otra vez como fila nueva automáticamente. | Nada para aquellos. Para un *ingest, ve abajo. |
 | Un *pre-etiquetar corrido, por su proceso que es asesinado (un *inline CLI o *MCP carrera, o un servidor que aguanta un *dispatched un) | La fila *`running`, su *`worker` nombrando el proceso muerto como *`<kind>:<host>:<pid>:<start>:<machine>`; los marcos estancia introducida ya *`pre_labeled`. | Nada cuando el proceso es *provably ido en esta máquina: la lancha próxima sobre el trabajo, o el inicio de servidor próximo, lo resuelve *`failed`, y la fila de un dueño vivo queda sólo. Un servidor  *dispatched la carrera que lee *`unknown` está resuelto por el inicio de servidor próximo también. Cuándo un *inline carrera  *`pre_label_run.owner_liveness` lee *`unknown` (la fila nombra otra máquina o procesar *namespace, la #programa rechazó la sonda, o ningún tiempo de inicio estuvo grabado), nada lo resuelve automáticamente: control que el proceso realmente no está corriendo, entonces abandonar él con *`visionset job abandon-pre-label JOB_ID --run RUN_ID --owner OWNER` o *`POST /jobs/{job_id}/pre-label/abandon?confirm=true`, dando el corrido *id y dueño exactamente tan leído. Aquello resuelve la fila *`failed` con *`PRE_LABEL_RUN_ABANDONED`, mata nada, y mantiene cada marco introdujo; la lancha próxima *resumes qué es todavía *unlabeled. Tener que la carrera vieja todavía #estar yendo, su luego escribir está rechazado *`PRE_LABEL_RUN_SUPERSEDED` y  para. Hasta la fila está resuelta, unas esperas lanzadoras equivalentes para él y un diferente uno está rechazado *`PRE_LABEL_RUN_CONFLICT`. Apoyado para uno *workspace encima una máquina; ve [la arquitectura de trabajos *page](architecture/backend/jobs.md#run-ownership-recovery-and-the-fence). |
 | Un trabajo de fondo, por su trabajador que es matado mientras el servidor corre | La fila de trabajo *`failed`, y cualquiera otro trabajo que corre en el grupo en aquel momento *`failed` también; ningún automático *retry. El servidor reemplaza el grupo de trabajador, tan los trabajos lanzados o todavía *queued después corridos normalmente. | Lanzador el falló trabajos otra vez. Ningún retomar está necesitado. |
-| Una carrera de seguir, cuándo *MLflow siguiendo es en | Un corrido en el servidor de seguir se puede quedar *`RUNNING`: su cercano es *queued detrás del trabajo y está perdido si el proceso es asesinado antes de que  está enviado. *VisionSet Prueba una vez para cerrar un corrido de un trabajador perdido o un servidor retomado como *`FAILED`. | Nada en *VisionSet. La fila de trabajo es autoritaria; tratar un *`RUNNING` carrera sin trabajo vivo como abandonado. Ve [*tracking](tracking.md#runs-left-open). |
+| Una carrera de seguir, cuándo *MLflow siguiendo es en | Un corrido en el servidor de seguir se puede quedar *`RUNNING`: su cercano es *queued detrás del trabajo y está perdido si el proceso es asesinado antes de que  está enviado. VisionSet Prueba una vez para cerrar un corrido de un trabajador perdido o un servidor retomado como *`FAILED`. | Nada en VisionSet. La fila de trabajo es autoritaria; tratar un *`RUNNING` carrera sin trabajo vivo como abandonado. Ve [*tracking](tracking.md#runs-left-open). |
 | Un *ingest, por un accidente | El *`ingest_job` la fila enganchada en *`running`, el cual nada *resumes; *blobs ya almacenado, posiblemente ventajas en ningún lote. | *Ingest La fuente otra vez - el mismo *`visionset ingest` línea, *`POST /sources/{id}/ingest-jobs`, o el navegador. Nada está creado dos veces. Ve [*ingest.*md](ingest.md#what-a-run-that-fails-partway-leaves). |
 | Un *ingest aquello fallado (su fila lee *`failed`) | los contadores y el informe de La carrera donde  paró. | Fijar la causa, entonces *resume lo encima su fila propia: *`POST /ingest-jobs/{id}/resume`, o ***Resume** en el navegador. |
 | Un trabajo de exportación | La cremallera anterior y directorio, *untouched; *`.tmp-` entradas junto a ellos. | Nada después de un retomar, el cual *re-*queues lo. *Otherwise Lancha él otra vez. El inicio-arriba la porra limpia el *temporaries. |

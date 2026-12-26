@@ -102,7 +102,7 @@ contestó un real *MCP llamada. Dónde esta sección y la regla encima difieren,
   *`startup_timeout_sec` en el *plugin  *declaration. Claude Código lee *`MCP_TIMEOUT`, el cual los
   conjuntos de usuario.
 
-*`layout` Significa sólo el control de colilla encima pasó. *`launched` Significa *VisionSet él estuvo empezado
+*`layout` Significa sólo el control de colilla encima pasó. *`launched` Significa VisionSet él estuvo empezado
 a través de aquel cliente por el lanzador y contestó un real *`tools/list` (ve "Resuelto por el
 lanzador"). *`installed` Significa que, y también que el *plugin estuvo instalado del mercado
 de repositorio y el cliente él hizo un real *`tools/call` contra un provisional *workspace (ve
@@ -480,7 +480,7 @@ Límites sabidos.
   *outlived un mata aguantaría la cerradura hasta que  acabó, como *bootstrap ya deja para.
 - Un inicio que logra su fecha límite para un *pip aquello todavía instalaba, de modo que la complexión parcial
   está perdida y el inicio próximo empieza otra vez.
-- No anfitrión da una señal de confianza, así que un desarrollador dentro de un *VisionSet *checkout necesidades el *override o
+- No anfitrión da una señal de confianza, así que un desarrollador dentro de un VisionSet *checkout necesidades el *override o
   un usuario instala.
 - El *re-el control angosta la ventana entre una sonda y el inicio del servidor, no lo cierra
   : una ruta está comprobada, entonces empezó.

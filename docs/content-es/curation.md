@@ -1,7 +1,7 @@
 # *Curation Vistas
 
 Un *curation la vista salva un *curation cuestión así que  puede ser pedido otra vez, o así que su respuesta puede ser
-mantenida.  Nombra una computación *VisionSet ya tiene, el alcance  lee, y #cada @knob que
+mantenida.  Nombra una computación VisionSet ya tiene, el alcance  lee, y #cada @knob que
 la computación toma.  Pertenece a un proyecto y aguanta inmutable, numeró revisiones.
 
 Una vista sólo lee. Ahorro, corriendo, congelando o recensión uno nunca escribe una #sello, el progreso de

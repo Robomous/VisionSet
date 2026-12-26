@@ -12,14 +12,14 @@ Un vídeo entra uno de dos maneras, y ambos fin en el mismo
 [importación de vídeo *session](#a-video-import-is-a-session-not-a-run). En el navegador, el uso **Añade imágenes**:
 el navegador descodifica el clip localmente y necesita no otro programa. En cada superficie, un
 [servidor-vídeo de lado *ingest](#server-side-video-ingest) descodifica el clip con el *FFmpeg instalado
-en la máquina que carreras *VisionSet. El [superficie *guide](surfaces.md) lista los puntos de entrada.
+en la máquina que carreras VisionSet. El [superficie *guide](surfaces.md) lista los puntos de entrada.
 
 Para entrenar en un clip con pliegues sinceros, *ingest lo cualquier manera - cada marco mantiene su fuente,
 #puesto y *timestamp - entonces publicar con
 *`visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, el cual mantiene
 cada bloque de *N los marcos vecinos en uno pliegan (ve
 [emisiones.*md](releases.md#keeping-a-sequences-neighbours-apart)). Los marcos extrajeron fuera de
-*VisionSet y *ingested tan *stills llevar ninguna #puesto: *ingest cada tramo del clip bajo su propio
+VisionSet y *ingested tan *stills llevar ninguna #puesto: *ingest cada tramo del clip bajo su propio
 *`--group-label` y publicar con *`--group-by group_label` en cambio.
 
 El [*runnable *ingest *example](../../examples/ingest_end_to_end.py) demuestra inscripción
@@ -476,7 +476,7 @@ y uno pasado *`draft` es un **409 *`BATCH_NOT_EDITABLE`**, ambos contestado en l
 
 ## Servidor-vídeo de lado *ingest
 
-Un clip puede ser descodificado en la máquina que carreras *VisionSet, del CLI, *MCP, RESTO o el *SDK. El
+Un clip puede ser descodificado en la máquina que carreras VisionSet, del CLI, *MCP, RESTO o el *SDK. El
 descodificador es el sistema   propio *FFmpeg, corrido como programa separado; la regla y sus razones son en
 [un descodificador de servidor es un sistema opcional  *program](architecture/decisions/a-server-decoder-is-an-optional-system-program.md).
 
@@ -484,7 +484,7 @@ descodificador es el sistema   propio *FFmpeg, corrido como programa separado; l
 *FFmpeg: el clip nunca deja la máquina de la persona. Uso el servidor *ingest cuándo ningún navegador es en
 el bucle (un guión, un agente, un *headless máquina) o cuándo el clip ya sienta en el servidor.
 
-***FFmpeg 6.1 o más nuevo está requerido, y opcional.** *VisionSet Nunca fardos o lo instala.  Está
+***FFmpeg 6.1 o más nuevo está requerido, y opcional.** VisionSet Nunca fardos o lo instala.  Está
 encontrado en *`PATH`, o en las rutas en *`VISIONSET_FFMPEG` y *`VISIONSET_FFPROBE`. Cuándo  falta
 o demasiado viejo el *ingest está rechazado con *`VIDEO_DECODER_UNAVAILABLE` (HTTP 500) antes de que cualquier cosa está
 escrita, y el mensaje nombra qué falta, cómo para  instalarlo y las dos variables. Una lima *FFmpeg

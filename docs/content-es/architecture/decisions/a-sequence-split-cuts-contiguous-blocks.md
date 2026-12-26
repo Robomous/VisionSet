@@ -61,7 +61,7 @@ Las #puesto de marco de un clip provienen una importación de vídeo: uno hecho 
 servidor por el descodificador de sistema opcional
 ([Un descodificador de servidor es un sistema opcional  *program](a-server-decoder-is-an-optional-system-program.md)).
 Ambos llenan el mismo vídeo-sesión de importación, tan tampoco está seguido por *`--group-by sequence --block-size N`
-para una ruptura sincera sobre un clip. Los marcos extrajeron fuera de *VisionSet y *ingested como *stills llevar ninguna
+para una ruptura sincera sobre un clip. Los marcos extrajeron fuera de VisionSet y *ingested como *stills llevar ninguna
 #puesto y no es una secuencia; el remedio allí es uno capta grupo por tramo del clip y
 *`--group-by group_label`.
 

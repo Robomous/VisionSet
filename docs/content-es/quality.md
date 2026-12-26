@@ -246,7 +246,7 @@ estuvo producido.
 
 ### Dónde la evidencia proviene
 
-- **Predicciones los pases de visita en.** *VisionSet Tiendas ninguna predicción aparte de #sello, y este
+- **Predicciones los pases de visita en.** VisionSet Tiendas ninguna predicción aparte de #sello, y este
   informe no corre ningún modelo, así que ningún *runtime la admisión está consultada: corrido un modelo aun así tú ya
   (*pre-marcaje a un proyecto de arañazo, un guión, otra herramienta) y pasar qué  dijo. Cada
   predicción nombra su *`model` (un punto de asistencia *id o nombre de conexión, como  escoges), un distinto *`id`
@@ -256,7 +256,7 @@ estuvo producido.
   en su propio.
 - **El revisado los etiqueta**, para duplicados. Esto No necesita ninguna predicción.
 - ***Embeddings No es utilizado.** Encontrando una #sello cuyos carices de cosecha a diferencia del resto de su imagen
-  de necesidades de la clase *embeddings. *VisionSet Les almacena (#1769) pero ningún hallazgo les lee todavía, así que ninguno
+  de necesidades de la clase *embeddings. VisionSet Les almacena (#1769) pero ningún hallazgo les lee todavía, así que ninguno
   es *embedding-basado y ninguno está en para uno.
 
 **Qué está revisado.** Cada #sello en un miembro de tronco, exceptúa uno cuyo trabajo aguanta su ventaja en
@@ -1794,7 +1794,7 @@ positivo. Cuándo nada es *sampled *`seed` sólo elige el inicio de la iteració
 dos varianzas principales vecinas son iguales o casi así que (un polígono regular de vectores, tres
 vectores ortogonales), un eje es sólo definido hasta una rotación dentro de aquel plano, y el inicio
 lo decide; *`converged` es entonces falso (ve abajo). *`runtime`
-Récords el *VisionSet versión, la versión de Pitón y un *`algorithm` serie que cambios siempre que la
+Récords el VisionSet versión, la versión de Pitón y un *`algorithm` serie que cambios siempre que la
 aritmética podría mover una coordenada; un informe es comparable sólo con uno aquello acuerda encima todo tres.
 
 ***UMAP No es embarcado.** El asunto pidió para evaluar un sembró *UMAP como un opcional *nonlinear

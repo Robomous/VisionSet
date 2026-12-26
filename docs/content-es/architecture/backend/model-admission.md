@@ -114,7 +114,7 @@ dice tan de "los pesos de modelo" de aquel repositorio y nada más ancho. *Meta,
 estados en el SAM 2 repositorio que "el SAM 2 puntos de asistencia de modelo ... Está autorizado debajo apache
 2.0", y el *Hub repositorios del cuatro SAM 2.1 puntos de asistencia declaran *`apache-2.0` en su clavados
 comete. Nada en cualquier fuente adosa plazos más lejanos al SAM 2.1 puntos de asistencia, el cual
-*VisionSet *fetches, y *VisionSet nunca *fetches un *Hiera modelo-punto de asistencia de zoológico. Así que los cuatro están
+VisionSet *fetches, y VisionSet nunca *fetches un *Hiera modelo-punto de asistencia de zoológico. Así que los cuatro están
 admitidos en aquella evidencia, con el *Hiera la licencia citada en el *`base_model` nota más que
 grabado como los puntos de asistencia' licencia. La MAE *pre-entrenando de aquel *Hiera *encoder era, por inferencia
 fuerte, en *ImageNet-1*K: los nombres de papel MAE *Hiera, y la MAE puntos de asistencia *Hiera las emisiones son
@@ -123,7 +123,7 @@ listado entre el *caveats.
 
 ### *Runtime Dependencias: qué ejecuta el punto de asistencia
 
-Admisión de modelo no es *VisionSet  software-la dependencia que autoriza. El *`runtime_dependencies` el eje
+Admisión de modelo no es VisionSet  software-la dependencia que autoriza. El *`runtime_dependencies` el eje
 cubre las bibliotecas un punto de asistencia está ejecutado con, en las versiones *`uv.lock` alfileres: *`transformers`,
 *`torch`, *`safetensors` y *`huggingface-hub` (y *`tokenizers` para *Grounding DINO, *`torchvision`
 para *RF-*DETR, D-FINO, *UperNet y *TIPSv2 *DPT), Almohada
@@ -136,16 +136,16 @@ de complexión. Aquellas ruedas (el *`cuda-toolkit` *meta-envase y el
 de categoría aprobada. Las portadas axiales del modelo de navegador *`onnxruntime-web`. Dónde *PyPI estados una licencia
 como prosa o un *classifier, el grabado *SPDX *id es una normalización de él y la nota dice tan.
 
-**Redistribuyendo *CUDA no es cubierto por la excepción**, y *VisionSet  no  él hoy:
+**Redistribuyendo *CUDA no es cubierto por la excepción**, y VisionSet  no  él hoy:
 
-- La rueda *VisionSet publica contiene no *CUDA biblioteca; el instalador de un usuario *fetches les de *PyPI;
+- La rueda VisionSet publica contiene no *CUDA biblioteca; el instalador de un usuario *fetches les de *PyPI;
 - cada imagen bajo *`docker/` es una imagen de desarrollo unas complexiones de persona en su máquina propia, y
   #CI complexiones el *api imagen con *`load: true` y pulsa nada. *`api-gpu.Dockerfile` Inicios de
   *`pytorch/pytorch:2.16.0-cuda13.2-cudnn9-runtime`, el cual las atracciones de constructor bajo *NVIDIA  plazos,
   y desnuda la cerradura  propio *`nvidia-*`, *`cuda-*` y *`triton` ruedas así que la copia de la imagen de base es
   el único un; *`install-runtime.sh cpu` instala *CPU linterna y deja aquellas ruedas fuera.
 
-Una imagen o archivo *VisionSet él publicado con *CUDA el interior sería redistribución , y tendría que
+Una imagen o archivo VisionSet él publicado con *CUDA el interior sería redistribución , y tendría que
 cumplir *NVIDIA  afecciones, leídos encima 2026-12-03 en las ruedas' limas de licencia propia y *NVIDIA es
 publicó textos: el *CUDA *Toolkit EULA y el *cuDNN la licencia deja distribuir sólo las limas
  listan tan *distributable (Anexo Un; *cuDNN  *runtime bibliotecas), sólo dentro de una aplicación con
@@ -155,7 +155,7 @@ de envases propios bajo el *NVIDIA Licencia de Envase de Aprendizaje Profunda, e
 para terceras fiestas como distribución. *NCCL  *bundled texto de licencia es *BSD-modade3 Cláusulas a pesar de que su
 *metadata dice *`LicenseRef-NVIDIA-Proprietary`.
 
-El resto de *VisionSet  la clausura instalada es su conjunto de dependencia propio , no un eje de cualquier modelo, y
+El resto de VisionSet  la clausura instalada es su conjunto de dependencia propio , no un eje de cualquier modelo, y
 un *maintainer  asunto. Leído encima 2026-12-03 en el instalado *metadata,  es *permissive por todas partes
 excepto tres licencias la póliza no nombra: *`tqdm` (*`MPL-2.0 AND MIT`, una lima-nivelar
 *copyleft), *`typing-extensions` (*`PSF-2.0`) y *`regex` (*`Apache-2.0 AND CNRI-Python`).
@@ -163,9 +163,9 @@ excepto tres licencias la póliza no nombra: *`tqdm` (*`MPL-2.0 AND MIT`, una li
 ### Redistribución: qué los récords axiales hoy
 
 Para cada servidor-lado entrada comisariada pero uno, el *`redistribution` el eje graba
-el mismo elemento, *`FETCHED_BY_THE_USER` en *`inference/evidence.py`.  Dice que *VisionSet fardos y
+el mismo elemento, *`FETCHED_BY_THE_USER` en *`inference/evidence.py`.  Dice que VisionSet fardos y
 redistribuye ningún peso, y que un usuario *fetches les del editor en el clavado comete.
- Está grabado como *permitted, sin licencia.  Describe qué *VisionSet distribuye, y no es una
+ Está grabado como *permitted, sin licencia.  Describe qué VisionSet distribuye, y no es una
 lectura de si los plazos del editor dejan cualquiera redistribuye los pesos; nada graba que
 por punto de asistencia. La excepción es *`robomous/rtmpose-m-coco-256x192`. Este proyecto sirve que *ONNX
 conversión de su anfitrión de modelo propio, así que su apache de récords axial-2.0 sección 4 como leído en el *mmpose
@@ -186,7 +186,7 @@ Comisarió las entradas son todavía declaradas por la #motor que les corre, com
 
 - **Corriendo nunca es *gated por admisión.** Una conexión alguien configuró mantiene obrar
   cualquier el veredicto en su punto de asistencia, y un escrito-en modelo *id es *unreviewed, no rechazado.
-  La admisión decide lo que *VisionSet *ofertas*, no qué una persona puede correr.
+  La admisión decide lo que VisionSet *ofertas*, no qué una persona puede correr.
 - **Una entrada nueva está admitida o no comisariado.** El entrada que embarcado antes de esta póliza
   y no es admitido, SAM 3, está nombrado con su veredicto en una lista de excepción en
   *`tests/inference/test_curated_admission.py`; cada otra entrada comisariada tiene que ser admitida, y
@@ -436,7 +436,7 @@ Hallazgos que el control para cada variante leyó:
   tampoco. Un *panoptic el proveedor tendría que tomar material/de cosa de exterior el punto de asistencia, para las 133 categorías de
   COCO del *dataset  lima de categoría propia.
 - ***Mask2Former Construye un módulo de pérdida que requiere *`scipy`**, incluso para inferencia. *`scipy` Es en
-  *VisionSet  *`mot` extra, no la base instala, así que un *Mask2Former la #motor añade un *runtime dependencia
+  VisionSet  *`mot` extra, no la base instala, así que un *Mask2Former la #motor añade un *runtime dependencia
   que esta póliza tendría que admitir en *`runtime_dependencies`.
 - **Seis de los 29 omiten *`model.safetensors`** en su revisión actual (*`large-coco-panoptic`,
   *`small-cityscapes-panoptic`, *`small-cityscapes-instance`, *`base-IN21k-ade-semantic`,
@@ -499,7 +499,7 @@ repositorio sin carta de modelo, el cual el *`provenance` y *`integrity` las hac
 | *`Turoad/CLRNet` | *`7269e9d1c1c650343b6c7febb8e764be538b1aed` | apache-2.0 código; puntos de asistencia para *CULane, *TuSimple y LLAMAS *reachable sólo a través de enlaces externos, sin revisión, ningún digerir y ninguna licencia de pesos;  construye un *CUDA *NMS prórroga de la fuente | no admitida: ningún artefacto clavado, los pesos denomina *unstated, y un compilados *runtime dependencia; su *CULane el punto de asistencia es también restringido por apellido |
 | *`8bits-ai/SegFormer-Lane-Marking` | *`99090d96a860bd21a0cc5096c321a039d93b4d7e` | *`license: mit`, ninguna carta; *`config.json` nombres un editor-local *`_name_or_path`; ningún dato de formación, modelo de base o conjunto de #sello es grabó | no admitido: apellido *unrecorded.  Es también un semántico *segmenter, así que  necesitaría un *unspecified máscara-a-*polyline paso |
 | *`8bits-ai/YoloV8-Seg-Lane-Markings` | *`6d1909e02609e71cdcb1dca4906403a5374fec2b` | *`license: mit`, ninguna carta; nombrado para *YOLOv8, cuyo *Ultralytics el código y los pesos son *AGPL-3.0; *`best.pt` es un pepinillo | no admitido: base-plazos de modelo y apellido *unrecorded |
-| *`kim2548TH/attn-lanenet-lane-segmentation` | *`0513e3f384a1f36b5cd681a0be384e094f7851d4` | *`license: mit`; un 0.9M-parámetro la red hecha de encargo entrenada de tachar encima 650 marcos de una carretera de embalse para un *coursework tarea; entrada 36 por 64; el código es un *bundled *`model.py` | no admitido: una máscaradeclase sola en *thumbnail resolución, una arquitectura hecha de encargo *VisionSet  no corrido, y entrenando dato de un sitio |
+| *`kim2548TH/attn-lanenet-lane-segmentation` | *`0513e3f384a1f36b5cd681a0be384e094f7851d4` | *`license: mit`; un 0.9M-parámetro la red hecha de encargo entrenada de tachar encima 650 marcos de una carretera de embalse para un *coursework tarea; entrada 36 por 64; el código es un *bundled *`model.py` | no admitido: una máscaradeclase sola en *thumbnail resolución, una arquitectura hecha de encargo VisionSet  no corrido, y entrenando dato de un sitio |
 | *`Tilak1812/lane-detection-unet-tusimple` | *`40960af3f68c6402b5bbf874cc5119301846778f` | ninguna licencia declaró; un *Keras *U-Neto en *TuSimple en 224 por 224 | no admitido: ninguna licencia |
 
 Qué cambiaría la decisión es un punto de asistencia de camino  publicado en una revisión inmutable, con un
@@ -532,7 +532,7 @@ los artefactos fallan el *`runtime_dependencies`, *`provenance` y *`integrity` h
 | *MMRotate *rotated *RTMDet, Orientado *R-CNN (*`open-mmlab/mmrotate`) | *`b030f38909fc431be7ecb90772ac30da9da29bcb`, *archived río arriba, último empujón 2024-09-28 | *README: "Este proyecto está liberado bajo el apache 2.0 licencia", la licencia del repositorio de código; el modelo-pesos de zoológico son enlaces  a *`download.openmmlab.com` sin revisión, digiere o licencia de pesos; entrenado en *DOTA; *rotated los operadores construyen tan hechos de encargo *CUDA prórrogas a través de *`mmcv` | no admitidos: una licencia de código no es una licencia de pesos, ningún artefacto clavado, *DOTA los plazos restringen uso comercial, y un compilado *runtime dependencia |
 | *`open-mmlab/mmyolo` *rotated *RTMDet | leído en su *default rama | *GPL-3.0 código, *DOTA-entrenó | negado: *copyleft implementación |
 | *Ultralytics *YOLO-*OBB | no leer a fondo | *AGPL-3.0, con una licencia de empresa separada; *DOTA-entrenó | negado: *copyleft, y *DOTA apellido |
-| *`PaddlePaddle/PaddleDetection` PP-*YOLOE-*R | *`b25522a0` | apache-2.0 código; *`.pdparams` en *`paddledet.bj.bcebos.com` sin licencia, revisión o digerir; *DOTA-*v1.0 sólo; *Paddle *runtime | no admitido: licencia de pesos, integridad y formación-plazos de datos, y un *runtime *VisionSet no lleva |
+| *`PaddlePaddle/PaddleDetection` PP-*YOLOE-*R | *`b25522a0` | apache-2.0 código; *`.pdparams` en *`paddledet.bj.bcebos.com` sin licencia, revisión o digerir; *DOTA-*v1.0 sólo; *Paddle *runtime | no admitido: licencia de pesos, integridad y formación-plazos de datos, y un *runtime VisionSet no lleva |
 | *`dl4eo/oriented-det-pretrained` | *`f91f012e404ef862edc2687f7375f455eb27dff7` | *Hub *`license: apache-2.0`; *`.pth` pepinillos de *MMRotate  *DOTA y *HRSC2016 puntos de asistencia, *re-cargados por una fiesta otro que sus autores | no admitidos: una tercera fiesta  *re-cargar estados una licencia no concedió, y un pepinillo está rechazado |
 | *`RicePasteM/RT-DETR-OBB` | *`d7d4a6b9c29d481814e214d6243236029d742505` | *Hub *`license: apache-2.0` y nada más en la carta; *`.pth` los pepinillos entrenaron en *DOTA-*v1.0 y DIOR-*R; código de modelo hecho de encargo fuera de *`transformers`; ningún repositorio de fuente enlazado funda | no admitido: ningún apellido grabado o fuente, un pepinillo, y un *runtime ninguna #motor aquí carga |
 | *`RicePasteM/RiO-DETRv2` | *`5f578f57` | *Hub *`license: apache-2.0`; el código era más tarde *relicensed *AGPL-3.0; *DOTA y DIOR-*R | negó: *copyleft implementación |
@@ -576,7 +576,7 @@ comparación abajo dice lo que un proveedor habría valido.
 | el editor-2.0, declarado por *Roboflow en el *keypoint la mesa de punto de asistencia de la página; el repositorio de código es apache -2.0 en el mismo cometer. Tampoco es el Apellido de |
 | pieza desaparecido | La página dice que el preestreno es "*pretrained en el Microsoft COCO *dataset" en un *DINOv2 *backbone, 40.7 #M parámetros, 576 por 576 entrada, 71.8 *keypoint *AP encima COCO *val2017. Ningún *dataset o *pre-entrenando el récord allende aquella frase estuvo encontrado |
 | Formato | Un *PyTorch pepinillo. Su *opcodes estuvo leído sin ejecutarlo: ellos remisión sólo *`collections.OrderedDict` y tensor de linterna y almacenamiento *rebuilders, y *`torch.load(weights_only=True)` cargas él (740 tensores debajo uno *`model` tono). No es *safetensors, y la póliza carga *safetensors sólo |
-| *Runtime | *`transformers` 5.27.0 (el más nuevo en *PyPI; 5.26.0 está cerrado aquí) ha *`RfDetrForObjectDetection` y *`RfDetrForInstanceSegmentation` y no *keypoint clase. El punto de asistencia  *keypoint jefa, el *keypoint consulta *initialisers, el *encoder-salida *keypoint *embeddings y el descodificador  *keypoint #puesto *embeddings (por ejemplo *`transformer.keypoint_query_initializer.*`, *`keypoint_head.keypoint_proj.*`, *`keypoint_embed.layers.*`) tiene no *counterpart allí. El código único que carreras  es el *`rfdetr` envase (1.13.0, liberó 2026-12-04, según *`supervision`, *`pydantic`, *`pyDeprecate` y otros junto a *`torch`), el cual no es una dependencia de *VisionSet |
+| *Runtime | *`transformers` 5.27.0 (el más nuevo en *PyPI; 5.26.0 está cerrado aquí) ha *`RfDetrForObjectDetection` y *`RfDetrForInstanceSegmentation` y no *keypoint clase. El punto de asistencia  *keypoint jefa, el *keypoint consulta *initialisers, el *encoder-salida *keypoint *embeddings y el descodificador  *keypoint #puesto *embeddings (por ejemplo *`transformer.keypoint_query_initializer.*`, *`keypoint_head.keypoint_proj.*`, *`keypoint_embed.layers.*`) tiene no *counterpart allí. El código único que carreras  es el *`rfdetr` envase (1.13.0, liberó 2026-12-04, según *`supervision`, *`pydantic`, *`pyDeprecate` y otros junto a *`torch`), el cual no es una dependencia de VisionSet |
 
 **Por qué no es integrado.** La admisión es por revisión exacta, y este artefacto tiene ninguno: un pepinillo en
 un *mutable *URL con un *md5 no puede ser clavado por un manifestar es *sha256 y *Hub revisión, y *re-*hosting una

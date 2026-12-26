@@ -27,7 +27,7 @@ destinos; las secciones de un proyecto son los tabuladores de su barra, dibujado
 *`OpenProjectsProvider`; y la barra de estado, *`src/shell/StatusBar.tsx`, el cual sólo
 lee *`ui-core`  consultas públicas y aguanta *`ui-core`  *`PageStatusOutlet`, la #hueco una
 pantalla  *`PageStatus` escribe sus hechos propios a - así que una pantalla habla en la barra sin
-saber la concha existe, y un anfitrión sin el *outlet sencillamente asoma ninguno de ellos. Un anfitrión montando *VisionSet  las pantallas trae su navegación
+saber la concha existe, y un anfitrión sin el *outlet sencillamente asoma ninguno de ellos. Un anfitrión montando VisionSet  las pantallas trae su navegación
 global propia, así que nada necesidades reutilizables para leer el *standalone concha  *chrome.
 
 Ninguno de este es lógica de ámbito. *`@visionset/ui-core` Declara sólo la forma un anfitrión

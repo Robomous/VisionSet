@@ -2,7 +2,7 @@
 
 Estado: **aceptado** ([#870*](https://github.com/Robomous/VisionSet/issues/870)). Implementado y en vigor.
 
-Un [*`InferenceConnection`](../backend/inference.md) describe un modelo **el *VisionSet máquina
+Un [*`InferenceConnection`](../backend/inference.md) describe un modelo **el VisionSet máquina
 de servidor puede correr**. *`ConnectionType.LOCAL` Significa local a aquella máquina, y nunca significa local
 a un navegador. Un modelo que las carreras en alguien es navegador no es representado como fila de conexión, no
 es dado un *`setup_state`, y no es escrito al *workspace en absoluto.

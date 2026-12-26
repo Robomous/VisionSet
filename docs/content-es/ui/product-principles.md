@@ -1,6 +1,6 @@
 # Producto *UI principios
 
-Uso estas reglas cuándo diseñando *VisionSet pantallas para explorar dato, *authoring #sello, y
+Uso estas reglas cuándo diseñando VisionSet pantallas para explorar dato, *authoring #sello, y
 controlando obra. [Diseño.*md](../../../DESIGN.md) Define la fundación visual, incluyendo
 tipo, color, espaciando, moción, y accesibilidad.
 
@@ -9,7 +9,7 @@ Ve [*Navigation](navigation.md), [La anotación *workspace](annotator.md), y
 
 ## Principios
 
-***Desktop Primero.** *VisionSet Es una herramienta profesional utilizada en *desktop y pantallas de portátil, así que
+***Desktop Primero.** VisionSet Es una herramienta profesional utilizada en *desktop y pantallas de portátil, así que
  una pantalla está diseñada para un ancho, ventana de paisaje primero y hecho para degradar de allí. Una
  superficie aquello ha *panes - controles junto a un preestreno, una lista junto a su detalle - usos el
  ancho  está dado:  ensancha hasta la medida útil de su contenido en vez de parar en un
@@ -19,7 +19,7 @@ Ve [*Navigation](navigation.md), [La anotación *workspace](annotator.md), y
  aparato. Un teléfono no es un objetivo: nada puede romper encima uno, pero no *desktop el diseño da
  arriba de espacial, densidad o una segunda columna para  adaptarlo.
 
-1. **Dato primero.** *VisionSet Es un *dataset herramienta, y cada proyecto-pantalla de nivel emerge cuentas
+1. **Dato primero.** VisionSet Es un *dataset herramienta, y cada proyecto-pantalla de nivel emerge cuentas
    de — dato real, distribuciones, muestras — antes de que configuración. La prueba: si una pantalla
    *render *identically para un proyecto vacío y un 100*k-imagen un,  es mal. Un *schema
    el editor es el mismo documento  cualquier manera, el cual es por qué él no puede ser la cara de un proyecto.

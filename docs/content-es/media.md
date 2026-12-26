@@ -1,6 +1,6 @@
 # Medios de comunicación
 
-*VisionSet Medios de comunicación de sondas durante *ingest para grabar la anotación de información y necesidad de exportación.
+VisionSet Medios de comunicación de sondas durante *ingest para grabar la anotación de información y necesidad de exportación.
 El *`ImageProcessor` la interfaz lee imágenes quietas, informa sus dimensiones, y genera
 *JPEG preestrenos. Punto-nube *ingest tiene su escáner propio para *PCD y limas de CHAPA.
 
@@ -36,7 +36,7 @@ intencionadamente más ancha. *`ImageProcessor.stills` Lee cualquier cosa la alm
 (qué un iPhone escribe), *BMP, *TIFF, *GIF y el resto - y normaliza todo fuera del dos
 a ellos en *ingest, así que un *dataset el consumidor nunca necesita un tercer descodificador.
 
-|  Das *VisionSet | El *dataset controles |
+|  Das VisionSet | El *dataset controles |
 | --- | --- |
 | *JPG / *JPEG, *PNG | vuestros bytes exactos, *untouched |
 | *WebP, *HEIC / *HEIF, *BMP, *TIFF, cualquier cosa más la almohada descodifica | un *JPEG, *re-codificado en *ingest |
@@ -52,14 +52,14 @@ Fuera de alcance para esta distribución: formatos de cámara CRUDO (*CR2, *NEF,
 Foto Viva es dos limas ; la foto *ingests como quieto, y su clip puede ser registrado como una
 fuente de vídeo normal.
 
-El congelado *enum es la promesa que asuntos: *VisionSet descodificará, *hash, *thumbnail y exportar
+El congelado *enum es la promesa que asuntos: VisionSet descodificará, *hash, *thumbnail y exportar
 *JPEG y *PNG para mientras el *workspaces escrito hoy es legible. Qué puede ser *leído* puede
 ir a la deriva con la Almohada instalada; qué un *dataset *los controles* pueden no.
 
 *`MPO` Es un valor de caso especial que sabe aproximadamente y no **es** un tercer formato.  Es un
 *multi-cuadro *JPEG envase - lo que los teléfonos escriben en retrato y modos de explosión - tan  es un
 alias  en la mesa del descodificador, y su marco primario es lo que  cada espectáculos de espectador y lo que
-*VisionSet lee. Dejándolo fuera habría rehusado una acción grande de salida de cámara real como
+VisionSet lee. Dejándolo fuera habría rehusado una acción grande de salida de cámara real como
 *unsupported.
 
 **Los bytes deciden el formato, no el *filename.** Un *`.png` aguantando *JPEG los bytes informa *`jpeg`.
@@ -412,7 +412,7 @@ y descodificar un clip en la máquina  sienta encima y poste el *JPEG marcos  pr
 sesión *`VideoImportService` dirige. Un servidor-lado *ingest es la segunda puerta: el *kernel
 *`VideoDecoder` puerto, implementó sólo por un adaptador que carreras el sistema  *FFmpeg 6.1 o más nuevo como
 *subprocess, encontrado en *`PATH` o a través de *`VISIONSET_FFMPEG` y *`VISIONSET_FFPROBE`, nunca *bundled o
-instalado por *VisionSet.  Alimenta la misma sesión, y su complexión descodificadora está grabada como el
+instalado por VisionSet.  Alimenta la misma sesión, y su complexión descodificadora está grabada como el
 *`materializer`; ve [Servidor-vídeo de lado *ingest](ingest.md#server-side-video-ingest) y
 [el *decision](architecture/decisions/a-server-decoder-is-an-optional-system-program.md). Ve [*ingest.*md](ingest.md) Para aquella sesión y [fuentes.*md](sources.md) Para qué una fuente
 de vídeo récords sobre el cliente que produjo sus marcos.

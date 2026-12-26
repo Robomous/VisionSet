@@ -1,10 +1,10 @@
 # Ejemplos puntuales: de un vídeo a un *YOLO *dataset
 
-Tres apunta para un agente de codificación con el [*VisionSet *plugin](../../agent-plugins/README.md) o el
+Tres apunta para un agente de codificación con el [VisionSet *plugin](../../agent-plugins/README.md) o el
 [*MCP *server](mcp.md), cada tomando un vídeo a un *YOLO *dataset.  Difieren sólo en qué parte del
  clip es *sampled y qué. Reemplazar las rutas, nombres de clase y números con vuestro propios.
 
-Un vídeo está descodificado en la máquina que carreras *VisionSet por el *FFmpeg instalados allí (ve
+Un vídeo está descodificado en la máquina que carreras VisionSet por el *FFmpeg instalados allí (ve
 [servidor-vídeo de lado *ingest](ingest.md#server-side-video-ingest)). El agente  *`ingest` la herramienta y el
 CLI toman las mismas opciones de muestreo:
 
@@ -30,7 +30,7 @@ texto-modelo capaz si el agente tiene que *pre-#sello (ve [modelo-asistió *labe
 Lo utiliza cuándo los asuntos de clip enteros y los marcos vecinos son cercanos a duplicados, así que una tasa baja
 es bastante.
 
-> Uso *VisionSet para construir un *YOLO *dataset de *`/data/videos/street.mp4`. Crear un proyecto nuevo
+> Uso VisionSet para construir un *YOLO *dataset de *`/data/videos/street.mp4`. Crear un proyecto nuevo
 > *`street-traffic` con el *bbox coche de clases, motocicleta, camión, autobús y peatón. *Ingest El
 > vídeo entero en 2 marcos por segundo, entonces *pre-etiquetar cada marco con un texto-modelo de detección.
 > Parón allí y decirme cuántos marcos y cajas  cogías, y empezar la aplicación web así que  les puedo
@@ -51,7 +51,7 @@ idénticos en pliegues diferentes, así que marcadores de validación miran mejo
 Lo utiliza cuándo la mayoría del vídeo es carretera vacía, o  quieres etiquetar casos concretos. Dar el agente
 las gamas de tiempo en segundos.
 
-> Uso *VisionSet para construir un *YOLO *dataset de *`/data/videos/street.mp4`, utilizando sólo los tramos
+> Uso VisionSet para construir un *YOLO *dataset de *`/data/videos/street.mp4`, utilizando sólo los tramos
 > 12 a 25 segundos y 80 a 95 segundos. Muestra 3 marcos por segundo dentro de aquellos tramos y
 > nada exterior les. Crear un proyecto nuevo *`street-events` con el *bbox coche de clases, camión, autobús
 > y peatón, *ingest los clips como un lote, y *pre-etiquetarles. Parón y dejado me reseña las
@@ -70,7 +70,7 @@ Para uno extiende, *`--start-seconds 12 --end-seconds 25` hace igual.
 
 Lo utiliza cuándo  quieres un presupuesto de marcaje fijo, y números de validación sincera de un vídeo solo.
 
-> Uso *VisionSet para construir un *YOLO *dataset de *`/data/videos/street.mp4`. Crear un proyecto nuevo
+> Uso VisionSet para construir un *YOLO *dataset de *`/data/videos/street.mp4`. Crear un proyecto nuevo
 > *`street-budget` con el *bbox coche de clases, motocicleta, camión, autobús y peatón. *Ingest Exactamente
 > 200 marcos extendidos equitativamente sobre el vídeo entero, *scaled a 50 por ciento, y *pre-etiquetarles. Parón y
 > dejado me reseña en la aplicación web. Cuándo  confirmo, publica emisión *`v1` ruptura 70/15/15 agrupado por
