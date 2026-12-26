@@ -189,9 +189,7 @@ def test_format_matrix_needs_no_workspace_and_lists_each_direction(
 # --- export ------------------------------------------------------------------
 
 
-def test_export_writes_to_the_directory_by_format_target_or_former_name(
-    root: Path, tmp_path: Path
-) -> None:
+def test_export_writes_to_the_directory_by_format_or_target(root: Path, tmp_path: Path) -> None:
     name = published_release(root, tmp_path)
     out = tmp_path / "out"
     document = payload(
@@ -233,19 +231,6 @@ def test_export_writes_to_the_directory_by_format_target_or_former_name(
     document = payload(root, *_export_args(name, "--target", "dummy", out=tmp_path / "json"))
     assert (document["format"], document["target"]) == ("dummy", "dummy")
     assert document["compatibility"]["target"] == "dummy"
-
-    former = tmp_path / "former"
-    result = run(root, *_export_args(name, "--format", "yolo", "--allow-lossy", out=former))
-    assert result.exit_code == 0, result.output
-    assert "--format yolo is deprecated" in result.stderr
-    assert "--format ultralytics" in result.stderr
-    assert "export target" not in result.stderr
-    assert result.stdout.strip() == str(former)
-    assert (former / "data.yaml").is_file()
-    current = tmp_path / "current"
-    result = run(root, *_export_args(name, "--format", "ultralytics", "--allow-lossy", out=current))
-    assert result.exit_code == 0, result.output
-    assert "deprecated" not in result.stderr
 
 
 def test_a_wrong_address_or_destination_is_refused_with_its_own_exit_code(
@@ -584,7 +569,7 @@ def test_a_format_name_given_as_a_target_is_told_which_flag_to_use() -> None:
     from visionset.kernel import ExportTargetNotFound
 
     hint = _hint_for(ExportTargetNotFound("no installed exporter declares target 'yolo'"))
-    assert hint is not None and "--format yolo" in hint
+    assert hint is not None and "--format ultralytics" in hint
 
 
 # --- the other flag's name -----------------------------------------------------
@@ -615,7 +600,10 @@ def test_a_name_given_to_the_other_flag_is_told_which_flag_to_use(
     )
     former = run(root, *_export_args(name, "--target", "yolo", out=out))
     assert former.exit_code == 1, former.output
-    assert "Use --format ultralytics." in former.stderr
+    assert "use --format ultralytics." in former.stderr
+    former = run(root, *_export_args(name, "--format", "yolo", out=out))
+    assert former.exit_code == 1, former.output
+    assert "'yolo' (renamed to 'ultralytics')" in former.stderr
 
     for flag in ("--format", "--target"):
         neither = run(root, *_export_args(name, flag, "nothing-here", out=out))

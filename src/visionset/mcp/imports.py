@@ -23,7 +23,6 @@ from pydantic import AfterValidator, Field
 from visionset import wire
 from visionset.formats import registry
 from visionset.kernel.domain import ImportConsent, ImportLossKind
-from visionset.kernel.ports import Importer
 from visionset.kernel.services import ImportService, ProjectService
 from visionset.mcp._errors import Refusal
 from visionset.mcp._progress import reporting
@@ -86,7 +85,9 @@ def inspect_import(
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
-        plan = ImportService(workspace).inspect(resolved.id, _importer(format), _local(path))
+        plan = ImportService(workspace).inspect(
+            resolved.id, registry.importer(format), _local(path)
+        )
     return wire.import_plan(plan)
 
 
@@ -132,16 +133,12 @@ def import_dataset(
         resolved = ProjectService(workspace).resolve(project)
         run = ImportService(workspace).commit(
             resolved.id,
-            _importer(format),
+            registry.importer(format),
             _local(path),
             consent=consent,
             on_progress=lambda done, total: report(done, total, f"stored {done} of {total} files"),
         )
     return wire.import_run(run)
-
-
-def _importer(format_name: str) -> Importer:
-    return registry.pick_importer(registry.importers(), format_name)[0]
 
 
 def _local(path: str) -> Path:

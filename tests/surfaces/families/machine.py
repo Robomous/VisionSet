@@ -764,7 +764,7 @@ def _sdk_import_plan(self: Any, source: str, lossy: bool, project: str) -> Outco
         with _workspace(self.world.root) as ws:
             resolved = ProjectService(ws).resolve(project)
             plan = ImportService(ws).inspect(
-                resolved.id, registry.pick_importer(registry.importers(), source)[0], directory
+                resolved.id, registry.pick_importer(registry.importers(), source), directory
             )
         return _inspect_fields(self, plain(wire.import_plan(plan)), self.world)
 

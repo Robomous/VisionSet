@@ -485,12 +485,9 @@ classes do not declare, both parameters together, a selection that leaves no cla
 every label, or a recipe balance target on a removed class is `422 INVALID_CLASS_SELECTION`, and on
 the export it comes before a job is created.
 
-`format=yolo`, the former name of `ultralytics`, is still accepted on this route and on
-`export-compatibility` for one release: it resolves to the same plugin, the job's
-`result.format` and the compatibility report's `format` read `ultralytics`, and no deprecation
-text appears anywhere in the response. Only the CLI warns, on stderr. The MCP `export_release`
-tool behaves as this route does. Address the export by `target` where you can; the alias is a
-grace period, not a second name.
+`format=yolo`, the former name of `ultralytics`, is not accepted: this route and
+`export-compatibility` answer `404 EXPORT_FORMAT_NOT_FOUND` with a message naming `ultralytics`,
+and the MCP `export_release` tool refuses it the same way.
 
 The two surfaces are separate because they describe different things. An ingest job knows what it
 is *about* - a source, a batch - and publishes those as fields a client can navigate. A background

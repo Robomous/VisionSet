@@ -52,7 +52,8 @@ packages carry the equivalent semver (see CONTRIBUTING.md).
 
 A renamed or retired name keeps working for **one release** after the release that renames it,
 and says so: the CLI prints a deprecation line on stderr naming the current name. The
-`yolo` format name, now `ultralytics`, is the worked example ([cli.md](cli.md), [releases.md](releases.md)).
+`yolo` format name, now `ultralytics`, is the worked example: it has been removed, and every
+surface refuses it naming the replacement ([cli.md](cli.md), [releases.md](releases.md)).
 REST and MCP responses carry no deprecation text, because a response has no field for one; their
 alias is documented in the page that owns the route ([api.md](api.md)) and in a `deprecated`
 release-note fragment. The following release removes the alias, announced in a `removed` fragment.

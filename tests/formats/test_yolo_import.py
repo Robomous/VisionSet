@@ -14,7 +14,7 @@ from tests.fixtures.media import write_image
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
 from visionset.formats.darknet import DarknetExporter, DarknetImporter
-from visionset.formats.registry import importer, importers, pick_importer
+from visionset.formats.registry import importer, importers
 from visionset.formats.ultralytics import UltralyticsExporter, UltralyticsImporter
 from visionset.formats.yolov5_yaml import Yolov5YamlExporter, Yolov5YamlImporter
 from visionset.kernel import ImportSourceUnreadable
@@ -71,12 +71,6 @@ def test_each_importer_is_discovered_under_the_exporter_s_name() -> None:
         assert isinstance(found[name], plugin)
         assert isinstance(found[name], Importer)
         assert isinstance(importer(name), plugin)
-
-
-def test_the_existing_yolo_alias_reaches_the_ultralytics_importer() -> None:
-    plugin, alias = pick_importer(importers(), "yolo")
-    assert isinstance(plugin, UltralyticsImporter)
-    assert alias == "yolo"
 
 
 def test_a_box_row_is_scaled_out_of_the_picture_s_size(tmp_path: Path) -> None:

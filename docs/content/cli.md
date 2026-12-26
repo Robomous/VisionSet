@@ -1075,7 +1075,7 @@ did not run is not a clean cut; any other failure is not swallowed. A release wi
 target or the format through the plugin registry and hands the instance to `ReleaseService.export` -
 the kernel is forbidden from finding a plugin itself. `--target` names the model the release will
 train and resolves to the format that writes for it; `--format` names a format and addresses no
-trainer. Exactly one of the two: both or neither is a usage error at exit 2. The two vocabularies are not aliases: `--format yolo26` is refused with `EXPORT_FORMAT_NOT_FOUND` whose message adds `'yolo26' is an export target, not a format. Use --target yolo26. It resolves to format 'ultralytics'.`, and `--target ultralytics` is refused with `EXPORT_TARGET_NOT_FOUND` saying it is an installed format and to use `--format ultralytics`. The correction is read from what is installed, appears only once the name has failed as the flag's own kind (a real `--format`, or a deprecated alias, is never redirected), changes the message and not the code, and is the same for `recipe assess` and `release quality`. Nothing is written after either refusal. `format list` says
+trainer. Exactly one of the two: both or neither is a usage error at exit 2. The two vocabularies are not aliases: `--format yolo26` is refused with `EXPORT_FORMAT_NOT_FOUND` whose message adds `'yolo26' is an export target, not a format. Use --target yolo26. It resolves to format 'ultralytics'.`, and `--target ultralytics` is refused with `EXPORT_TARGET_NOT_FOUND` saying it is an installed format and to use `--format ultralytics`. The correction is read from what is installed, appears only once the name has failed as the flag's own kind (a real `--format` is never redirected), changes the message and not the code, and is the same for `recipe assess` and `release quality`. Nothing is written after either refusal. `format list` says
 which formats are installed, each with its direction (`export`, `import` or `both`; `nuscenes` is
 `import`) and whether it is lossy, and `target list` which models can be trained on their output, each
 with the format it resolves to; both take `--json`, whose shape is the wire's (`format list --json` lists the exporters only). `format matrix`
@@ -1083,7 +1083,7 @@ lists every installed exporter and importer once per direction, with the geometr
 whether it is lossy and its verification status - the tests recorded for it and their kind (see
 [formats.md](architecture/backend/formats.md#verification-matrix)); it takes `--json` too, and a
 third-party format shows `no_recorded_evidence`. `--format yolo`, the
-former name of `ultralytics`, still works for one release and prints a deprecation line on stderr.
+former name of `ultralytics`, is refused, and the refusal names `ultralytics`.
 
 `--out` is resolved against the working directory and must lie outside the workspace; a directory
 that already holds files is refused unless `--allow-non-empty`, one another export is writing into

@@ -304,23 +304,9 @@ def export(
 
 
 def _resolve(target: str | None, format_name: str | None) -> tuple[Exporter, ExportTarget | None]:
-    """The plugin the command line named, and the target when it named one.
-
-    A format reached through a former name still works, and says so on stderr:
-    the alias is honoured for one release, and a script that types it should
-    learn that here rather than from the release that removes it.
-    """
+    """The plugin the command line named, and the target when it named one."""
     # Through the module, so a test can substitute the scan the way the job handler lets it.
-    installed = registry.exporters()
-    plugin, addressed, alias = pick_addressed(installed, target, format_name)
-    if addressed is not None:
-        return plugin, addressed
-    if alias is not None:
-        note(
-            f"--format {alias} is deprecated and will be removed in the next release; "
-            f"use --format {plugin.format_name}."
-        )
-    return plugin, None
+    return pick_addressed(registry.exporters(), target, format_name)
 
 
 def _report(report: ExportCompatibility, *, json_out: bool) -> None:

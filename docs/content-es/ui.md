@@ -958,7 +958,7 @@ es Modelo: el catalogar `GET /export-targets` respuestas, agrupados bajo Ultraly
 Comunitarios YOLO y Otros formatos, las opciones nombra sólo en la medida de control de la aplicación, y
 lo que cada modelo toma — las tareas  acepta o, para un formato sin vocabulario de tarea, las
 geometrías  lleva — una carta junto al destacó. La elección está enviada como `target=`; el formato  resuelve a es el servidor es para
-salir, y el retirado `yolo` el alias nunca es ofreció. Un familiar la build tiene no encabezar
+salir. Un familiar la build tiene no encabezar
 para tierras bajo Otros formatos más que fuera de la lista.
 
 `GET /releases/{id}/export-compatibility` Contestaría la cuestión disipada antes de que cualquier cosa

@@ -1166,12 +1166,9 @@ cuarto YOLO diseño, Ultralytics OBB, está escrito por [`yolo-obb`](#the-rotate
 dialecto : el identificador de cable `format_name` nombres la gramática de descriptor, y el modelo una persona
 entrenará - el objetivo - resuelve a exactamente un dialecto. `ultralytics` Es lo que cada entrenador
 de YOLOv3 a YOLO26 en el Ultralytics la línea lee; `yolov5-yaml` es la gramática más vieja YOLOv7
-lee; `darknet` es el Darknet-diseño de marco YOLOv4 lee. `yolo`, el nombre anterior de `ultralytics`, está aceptado como un alias hasta la release después de
-próximo, y entonces sacó. Cada superficie lo resuelve al mismo plugin e informa `format_name` como
-`ultralytics`; sólo el CLI advierte, porque `visionset export --format yolo` tiene un stderr para decir
-tan encima. `POST /releases/{id}/export?format=yolo` Y `export_release(format="yolo")` aceptarlo
-silenciosamente, la respuesta que lleva ningún deprecation texto en absoluto - un aviso tiene ningún campo para aterrizar en
-en un 202 o en un resultado de herramienta.
+lee; `darknet` es el Darknet-diseño de marco YOLOv4 lee. `yolo`, el nombre anterior de
+`ultralytics`, ya no se acepta: todas las superficies lo rechazan como un formato desconocido y
+nombran `ultralytics`.
 
 El diseño tanto acción:
 
@@ -2346,8 +2343,7 @@ formato (ve el [verificación matrix](architecture/backend/formats.md#verificati
 `--target` Y `--format` es una elección. Un objetivo es el modelo  la release entrenará y
 resuelve al formato que escribe para él; un formato no dirige ningún entrenador. Dando ambos, o tampoco,
 es un error de uso en salida 2, porque la equivocación es en la línea de orden y nada ha sido abiertos
-todavía. `--format yolo`, el nombre anterior de `ultralytics`, las obras quietas para una liberan e imprime un
-deprecation línea en stderr nombrando el nombre actual.
+todavía.
 
 `--allow-lossy` Es la tercera palabra de puerta, nunca plegado a `--yes` o `--allow-destructive`. Los
 formatos son [el YOLO dialects](#the-yolo-dialects), [COCO](#the-coco-format) y

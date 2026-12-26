@@ -542,7 +542,7 @@ def _addressed(
     if address.target is not None:
         return resolve_target(exporters, address.target)
     assert address.format is not None
-    return pick(exporters, address.format)[0], None
+    return pick(exporters, address.format), None
 
 
 @router.post(

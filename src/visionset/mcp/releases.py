@@ -385,7 +385,7 @@ def _addressed(target: str | None, format: str | None) -> tuple[Exporter, Export
     if target is not None:
         return resolve_target(installed, target)
     assert format is not None
-    return registry.pick(installed, format)[0], None
+    return registry.pick(installed, format), None
 
 
 RecipeRef = Annotated[

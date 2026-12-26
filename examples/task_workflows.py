@@ -428,7 +428,7 @@ def export(
     if target:
         plugin, addressed = resolve_target(installed, name)
     else:
-        plugin, addressed = registry.pick(installed, name)[0], None
+        plugin, addressed = registry.pick(installed, name), None
     releases = ReleaseService(workspace)
     spec = None
     drivers = None

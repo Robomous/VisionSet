@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Any, Final
 
-from visionset.formats.registry import ALIASES, exporters, importers
+from visionset.formats.registry import exporters, importers
 from visionset.kernel.domain import IMPLEMENTED_GEOMETRIES
 from visionset.kernel.ports import Exporter, Importer, depth_writing_of, supported_modalities_of
 
@@ -165,10 +165,6 @@ def _unsupported(*known: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(sorted(one.value for one in IMPLEMENTED_GEOMETRIES if one.value not in carried))
 
 
-def _aliases(name: str) -> tuple[str, ...]:
-    return tuple(sorted(alias for alias, canonical in ALIASES.items() if canonical == name))
-
-
 def _export_row(
     plugin: Exporter,
     availability: str,
@@ -182,7 +178,7 @@ def _export_row(
         format=plugin.format_name,
         direction="export",
         availability=availability,
-        aliases=_aliases(plugin.format_name),
+        aliases=(),
         task=entry.get("task"),
         dialects=tuple(entry.get("dialects", ())),
         geometries=geometries,
@@ -215,7 +211,7 @@ def _import_row(
         format=plugin.format_name,
         direction="import",
         availability=availability,
-        aliases=_aliases(plugin.format_name),
+        aliases=(),
         task=entry.get("task"),
         dialects=tuple(entry.get("dialects", ())),
         geometries=geometries,

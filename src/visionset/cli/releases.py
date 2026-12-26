@@ -496,7 +496,7 @@ def release_quality(
         if target is not None:
             exporter, resolved_target = pick_target(installed, target)
         elif format_name is not None:
-            exporter = pick_format(installed, format_name)[0]
+            exporter = pick_format(installed, format_name)
         release = ReleaseService(service).resolve(project, tag)
         report = QualityService(service).assess_release(
             release.id, exporter=exporter, target=resolved_target

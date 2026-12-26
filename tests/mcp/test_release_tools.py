@@ -497,31 +497,20 @@ def test_an_export_is_addressed_by_one_installed_format_or_target(
     assert not (tmp_path / "refused").exists()
 
 
-def test_the_former_yolo_name_exports_through_ultralytics_without_a_warning(
+def test_the_former_yolo_name_is_refused_and_names_its_replacement(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The alias resolves to the plugin installed under its current name, and the
-    result says nothing about it: the CLI is the one surface that warns."""
     named = promoted(monkeypatch, tmp_path, count=1)
     payload(call("publish_release", project=named, tag="v1.0"))
-    dest = tmp_path / "exports" / "yolo"
+    dest = tmp_path / "exports"
 
-    outcome = call(
-        "export_release",
-        project=named,
-        tag="v1.0",
-        format="yolo",
-        allow_lossy=True,
-        dest=str(dest),
+    refused = error(
+        call("export_release", project=named, tag="v1.0", format="yolo", dest=str(dest))
     )
-    result = payload(outcome)
 
-    assert (result["format"], result["target"]) == ("ultralytics", None)
-    assert result["compatibility"]["format"] == "ultralytics"
-    assert (dest / "data.yaml").is_file()
-    rendered = outcome.model_dump_json().lower()
-    assert "deprecat" not in rendered
-    assert "warning" not in rendered
+    assert refused["code"] == "EXPORT_FORMAT_NOT_FOUND"
+    assert "'yolo' (renamed to 'ultralytics')" in refused["message"]
+    assert not dest.exists()
 
 
 def test_a_dest_that_is_a_file_relative_or_the_workspace_is_refused(

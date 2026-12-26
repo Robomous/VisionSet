@@ -28,7 +28,7 @@ from visionset.formats.matrix import (
     is_built_in,
     load_descriptor,
 )
-from visionset.formats.registry import ALIASES, exporters, importers
+from visionset.formats.registry import exporters, importers
 from visionset.kernel.domain import IMPLEMENTED_GEOMETRIES, GeometryType
 from visionset.kernel.ports import supported_modalities_of
 
@@ -228,14 +228,6 @@ def test_availability_names_the_direction_a_format_lacks() -> None:
     assert rows[("nuscenes", "import")].availability == "import_only"
     assert ("tusimple", "import") not in rows
     assert ("nuscenes", "export") not in rows
-
-
-def test_an_alias_is_listed_on_the_format_it_resolves_to() -> None:
-    rows = {(row.format, row.direction): row for row in format_matrix().rows}
-    for alias, canonical in ALIASES.items():
-        assert alias not in {row.format for row in rows.values()}
-        assert alias in rows[(canonical, "export")].aliases
-        assert alias in rows[(canonical, "import")].aliases
 
 
 def test_a_geometry_is_supported_degraded_or_unsupported_and_never_two() -> None:

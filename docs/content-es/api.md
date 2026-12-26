@@ -485,12 +485,9 @@ las clases no declaran, ambos parámetros juntos, una selección que no deja cla
 cada etiqueta o objetivo de equilibrio de receta en una clase eliminada es `422 INVALID_CLASS_SELECTION`, y en
 la exportación se produce antes de que se cree un empleo.
 
-`format=yolo`, el nombre anterior de `ultralytics`, todavía se acepta en esta ruta y en
-`export-compatibility` para una versión: se resuelve en el mismo complemento, el trabajo
-`result.format` y `format` del informe de compatibilidad leen `ultralytics` y no están en desuso
-El texto aparece en cualquier parte de la respuesta. Sólo la CLI advierte, en stderr. El MCP `export_release`
-La herramienta se comporta como lo hace esta ruta. Aborde la exportación mediante `target` donde pueda; el alias es un
-período de gracia, no un segundo nombre.
+`format=yolo`, el nombre anterior de `ultralytics`, no se acepta: esta ruta y
+`export-compatibility` responden `404 EXPORT_FORMAT_NOT_FOUND` con un mensaje que nombra
+`ultralytics`, y la herramienta MCP `export_release` lo rechaza de la misma manera.
 
 Las dos superficies están separadas porque describen cosas diferentes. Un trabajo de ingesta sabe lo que
 es acerca de (una fuente, un lote) y los publica como campos por los que un cliente puede navegar. un fondo

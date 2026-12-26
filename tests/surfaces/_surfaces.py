@@ -667,7 +667,7 @@ class Sdk(Surface):
         def act(ws: WorkspaceService) -> Outcome:
             report = ReleaseService(ws).check_export(
                 self.world.release_id,
-                registry.pick(registry.exporters(), format_name)[0],
+                registry.pick(registry.exporters(), format_name),
                 class_selection=_selection(include, exclude),
             )
             return ok(report=self._scrub(plain(wire.export_compatibility(report))))
@@ -749,7 +749,7 @@ class Sdk(Surface):
     def quality_release(self, format_name: str | None) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             exporter = (
-                None if format_name is None else registry.pick(registry.exporters(), format_name)[0]
+                None if format_name is None else registry.pick(registry.exporters(), format_name)
             )
             report = QualityService(ws).assess_release(self.world.release_id, exporter=exporter)
             return ok(report=self._scrub(plain(wire.quality_report(report))))
@@ -768,7 +768,7 @@ class Sdk(Surface):
             dest = self._dest()
             result = ReleaseService(ws).export(
                 self.world.release_id,
-                registry.pick(registry.exporters(), format_name)[0],
+                registry.pick(registry.exporters(), format_name),
                 dest,
                 allow_lossy=allow_lossy,
                 class_selection=_selection(include, exclude),
@@ -851,7 +851,7 @@ class Sdk(Surface):
         def act(ws: WorkspaceService) -> Outcome:
             run = ImportService(ws).commit(
                 self.world.project_id,
-                registry.pick_importer(registry.importers(), source)[0],
+                registry.pick_importer(registry.importers(), source),
                 directory,
                 consent=_consent(consent),
             )
